@@ -97,7 +97,7 @@ if (profile.paths) {
   app.setPath('crashDumps', profile.paths.crashDumps);
 }
 // One app per profile: Electron's lock is its userData folder's (`<home>/desktop/user-data` for a development or test
-// run, so two homes never meet). A second start hands its arguments to the one running and leaves.
+// run, and a shared development run's, so two homes never meet). A second start hands its arguments to the one running and leaves.
 if (!app.requestSingleInstanceLock({ argv: process.argv.slice(1) })) {
   console.log('[desktop] another instance runs for this profile: its arguments were handed to it');
   app.exit(0);
@@ -242,7 +242,7 @@ function fail(error: unknown) {
 
 async function start() {
   log(
-    `profile ${JSON.stringify({ home: profile.home, port: profile.port, packaged: profile.packaged, testMode: profile.testMode, guarded: profile.guarded, paths: profile.paths })}`,
+    `profile ${JSON.stringify({ home: profile.home, port: profile.port, packaged: profile.packaged, testMode: profile.testMode, guarded: profile.guarded, sharedHome: profile.sharedHome, paths: profile.paths })}`,
   );
   if (profile.testMode && process.platform === 'darwin') app.dock?.hide();
   // A development run shows the app's icon in the Dock, not Electron's (a packaged app carries its own .icns).
@@ -351,13 +351,16 @@ async function start() {
   let showOpen: (request: OpenRequest) => Promise<boolean> = async () => false;
   harness = await createHarness({
     harness: 'open-artifact-desktop',
-    // The runtime this app carries; updates are offered, never installed without the person (a later stage).
-    runtime: { dir: runtimeDir, version: info.version, update: development ? 'bundled' : 'prompt' },
+    // The runtime this app carries; updates are offered, never installed without the person (a later stage). A shared
+    // development run (`--shared-home`) names none: the person's daemon is used as it runs (never replaced by this
+    // checkout's), one is started from the runtimes their agents' apps registered, and this checkout's runtime, which
+    // the launcher rebuilds in place, is never registered in their home.
+    ...(profile.sharedHome ? {} : { runtime: { dir: runtimeDir, version: info.version, update: development ? ('bundled' as const) : ('prompt' as const) } }),
     home: profile.home,
     daemon: {
       env: daemonEnv(process.env, profile), timeoutMs: 60_000,
       // A development run uses this checkout even when another compatible runtime has a higher version.
-      ...(development ? { bin: join(runtimeDir, 'scripts', 'open-artifact.mjs') } : {}),
+      ...(development && !profile.sharedHome ? { bin: join(runtimeDir, 'scripts', 'open-artifact.mjs') } : {}),
     },
     // Views of its own (`view.open` gives a ticket only to `embed: 'view'`); a remote type's page is not shown yet.
     embed: { origins: [], mode: 'view', remote: 'deny' },

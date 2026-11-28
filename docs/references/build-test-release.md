@@ -69,7 +69,10 @@ From the root, `npm run desktop` (`scripts/dev-desktop.mjs`) installs missing de
 the root runtime and skill plus Desktop, then serves the renderer through loopback Vite with React Fast Refresh and
 CSS hot updates. Main/preload changes rebuild and restart Electron; runtime inputs also rebuild, stop the dedicated
 daemon and copy the runtime before restarting, so same-version source changes take effect. Defaults: gitignored
-`.desktop-dev/`, daemon port 4890; override with `--home` / `--port`. A per-profile launcher lock prevents two watchers
+`.desktop-dev/`, daemon port 4890; override with `--home` / `--port`. `--shared-home` runs on the default home and the
+daemon the person's agents use instead (`profile.sharedHome`): no runtime handed to the kit (that daemon is never
+replaced, and the checkout's runtime is never registered there), no `stopDaemon`, no `runtime.pin`, runtime
+updates left on, and runtime changes after the first build rebuild Desktop only (`sharedRuntimeChange`). A per-profile launcher lock prevents two watchers
 from restarting each other's daemon. Build errors retry on the next edit; restarts respect the unsaved-work guard.
 Quit or Ctrl+C cleans up Vite, build processes and the development daemon. Dependency/config/launcher changes need a
 new launch; Rust changes need the WASM build. Build subprocesses set `NODE_ENV=production` independently of Vite's

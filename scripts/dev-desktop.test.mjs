@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { changeKind, developmentProfile, lockProfile, pinDevelopmentRuntime } from './dev-desktop.mjs';
+import { changeKind, developmentProfile, lockProfile, pinDevelopmentRuntime, sharedRuntimeChange } from './dev-desktop.mjs';
 
 test('Desktop launcher supplies isolated defaults and accepts explicit profile overrides', () => {
   const defaults = developmentProfile();
@@ -18,6 +18,26 @@ test('Desktop launcher supplies isolated defaults and accepts explicit profile o
   assert.throws(() => developmentProfile(['--home', '~/.agents/open-artifact']), /does not use the default home/);
   assert.throws(() => developmentProfile(['--port', 'invalid']), /not a port number/);
   assert.throws(() => developmentProfile(['--home']), /needs a value/);
+});
+
+test('Desktop launcher --shared-home names the default home and no port of its own', () => {
+  const shared = developmentProfile(['--shared-home']);
+  assert.deepEqual(shared.problems, []);
+  assert.equal(shared.sharedHome, true);
+  assert.equal(shared.home, join(homedir(), '.agents/open-artifact'));
+  assert.equal(shared.port, null);
+  assert.deepEqual(shared.args.slice(0, 2), ['--home', shared.home]);
+  assert.ok(!shared.args.includes('4890'));
+  assert.throws(() => developmentProfile(['--shared-home', '--home', '/tmp/oa-desktop-custom']), /uses the default home/);
+  assert.equal(developmentProfile().sharedHome, false);
+});
+
+test('with --shared-home, runtime changes after the first build rebuild Desktop only', () => {
+  assert.equal(sharedRuntimeChange('runtime', { sharedHome: true, runtimeBuilt: true }), 'desktop');
+  // The first build still makes the runtime Desktop carries; a normal profile always rebuilds it.
+  assert.equal(sharedRuntimeChange('runtime', { sharedHome: true, runtimeBuilt: false }), 'runtime');
+  assert.equal(sharedRuntimeChange('runtime', { sharedHome: false, runtimeBuilt: true }), 'runtime');
+  assert.equal(sharedRuntimeChange('desktop', { sharedHome: true, runtimeBuilt: true }), 'desktop');
 });
 
 test('rebuild routing covers runtime inputs and main/preload dependencies without watching generated output', () => {

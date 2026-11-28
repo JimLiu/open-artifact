@@ -14,6 +14,10 @@ import type { ArtifactAppManifest } from './types.ts';
  * the app connects to anything: the default home (`~/.agents/open-artifact`, the person's own library), and port 4800
  * (the person's own daemon), or no port at all (the daemon would take 4800 when it is free).
  *
+ * `--shared-home` (a development run only, never a packaged app or test mode) asks for the opposite on purpose: the
+ * default home and whatever daemon serves it, so the app shows the person's own library. Electron's folders stay in
+ * `<home>/desktop/…`; the launcher (`scripts/dev-desktop.mjs`) then never stops that daemon or pins its runtime.
+ *
  * Pure functions: `main.ts` passes `process.argv`, `process.env` and `app.isPackaged`; the tests pass their own.
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -80,6 +84,7 @@ export interface ProfileOptions {
 export interface Profile {
   packaged: boolean;
   guarded: boolean;
+  sharedHome: boolean;
   home: string;
   port: number | null;
   paths: { userData: string; sessionData: string; logs: string; crashDumps: string } | null;
@@ -111,9 +116,22 @@ export function resolveProfile({ argv = [], env = {}, packaged = false, userHome
   }
 
   const testMode = truthy(env.OA_DESKTOP_TEST) || argv.includes('--test-mode');
+  // Shared: a development run that asked for the person's own home (and its daemon), on purpose.
+  const sharedAsked = argv.includes('--shared-home');
+  const sharedRefusal = !sharedAsked
+    ? null
+    : testMode
+      ? '--shared-home is not for test mode: a test run never uses the default home.'
+      : packaged
+        ? '--shared-home is for development runs: a packaged app uses the default home already.'
+        : !defaultHomes.has(home)
+          ? `--shared-home uses the default home (${defaultHome}): leave out --home and OPEN_ARTIFACT_HOME.`
+          : null;
+  if (sharedRefusal) problems.push(sharedRefusal);
+  const sharedHome = sharedAsked && !sharedRefusal;
   // Guarded: a development run, and any test-mode run (the packaged app's too, which tests start), never touches the
-  // person's own home, port or Electron folders.
-  const guarded = !packaged || testMode;
+  // person's own home, port or Electron folders, unless it is a shared one.
+  const guarded = (!packaged || testMode) && !sharedHome;
   if (guarded) {
     if (defaultHomes.has(home))
       problems.push(
@@ -127,7 +145,7 @@ export function resolveProfile({ argv = [], env = {}, packaged = false, userHome
       problems.push(`This development or test run needs a port of its own for its daemon: pass --port <n> (not ${DEFAULT_PORT}) or set OPEN_ARTIFACT_PORT.`);
   }
 
-  const appDir = guarded ? join(home, 'desktop') : null;
+  const appDir = guarded || sharedHome ? join(home, 'desktop') : null;
   const debugRaw = argValue(argv, 'devtools-port') ?? env.OA_DESKTOP_DEBUG_PORT;
   const debugPort = debugRaw ? Number(debugRaw) : null;
   if (debugRaw && (!Number.isInteger(debugPort) || (debugPort ?? 0) < 1 || (debugPort ?? 0) > 65535))
@@ -154,6 +172,8 @@ export function resolveProfile({ argv = [], env = {}, packaged = false, userHome
     packaged,
     /** A development or test-mode run: refuses the default home and port 4800, and keeps Electron's folders in the home. */
     guarded,
+    /** A development run on the default home (`--shared-home`): the person's own library and daemon. */
+    sharedHome,
     home,
     port,
     /** Electron's folders (null: Electron's defaults, in a packaged app the person runs). */

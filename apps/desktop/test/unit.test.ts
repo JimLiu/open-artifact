@@ -66,6 +66,36 @@ describe('profile', () => {
     assert.match(dev(['--home', '/tmp/p', '--port', 'abc']).problems.join(' '), /not a port/);
   });
 
+  it('a shared development run (--shared-home) takes the default home and any port, keeping Electron in the home', () => {
+    const profile = dev(['--shared-home']);
+    assert.deepEqual(profile.problems, []);
+    assert.equal(profile.sharedHome, true);
+    assert.equal(profile.guarded, false);
+    assert.equal(profile.home, `${user}/.agents/open-artifact`);
+    assert.equal(profile.port, null);
+    assert.equal(present(profile.paths).userData, `${user}/.agents/open-artifact/desktop/user-data`);
+    assert.deepEqual(dev(['--shared-home', '--home', '~/.agents/open-artifact', '--port', '4800']).problems, []);
+    // The account's real home folder counts as the default home too.
+    const elsewhere = resolveProfile({ argv: ['--shared-home', '--home', `${user}/.agents/open-artifact`], packaged: false, userHome: '/tmp/fake-home', accountHome: user });
+    assert.deepEqual(elsewhere.problems, []);
+    assert.equal(dev([]).sharedHome, false);
+  });
+
+  it('--shared-home is refused with another home, in test mode, and in a packaged app', () => {
+    const other = dev(['--shared-home', '--home', '/tmp/p', '--port', '4891']);
+    assert.match(other.problems.join(' '), /uses the default home/);
+    assert.equal(other.sharedHome, false);
+    assert.match(dev(['--shared-home'], { OPEN_ARTIFACT_HOME: '/tmp/e' }).problems.join(' '), /uses the default home/);
+    const test = dev(['--shared-home', '--test-mode']);
+    assert.match(test.problems.join(' '), /not for test mode/);
+    assert.match(test.problems.join(' '), /does not use the default home/);
+    assert.equal(test.guarded, true);
+    const packagedTest = resolveProfile({ argv: ['--shared-home'], env: { OA_DESKTOP_TEST: '1' }, packaged: true, userHome: user, accountHome: user });
+    assert.match(packagedTest.problems.join(' '), /not for test mode/);
+    const packaged = resolveProfile({ argv: ['--shared-home'], env: {}, packaged: true, userHome: user, accountHome: user });
+    assert.match(packaged.problems.join(' '), /for development runs/);
+  });
+
   it("a packaged app runs on the default home and port, with Electron's own folders", () => {
     const profile = resolveProfile({ argv: [], env: {}, packaged: true, userHome: user, accountHome: user });
     assert.deepEqual(profile.problems, []);
