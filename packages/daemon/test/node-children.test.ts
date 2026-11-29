@@ -228,7 +228,13 @@ describe('type servers in threads mode', () => {
       const base = await servers.base(type);
       await fetch(new URL('crash', base), { headers: { authorization: `Bearer ${(servers as unknown as { byType: Map<string, { secret: string }> }).byType.get('threaded')!.secret}` } });
       await until(() => servers.status('threaded')?.state === 'stopped', 5000);
-      const log = readFileSync(join(process.env.OPEN_ARTIFACT_HOME!, 'logs', 'servers', 'threaded.log'), 'utf8');
+      const logFile = join(process.env.OPEN_ARTIFACT_HOME!, 'logs', 'servers', 'threaded.log');
+      // The thread reports its crash after the daemon has already seen it stop: wait for the lines instead of reading
+      // the log once and racing them (a loaded runner read it first).
+      const log = await until(() => {
+        const text = readFileSync(logFile, 'utf8');
+        return text.includes('the server crashed') && text.includes('--- exit 1') ? text : null;
+      }, 5000);
       assert.match(log, /the server crashed/);
       assert.match(log, /--- exit 1/);
       assert.match((await servers.open(type, { id: 'a1', root: dir, title: 'A' }, { shell: 'http://127.0.0.1:9' })).url, /\/page\/two$/);
