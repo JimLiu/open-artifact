@@ -300,7 +300,8 @@ describe('a page asks a model (sample)', { skip: skip() }, () => {
     assert.equal(ask.preselect, ask.choices[0].provider, 'the saved source is preselected');
     assert.ok(await page.waitFor(`${rowOf('Fake OpenAI')}?.querySelector('input:checked')`, 5000), 'and checked');
     assert.equal(JSON.stringify(ask).includes(KEY), false, 'the ask carries no key');
-    assert.equal(await page.evaluate("document.activeElement?.hasAttribute('data-grant-deny')"), true, "Don't allow has the focus, not the checked source: a stray Enter allows nothing");
+    // The dialog takes the focus a frame after it shows.
+    assert.ok(await page.waitFor("window === window.top && document.activeElement?.hasAttribute('data-grant-deny')", 5000), "Don't allow has the focus, not the checked source: a stray Enter allows nothing");
     await tap(page, byText('Don’t allow'), 'Don’t allow');
     await waitNoDialog(page);
     const refused = await ended(page, n);

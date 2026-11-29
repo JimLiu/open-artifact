@@ -186,7 +186,8 @@ describe('a page uses connectors (mcp)', { skip: skip() }, () => {
     const text = await dialogText(page);
     assert.match(text, /Notes wants to use the connector notes/);
     for (const tool of ['list_notes', 'add_note', 'broken', 'tick']) assert.match(text, new RegExp(tool), `the dialog names ${tool}`);
-    assert.equal(await page.evaluate("document.activeElement?.hasAttribute('data-mcp-deny')"), true, "Don't allow has the focus: a stray Enter allows nothing");
+    // The dialog takes the focus a frame after it shows.
+    assert.ok(await page.waitFor("window === window.top && document.activeElement?.hasAttribute('data-mcp-deny')", 5000), "Don't allow has the focus: a stray Enter allows nothing");
     await shots(page, '02-connect-dialog.png');
     await tap(page, q('[data-mcp-allow]'), 'Allow');
     assert.ok(await noDialog(page), 'the dialog closes');
@@ -214,7 +215,7 @@ describe('a page uses connectors (mcp)', { skip: skip() }, () => {
     assert.deepEqual(ask.confirm, { tool: 'add_note', input: { text: 'Call the plumber' } });
     assert.match(await dialogText(page), /Notes wants to run add_note/);
     assert.match(await page.evaluate("document.querySelector('[data-mcp-arguments]').textContent"), /"text": "Call the plumber"/);
-    assert.equal(await page.evaluate("document.activeElement?.hasAttribute('data-mcp-deny')"), true, "Don't allow has the focus in a confirmation too");
+    assert.ok(await page.waitFor("window === window.top && document.activeElement?.hasAttribute('data-mcp-deny')", 5000), "Don't allow has the focus in a confirmation too");
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[role=dialog] button[data-mcp-remember], [role=dialog] button[data-mcp-deny]')].map(b => b.textContent.trim())"), ['Don’t allow', 'Allow all declared tools', 'Always allow this tool', 'Allow once']);
     await shots(page, '04-confirm-write.png');
     await tap(page, q('[data-mcp-remember=once]'), 'Allow once');
