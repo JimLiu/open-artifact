@@ -347,6 +347,10 @@ export class FileStore {
       shas[w.rel] = sha256;
       if (before.files[w.rel]?.sha256 === sha256) continue;
       writeAtomic(file, w.data);
+      // Two writes of equally long content inside one filesystem clock tick share mtime and size, so a cache entry
+      // would still hold the hash of the content this one replaced: the next `manifest()` read, and a page's
+      // `ifMatch`, then saw the old state. The file just written is re-read instead, as a delete already does.
+      this.cache.delete(w.rel);
       changed.push({ path: w.rel, sha256 });
     }
     const after = this.manifest();
