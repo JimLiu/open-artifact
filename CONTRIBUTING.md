@@ -46,6 +46,10 @@ the one for the part you are changing.
 Check the repository out with LF line endings (`git config core.autocrlf false` before cloning). Some tests compare
 generated text with files on disk, and a CRLF checkout fails them.
 
+When your user folder's name has characters outside ASCII (the temporary folder the tests use is under it), run the
+tests on Node 24.15 or later: before that, Node's `fs.cpSync` fails on such a path on Windows, and some tests copy
+folders with it.
+
 ## Reporting a bug
 
 Use the [bug form](https://github.com/JimLiu/open-artifact/issues/new/choose). It asks for the agent app and its

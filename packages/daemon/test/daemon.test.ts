@@ -1,9 +1,9 @@
 import { TEST_HOME, tempDir, until } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { after, before, test } from 'node:test';
 import {
@@ -18,6 +18,7 @@ import {
   type ToolCallResult,
   type WakeDeliverParams,
 } from '@open-artifact/protocol';
+import { WorkspaceDirectory } from '@open-artifact/protocol/workspace-files';
 import { HarnessClient, api, readDaemon } from '../src/client.ts';
 import { BOOT_PLACEHOLDER, startDaemon, type Daemon } from '../src/daemon.ts';
 import { harnessProfile } from '../src/harness.ts';
@@ -48,11 +49,11 @@ async function mcp(body: unknown, headers: Record<string, string> = {}): Promise
 }
 
 /** Creates a `design` artifact through the tools as `harness`/`session`. */
-async function createDesign(title: string, session: string, harness = 'dsh'): Promise<string> {
+async function createDesign(title: string, session: string, harness = 'dsh', into = workspace): Promise<string> {
   const made = await api<ToolCallResult>(state, 'tools.call', {
     name: 'Artifact',
     arguments: { action: 'publish', type_url: 'open-artifact://type/design', title },
-    caller: { harness, session, workspace },
+    caller: { harness, session, workspace: into },
   });
   assert.equal(made.error, undefined, JSON.stringify(made.error));
   return artifactIdOf(String(made.url))!;
@@ -517,11 +518,49 @@ test('Library API: a duplicate leaves out _agent/ (the agent channel: snapshots)
   const root = daemon.store.require(id).root;
   mkdirSync(join(root, '_agent', 'snapshots'), { recursive: true });
   writeFileSync(join(root, '_agent', 'snapshots', 'snapshot-2026-01-01T00-00-00-000Z.png'), 'png');
+  mkdirSync(join(root, 'assets'), { recursive: true });
+  writeFileSync(join(root, 'assets', 'cover.png'), 'png');
   const copy = await api<{ id: string }>(state, LIBRARY_ROUTES.duplicate, { id });
   const copied = daemon.store.require(copy.id).root;
   assert.notEqual(copied, root);
   assert.equal(existsSync(join(copied, '_agent')), false);
+  assert.equal(readFileSync(join(copied, 'assets', 'cover.png'), 'utf8'), 'png', 'a folder of the artifact comes over');
   assert.ok(existsSync(join(root, '_agent', 'snapshots')), 'the original keeps its own');
+});
+
+test('Library API: a duplicate copies the folders of an artifact whose path holds characters outside ASCII', async () => {
+  // A Windows user folder often has a name like this, and artifacts live under it.
+  const id = await createDesign('Copy 副本', 'dup-2', 'dsh', tempDir('open-artifact-ws-测试-'));
+  const root = daemon.store.require(id).root;
+  mkdirSync(join(root, '素材'), { recursive: true });
+  writeFileSync(join(root, '素材', '封面.png'), 'png');
+  const copy = await api<{ id: string }>(state, LIBRARY_ROUTES.duplicate, { id });
+  assert.equal(readFileSync(join(daemon.store.require(copy.id).root, '素材', '封面.png'), 'utf8'), 'png');
+});
+
+test('Library API: a workspace-confined duplicate copies what a link inside points to, and refuses a link that leads out', async () => {
+  const kind = process.platform === 'win32' ? 'junction' : 'dir';
+  const id = await createDesign('Linked', 'dup-3');
+  const record = daemon.store.require(id);
+  const root = record.root;
+  mkdirSync(join(root, 'images'), { recursive: true });
+  writeFileSync(join(root, 'images', 'cover.png'), 'png');
+  symlinkSync(join(root, 'images'), join(root, 'current'), kind);
+  daemon.store.save({ ...record, workspaceDirectory: new WorkspaceDirectory(dirname(root)).identity });
+  try {
+    const copy = await api<{ id: string }>(state, LIBRARY_ROUTES.duplicate, { id });
+    const copied = daemon.store.require(copy.id).root;
+    assert.equal(lstatSync(join(copied, 'current')).isSymbolicLink(), false, 'the copy holds the folder, not the link');
+    assert.equal(readFileSync(join(copied, 'current', 'cover.png'), 'utf8'), 'png');
+    const outside = tempDir('open-artifact-outside-');
+    writeFileSync(join(outside, 'secret.txt'), 'secret');
+    symlinkSync(outside, join(root, 'leak'), kind);
+    const refused = await api<{ code?: string }>(state, LIBRARY_ROUTES.duplicate, { id });
+    assert.equal(refused.code, 'not_granted');
+    assert.equal(existsSync(join(dirname(root), `${basename(root)}-copy-2`, 'leak', 'secret.txt')), false);
+  } finally {
+    daemon.store.save(record);
+  }
 });
 
 test('Library API: a new file under _agent/ (a snapshot) does not make the artifact look updated', async () => {
