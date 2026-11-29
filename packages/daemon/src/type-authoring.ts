@@ -8,7 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import {
   DECLARATION_LINE,
@@ -41,6 +41,7 @@ import {
   type TypesNewResponse,
   type TypesSettingResponse,
 } from '@open-artifact/protocol';
+import { copyTree } from './copy-tree.ts';
 import { files, readJson } from './paths.ts';
 import { saveSettings } from './settings.ts';
 import { BUILTIN_TYPE_IDS, isPageType, readFrontmatter, readTypeFolder, type ListedType, type TypeRegistry } from './types.ts';
@@ -699,7 +700,7 @@ files).
     const filesOut = writeAll(dir, written);
     const own = join(record.root, 'artifact-type');
     if (existsSync(own) && statSync(own).isDirectory()) {
-      cpSync(own, join(dir, 'artifact-type'), { recursive: true, dereference: false, filter: (src) => !basename(src).startsWith('.') && !lstatSync(src).isSymbolicLink() });
+      copyTree(own, join(dir, 'artifact-type'), { filter: (src) => !basename(src).startsWith('.') && !lstatSync(src).isSymbolicLink() });
       for (const f of listFiles(join(dir, 'artifact-type'))) filesOut.push(`artifact-type/${f}`);
     }
     const skipped = skippedOf(record.root);
@@ -967,7 +968,7 @@ artifact of this type is a folder, \`<root>\`, whose files and data the page rea
     const written: Record<string, string> = { 'artifact-type.json': `${JSON.stringify(manifest, null, 2)}\n`, 'index.html': html, 'SKILL.md': skill };
     const filesOut = writeAll(dir, written);
     if (icon?.file) {
-      cpSync(join(folder!, icon.file), join(dir, icon.file));
+      copyFileSync(join(folder!, icon.file), join(dir, icon.file));
       filesOut.push(icon.file);
     }
     const skipped = folder

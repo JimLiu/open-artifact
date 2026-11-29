@@ -11,7 +11,8 @@ import type { Log } from './types.ts';
  *
  * The caller closes the artifact's tab first (its page writes into the old folder) and opens it again after.
  */
-import { cpSync, existsSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, renameSync, rmSync, statSync } from 'node:fs';
+import { cp } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 /** Where `root` goes when moved into `into`: `into/<name>`, or `into/<name> (2)`… when that is taken. */
@@ -22,13 +23,19 @@ export function moveTarget(root: string, into: string) {
   return target;
 }
 
-/** Renames `from` to `to`; across volumes, copies (links kept as they are) then removes `from`. */
-export function moveFolder(from: string, to: string) {
+/**
+ * Renames `from` to `to`; across volumes, copies (links kept as they are) then removes `from`.
+ *
+ * The copy is `fs.promises.cp`, not `cpSync`: on Windows `cpSync` cannot copy a folder whose path is outside ASCII —
+ * the shape of a profile folder there — and answers `EIO`, or ends the process when the source is the one outside
+ * ASCII (nodejs/node#61878). `cp` does neither.
+ */
+export async function moveFolder(from: string, to: string): Promise<void> {
   try {
     renameSync(from, to);
   } catch (error) {
     if (errorInfo(error).code !== 'EXDEV') throw error;
-    cpSync(from, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+    await cp(from, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
     rmSync(from, { recursive: true, force: true });
   }
 }
@@ -63,14 +70,14 @@ export async function moveArtifact({
   if (dirname(from) === folder) return { from, to: from, moved: false };
   if (folder === from || folder.startsWith(from + sep)) throw new Error('a folder cannot be moved into itself');
   const to = moveTarget(from, folder);
-  moveFolder(from, to);
+  await moveFolder(from, to);
   log(`move ${id}: ${from} to ${to}`);
   try {
     await library.relocate(id, to);
   } catch (error) {
     log(`move ${id}: the library refused (${errorInfo(error).message ?? error}); putting the folder back`);
     try {
-      moveFolder(to, from);
+      await moveFolder(to, from);
     } catch (back) {
       log(`move ${id}: could not put it back: ${errorInfo(back).message ?? back}`);
     }
