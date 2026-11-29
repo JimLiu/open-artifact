@@ -4,7 +4,7 @@
  * an artifact whose owner is gone, and otherwise says once whose it is.
  */
 
-import { tempDir } from './helpers.ts';
+import { held, tempDir } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -59,7 +59,7 @@ test('wake: a drafted answer is delivered, nothing waits in the inbox; the route
   const sent: WakePayload[] = [];
   const { store, inbox, wake } = router({ deliver: async (_ref, payload) => (sent.push(payload), { status: 'drafted' }) });
   const record = store.create({ root: join(tempDir('open-artifact-root-'), 'd'), type: 'design', owner, title: 'Drafted' });
-  const result = await wake.ask(record.id, 'Shorter');
+  const result = await held(wake.ask(record.id, 'Shorter'));
   assert.deepEqual(result, { via: 'live', status: 'drafted' });
   assert.equal(inbox.count(sessionKeyOf(owner)!), 0);
   assert.equal(sent[0]!.source?.reason, 'request');
@@ -81,11 +81,11 @@ test('hand-off: an answer naming another session of the harness makes it the own
     deliver: async (ref) => (targets.push(ref.session!), ref.session === 'thread-7' ? { status: 'delivered', session: 'coordinator' } : 'delivered'),
   });
   const record = store.create({ root: join(tempDir('open-artifact-root-'), 'h'), type: 'design', owner, title: 'Handed' });
-  const first = await wake.ask(record.id, 'One');
+  const first = await held(wake.ask(record.id, 'One'));
   assert.equal(first.session, 'coordinator');
   assert.deepEqual(store.get(record.id)!.owner, { harness: 'myide', session: 'coordinator', workspace: '/w' });
   assert.match(logs.join('\n'), /handed over/);
-  await wake.ask(record.id, 'Two');
+  await held(wake.ask(record.id, 'Two'));
   assert.deepEqual(targets, ['thread-7', 'coordinator'], 'the next wake goes straight to the new owner');
 
   // handOver itself: only from the current owner, never to the same session.

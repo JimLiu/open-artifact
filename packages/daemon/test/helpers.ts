@@ -50,3 +50,18 @@ export async function until<T>(check: () => T | Promise<T>, timeoutMs = 3000): P
     await new Promise((done) => setTimeout(done, 20));
   }
 }
+
+/**
+ * Awaits `work` while holding a handle of this process, for a promise whose own timer holds none: the daemon unrefs its
+ * inbox waits and wake merge windows so it can exit when idle (and `AbortSignal.timeout` unrefs its timer too). Node
+ * 24's test runner waits for a test's promise; Node 22's ends the process as soon as the event loop is empty, and the
+ * test is reported cancelled instead of awaited.
+ */
+export async function held<T>(work: Promise<T>): Promise<T> {
+  const timer = setInterval(() => undefined, 50);
+  try {
+    return await work;
+  } finally {
+    clearInterval(timer);
+  }
+}
