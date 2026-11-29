@@ -584,6 +584,9 @@ test('top-level views over a WebSocket: the claim and the commands come down it;
     const ended = new Promise<{ opened: boolean }>((done) => {
       let opened = false;
       ws.addEventListener('open', () => (opened = true));
+      // A refused upgrade ends the socket either way: `error` and then `close` on Node 24, `error` alone on Node 22
+      // (its WebSocket sends no `close` after a non-101 answer, and waiting for one never finished the test).
+      ws.addEventListener('error', () => done({ opened }));
       ws.addEventListener('close', () => done({ opened }));
     });
     ws.addEventListener('message', (event) => got.push(JSON.parse(String(event.data))));

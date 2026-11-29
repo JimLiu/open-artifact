@@ -185,8 +185,12 @@ test('a local write is pushed and the cloud page sees it', async () => {
     return got.body?.data?.text === 'From the laptop' ? got : null;
   });
   assert.equal(seen.status, 200);
-  const entry = (await status())?.artifacts.find((a) => a.id === board);
-  assert.deepEqual(entry?.pending, []);
+  // The host has the file before the sync pass that sent it finishes and clears its pending list.
+  const entry = await waitFor(async () => {
+    const found = (await status())?.artifacts.find((a) => a.id === board);
+    return found?.pending.length === 0 ? found : null;
+  });
+  assert.deepEqual(entry.pending, []);
 });
 
 test('an edit on the cloud page is pulled into the working copy and listed in changed_files', async () => {
