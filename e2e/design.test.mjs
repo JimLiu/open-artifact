@@ -18,6 +18,9 @@ import { png, until } from './lib/http.mjs';
 import { copyFixture, fixtures, repoRoot, tmpDir } from './lib/target.mjs';
 
 const T = { timeout: 90000 };
+// The cases in Chrome run in three parts side by side: this file is part 1, and design-2.test.mjs and
+// design-3.test.mjs import it as `design.test.mjs?part=2` and `?part=3` (see editorSuite in lib/editor.mjs).
+const PART = { index: Number(new URL(import.meta.url).searchParams.get('part') ?? 1), of: 3 };
 const BOARD = 'project/Main.dc.html';
 const canvasOf = root => JSON.parse(fs.readFileSync(path.join(root, 'project', 'canvas.json'), 'utf8'));
 
@@ -214,6 +217,7 @@ async function postShellComment(shell, root) {
 
 editorSuite({
   type: 'design',
+  part: PART,
   make: (ctx, root) => copyFixture('design', root),
   broken: (ctx, root) => {
     copyFixture('design', root);
@@ -279,7 +283,7 @@ editorSuite({
     });
   },
 
-  chrome(ctx) {
+  chrome(ctx, it) {
     // 2026-11-27: what changed on disk while the page's event stream was down never reached the open design; only a
     // full reload showed it, and that lost the camera, the selection and an unsent Ask draft.
     it('catches up on what changed on disk while its event stream was down, keeping the camera, selection and Ask draft', T, async () => {
@@ -534,7 +538,8 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       });
       const browser = await ctx.browser();
       const onPage = name => `document.querySelector('button[aria-label^="Pages:"]')?.innerText.includes(${JSON.stringify(name)})`;
-      const shell = await browser.load(url + '#artboard-main', { ready: onPage('Review page') });
+      // The Shell's page names no icon: the first page of a browser at this server asks /favicon.ico, which it lacks.
+      const shell = await browser.load(url + '#artboard-main', { ready: onPage('Review page'), ignore: [/favicon\.ico/] });
       try {
         assert.ok(await shell.waitFor(onPage('Review page')), 'opened the artboard\'s page');
         assert.ok(await shell.waitFor("window === top && location.hash === '#page=review'"), 'the address names the page');
@@ -1040,9 +1045,9 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
     });
 
     it('Send to agent: the composer’s request reaches wait', T, async () => {
-      const page = ctx.page();
-      assert.ok(page, 'the page did not open');
-      const w = await startWait(ctx, ctx.root, 60);
+      const { root, url } = await ctx.openNew('send');
+      const page = await (await ctx.browser()).load(new URL('index.html', url).href, { ready: textIn('Smoke canvas'), settle: 800 });
+      const w = await startWait(ctx, root, 60);
       try {
         await clickOn(page, `[...document.querySelectorAll('button')].find(b => /^Ask /.test(b.textContent.trim()))`, 'the Ask button');
         const area = `document.querySelector('textarea[placeholder^="Describe the change"]')`;
@@ -1056,6 +1061,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         assert.ok(await page.waitFor(`!(${area})`, 5000), 'the composer stayed open after sending');
       } finally {
         w.child.kill('SIGTERM');
+        await page.close();
       }
     });
 

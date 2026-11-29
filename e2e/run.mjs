@@ -3,18 +3,23 @@
 //
 //   npm run e2e                               artifact-types/ (build first: npm run build)
 //   npm run e2e -- --dir <path>               any copy of artifact-types/
-//   npm run e2e -- --only design              some suites (file names in e2e/ without .test.mjs)
+//   npm run e2e -- --only design              some suites (file names in e2e/ without .test.mjs; a suite run in
+//                                             parts brings its parts, design-2 and design-3)
 //   npm run e2e -- --no-browser               skip the Chrome checks
 //   npm run e2e -- --keep                     keep the temporary folders
+//   npm run e2e -- --concurrency 4            suites at once (default: half the cores, 2 to 6; E2E_CONCURRENCY)
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { run } from 'node:test';
+import { spec } from 'node:test/reporters';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const suites = fs.readdirSync(here).filter(f => f.endsWith('.test.mjs')).map(f => f.slice(0, -'.test.mjs'.length)).sort();
-const env = { ...process.env };
+// The suites' environment: run() below starts each suite with this process's own.
+const env = process.env;
 // The person's Open Artifact folder (`homeWorkspace`), where a session's artifacts go when nothing says otherwise:
 // a temporary one, so no suite writes into the real ~/OpenArtifact.
 env.OPEN_ARTIFACT_HOME_WORKSPACE ??= fs.mkdtempSync(path.join(os.tmpdir(), 'open-artifact-e2e-home-workspace-'));
@@ -23,6 +28,7 @@ env.OPEN_ARTIFACT_HOME_WORKSPACE ??= fs.mkdtempSync(path.join(os.tmpdir(), 'open
 const { agentVariables } = await import('../packages/daemon/src/agent-session.ts');
 for (const variable of agentVariables([path.join(path.dirname(here), 'packages', 'daemon', 'harnesses')]).keys()) delete env[variable];
 let only = null;
+let concurrency = Number(env.E2E_CONCURRENCY) || Math.max(2, Math.min(6, Math.floor(os.availableParallelism() / 2)));
 
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
@@ -36,8 +42,13 @@ for (let i = 0; i < args.length; i++) {
   else if (arg === '--only') only = value().split(',').map(s => s.trim()).filter(Boolean);
   else if (arg === '--no-browser') env.E2E_BROWSER = '0';
   else if (arg === '--keep') env.E2E_KEEP = '1';
+  else if (arg === '--concurrency') {
+    concurrency = Number(value());
+    if (!Number.isInteger(concurrency) || concurrency < 1) fail('--concurrency takes a whole number of suites');
+  }
   else if (arg === '-h' || arg === '--help') {
-    console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').filter(l => l.startsWith('//')).map(l => l.slice(3)).join('\n'));
+    const lines = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n');
+    console.log(lines.slice(1, lines.findIndex(l => l.startsWith('import'))).map(l => l.slice(3)).join('\n'));
     console.log(`\nSuites: ${suites.join(', ')}`);
     process.exit(0);
   } else fail(`unknown option ${arg} (--help)`);
@@ -48,10 +59,16 @@ if (!fs.existsSync(path.join(dir, 'design', 'SKILL.md'))) fail(`${dir} holds no 
 const unknown = (only ?? []).filter(s => !suites.includes(s));
 if (unknown.length) fail(`no suite ${unknown.join(', ')} (there are ${suites.join(', ')})`);
 
-const chosen = only ?? suites;
+// The longest suites start first, so none of them starts last and runs on alone while the others are done. Each took
+// a minute or more on a full run; the rest follow by name.
+const SLOW = ['design', 'design-2', 'design-3', 'host-exports', 'slides', 'cloudflare-idle', 'sheets', 'whiteboard', 'data', 'docs', 'type-packages', 'design-system', 'motion', 'cloudflare-link', 'host-refresh'];
+const rank = s => (SLOW.includes(s) ? SLOW.indexOf(s) : SLOW.length);
+// The parts of a suite run in parts (design-2.test.mjs for design) come with it.
+const parts = only?.flatMap(s => suites.filter(p => p.startsWith(`${s}-`) && /^\d+$/.test(p.slice(s.length + 1))));
+const chosen = [...new Set([...(only ?? suites), ...(parts ?? [])])].toSorted((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 const files = chosen.map(s => path.join(here, `${s}.test.mjs`));
-console.log(`# e2e: ${dir}${env.E2E_BROWSER === '0' ? ' (no browser)' : ''}`);
-// The Cloudflare suites serve `deploy/cloudflare/dist` with `wrangler dev`, two suites at a time: build it once here, so
+console.log(`# e2e: ${dir}${env.E2E_BROWSER === '0' ? ' (no browser)' : ''}, ${concurrency} suites at a time`);
+// The Cloudflare suites serve `deploy/cloudflare/dist` with `wrangler dev`, several at a time: build it once here, so
 // no suite rebuilds it under another's running wrangler (see buildWorkers in e2e/lib/cloudflare.mjs). When this build
 // fails, each suite builds for itself and reports why.
 const deploy = path.join(path.dirname(here), 'deploy', 'cloudflare');
@@ -60,8 +77,12 @@ if (chosen.some(s => s.startsWith('cloudflare')) && fs.existsSync(path.join(depl
   if (built.status === 0) env.E2E_CLOUDFLARE_BUILT = '1';
   else console.log(`# e2e: building deploy/cloudflare failed; each Cloudflare suite builds for itself:\n${`${built.stdout}${built.stderr}`.replace(/^/gm, '#   ')}`);
 }
-const r = spawnSync(process.execPath, ['--test', '--test-concurrency=2', '--test-reporter=spec', ...files], { env, stdio: 'inherit' });
-process.exit(r.status ?? 1);
+// run(), not `node --test`: that sorts the files by name, and these run in the order above.
+const stream = run({ files, concurrency });
+stream.on('test:fail', ({ todo }) => {
+  if (!todo) process.exitCode = 1;
+});
+stream.compose(spec).pipe(process.stdout);
 
 function fail(message) {
   console.error(`e2e: ${message}`);

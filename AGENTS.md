@@ -32,7 +32,7 @@ node scripts/build-plugins.mjs # Build unified skill + dist/plugins/<name>/
 npm run typecheck              # TypeScript check across the workspace
 npm test                       # Unit tests (node --test)
 npm run check                  # typecheck + unit tests
-npm run e2e                    # Full E2E suite (supports: --only <suite>, --no-browser)
+npm run e2e                    # Full E2E suite (supports: --only <suite>, --no-browser, --concurrency <n>)
 npm run test:sea               # Build and test the single executable (official Node 25.5+; not in npm test)
 open-artifact doctor --harness <name> [--session <id>]   # Check a setup; with --session, an app's conformance run
 node scripts/build-wasm.mjs    # Only needed when modifying Rust crates in crates/

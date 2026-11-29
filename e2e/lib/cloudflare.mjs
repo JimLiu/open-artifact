@@ -36,7 +36,7 @@ export function freePort() {
 
 /**
  * Builds `deploy/cloudflare` (both Workers); throws with the output when it fails. Under `e2e/run.mjs` the Workers are
- * built once before the suites start (`E2E_CLOUDFLARE_BUILT=1`) and this does nothing: suites run two at a time, and a
+ * built once before the suites start (`E2E_CLOUDFLARE_BUILT=1`) and this does nothing: suites run several at a time, and a
  * suite rebuilding `deploy/cloudflare/dist` while another suite's `wrangler dev` serves it made that wrangler reload its
  * Workers mid-test (a room's SQLite counters started again from zero, a page lost its data), or the two builds collided
  * on the same folder (`EEXIST`).
@@ -52,16 +52,16 @@ export function buildWorkers() {
  * Starts `wrangler dev` in `deploy/cloudflare`; resolves once `ready(origin)` answers true. `vars` are passed with
  * `--var` (they win over `.dev.vars`), `config` picks the wrangler file. Answers `{ log(), stop() }`.
  *
- * Two suites run at once, and two `wrangler dev` starting together can pick the same free port for one of their inner
+ * Several suites run at once, and two `wrangler dev` starting together can pick the same free port for one of their inner
  * sockets (workerd's `direct:…` sockets; wrangler finds them free, then binds them later): the loser stops at once with
- * "Address already in use". That start, and only that, is tried again, at most twice.
+ * "Address already in use". That start, and only that, is tried again, at most four times.
  */
 export async function startWrangler(options) {
   for (let attempt = 1; ; attempt++) {
     try {
       return await startWranglerOnce(options);
     } catch (error) {
-      if (attempt >= 3 || !/Address already in use/.test(String(error?.message))) throw error;
+      if (attempt >= 5 || !/Address already in use/.test(String(error?.message))) throw error;
       console.log(`# wrangler dev lost a port to another start (attempt ${attempt}); starting it again`);
       await sleep(500 + Math.floor(Math.random() * 1500));
     }
