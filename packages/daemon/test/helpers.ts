@@ -3,14 +3,28 @@
  * user or installed types, a short wake merge window and no idle exit.
  */
 
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { agentVariables } from '../src/agent-session.ts';
 
 /** A fresh temporary folder. */
+/** The folders {@link tempDir} made: removed when the test process ends, so runs do not pile them up. */
+const made: string[] = [];
+process.once('exit', () => {
+  for (const dir of made) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // still in use, or gone already
+    }
+  }
+});
+
 export function tempDir(prefix = 'open-artifact-test-'): string {
-  return realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  made.push(dir);
+  return dir;
 }
 
 /** The temporary Open Artifact home of this test process. */

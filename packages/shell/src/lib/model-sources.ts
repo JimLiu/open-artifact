@@ -14,6 +14,7 @@ import {
   type ModelProviderView,
   type ModelsSetRequest,
   type ModelsTestRequest,
+  type SampleEffort,
   type TierModels,
 } from '@open-artifact/protocol';
 import type { LibraryApi } from './api.ts';
@@ -28,6 +29,8 @@ export interface SourceDraft {
   /** The key as typed, or `${ENV_NAME}`; empty for a local model that needs none. */
   apiKey: string;
   models: { default: string; quick: string; complex: string };
+  /** The effort a call that names none is given; absent or empty: the endpoint's own default. */
+  effort?: SampleEffort | '';
 }
 
 /** The label of each type in the form's Type field. */
@@ -121,13 +124,14 @@ export type EditedSource = Pick<ModelProviderView, 'name' | 'allowModels'>;
  * The draft of a saved source, to change it: what `models.list` shows of it. The key field starts empty, since the
  * Shell never has the key; left empty, the saved key stays ({@link providerConfigOf} leaves `apiKey` out).
  */
-export function draftOfView(view: Pick<ModelProviderView, 'kind' | 'label' | 'name' | 'baseUrl' | 'models'>): SourceDraft {
+export function draftOfView(view: Pick<ModelProviderView, 'kind' | 'label' | 'name' | 'baseUrl' | 'models' | 'effort'>): SourceDraft {
   return {
     kind: view.kind,
     name: view.label || view.name,
     baseUrl: view.baseUrl || DEFAULT_MODEL_BASE_URLS[view.kind],
     apiKey: '',
     models: { default: view.models.default ?? '', quick: view.models.quick ?? '', complex: view.models.complex ?? '' },
+    ...(view.effort ? { effort: view.effort } : {}),
   };
 }
 
@@ -187,6 +191,7 @@ export function providerConfigOf(draft: SourceDraft, editing?: EditedSource | nu
     baseUrl: draft.baseUrl.trim().replace(/\/+$/, ''),
     ...(apiKey ? { apiKey } : {}),
     models,
+    ...(draft.effort ? { effort: draft.effort } : {}),
     ...(editing?.allowModels?.length ? { allowModels: [...editing.allowModels] } : {}),
   };
 }

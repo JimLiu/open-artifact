@@ -1,21 +1,26 @@
 /**
  * The consent dialog: a page of this artifact asks to use an AI model (`grant/ask`). The person picks the source
  * (or adds one in place) and allows this page, its type, or every page; or does not allow it. Another tab's answer
- * (`grant/answered`) closes it. Asks waiting behind the shown one never stack a second dialog (`grant.ts`).
+ * (`grant/answered`) closes it. Asks waiting behind the shown one never stack a second dialog (`grant.ts`). Under the
+ * sources, the selected one's model and effort (`SourceModelChoice`): a change is kept on the source as the person
+ * allows the page (as in Settings → Models), and "Don't allow" keeps nothing.
  */
 
-import type { GrantAskEvent, GrantScope } from '@open-artifact/protocol';
+import type { GrantAskEvent, GrantScope, ModelsListResponse } from '@open-artifact/protocol';
 import { Button, Dialog, Menu, MenuItem, cn, isComposingKey } from '@open-artifact/ui';
 import { ChevronDown, Info, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ModelSourceForm, type SavedSourceInfo } from '../../components/ModelSourceForm.tsx';
+import { errorText } from '../../lib/api.ts';
 import { models as modelRoutes } from '../../lib/models-backend.ts';
+import { choiceRequest, choiceSourceName, choiceStart, sourceChoiceOf, type ChoiceDraft } from '../../lib/source-choice.ts';
 import { typeNameOf } from '../../lib/usage.ts';
 import { t } from '../../lib/i18n.ts';
 import { answerGrant } from '../actions.ts';
 import { ADD_SOURCE, SCOPE_LABELS, allowScopes, bodyKey, canAllow, choiceRows, keptChoice, shownAsk, type AddedSource } from '../grant.ts';
 import { useDialogFocus } from '../page-inert.ts';
 import { useBoot, useShell } from '../store.ts';
+import { SourceModelChoice } from './SourceModelChoice.tsx';
 
 /** What the dialog keeps for the ask it shows (a new ask starts afresh). */
 interface AskState {
@@ -23,6 +28,8 @@ interface AskState {
   selected: string | null;
   busy: boolean;
   error: string;
+  /** The model and effort chosen for each source, until the person allows. */
+  drafts?: Record<string, ChoiceDraft>;
 }
 
 /** The dialog, mounted once in the Shell; it shows while an ask waits. */
@@ -36,6 +43,9 @@ export function GrantDialog() {
   const [added, setAdded] = useState<AddedSource[]>([]);
   const [state, setState] = useState<AskState | null>(null);
   const [taken, setTaken] = useState<string[]>([]);
+  // The sources' settings, for the selected one's model and effort; read again for each ask and after a change.
+  const [sources, setSources] = useState<ModelsListResponse | null>(null);
+  const [readAgain, setReadAgain] = useState(0);
   const listRef = useRef<HTMLDivElement | null>(null);
   // "Don't allow" takes the focus as the dialog opens, so a stray Enter never allows the page (nor closes the dialog
   // without an answer); the person moves to the sources with Tab or a click, and Enter there allows this page.
@@ -49,20 +59,26 @@ export function GrantDialog() {
   const formOpen = selected === ADD_SOURCE;
   const selectedRow = rows.find((row) => row.provider === selected) ?? null;
 
-  // The add-a-source form: the names there are, so a new one does not take one.
+  // The sources as they are (and, for the add-a-source form, the names taken, so a new one does not take one).
+  const askId = current?.ask ?? null;
   useEffect(() => {
-    if (!formOpen) return;
+    if (!askId) return;
     let stale = false;
     modelRoutes.modelsList().then((list) => {
-      if (!stale) setTaken(list.providers.map((provider) => provider.name));
+      if (stale) return;
+      setSources(list);
+      setTaken(list.providers.map((provider) => provider.name));
     }, () => undefined);
     return () => {
       stale = true;
     };
-  }, [formOpen]);
+  }, [askId, readAgain]);
 
   // The page behind cannot hold the focus while the person answers.
   useDialogFocus(!!current);
+
+  const choice = selectedRow && !selectedRow.disabled ? sourceChoiceOf(selectedRow.provider, sources) : null;
+  const draft = choice ? (own?.drafts?.[choice.provider] ?? choiceStart(choice)) : null;
 
   if (!ask) return null;
   const update = (patch: Partial<AskState>): void =>
@@ -73,6 +89,17 @@ export function GrantDialog() {
     if (busy || !current) return;
     if (allow !== false && allow !== 'dismissed' && (!selected || !canAllow(rows, selected))) return;
     update({ busy: true, error: '' });
+    // The model and effort first: if they cannot be kept, the page is not allowed yet.
+    const keep = allow !== false && allow !== 'dismissed' && choice && draft ? choiceRequest(choice, draft) : null;
+    if (keep) {
+      try {
+        await modelRoutes.modelsSet(keep);
+      } catch (failure) {
+        update({ busy: false, error: errorText(failure) });
+        return;
+      }
+      setReadAgain((n) => n + 1);
+    }
     const error = await answerGrant(
       current,
       allow === false ? { allow: false } : allow === 'dismissed' ? { allow: false, dismissed: true } : { allow: true, provider: selected as string, scope: allow },
@@ -83,6 +110,7 @@ export function GrantDialog() {
   const saved = (source: SavedSourceInfo): void => {
     setAdded((list) => [...list.filter((s) => s.provider !== source.key), { provider: source.key, kind: source.kind, label: source.label, host: source.host, keyText: source.keyText }]);
     setTaken((list) => (list.includes(source.key) ? list : [...list, source.key]));
+    setReadAgain((n) => n + 1);
     update({ selected: source.key });
     // The new row takes the focus the form had.
     requestAnimationFrame(() => listRef.current?.querySelector<HTMLInputElement>(`input[value="${CSS.escape(source.key)}"]`)?.focus());
@@ -92,7 +120,7 @@ export function GrantDialog() {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'Enter' || isComposingKey(event.nativeEvent) || event.defaultPrevented) return;
     const target = event.target as HTMLElement;
-    if (target.closest('form, button, a, [role="menu"], [role="listbox"], textarea')) return;
+    if (target.closest('form, button, a, select, [role="menu"], [role="listbox"], [role="combobox"], textarea, [data-model-picker-list]')) return;
     event.preventDefault();
     void answer('artifact');
   };
@@ -196,6 +224,17 @@ export function GrantDialog() {
             <span className="text-[13px]">{t('grantAddSource')}</span>
           </label>
         </div>
+        {choice && draft ? (
+          <SourceModelChoice
+            key={choice.provider}
+            choice={choice}
+            draft={draft}
+            note={t('grantChoiceNote', { source: choiceSourceName(choice) })}
+            disabled={busy}
+            className="mt-3"
+            onChange={(next) => update({ drafts: { ...own?.drafts, [choice.provider]: next } })}
+          />
+        ) : null}
         {formOpen ? (
           <ModelSourceForm taken={takenKeys} onSaved={saved} onCancel={() => update({ selected: keptChoice(rows, null, ask.preselect) })} />
         ) : null}

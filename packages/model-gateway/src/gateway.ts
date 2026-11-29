@@ -25,6 +25,7 @@ import {
   sampleInputBytes,
   sampleInputProblem,
   sampleToolsProblem,
+  type ModelEffort,
   type ProviderRef,
   type SampleCallResult,
   type SampleInput,
@@ -64,6 +65,8 @@ export interface ResolvedSource {
   allowModels?: readonly string[];
   /** For `inherit`: the model the host says the person uses now. */
   inheritModel?: string;
+  /** How hard it thinks when the page does not say (the person's setting for the source); a page's `effort` wins. */
+  effort?: ModelEffort;
   /**
    * `provider` already emulates tools itself (for the usage record). Not needed otherwise: the gateway emulates them
    * for a source whose `describe().tools` is false, and marks the record then.
@@ -213,6 +216,7 @@ export class ModelGateway {
     if (images.length && !description.images) throw new SampleFailure('images_unavailable', `${description.label} does not take images.`);
     const asked = { modelTier: call.modelTier, ...(options.model ? { model: options.model } : {}) };
     const resolution = resolveTierModel(asked, source);
+    const effort = options.effort ?? source.effort;
     const applied = (result: SampleCallResult, used: TierResolution): SampleCallResult => {
       const out: SampleCallResult = { text: result.text, truncated: result.truncated, modelTierApplied: used.tierApplied };
       if (used.modelApplied) out.modelApplied = used.modelApplied;
@@ -228,9 +232,10 @@ export class ModelGateway {
           input: call.input,
           modelTier: call.modelTier,
           ...(options.model ? { model: options.model } : {}),
-          ...(options.effort ? { effort: options.effort } : {}),
+          ...(effort ? { effort } : {}),
           images,
           ...(source.inheritModel ? { inheritModel: source.inheritModel } : {}),
+          resolvedModel: resolution.model,
         })
       : null;
     if (cache && key && !cache.refresh) {
@@ -265,7 +270,7 @@ export class ModelGateway {
             system: framingPrompt({ tools: tools.length > 0, json }),
             turns: inputTurns(call.input, images),
             model: used.model,
-            ...(options.effort ? { effort: options.effort } : {}),
+            ...(effort ? { effort } : {}),
             maxOutputTokens: this.#maxOutputTokens,
             ...(tools.length ? { tools } : {}),
             ...(runTools ? { runTools } : {}),

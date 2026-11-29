@@ -20,7 +20,7 @@ import {
   SAMPLE_ROUND_TIMEOUT_MS,
   SAMPLE_STREAM_IDLE_MS,
   SAMPLE_TOOL_RESULTS_WAIT_MS,
-  type SampleEffort,
+  type ModelEffort,
   type SampleTokenUsage,
   type SampleToolCall,
   type SampleToolResult,
@@ -39,7 +39,7 @@ export interface RoundLoopRequest {
   system: string;
   turns: Turn[];
   model: string;
-  effort?: SampleEffort;
+  effort?: ModelEffort;
   maxOutputTokens: number;
   tools?: SampleToolSpec[];
   /** Required when `tools` is given. */

@@ -2,7 +2,8 @@
  * The AI models panel, opened from the AI mark and from the title menu: which source and model this artifact uses and
  * which permission allowed it; today's, this month's and all-time calls and tokens, saying which numbers are exact,
  * estimated or not reported; the hour's calls against the limit; the newest calls (never their content); and the
- * person's changes: another source, Stop allowing (the tier that applies, named), Not this page.
+ * person's changes: another source, the source's model and effort (kept on the source at once, as in Settings →
+ * Models), Stop allowing (the tier that applies, named), Not this page.
  */
 
 import type { ReactNode } from 'react';
@@ -10,6 +11,10 @@ import { useEffect, useState } from 'react';
 import { Ban, Info, LoaderCircle, Sparkles } from 'lucide-react';
 import { Button, Dialog, SelectInput, cn } from '@open-artifact/ui';
 import type { SampleUsageTotals } from '@open-artifact/protocol';
+import { errorText } from '../../lib/api.ts';
+import { harnessChoiceSummary } from '../../lib/model-picker.ts';
+import { models as modelRoutes } from '../../lib/models-backend.ts';
+import { choiceRequest, choiceSourceName, choiceStart, sourceChoiceOf, type ChoiceDraft } from '../../lib/source-choice.ts';
 import { locale, t } from '../../lib/i18n.ts';
 import {
   NO_USAGE,
@@ -38,6 +43,7 @@ import { useBoot, useShell } from '../store.ts';
 import { changeGrant, loadUsagePanel } from '../usage-actions.ts';
 import { panelWords } from '../mcp-connectors.ts';
 import { ConnectorsSection, useHasConnectors } from './ConnectorsSection.tsx';
+import { SourceModelChoice } from './SourceModelChoice.tsx';
 
 /** A label and its value, one line of the panel's head. */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -70,6 +76,8 @@ export function UsagePanel() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState('');
+  // A model or effort being saved, shown until the sources are read again.
+  const [pending, setPending] = useState<{ provider: string; draft: ChoiceDraft } | null>(null);
   useDialogFocus(open);
 
   useEffect(() => {
@@ -97,6 +105,10 @@ export function UsagePanel() {
   const stop = stopAllowingOf(tier, { artifactId: boot.id, typeId: boot.type });
   const listed = sourceOptions(models, t);
   const appDetail = harnessDetailOf(harnessOf(provider, models), t);
+  const appChoice = harnessOf(provider, models)?.cli;
+  // The model and effort of the source this page is allowed to use, when they can be chosen.
+  const inUse = tier.kind === 'granted' ? sourceChoiceOf(tier.provider, models) : null;
+  const inUseDraft = inUse ? (pending?.provider === inUse.provider ? pending.draft : choiceStart(inUse)) : null;
   // The source in use stays listed even when it cannot answer now (its app is not running), so the field names it.
   const options = tier.kind === 'granted' && !listed.some((o) => o.value === tier.provider) ? [{ value: tier.provider, label: source || tier.provider }, ...listed] : listed;
   // Refused calls count in no total, but are listed: the person sees that the page kept trying.
@@ -116,7 +128,7 @@ export function UsagePanel() {
   };
 
   // The same notes for every period are said once; otherwise each period says its own.
-  const perPeriod = PERIODS.map(([period, label]) => ({ label, notes: accuracyNotes(periods[period], t, source || undefined) }));
+  const perPeriod = PERIODS.map(([period, label]) => ({ label, notes: accuracyNotes(periods[period], t, (ref) => sourceLabelOf(ref, models)) }));
   const same = perPeriod.every((p) => p.notes.join('\n') === perPeriod[0]!.notes.join('\n'));
   const notes = same ? perPeriod[0]!.notes : perPeriod.flatMap((p) => p.notes.map((note) => `${t(p.label)}: ${note}`));
 
@@ -124,7 +136,8 @@ export function UsagePanel() {
     <Dialog
       open={open}
       onOpenChange={(next) => useShell.getState().setUsagePanelOpen(next)}
-      className="max-h-[calc(100dvh-2rem)] w-[min(40rem,calc(100vw-2rem))] overflow-y-auto"
+      // Taller than the window: the numbers scroll inside, the title and the buttons stay in view.
+      className="flex max-h-[calc(100dvh-2rem)] w-[min(40rem,calc(100vw-2rem))] flex-col"
       title={
         <span className="flex items-center gap-2">
           <Sparkles className="size-4 text-accent" />
@@ -144,11 +157,16 @@ export function UsagePanel() {
         </>
       }
     >
-      <div data-shell-usage-panel="" className="text-[13px]">
+      <div data-shell-usage-panel="" className="-m-1 min-h-0 flex-1 overflow-y-auto p-1 text-[13px]">
         <dl className="m-0">
           <Fact label={t('usageSource')}>
             {source || <span className="text-fg-muted">{t('usageNoSource')}</span>}
             {appDetail.length ? <span data-usage-source-app="" className="ml-1.5 text-xs text-fg-muted">· {appDetail.join(' · ')}</span> : null}
+            {appChoice?.applies ? (
+              <span data-usage-choice="" className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-fg-muted">
+                <span>{harnessChoiceSummary(appChoice, t)}</span>
+              </span>
+            ) : null}
           </Fact>
           {model ? <Fact label={t('usageModel')}>{model}</Fact> : null}
           <Fact label={t('usageAllowedBy')}>
@@ -245,6 +263,36 @@ export function UsagePanel() {
               }}
             />
             <p className="mb-0 mt-1 text-xs text-fg-muted">{t('usageChangeSourceHint')}</p>
+          </>
+        ) : null}
+
+        {inUse && inUseDraft ? (
+          <>
+            <SectionTitle>{t('usageModelEffort')}</SectionTitle>
+            <SourceModelChoice
+              key={inUse.provider}
+              choice={inUse}
+              draft={inUseDraft}
+              note={t('usageChoiceNote', { source: choiceSourceName(inUse) })}
+              disabled={busy}
+              className="max-w-[32rem]"
+              onChange={(next) => {
+                const request = choiceRequest(inUse, next);
+                if (!request || busy) return;
+                setPending({ provider: inUse.provider, draft: next });
+                void act(async () => {
+                  try {
+                    await modelRoutes.modelsSet(request);
+                  } catch (failure) {
+                    setPending(null);
+                    return t('usageCouldNotChange', { error: errorText(failure) });
+                  }
+                  const problem = await loadUsagePanel();
+                  setPending(null);
+                  return problem;
+                }, t('usageChoiceSaved', { source: choiceSourceName(inUse) }));
+              }}
+            />
           </>
         ) : null}
 

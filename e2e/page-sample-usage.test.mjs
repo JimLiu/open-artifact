@@ -300,6 +300,43 @@ describe('a person sees and steers a page’s model use', { skip: skip() }, () =
     await closePanel(page);
   });
 
+  it('the panel in a short window: its numbers scroll inside, the title and the buttons stay in view', T, async () => {
+    const page = ctx.pageB;
+    await page.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 520, deviceScaleFactor: 1, mobile: false });
+    try {
+      await openPanel(page);
+      const box = `(() => {
+        const popup = document.querySelector('[data-shell-usage-panel]').closest('[role=dialog]');
+        const body = document.querySelector('[data-shell-usage-panel]');
+        const inView = e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };
+        return {
+          popupScrolls: popup.scrollHeight > popup.clientHeight + 1,
+          bodyScrolls: body.scrollHeight > body.clientHeight + 1,
+          bodyTop: body.scrollTop,
+          titleInView: inView(popup.querySelector('h2')),
+          closeInView: inView(popup.querySelector('[aria-label=Close]')),
+          footerInView: [...popup.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Close').every(inView),
+          center: (r => [r.x + r.width / 2, r.y + r.height / 2])(body.getBoundingClientRect()),
+        };
+      })()`;
+      const at = await page.evaluate(box);
+      assert.equal(at.popupScrolls, false, 'the dialog itself does not scroll');
+      assert.equal(at.bodyScrolls, true, 'its numbers do');
+      assert.ok(at.titleInView && at.closeInView && at.footerInView, `the title, the close button and the footer show: ${JSON.stringify(at)}`);
+      // The wheel over the numbers scrolls them, and the title and the buttons stay where they are.
+      await page.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.center[0], y: at.center[1], deltaX: 0, deltaY: 2000 });
+      const scrolled = await until(async () => {
+        const now = await page.evaluate(box);
+        return now.bodyTop > 0 ? now : null;
+      }, 5000, 'the numbers to scroll');
+      assert.ok(scrolled.titleInView && scrolled.closeInView && scrolled.footerInView, `still in view once scrolled: ${JSON.stringify(scrolled)}`);
+      await shots(page, 'en-07b-panel-short-window.png');
+    } finally {
+      if (await page.evaluate("!!document.querySelector('[data-shell-usage-panel]')")) await closePanel(page);
+      await page.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    }
+  });
+
   it('another source chosen in the panel answers the next call', T, async () => {
     const page = ctx.pageB;
     const set = await shellApi(page, 'models.set', { name: 'fake-anthropic', provider: { kind: 'anthropic', label: 'Fake Anthropic', baseUrl: ctx.fake.baseUrls.anthropic, apiKey: OTHER_KEY, models: { default: 'fake-default' } } });

@@ -37,7 +37,10 @@ function add(totals: SampleUsageTotals, record: SampleUsageRecord): void {
   totals.output += record.output ?? 0;
   if (record.tokens === 'estimated') totals.estimated += n;
   // A replayed answer spent nothing: there was nothing to report.
-  else if (record.tokens === 'unreported' && !record.cached) totals.unreported += n;
+  else if (record.tokens === 'unreported' && !record.cached) {
+    totals.unreported += n;
+    if (record.provider && !totals.unreportedBy?.includes(record.provider)) (totals.unreportedBy ??= []).push(record.provider);
+  }
 }
 
 const DAY_MS = 86_400_000;

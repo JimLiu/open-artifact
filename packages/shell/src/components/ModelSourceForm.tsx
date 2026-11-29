@@ -6,13 +6,15 @@
  * this browser (or, with "This tab only", in this tab's memory) and sent only to the endpoint.
  */
 
-import type { ModelProviderKind, ModelProviderView, ModelsTestResult } from '@open-artifact/protocol';
+import { SAMPLE_EFFORTS, type ModelProviderKind, type ModelProviderView, type ModelsTestResult, type SampleEffort } from '@open-artifact/protocol';
 import { Button, SelectInput, TextInput } from '@open-artifact/ui';
 import { CircleCheck, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { errorText } from '../lib/api.ts';
 import { models as defaultApi, siteModels, type ModelsApi } from '../lib/models-backend.ts';
 import { t } from '../lib/i18n.ts';
+import { EFFORT_LABELS } from '../lib/model-picker.ts';
+import { ModelPicker } from './ModelPicker.tsx';
 import {
   SOURCE_KINDS,
   SOURCE_KIND_LABELS,
@@ -110,7 +112,7 @@ export function ModelSourceForm({ taken, onSaved, onCancel, initial = null, api 
   const [outcome, setOutcome] = useState<{ ok: boolean; message: string } | null>(null);
   const [tried, setTried] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const ids = { kind: useId(), name: useId(), endpoint: useId(), key: useId(), default: useId(), quick: useId(), complex: useId() } as const;
+  const ids = { kind: useId(), name: useId(), endpoint: useId(), key: useId(), default: useId(), quick: useId(), complex: useId(), effort: useId() } as const;
   // On a site the key stays in this browser (or this tab only) and goes only to the endpoint: no environment to read.
   const site = siteModels();
   const [tabOnly, setTabOnly] = useState(initial ? (initial as { tabOnly?: boolean }).tabOnly === true : false);
@@ -186,11 +188,12 @@ export function ModelSourceForm({ taken, onSaved, onCancel, initial = null, api 
     return (
       <Field id={ids[tier]} label={label} select={!!options?.length}>
         {options && options.length ? (
-          <SelectInput
+          <ModelPicker
+            name={tier}
             aria-label={label}
-            value={value || (required ? null : '')}
-            className="h-8 text-[13px]"
-            options={[...(required ? [] : [{ value: '', label: t('sourceModelSameAsDefault') }]), ...options.map((m) => ({ value: m, label: m }))]}
+            value={value}
+            models={options.map((id) => ({ id }))}
+            {...(required ? {} : { defaultLabel: t('sourceModelSameAsDefault') })}
             onChange={(next) => setTier(tier, next)}
           />
         ) : (
@@ -297,6 +300,17 @@ export function ModelSourceForm({ taken, onSaved, onCancel, initial = null, api 
         {modelField('quick', t('sourceModelQuick'), false)}
         {modelField('complex', t('sourceModelComplex'), false)}
         <div className="mt-2 text-xs text-fg-muted">{t('sourceModelsHint')}</div>
+      </div>
+      <div className="mt-3" data-source-effort={draft.effort ?? ''}>
+        <Field id={ids.effort} label={t('sourceEffort')} hint={t('effortHint')} select>
+          <SelectInput
+            aria-label={t('sourceEffort')}
+            value={draft.effort ?? ''}
+            className="h-8 w-56 text-[13px]"
+            options={[{ value: '', label: t('sourceEffortDefault') }, ...SAMPLE_EFFORTS.map((effort) => ({ value: effort, label: t(EFFORT_LABELS[effort]) }))]}
+            onChange={(effort) => patch({ effort: effort as SampleEffort | '' })}
+          />
+        </Field>
       </div>
       {outcome ? <Outcome result={outcome} /> : null}
       {shownProblem || saveError ? (

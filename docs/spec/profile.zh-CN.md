@@ -38,7 +38,7 @@ harness profile 是 daemon 在适配器开口之前（以及之外）对一个 A
 | `markers` | string[] | 是 | harness 在其 Agent 的命令里设置的环境变量（设置了它们的地方，仅限本人的命令会被拒绝） |
 | `hookDialect` | 名字或映射 | 是 | hook 格式（[见下文](#hook-方言)） |
 | `nudge` | `{ command, args, env?, envFile? }` | **否** | 在空闲会话里开启回合的命令 |
-| `generate` | `{ command, args, input, output, isolation, models?, env?, images? }` | **否** | 为页面的模型调用写文字的命令行（[见下文](#generate)） |
+| `generate` | `{ command, args, input, output, isolation, models?, efforts?, listModels?, knownModels?, env?, images? }` | **否** | 为页面的模型调用写文字的命令行（[见下文](#generate)） |
 | `sessionWorkspace` | `"codex-rollout"` | **否** | 没有人告知时怎么找到会话的目录 |
 | `caps` | `AdapterCaps` | 是 | harness 在每个维度上做到哪一步（[Harness API](harness-api.zh-CN.md#adaptercaps)） |
 | `policy` | `{ offer?, reuse?, artifacts?, roles?, confirm? }` | 是 | 以数据表示的规则（[见下文](#policy)） |
@@ -93,13 +93,16 @@ harness profile 是 daemon 在适配器开口之前（以及之外）对一个 A
 | 键 | 含义 |
 | --- | --- |
 | `command` | 同 nudge：一个程序，或按顺序尝试的一组程序（路径、`~/…`、`PATH` 上的名字，或 `${env:NAME}`） |
-| `args` | 参数；`${system}`（平台的指令）、`${prompt}`（整段对话合成的一段文字）、`${model}`、`${effort}`（`low`、`medium` 或 `high`）和 `${image}` 会被填进各自所在的那个参数，只填一次。列表里的列表是可选组：组里每个占位符都有值时整组传入，否则整组省略，所以不会出现缺了值的选项。`${model}` 和 `${effort}` 只能放在组里；含 `${image}` 的组每张图传一次 |
+| `args` | 参数；`${system}`（平台的指令）、`${prompt}`（整段对话合成的一段文字）、`${model}`、`${effort}`（`low`、`medium` 或 `high`，或 `efforts` 列出的级别）和 `${image}` 会被填进各自所在的那个参数，只填一次。列表里的列表是可选组：组里每个占位符都有值时整组传入，否则整组省略，所以不会出现缺了值的选项。`${model}` 和 `${effort}` 只能放在组里；含 `${image}` 的组每张图传一次 |
 | `input` | `stdin`（提示词走标准输入）或 `arg`（放进含 `${prompt}` 的参数，此时 `args` 必须有它） |
 | `output` | 标准输出的读取器（见下表） |
-| `models` | 每个档位（`quick`、`default`、`complex`）对应的、命令行认的模型名；没写的档位不传 `${model}` 组，由 CLI 自己的默认模型回答 |
+| `models` | 每个档位（`quick`、`default`、`complex`）对应的、命令行认的模型名；没写的档位不传 `${model}` 组，由 CLI 自己的默认模型回答。用户在设置 → 模型里的选择（`models.json` 的 `harness`，见[设置](../settings.zh-CN.md)）优先 |
 | `isolation` | `no-tools`：参数拿走了所有工具。`read-only`：参数做不到，只能让它只读；这时授权对话框会说明这个命令行仍能读取这台电脑上的文件 |
 | `env` | 往它的环境里加的变量（`${env:NAME}` 读 daemon 自己的环境） |
 | `images` | `true`：它接受图片（通过 `${image}` 组，每张图是临时文件夹里的一个文件） |
+| `efforts` | 它的 `${effort}` 组接受的级别，取自 `low`、`medium`、`high`、`xhigh`、`max`（默认前三个）。需要有 `${effort}` 组。页面要的 `effort` 它不接受时，不传 |
+| `listModels` | `{ args, output }`：设置 → 模型怎么列出它接受的模型。`args`（最多 16 个，不能有占位符）接在 `command` 后运行一次，环境和空文件夹与一轮调用相同，最多 20 秒；列表保留一天。`output` 是 `lines`（每行 `id` 或 `id - 名字`）、`cursor-models`（`cursor-agent --list-models`）、`copilot-help-config`（`copilot help config` 里 `model` 的取值）或 `codex-models`（`codex debug models` 的 JSON，隐藏的模型不列）。需要有 `${model}` 组 |
+| `knownModels` | 设置 → 模型里建议的名字（最多 64 个），排在列表最前，列不出模型时只显示这些。需要有 `${model}` 组 |
 
 | `output` | 读取的内容 |
 | --- | --- |
@@ -115,7 +118,7 @@ harness profile 是 daemon 在适配器开口之前（以及之外）对一个 A
 
 - 对话合成一段提示词：只有一个用户回合时原样传入；更长的对话按回合逐个写出，每个回合带角色标记。`args` 里有 `${system}` 时平台的指令从那里传，否则放在提示词最前面。
 - 程序在一个新建的空临时文件夹里运行（结束后删除），所以不会带上任何项目的指令、设置或 MCP 服务器。它的环境里只有命令行需要的东西：主目录和用户、`PATH`、语言区域和时区、临时文件夹和平台目录、代理和额外证书，以及这些应用自己的配置目录变量（`CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`COPILOT_HOME`），再加上 profile 的 `env`。没有 API key，没有 Agent 会话标记，没有 Open Artifact 的变量。
-- 每轮有自己的时限（`SAMPLE_ROUND_TIMEOUT_MS`，295 秒）。程序在自己的进程组里运行：取消或超时会结束整个进程组。
+- 每轮有自己的时限（`SAMPLE_ROUND_TIMEOUT_MS`，295 秒）。程序在自己的进程组里运行：取消或超时会结束整个进程组；它自己结束时也一样，所以它留下的辅助进程（比如 Cursor 的 `worker-server`）不会继续运行。
 
 怎么结束：写出的文字就是回答。没有文字的失败，未登录时是 `session_expired`，碰到套餐限额是 `rate_limited`，其余是 `upstream_error`，用命令行自己的原话。已经写出一些文字后非零退出或超时，保留这些文字，标为被截断。token 数用命令行报告的；没报告时按字符数估算。
 
@@ -129,6 +132,15 @@ harness profile 是 daemon 在适配器开口之前（以及之外）对一个 A
 | Codex | `$OPEN_ARTIFACT_CODEX_BIN`、ChatGPT 应用自带的 `codex`、`codex` | `read-only`（`--sandbox read-only`） | `codex-jsonl` | CLI 的默认模型 |
 
 每一项都对照过真实命令行的一次实际运行记录；读取器的测试用的就是这些记录。
+
+用户在设置 → 模型里能为每个应用选的：
+
+| 应用 | 模型 | 推理强度（`${effort}`） |
+| --- | --- | --- |
+| Claude Code | 建议 `haiku`、`sonnet`、`opus`、`fable`；也可以输入任何名字 | `--effort`：`low` … `max` |
+| Cursor | 它的列表（`--list-models`） | 无：它的模型名里已经带了 |
+| GitHub Copilot | 它的列表（`help config`） | `--reasoning-effort`：`low` … `max` |
+| Codex | 它的列表（`debug models`） | `-c model_reasoning_effort`：`low` … `max` |
 
 ### Hook 方言
 

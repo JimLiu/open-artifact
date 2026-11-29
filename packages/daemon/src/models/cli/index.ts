@@ -5,11 +5,11 @@
  */
 
 import type { ModelProvider } from '@open-artifact/model-gateway';
-import type { HarnessGenerateIsolation, HarnessNoteCode, HarnessProfile, TierModels } from '@open-artifact/protocol';
+import type { HarnessGenerate, HarnessGenerateIsolation, HarnessModelChoice, HarnessNoteCode, HarnessProfile, TierModels } from '@open-artifact/protocol';
 import { harnessProfile, listProfiles, validGenerate } from '../../harness-profiles.ts';
 import { cliAvailable, createCliProvider, type CliProviderOptions } from './provider.ts';
 
-export { buildArgs, takesSystem, type GenerateValues } from './args.ts';
+export { buildArgs, effortsOf, takes, takesSystem, type GenerateValues } from './args.ts';
 export { renderPrompt } from './prompt.ts';
 export { outputParser, parseOutput, streams, type CliEvent, type CliOutputParser } from './parsers/index.ts';
 export { runCli, killTree, type CliRunOptions, type CliRunOutcome } from './process.ts';
@@ -39,9 +39,25 @@ export interface CliSource {
   /** What {@link note} says, for the Shell to word ({@link cliNoteCode}). */
   noteCode?: HarnessNoteCode;
   isolation: HarnessGenerateIsolation;
-  provider(): ModelProvider;
-  /** Each tier's model (`default` is empty when the CLI's own default answers). */
+  /** The source; with `models` (the person's choice merged in, {@link chosenModels}), its tiers are those. */
+  provider(models?: TierModels): ModelProvider;
+  /** Each tier's model from the profile (`default` is empty when the CLI's own default answers). */
   models: TierModels;
+  /** The command, as the daemon trusts it (absent in tests that make a source by hand). */
+  generate?: HarnessGenerate;
+}
+
+/**
+ * The tier models of a command line with the person's choice: a tier they chose answers with their model, another
+ * with the profile's (a tier neither names answers with the default). The default left empty: the app's own default.
+ */
+export function chosenModels(profile: TierModels, choice?: HarnessModelChoice): TierModels {
+  const models: TierModels = { default: choice?.models?.default ?? profile.default };
+  const quick = choice?.models?.quick ?? profile.quick;
+  const complex = choice?.models?.complex ?? profile.complex;
+  if (quick) models.quick = quick;
+  if (complex) models.complex = complex;
+  return models;
 }
 
 /**
@@ -87,8 +103,10 @@ export async function cliSources(
       note: cliNote(title, generate.isolation),
       noteCode: cliNoteCode(generate.isolation),
       isolation: generate.isolation,
-      provider: () => createCliProvider(profile.name, generate, { ...options, label: title }),
+      provider: (chosen) =>
+        createCliProvider(profile.name, chosen ? { ...generate, models: { ...chosen } } : generate, { ...options, label: title }),
       models,
+      generate,
     });
   }
   return out;

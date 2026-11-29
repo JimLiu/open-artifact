@@ -8,12 +8,14 @@
 import { randomBytes } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import {
+  harnessProviderRef,
   OpenArtifactError,
   parseProviderRef,
   SAMPLE_STREAM_CONTENT_TYPE,
   type GrantChoice,
   type GrantsListResponse,
   type ModelProviderConfig,
+  type ModelsCatalogResponse,
   type ModelsListResponse,
   type ModelsTestResult,
   type ProviderRef,
@@ -37,8 +39,10 @@ import {
   type ResolvedSource,
 } from '@open-artifact/model-gateway';
 import { applyModelsSet, carryKey, keySource, labelOf, limitsOf, providerFrom, providerView, readModels, sourceName, writeModels } from './config.ts';
+import { ModelCatalog } from './cli/catalog.ts';
 import { ConsentHost, type DaemonCallContext } from './consent.ts';
 import { GrantStore } from './grants.ts';
+import { generateOf } from '../harness-profiles.ts';
 import type { HarnessSources } from './harness-sources.ts';
 import { UsageLog } from './usage.ts';
 
@@ -74,6 +78,8 @@ export interface ModelServiceOptions {
   consentCooldownMs?: number;
   /** The agent apps that can answer (Harness sources); none without. */
   harnesses?: HarnessSources;
+  /** The lists of models the apps' command lines take (default one of its own; tests). */
+  catalog?: ModelCatalog;
 }
 
 /** A call that runs, by its id (the stream's `start`). */
@@ -98,11 +104,13 @@ export class ModelService {
   #gateway: ModelGateway;
   #maxOutputTokens: number;
   readonly #options: ModelServiceOptions;
+  readonly #catalog: ModelCatalog;
   readonly #calls = new Map<string, RunningCall>();
   readonly #running = new Map<string, number>();
 
   constructor(options: ModelServiceOptions) {
     this.#options = options;
+    this.#catalog = options.catalog ?? new ModelCatalog({ ...(options.env ? { env: options.env } : {}), ...(options.now ? { now: options.now } : {}) });
     const now = options.now ?? Date.now;
     this.grants = new GrantStore();
     this.usage = new UsageLog({ now });
@@ -356,9 +364,26 @@ export class ModelService {
 
   /** `models.set`; answers what was done, in words for the audit line (never a key). */
   set(body: unknown): string[] {
-    const change = applyModelsSet(readModels(), (body ?? {}) as Record<string, unknown>);
+    const harnesses = this.#options.harnesses;
+    const change = applyModelsSet(readModels(), (body ?? {}) as Record<string, unknown>, harnesses ? (name, choice) => harnesses.checkChoice(name, choice) : undefined);
     writeModels(change.models);
     return change.said;
+  }
+
+  /**
+   * `models.catalog`: the models an agent app's command line takes (`harness:<name>`), kept a day; `refresh` reads them
+   * again. Never fails for a list it cannot read: `error` says why, and the person types a name instead.
+   */
+  async catalog(provider: unknown, refresh: boolean): Promise<ModelsCatalogResponse> {
+    const ref = typeof provider === 'string' ? parseProviderRef(provider) : null;
+    if (!ref || ref.kind !== 'harness') throw new OpenArtifactError('invalid_argument', 'provider: harness:<name>, an agent app.');
+    const harnesses = this.#options.harnesses;
+    await this.refreshHarnesses();
+    const generate = harnesses?.cliOf(ref.harness)?.generate ?? generateOf(ref.harness);
+    const out: ModelsCatalogResponse = { provider: harnessProviderRef(ref.harness), models: [] };
+    if (!generate?.listModels) return { ...out, error: 'This app cannot list its models: type a name.' };
+    const result = await this.#catalog.get(ref.harness, generate, refresh);
+    return { ...out, models: result.models, at: result.at, ...(result.error ? { error: result.error } : {}) };
   }
 
   /** `models.remove`: forgets a key source (and stops it being the default). Permissions naming it ask again. */

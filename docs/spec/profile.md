@@ -42,7 +42,7 @@ profiles that ship. The type is `HarnessProfile` in `packages/protocol/src/harne
 | `markers` | string[] | yes | environment variables the harness sets in its agent's commands (person-only commands are refused where they are set) |
 | `hookDialect` | name or mapping | yes | the hook format ([below](#hook-dialects)) |
 | `nudge` | `{ command, args, env?, envFile? }` | **no** | the command that starts a turn in an idle session |
-| `generate` | `{ command, args, input, output, isolation, models?, env?, images? }` | **no** | the command line that writes text for a page's model call ([below](#generate)) |
+| `generate` | `{ command, args, input, output, isolation, models?, efforts?, listModels?, knownModels?, env?, images? }` | **no** | the command line that writes text for a page's model call ([below](#generate)) |
 | `sessionWorkspace` | `"codex-rollout"` | **no** | how to find a session's folder when nothing said it |
 | `caps` | `AdapterCaps` | yes | how far the harness goes in each dimension ([Harness API](harness-api.md#adaptercaps)) |
 | `policy` | `{ offer?, reuse?, artifacts?, roles?, confirm? }` | yes | rules that are data ([below](#policy)) |
@@ -106,13 +106,16 @@ command line).
 | Key | Means |
 | --- | --- |
 | `command` | as a nudge's: a program, or a list to try in order (a path, `~/…`, a name on `PATH`, or `${env:NAME}`) |
-| `args` | the arguments; `${system}` (the platform's instructions), `${prompt}` (the conversation as one text), `${model}`, `${effort}` (`low`, `medium` or `high`) and `${image}` are filled in, each into the argument it is in, once. A list inside the list is an optional group: passed whole when every placeholder in it has a value, left out whole otherwise, so a flag is never left without its value. `${model}` and `${effort}` may only be in a group; a group with `${image}` is passed once per image |
+| `args` | the arguments; `${system}` (the platform's instructions), `${prompt}` (the conversation as one text), `${model}`, `${effort}` (`low`, `medium` or `high`, or a level `efforts` lists) and `${image}` are filled in, each into the argument it is in, once. A list inside the list is an optional group: passed whole when every placeholder in it has a value, left out whole otherwise, so a flag is never left without its value. `${model}` and `${effort}` may only be in a group; a group with `${image}` is passed once per image |
 | `input` | `stdin` (the prompt goes to standard input) or `arg` (it goes into the argument with `${prompt}`, which `args` must then have) |
 | `output` | the reader of its standard output (below) |
-| `models` | each tier's (`quick`, `default`, `complex`) model name as the command line takes it; a tier left out passes no `${model}` group, so the CLI's own default answers |
+| `models` | each tier's (`quick`, `default`, `complex`) model name as the command line takes it; a tier left out passes no `${model}` group, so the CLI's own default answers. The person's own choice in Settings → Models (`models.json`'s `harness`, see [settings](../settings.md)) comes first |
 | `isolation` | `no-tools`: the arguments take every tool away. `read-only`: they cannot, only make it read-only; the consent dialog then says the command line can still read files on this computer |
 | `env` | variables to add to its environment (`${env:NAME}` is the daemon's) |
 | `images` | `true`: it takes images (through a `${image}` group, each image's file in the temporary folder) |
+| `efforts` | the levels its `${effort}` group takes, of `low`, `medium`, `high`, `xhigh` and `max` (default: the first three). Needs a `${effort}` group. A page's `effort` it does not take passes none |
+| `listModels` | `{ args, output }`: how Settings → Models lists the models it takes. `args` (at most 16, no placeholders) run after `command` once, with the same environment and empty folder as a round, for at most 20 s; the list is kept a day. `output` is `lines` (`id` or `id - Name` per line), `cursor-models` (`cursor-agent --list-models`), `copilot-help-config` (the `model` values of `copilot help config`) or `codex-models` (the JSON of `codex debug models`, hidden models left out). Needs a `${model}` group |
+| `knownModels` | names Settings → Models suggests (at most 64), first in the list or alone when it cannot list. Needs a `${model}` group |
 
 | `output` | Reads |
 | --- | --- |
@@ -136,7 +139,8 @@ Each round:
   variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`), plus the profile's `env`. No API keys, no agent
   session markers, no Open Artifact variables.
 - The round has its own time limit (`SAMPLE_ROUND_TIMEOUT_MS`, 295 s). The program runs in its own process group: a
-  cancel or a time out ends the whole group.
+  cancel or a time out ends the whole group, and so does its own end, so a helper it left running (as Cursor's
+  `worker-server`) does not outlive it.
 
 How it ends: the text written is the answer. A failure with no text is `session_expired` when the app is not signed
 in, `rate_limited` at a plan limit, otherwise `upstream_error` in the command line's own words. A non-zero exit or the
@@ -153,6 +157,15 @@ Shipped:
 | Codex | `$OPEN_ARTIFACT_CODEX_BIN`, the ChatGPT app's bundled `codex`, `codex` | `read-only` (`--sandbox read-only`) | `codex-jsonl` | the CLI's default |
 
 Each was checked against a captured run of the real command line; the readers' tests use those captures.
+
+What the person can choose for each in Settings → Models:
+
+| App | Models | Effort (`${effort}`) |
+| --- | --- | --- |
+| Claude Code | suggests `haiku`, `sonnet`, `opus`, `fable`; any name can be typed | `--effort`: `low` … `max` |
+| Cursor | its list (`--list-models`) | none: its model names carry it |
+| GitHub Copilot | its list (`help config`) | `--reasoning-effort`: `low` … `max` |
+| Codex | its list (`debug models`) | `-c model_reasoning_effort`: `low` … `max` |
 
 ### Hook dialects
 

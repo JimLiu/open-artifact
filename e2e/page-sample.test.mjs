@@ -170,10 +170,10 @@ describe('a page asks a model (sample)', { skip: skip() }, () => {
   const rowOf = text => `[...document.querySelectorAll('[data-grant-ask] label')].find(l => l.textContent.trim().startsWith(${JSON.stringify(text)}))`;
   const statusText = page => page.evaluate("[...document.querySelectorAll('[data-model-source-form] [role=status], [data-model-source-form] [role=alert]')].map(e => e.textContent.trim()).join(' | ')");
   async function pickOption(page, selectLabel, value) {
-    await tap(page, `document.querySelector('[data-model-source-form] [aria-label=${JSON.stringify(selectLabel)}]')`, selectLabel);
+    await tap(page, `document.querySelector('[data-model-source-form] [aria-label^=${JSON.stringify(selectLabel)}]')`, selectLabel);
     await tap(page, `[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === ${JSON.stringify(value)} && o.getClientRects().length)`, value);
-    const picked = `document.querySelector('[data-model-source-form] [aria-label=${JSON.stringify(selectLabel)}]')?.textContent.includes(${JSON.stringify(value)})`;
-    assert.ok(await page.waitFor(picked, 5000), `${selectLabel}: ${value} (shows ${await page.evaluate(`document.querySelector('[data-model-source-form] [aria-label=${JSON.stringify(selectLabel)}]')?.textContent`)})`);
+    const picked = `document.querySelector('[data-model-source-form] [aria-label^=${JSON.stringify(selectLabel)}]')?.textContent.includes(${JSON.stringify(value)})`;
+    assert.ok(await page.waitFor(picked, 5000), `${selectLabel}: ${value} (shows ${await page.evaluate(`document.querySelector('[data-model-source-form] [aria-label^=${JSON.stringify(selectLabel)}]')?.textContent`)})`);
   }
   /** A Library route of the daemon, from the Shell's own page (as the person's Shell calls it). */
   const shellApi = (page, name, body) =>

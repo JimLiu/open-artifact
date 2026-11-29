@@ -2471,18 +2471,25 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     if (name === S.grantsAnswer) return "Allowing a page to use a model is for the person to decide: they answer in the dialog of the artifact's page.";
     if (name === S.grantsRevoke) return "Taking back or refusing a page's use of a model is for the person to decide: they change it in the AI models panel of the artifact's page, or in the home page's settings.";
     if (name === S.modelsTest) return "Testing a model source sends a request with its key: the person tests it in the model settings of the home page.";
+    if (name === S.modelsCatalog) return "Listing an app's models runs its command line: the person does it in the model settings of the home page.";
     return 'Adding, changing and removing model sources, and their limits, are for the person to decide: they do it in the model settings of the home page.';
   }
 
   /** The person's model routes: `models.*`, `grants.*`, `usage.summary` (bodies in sample.ts). */
   private async modelsCall(req: IncomingMessage, res: ServerResponse, name: string, url: URL, get: boolean): Promise<void> {
     const S = SAMPLE_LIBRARY_ROUTES;
-    const reads: string[] = [S.modelsList, S.grantsList, S.usageSummary];
+    const reads: string[] = [S.modelsList, S.modelsCatalog, S.grantsList, S.usageSummary];
     if (reads.includes(name)) {
       if (!get) throw new OpenArtifactError('invalid_argument', `${name} is a read (GET).`, { status: 405 });
       if (name === S.modelsList) {
         await this.models.refreshHarnesses();
         return sendJson(res, 200, this.models.list());
+      }
+      if (name === S.modelsCatalog) {
+        // It runs the app's command line (to list, never to write): only for the person's own pages, as a write.
+        const refusal = this.modelsRefusal(req, name);
+        if (refusal) return sendJson(res, 403, { code: 'not_granted', message: refusal });
+        return sendJson(res, 200, await this.models.catalog(url.searchParams.get('provider'), url.searchParams.get('refresh') === '1'));
       }
       const raw = url.searchParams.get('id');
       const one = raw ? (artifactIdOf(raw) ?? raw) : undefined;
@@ -2686,6 +2693,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         return this.typesCall(req, res, name, get);
       case R.modelsList:
       case R.modelsSet:
+      case R.modelsCatalog:
       case R.modelsRemove:
       case R.modelsTest:
       case R.grantsList:

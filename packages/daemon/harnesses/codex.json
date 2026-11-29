@@ -68,7 +68,21 @@
     ],
     "input": "stdin",
     "output": "codex-jsonl",
-    "isolation": "read-only"
+    "isolation": "read-only",
+    "efforts": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "listModels": {
+      "args": [
+        "debug",
+        "models"
+      ],
+      "output": "codex-models"
+    }
   },
   "caps": {
     "tools": "mcp",

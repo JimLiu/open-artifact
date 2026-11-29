@@ -290,6 +290,21 @@ in a tabbed stage and plays the replay of the one on show. See `website/README.m
   `sample.cancel` to a host that declared `caps.sample` and passes its `sample.delta` on. `doctor --harness` reports
   the way (`harness-generate` check) without running a model; conformance checks a profile that declares
   `caps.sample` lists `sample.create`.
+- **A source's model and effort**: a key source's `effort` and `models.json`'s `harness.<name>` (`{models?, effort?}`,
+  the person's choice for an app's command line) are parsed and changed by model-gateway `sources.ts`
+  (`modelsFileOf`, `applyModelsSet`, with `HarnessSources.checkChoice` as the host's check). `HarnessSources` merges the
+  choice over the profile's `generate.models` (`chosenModels`) for the `cli` way only, and gives the resolved source
+  its `effort` (a level the profile's `generate.efforts` lists); the gateway uses the page's `effort` first, else the
+  source's, and the answer cache keys on the resolved model and effort. `views()` carries `cli`
+  (`HarnessCliChoiceView`: takes a model, its efforts, whether it lists, its suggested names, the profile's defaults,
+  the choice, whether it applies). `models.catalog` (`GET`, for the Shell and the Settings page: refused from another origin and
+  inside an agent's session) runs the profile's `generate.listModels` once in an empty temporary folder
+  (`models/cli/catalog.ts`, `ModelCatalog`: kept a day, a failed list read again, 20 s limit) and parses it
+  (`lines`, `cursor-models`, `copilot-help-config`, `codex-models`). The Shell's `ModelPicker` (search, virtualized
+  list, a typed name the list lacks) and `HarnessChoiceEditor` edit it; `SourceModelChoice` (`lib/source-choice.ts`) edits a source's default model and effort
+  in the consent dialog (the selected source; its `models.set` is sent before the page is allowed, "Don't allow" sends
+  none) and in the AI models panel (the source in use; each change is sent at once). A command line's process group is ended when
+  the round ends too, so a helper it left running does not outlive it.
 - **Pages and connectors** (`packages/daemon/src/page-mcp.ts`, `PageMcpService`): one `ConnectorsHost`
   (`packages/server-sdk/src/connectors/`) for the computer, over `<home>/connectors.json`. Type servers reach it through
   the Type API (`mcp.tools`, `mcp.call`; `DaemonConnectors` in `connectors/daemon-connectors.ts` forwards `_api/mcp/*`,

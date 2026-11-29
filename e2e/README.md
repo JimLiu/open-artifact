@@ -530,6 +530,8 @@ suite becomes a source and the first dialog has none.
   "x / limit this hour") each move by one after a call, and both calls are listed. Another source picked in the panel's
   "Change source" answers the next call (over the Anthropic protocol, with its own key) with no new question, and the
   mark names it.
+- In a window 520 px tall the panel does not scroll as a whole: its numbers scroll inside it under the wheel, and the
+  title, the close button and the footer's buttons stay in view.
 - `permissions.state("sample")` is `granted` for an allowed page and `prompt` for a new one, without a dialog;
   `permissions.request("sample")` on a new page opens the consent dialog with no model call, Allow resolves
   `{sample: "granted"}` and records the permission, and a call then asks nothing; `permissions.manage()` opens the
@@ -543,7 +545,8 @@ suite becomes a source and the first dialog has none.
 - The last case runs Chrome with `--lang=zh-CN` in the dark theme and checks the Chinese words of the Settings switch,
   the notice, the panel, the edit form and the dialog's menu.
 - `OA_E2E_SHOTS=<folder>` saves `en-01-settings-always-on.png` … `en-13-more-ways-menu.png` (English, light theme) and
-  `zh-01-settings.png` … `zh-05-consent-menu.png` (Simplified Chinese, dark theme), all 1280×800.
+  `zh-01-settings.png` … `zh-05-consent-menu.png` (Simplified Chinese, dark theme), all 1280×800 except
+  `en-07b-panel-short-window.png` (1280×520).
 
 **An agent app answers a page's model call** (`page-sample-harness.test.mjs`, Chrome only)
 
@@ -561,14 +564,37 @@ suite becomes a source and the first dialog has none.
   artifact and for nothing wider.
 - The command line with its tools off: a second profile `e2e-cli-safe` ("Fake Safe CLI", `isolation: "no-tools"`) is
   selected, and "More ways to allow" offers "Allow all Page artifacts" and "Always allow, don’t ask again"; the person
-  picks the first, the answer streams in, and `grants.json` has it for the `page` type. This case runs last.
+  picks the first, the answer streams in, and `grants.json` has it for the `page` type. Its profile also takes
+  `["--model","${model}"]` and `["--effort","${effort}"]`, lists its models (`listModels` runs `fake-cli.mjs
+  list-models`, which prints `FAKE_MODELS`), and leaves a helper running in its process group (`FAKE_WORKER`, as
+  Cursor's `worker-server`): with nothing chosen it is given neither flag, and the helper ends with it.
+- Choosing its model and effort: on the home page's Settings → Models, the person presses Change on "Fake Safe CLI",
+  opens the default model's picker (the count says its 3 models), types "large think" and presses Enter (the closest
+  match, `fake-large-thinking`, not the words typed), types `fake-next` for the quick model (no match: "Use
+  “fake-next”"), picks Extra high, and saves. The row says `Model fake-large-thinking · Effort Extra high`,
+  `models.json` has the `harness` choice, and a new Page artifact's call runs the command line with `--model
+  fake-large-thinking --effort xhigh`; its helper ends with it again.
+- Choosing them in the consent dialog: the Page tier is taken back and a new Page artifact asks. Under the sources, the
+  dialog shows "Fake Safe CLI"'s model `fake-large-thinking` and effort `xhigh`, and says the change is kept for the
+  source. The person searches "small" and presses Enter (the model is picked, the dialog stays open and the page still
+  waits), picks Low, and allows this page. Only then does `models.json` change (`default` `fake-small`, `quick`
+  `fake-next` untouched, `effort` `low`), and the call runs with `--model fake-small --effort low`.
+- Changing them in the AI models panel: on the same page the AI mark opens the panel, which shows `fake-small` and
+  `low` under "Model and effort". Picking Medium says "Saved for Fake Safe CLI." and `models.json` has `medium` at
+  once; searching "large" and pressing Enter keeps `fake-large` (the quick tier untouched), and the source line shows
+  it. The panel is closed and the page's next call runs with `--model fake-large --effort medium` (not the cached
+  answer of the old model).
+- The AI mark after a change of source: the MCP client's artifact is switched to "Fake Safe CLI" and asks again. The
+  mark names the source in use, and its note says "Fake MCP App reported no token numbers for 1 of 2 calls", never that
+  "Fake Safe CLI" did (its numbers are estimated). These five cases run last, in this order.
 - MCP sampling: a fake MCP client (`clientInfo` "Fake MCP App") initializes with `sampling`, opens `GET /mcp` with its
   session id and answers `sampling/createMessage` by POST. Its answer arrives in one piece and the badge names it,
   reporting no token numbers.
 - `OA_E2E_SHOTS=<folder>` saves `kit-1-dialog.png`, `kit-2-streaming.png`, `kit-3-badge.png`, `cli-0-not-picked.png`,
   `cli-1-dialog.png`, `cli-2-streaming.png`, `cli-3-badge.png`, `mcp-1-dialog.png`, `mcp-2-answer.png`,
-  `mcp-3-badge.png`, `safe-1-dialog.png`, `safe-1-tiers.png`, `safe-2-streaming.png` and `safe-3-badge.png` (1280×800,
-  light theme).
+  `mcp-3-badge.png`, `safe-1-dialog.png`, `safe-1-tiers.png`, `safe-2-streaming.png`, `safe-3-badge.png`,
+  `choice-1-picker.png`, `choice-2-form.png`, `choice-3-dialog.png` and `choice-4-panel.png` (1280×800, light
+  theme).
 
 **A page uses connectors** (`page-mcp.test.mjs`, Chrome only)
 

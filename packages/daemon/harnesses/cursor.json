@@ -43,7 +43,13 @@
     ],
     "input": "arg",
     "output": "cursor-stream-json",
-    "isolation": "read-only"
+    "isolation": "read-only",
+    "listModels": {
+      "args": [
+        "--list-models"
+      ],
+      "output": "cursor-models"
+    }
   },
   "caps": {
     "tools": "mcp",

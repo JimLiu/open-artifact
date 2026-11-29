@@ -8,7 +8,7 @@
  * argument it is in, once: what is filled in is never read again, so a prompt that says `${model}` stays as it is.
  */
 
-import type { HarnessGenerate } from '@open-artifact/protocol';
+import { SAMPLE_EFFORTS, type HarnessGenerate, type ModelEffort } from '@open-artifact/protocol';
 
 /** The values of one round; an absent or empty one leaves out the groups that name it. */
 export interface GenerateValues {
@@ -60,4 +60,16 @@ export function buildArgs(args: HarnessGenerate['args'], values: GenerateValues)
 /** The arguments name `${system}`: the platform's instructions go there rather than into the prompt. */
 export function takesSystem(args: HarnessGenerate['args']): boolean {
   return args.some((arg) => (typeof arg === 'string' ? [arg] : arg).some((part) => part.includes('${system}')));
+}
+
+/** The arguments name `${placeholder}` (in a group or not). */
+export function takes(args: HarnessGenerate['args'], placeholder: 'model' | 'effort'): boolean {
+  const token = `\${${placeholder}}`;
+  return args.some((arg) => (typeof arg === 'string' ? [arg] : arg).some((part) => part.includes(token)));
+}
+
+/** The levels a command line's `${effort}` takes: its profile's `efforts`, else low, medium and high; none without one. */
+export function effortsOf(generate: Pick<HarnessGenerate, 'args' | 'efforts'>): ModelEffort[] {
+  if (!takes(generate.args, 'effort')) return [];
+  return [...(generate.efforts ?? SAMPLE_EFFORTS)];
 }

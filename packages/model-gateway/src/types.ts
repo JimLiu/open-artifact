@@ -3,7 +3,7 @@
  * the daemon adds. A source does ONE round; the tool round loop, limits, cache and consent are the gateway's.
  */
 
-import type { ModelTier, SampleEffort, SampleRoundStop, SampleTokenUsage, SampleToolCall, SampleToolSpec, SampleTurn } from '@open-artifact/protocol';
+import type { ModelEffort, ModelTier, SampleRoundStop, SampleTokenUsage, SampleToolCall, SampleToolSpec, SampleTurn } from '@open-artifact/protocol';
 
 /** What a source can do, asked without spending anything (`limits()` answers from it). */
 export interface ProviderDescription {
@@ -39,7 +39,8 @@ export interface RoundRequest {
   /** Normalized: user and assistant turns, assistant turns with tool calls, tool results. */
   turns: Turn[];
   model: string;
-  effort?: SampleEffort;
+  /** The page's `options.effort`, else the source's own ({@link ResolvedSource.effort}). */
+  effort?: ModelEffort;
   maxOutputTokens: number;
   tools?: SampleToolSpec[];
   /** The last round: tools stay listed (the history refers to them) but the model may not call one. */

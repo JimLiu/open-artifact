@@ -12,7 +12,7 @@ import type { BrowserArtifact, BrowserModels, BrowserModelsSetRequest } from './
 import { SITE_KEYS, browserStorage, forgetSiteKeys, type SiteModels } from './site-models.ts';
 
 /** What the panels ask. `modelsSet` also takes a site's "this tab only". */
-export interface ModelsApi extends Pick<LibraryApi, 'modelsList' | 'modelsRemove' | 'modelsTest' | 'grantsList' | 'grantsAnswer' | 'grantsRevoke' | 'usageSummary'> {
+export interface ModelsApi extends Pick<LibraryApi, 'modelsList' | 'modelsRemove' | 'modelsTest' | 'modelsCatalog' | 'grantsList' | 'grantsAnswer' | 'grantsRevoke' | 'usageSummary'> {
   modelsSet(request: BrowserModelsSetRequest): Promise<unknown>;
 }
 
@@ -95,6 +95,8 @@ export const models: ModelsApi = {
   modelsSet: (request) => (site ? inBrowser((m) => m.modelsSet(request)) : api.modelsSet(request)),
   modelsRemove: (name) => (site ? inBrowser((m) => m.modelsRemove(name)) : api.modelsRemove(name)),
   modelsTest: (request) => (site ? inBrowser((m) => m.modelsTest(request)) : api.modelsTest(request)),
+  // A site has no agent apps: nothing to list.
+  modelsCatalog: (provider, refresh) => (site ? Promise.resolve({ provider, models: [], error: 'There are no agent apps here.' }) : api.modelsCatalog(provider, refresh)),
   grantsList: (id) => (site ? inBrowser((m) => m.grantsList(id)) : api.grantsList(id)),
   grantsAnswer: (request) => (site ? inBrowser((m) => m.grantsAnswer(request)) : api.grantsAnswer(request)),
   grantsRevoke: (request) => (site ? inBrowser((m) => m.grantsRevoke(request)) : api.grantsRevoke(request)),
