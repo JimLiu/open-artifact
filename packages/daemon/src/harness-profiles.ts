@@ -18,12 +18,15 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   HARNESS_NAME,
+  MODEL_EFFORTS,
   OpenArtifactError,
   PROFILE_RULES_MAX,
   TOOL_SCHEMAS,
   type ActionKind,
   type AdapterCaps,
   type HarnessGenerate,
+  type HarnessModelList,
+  type HarnessModelListOutput,
   type HarnessNudge,
   type HarnessPolicy,
   type HarnessProfile,
@@ -290,7 +293,18 @@ const GENERATE_PLACEHOLDER = /\$\{([a-z]+)\}/g;
 const GENERATE_ALWAYS = new Set(['system', 'prompt']);
 const GENERATE_OPTIONAL = new Set(['model', 'effort', 'image']);
 /** A tier's model name: no control characters, and never one an argument parser could take for an option. */
-const GENERATE_MODEL = /^[^\s\x00-\x1f\x7f-][^\x00-\x1f\x7f]{0,127}$/;
+export const GENERATE_MODEL = /^[^\s\x00-\x1f\x7f-][^\x00-\x1f\x7f]{0,127}$/;
+const MODEL_LIST_OUTPUTS: ReadonlySet<HarnessModelListOutput> = new Set(['lines', 'cursor-models', 'copilot-help-config', 'codex-models']);
+
+/** A `listModels` with the expected shape: up to 16 plain arguments (no placeholders) and a known `output`. */
+function validModelList(value: unknown): HarnessModelList | null {
+  if (!isObject(value)) return null;
+  const { args, output } = value;
+  if (!Array.isArray(args) || args.length > 16) return null;
+  if (!args.every((arg) => typeof arg === 'string' && arg.length <= 256 && !arg.includes('${'))) return null;
+  if (typeof output !== 'string' || !MODEL_LIST_OUTPUTS.has(output as HarnessModelListOutput)) return null;
+  return { args: [...(args as string[])], output: output as HarnessModelListOutput };
+}
 
 /** The placeholders an argument names; `null` when it names one that does not exist. */
 function placeholdersOf(arg: string): string[] | null {
@@ -305,7 +319,7 @@ function placeholdersOf(arg: string): string[] | null {
  */
 export function validGenerate(value: unknown): HarnessGenerate | null {
   if (!isObject(value)) return null;
-  const { command, args, input, output, models, isolation, env, images } = value;
+  const { command, args, input, output, models, isolation, env, images, efforts, listModels, knownModels } = value;
   // The command and environment follow the nudge's rules.
   const base = validNudge({ command, args: [], ...(env !== undefined ? { env } : {}) });
   if (!base) return null;
@@ -342,6 +356,24 @@ export function validGenerate(value: unknown): HarnessGenerate | null {
       tiers[tier] = name;
     }
   }
+  // The levels `${effort}` takes: known ones, each once, and only when there is an `${effort}` group.
+  let levels: HarnessGenerate['efforts'];
+  if (efforts !== undefined) {
+    if (!seen.has('effort') || !Array.isArray(efforts) || !efforts.length) return null;
+    if (!efforts.every((e) => (MODEL_EFFORTS as readonly unknown[]).includes(e)) || new Set(efforts).size !== efforts.length) return null;
+    levels = MODEL_EFFORTS.filter((e) => efforts.includes(e));
+  }
+  let list: HarnessModelList | null | undefined;
+  if (listModels !== undefined) {
+    list = validModelList(listModels);
+    if (!list || !seen.has('model')) return null;
+  }
+  let known: string[] | undefined;
+  if (knownModels !== undefined) {
+    if (!seen.has('model') || !Array.isArray(knownModels) || knownModels.length > 64) return null;
+    if (!knownModels.every((name) => typeof name === 'string' && GENERATE_MODEL.test(name))) return null;
+    known = [...new Set(knownModels as string[])];
+  }
   return {
     command: base.command,
     args: kept,
@@ -351,6 +383,9 @@ export function validGenerate(value: unknown): HarnessGenerate | null {
     isolation,
     ...(base.env ? { env: base.env } : {}),
     ...(images !== undefined ? { images } : {}),
+    ...(levels ? { efforts: levels } : {}),
+    ...(list ? { listModels: list } : {}),
+    ...(known ? { knownModels: known } : {}),
   };
 }
 

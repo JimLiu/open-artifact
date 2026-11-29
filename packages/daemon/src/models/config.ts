@@ -1,6 +1,6 @@
 /**
  * `models.json`: the person's key sources for a page's `sample` calls (OpenAI-, Anthropic- and Gemini-compatible
- * endpoints), the default one, and the limits.
+ * endpoints), the default one, the limits, and the model and effort chosen for agent apps' command lines (`harness`).
  *
  * It lives beside `settings.json` (`$OPEN_ARTIFACT_MODELS`, else `$OPEN_ARTIFACT_HOME/models.json`, else
  * `~/.agents/open-artifact/models.json`), is written atomically with mode `0600`, and is read by nothing that reads
@@ -26,7 +26,7 @@ import {
 } from '@open-artifact/model-gateway';
 import { expandHome, openArtifactHome, readJson, writeJson } from '../paths.ts';
 
-export { applyModelsSet, baseUrlOf, carryKey, KIND_LABELS, labelOf, limitsOf, providerFrom, sourceName, type ModelsSetChange } from '@open-artifact/model-gateway';
+export { applyModelsSet, baseUrlOf, carryKey, KIND_LABELS, labelOf, limitsOf, providerFrom, sourceName, type HarnessChoiceCheck, type ModelsSetChange } from '@open-artifact/model-gateway';
 
 /** Where `models.json` is. */
 export function modelsFile(env: NodeJS.ProcessEnv = process.env): string {

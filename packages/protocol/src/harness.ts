@@ -19,7 +19,7 @@
 import type { OpenArtifactErrorBody } from './errors.ts';
 import type { HarnessInfo, LibraryEvent, OwnerStatus } from './library.ts';
 import type { SessionRef } from './refs.ts';
-import type { AdapterSampleCaps, HarnessSampleCancel, HarnessSampleCreateParams, HarnessSampleCreateResult, HarnessSampleDelta } from './sample.ts';
+import type { AdapterSampleCaps, HarnessSampleCancel, HarnessSampleCreateParams, HarnessSampleCreateResult, HarnessSampleDelta, ModelEffort } from './sample.ts';
 import type { HarnessMcpCallToolParams, HarnessMcpCancel, HarnessMcpListToolsParams, HarnessMcpListToolsResult, PageMcpToolResult } from './page-mcp.ts';
 import type { HostToShell, ShellToHost } from './shell.ts';
 import type { ToolCallResult, ToolDefinition, ToolName } from './tools.ts';
@@ -344,6 +344,22 @@ export type HarnessGenerateOutput = 'text' | 'claude-stream-json' | 'cursor-stre
 export type HarnessGenerateIsolation = 'no-tools' | 'read-only';
 
 /**
+ * How the output of a {@link HarnessModelList} command is read: `lines`, one model per line (`id`, or `id - Label`);
+ * `cursor-models`, Cursor's `--list-models`; `copilot-help-config`, the `model` section of `copilot help config`;
+ * `codex-models`, the catalog `codex debug models` prints (models it hides are left out).
+ */
+export type HarnessModelListOutput = 'lines' | 'cursor-models' | 'copilot-help-config' | 'codex-models';
+
+/**
+ * How Settings → Models lists the models a {@link HarnessGenerate} command takes: the same program, run with these
+ * arguments (no placeholders, no prompt) in an empty temporary folder with the same small environment.
+ */
+export interface HarnessModelList {
+  args: string[];
+  output: HarnessModelListOutput;
+}
+
+/**
  * How the daemon has a harness's own command line write text for a page's `sample` call (a profile's `generate`): the
  * person's installed and signed-in app answers, on their own plan. Like {@link HarnessNudge}, a program run with an
  * argument list, never through a shell, in an empty temporary folder; only read from a profile file on disk that is
@@ -355,7 +371,7 @@ export interface HarnessGenerate {
   /**
    * The arguments. `${system}` (the platform's instructions), `${prompt}` (the conversation as one text), `${model}`
    * (the tier's model, from {@link models}) and `${effort}` (`low`, `medium` or `high`) are filled in, each into the
-   * argument it is in, once. A list in the list is an optional group: it is passed whole when every placeholder in it
+   * argument it is in, once (`${effort}`: one of {@link efforts}). A list in the list is an optional group: it is passed whole when every placeholder in it
    * has a value and left out whole otherwise (`["--model", "${model}"]`); `${model}` and `${effort}` may only be in a
    * group. A group with `${image}` is passed once per image of the call (the image's file in the temporary folder),
    * and left out when there is none.
@@ -372,6 +388,15 @@ export interface HarnessGenerate {
   env?: Record<string, string>;
   /** It takes images (through a `${image}` group). */
   images?: boolean;
+  /**
+   * The levels `${effort}` takes, as the command line names them (`["low", "medium", "high", "xhigh", "max"]`): what
+   * Settings → Models offers. Absent: `low`, `medium` and `high`. Only with an `${effort}` group.
+   */
+  efforts?: ModelEffort[];
+  /** How Settings → Models lists the models it takes; without it the person types a name ({@link knownModels} help). */
+  listModels?: HarnessModelList;
+  /** Model names it takes that Settings → Models suggests (aliases such as `sonnet`), besides a listed or typed one. */
+  knownModels?: string[];
 }
 
 /** Where a profile came from: shipped with the daemon, reported by an adapter in `hello`, or the person's own file. */

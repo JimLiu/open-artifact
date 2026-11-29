@@ -20,16 +20,21 @@ import { randomBytes } from 'node:crypto';
 import {
   harnessProviderRef,
   MODEL_TIERS,
+  SAMPLE_EFFORTS,
   type AdapterSampleCaps,
   type GrantChoice,
+  type HarnessCliChoiceView,
   type HarnessGenerateIsolation,
+  type HarnessModelChoice,
   type HarnessNoteCode,
   type HarnessProfile,
   type HarnessSampleCreateParams,
   type HarnessSampleCreateResult,
   type HarnessSourceView,
   type HarnessWay,
+  type ModelEffort,
   type ModelTier,
+  type SampleEffort,
   type SampleModelTier,
   type SampleRoundStop,
   type SampleToolCall,
@@ -38,7 +43,8 @@ import {
 } from '@open-artifact/protocol';
 import { cancelled, SampleFailure, type ModelProvider, type ProviderDescription, type ResolvedSource, type RoundRequest, type RoundResult, type Turn } from '@open-artifact/model-gateway';
 import { generateOf, harnessProfile, listProfiles } from '../harness-profiles.ts';
-import { cliSources, type CliSource } from './cli/index.ts';
+import { chosenModels, cliSources, effortsOf, takes, type CliSource } from './cli/index.ts';
+import { readModels } from './config.ts';
 
 /** How often a source that does not stream says it is still writing, ms (the gateway's idle limit is 75 s). */
 export const KEEPALIVE_MS = 20_000;
@@ -104,6 +110,8 @@ export interface HarnessSource {
   /** For `cli`. */
   isolation?: HarnessGenerateIsolation;
   models: TierModels;
+  /** For `cli`: the effort the person chose, used when the page does not say. */
+  effort?: ModelEffort;
   /** The source for one call. */
   provider(call: HarnessCallInfo): ModelProvider;
 }
@@ -116,6 +124,8 @@ export interface HarnessSourcesOptions {
   cli?(): Promise<CliSource[]>;
   /** A harness's display name (default its profile's title). */
   titleOf?(harness: string): string;
+  /** The person's choice for a harness's command line (default `models.json`'s `harness`, read now). */
+  choiceOf?(harness: string): HarnessModelChoice | undefined;
   /** How often a source that does not stream says it is still writing, ms (default {@link KEEPALIVE_MS}; tests). */
   keepaliveMs?: number;
 }
@@ -192,7 +202,8 @@ export function adapterProvider(sampler: AdapterSampler, title: string, call: Ha
         system: request.system,
         turns: wireTurns(request.turns),
         tier: tierOfRound(request.model),
-        ...(request.effort ? { effort: request.effort } : {}),
+        // The adapter's `sample.create` takes the page's levels only.
+        ...(request.effort && (SAMPLE_EFFORTS as readonly string[]).includes(request.effort) ? { effort: request.effort as SampleEffort } : {}),
         maxOutputTokens: request.maxOutputTokens,
         ...(request.tools?.length && caps.tools ? { tools: request.tools } : {}),
         ...(request.lastRound ? { lastRound: true } : {}),
@@ -386,6 +397,58 @@ export class HarnessSources {
     return this.#refreshing;
   }
 
+  #choice(harness: string): HarnessModelChoice | undefined {
+    if (this.#options.choiceOf) return this.#options.choiceOf(harness);
+    try {
+      return readModels().harness?.[harness];
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The command line of `harness` as last looked for (one that is not on this computer included, when listed). */
+  cliOf(harness: string): CliSource | undefined {
+    return this.#cli.find((cli) => cli.harness === harness);
+  }
+
+  /** What Settings → Models shows of an app's command line, or undefined when it has none it can be given a model or effort. */
+  #cliView(harness: string, way: HarnessWay): HarnessCliChoiceView | undefined {
+    const cli = this.cliOf(harness);
+    const generate = cli?.generate;
+    if (!cli || !generate) return undefined;
+    const model = takes(generate.args, 'model');
+    const efforts = effortsOf(generate);
+    if (!model && !efforts.length) return undefined;
+    const defaults: HarnessCliChoiceView['defaults'] = {};
+    for (const tier of MODEL_TIERS) if (cli.models[tier]) defaults[tier] = cli.models[tier];
+    return {
+      model,
+      efforts,
+      lists: model && !!generate.listModels,
+      known: model ? [...(generate.knownModels ?? [])] : [],
+      defaults,
+      choice: this.#choice(harness) ?? {},
+      applies: way === 'cli',
+    };
+  }
+
+  /**
+   * Why the person's choice cannot go to `harness`'s command line (`models.set`'s check), or null: it has none, takes
+   * no model, or does not list that effort.
+   */
+  checkChoice(harness: string, choice: HarnessModelChoice): string | null {
+    const generate = this.cliOf(harness)?.generate ?? generateOf(harness);
+    const title = this.#title(harness);
+    if (!generate) return `${title} has no command line that answers here.`;
+    if (choice.models && !takes(generate.args, 'model')) return `${title}'s command line takes no model.`;
+    if (choice.effort) {
+      const efforts = effortsOf(generate);
+      if (!efforts.length) return `${title}'s command line takes no effort.`;
+      if (!efforts.includes(choice.effort)) return `effort: ${title}'s command line takes ${efforts.join(', ')}.`;
+    }
+    return null;
+  }
+
   #title(harness: string, fallback?: string): string {
     const said = this.#options.titleOf?.(harness);
     if (said) return said;
@@ -446,6 +509,9 @@ export class HarnessSources {
       });
     }
     for (const cli of this.#cli) {
+      const choice = this.#choice(cli.harness);
+      const models = chosenModels(cli.models, choice);
+      const effort = choice?.effort && (!cli.generate || effortsOf(cli.generate).includes(choice.effort)) ? choice.effort : undefined;
       add({
         harness: cli.harness,
         title: this.#title(cli.harness, cli.title),
@@ -458,11 +524,12 @@ export class HarnessSources {
         stream: cli.provider().describe().stream,
         tools: false,
         images: cli.provider().describe().images,
-        tiers: MODEL_TIERS.filter((tier) => tier === 'default' || !!cli.models[tier]),
+        tiers: MODEL_TIERS.filter((tier) => tier === 'default' || !!models[tier]),
         inherit: false,
         isolation: cli.isolation,
-        models: cli.models,
-        provider: () => cli.provider(),
+        models,
+        ...(effort ? { effort } : {}),
+        provider: () => cli.provider(choice ? models : undefined),
       });
     }
     // Apps that answered A or B earlier and are gone, with nothing else that answers.
@@ -536,6 +603,7 @@ export class HarnessSources {
       tools: source.tools,
       images: source.images,
       tiers: source.tiers,
+      ...((cli) => (cli ? { cli } : {}))(this.#cliView(source.harness, source.way)),
     }));
   }
 
@@ -551,6 +619,7 @@ export class HarnessSources {
       ...(source.inherit ? { inheritModel: INHERIT } : {}),
       ...(source.artifactOnly ? { artifactOnly: true } : {}),
       ...(source.identity ? { identity: source.identity } : {}),
+      ...(source.effort ? { effort: source.effort } : {}),
     };
   }
 

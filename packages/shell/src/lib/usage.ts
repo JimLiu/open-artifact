@@ -80,15 +80,23 @@ export function tokensText(totals: SampleUsageTotals, say: Say, lang: Locale | s
 
 /**
  * The sentences that say how far totals' numbers can be trusted, for a tooltip or under a table: none when they are
- * all exact. `source` names who did not report.
+ * all exact. `nameOf` names a source: the note says who did not report only when one source did not
+ * ({@link SampleUsageTotals.unreportedBy}); calls of several sources, or totals that do not say, name nobody.
  */
-export function accuracyNotes(totals: SampleUsageTotals, say: Say, source?: string): string[] {
+export function accuracyNotes(totals: SampleUsageTotals, say: Say, nameOf?: (ref: ProviderRef) => string): string[] {
   const notes: string[] = [];
   if (totals.estimated > 0) notes.push(say('usageEstimatedNote', { count: totals.estimated, calls: totals.calls }));
   if (totals.unreported > 0) {
+    const source = unreportedSourceOf(totals, nameOf);
     notes.push(source ? say('usageUnreportedNote', { count: totals.unreported, calls: totals.calls, source }) : say('usageUnreportedNoteAny', { count: totals.unreported, calls: totals.calls }));
   }
   return notes;
+}
+
+/** The name of the one source whose calls reported no numbers, or `''` (none, several, or totals that do not say). */
+export function unreportedSourceOf(totals: SampleUsageTotals, nameOf?: (ref: ProviderRef) => string): string {
+  const by = totals.unreportedBy;
+  return by?.length === 1 && nameOf ? nameOf(by[0]!) : '';
 }
 
 /** A source's name: the key source's label, the Harness's title, else what the ref says. */

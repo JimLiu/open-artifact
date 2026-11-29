@@ -25,9 +25,9 @@ import { accessSync, constants, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cancelled, SampleFailure, type ModelProvider, type ProviderDescription, type RoundRequest, type RoundResult } from '@open-artifact/model-gateway';
-import { MODEL_TIERS, SAMPLE_EFFORTS, SAMPLE_ROUND_TIMEOUT_MS, type HarnessGenerate, type SampleErrorCode, type SampleWireImage } from '@open-artifact/protocol';
+import { MODEL_TIERS, SAMPLE_ROUND_TIMEOUT_MS, type HarnessGenerate, type SampleErrorCode, type SampleWireImage } from '@open-artifact/protocol';
 import { fillEnv, isFile, nudgeProgram } from '../../nudge.ts';
-import { buildArgs, takesSystem } from './args.ts';
+import { buildArgs, effortsOf, takesSystem } from './args.ts';
 import { cliError, outputParser, streams, type CliEvent } from './parsers/index.ts';
 import { renderPrompt } from './prompt.ts';
 import { runCli } from './process.ts';
@@ -168,6 +168,7 @@ export function stderrTail(stderr: string): string {
 export function createCliProvider(profileName: string, generate: HarnessGenerate, options: CliProviderOptions): ModelProvider {
   const label = options.label || profileName;
   const systemArg = takesSystem(generate.args);
+  const efforts: readonly string[] = effortsOf(generate);
   return {
     describe(): ProviderDescription {
       return {
@@ -198,8 +199,8 @@ export function createCliProvider(profileName: string, generate: HarnessGenerate
           return file;
         });
         const model = request.model && SAFE_MODEL.test(request.model) ? request.model : undefined;
-        // Only a known effort reaches the command line's arguments (a page's text never does).
-        const effort = request.effort && (SAMPLE_EFFORTS as readonly string[]).includes(request.effort) ? request.effort : undefined;
+        // Only a level its profile lists reaches the command line's arguments (a page's text never does).
+        const effort = request.effort && efforts.includes(request.effort) ? request.effort : undefined;
         const args = [
           ...program.args,
           ...buildArgs(generate.args, { system: request.system, prompt, ...(model ? { model } : {}), ...(effort ? { effort } : {}), images: files }),

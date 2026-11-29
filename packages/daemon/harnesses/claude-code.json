@@ -62,7 +62,20 @@
       "default": "sonnet",
       "complex": "opus"
     },
-    "isolation": "no-tools"
+    "isolation": "no-tools",
+    "efforts": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "knownModels": [
+      "haiku",
+      "sonnet",
+      "opus",
+      "fable"
+    ]
   },
   "caps": {
     "tools": "mcp",

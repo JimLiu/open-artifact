@@ -55,6 +55,21 @@ export function killTree(pid: number, signal: NodeJS.Signals = 'SIGTERM'): void 
   }
 }
 
+/**
+ * Ends what is left of a process group whose leader has exited: helpers a command line started in its group that do
+ * not hold its output open (Cursor's `worker-server`) would otherwise outlive the run. Only the group is signalled,
+ * never the leader's own process id (which may already belong to another program); a group with nobody left is
+ * nothing to do. POSIX only: on Windows the tree of an exited process cannot be found by its id.
+ */
+export function endGroup(pid: number, signal: NodeJS.Signals = 'SIGTERM'): void {
+  if (process.platform === 'win32') return;
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // nobody left in the group
+  }
+}
+
 /** The process groups of the runs going on: ended with the daemon, which they would otherwise outlive. */
 const running = new Set<number>();
 let exitHook = false;
@@ -103,7 +118,11 @@ export function runCli(options: CliRunOptions): Promise<CliRunOutcome> {
       if (grace) clearTimeout(grace);
       if (linger) clearTimeout(linger);
       options.signal.removeEventListener('abort', onAbort);
-      if (child.pid !== undefined) running.delete(child.pid);
+      if (child.pid !== undefined) {
+        running.delete(child.pid);
+        // It ended by itself: what it started in its group and left running goes with it.
+        if (outcome.reason === 'exit') endGroup(child.pid);
+      }
       resolve({ ...outcome, stderr: stderr.toString('utf8') });
     };
     const end = (why: CliRunOutcome['reason']): void => {

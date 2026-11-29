@@ -60,6 +60,20 @@
     "isolation": "no-tools",
     "env": {
       "COPILOT_PLUGIN_DIR_ONLY": "true"
+    },
+    "efforts": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "listModels": {
+      "args": [
+        "help",
+        "config"
+      ],
+      "output": "copilot-help-config"
     }
   },
   "caps": {

@@ -7,6 +7,10 @@
 //   FAKE_EXIT    the exit code (default 0); FAKE_STDERR what to print on standard error first
 //   FAKE_HANG    "1": start a child that also hangs, add its pid to the report, and never end
 //   FAKE_FLOOD   "1": print without end
+//   FAKE_WORKER  "1": start a helper in its process group that does not hold its output (as Cursor's worker-server),
+//                add its pid to the report as `worker`, and end normally while it runs on
+//   FAKE_MODELS  a JSON list of lines printed, and nothing else done, when its first argument is `list-models` (what a
+//                profile's `listModels` runs)
 import { spawn } from 'node:child_process';
 import { readdirSync, writeFileSync } from 'node:fs';
 
@@ -22,6 +26,11 @@ const readStdin = () =>
     process.stdin.on('error', () => done(text));
   });
 
+if (process.argv[2] === 'list-models' && env.FAKE_MODELS !== undefined) {
+  for (const line of JSON.parse(env.FAKE_MODELS)) process.stdout.write(`${line}\n`);
+  process.exit(0);
+}
+
 const report = { argv: process.argv.slice(2), cwd: process.cwd(), files: readdirSync(process.cwd()), env: Object.keys(env).sort(), pid: process.pid };
 let stdin = '';
 if (env.FAKE_STDIN !== 'ignore') stdin = await readStdin();
@@ -29,6 +38,11 @@ report.stdin = stdin;
 if (env.FAKE_HANG === '1') {
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
   report.child = child.pid;
+}
+if (env.FAKE_WORKER === '1') {
+  const worker = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  worker.unref();
+  report.worker = worker.pid;
 }
 if (env.FAKE_REPORT) writeFileSync(env.FAKE_REPORT, JSON.stringify(report));
 

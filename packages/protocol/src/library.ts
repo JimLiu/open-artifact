@@ -651,8 +651,8 @@ export const LIBRARY_ROUTES = {
   import: 'artifacts.import',
   /**
    * Model sources, the permissions to use them, and usage ({@link SAMPLE_LIBRARY_ROUTES}, bodies in sample.ts):
-   * `models.list`, `models.set`, `models.remove`, `models.test`, `grants.list`, `grants.answer`, `grants.revoke`,
-   * `usage.summary`. The person's: writes are refused from another origin and inside an agent's session, and no read
+   * `models.list`, `models.set`, `models.remove`, `models.test`, `models.catalog`, `grants.list`, `grants.answer`,
+   * `grants.revoke`, `usage.summary`. The person's: writes are refused from another origin and inside an agent's session, and no read
    * answers a key.
    */
   ...SAMPLE_LIBRARY_ROUTES,

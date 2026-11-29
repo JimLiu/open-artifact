@@ -13,6 +13,13 @@
 // lists the app by its name and has it selected, the person allows it with the real mouse, the answer arrives in the
 // page, and the AI mark in the title bar names the app. No real command line and no real model run.
 //
+// Then, with the command line with its tools off: the helper it leaves running in its process group ends with it (as
+// Cursor's worker-server); the person picks its model (from the list it prints, searched) and its effort in Settings →
+// Models, and its next call is given `--model` and `--effort`; the person changes them in the consent dialog, which
+// keeps them on the source as it allows the page (Enter in its model search picks a model, never allows), and again at
+// any time in the page's AI models panel, which keeps each change at once; and an artifact that changed source names,
+// in the AI mark, the one source whose calls reported no token numbers, not the newest.
+//
 // OA_E2E_SHOTS=<folder> saves screenshots of each step (kit-1-dialog.png … safe-3-badge.png).
 //
 import assert from 'node:assert/strict';
@@ -52,6 +59,14 @@ function freePort() {
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const alive = pid => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 async function until(fn, ms = 15000, what = 'a condition') {
   const end = Date.now() + ms;
   for (;;) {
@@ -223,17 +238,28 @@ describe('a page asks an agent app for a model (sample via the app)', { skip: sk
         env: { FAKE_STDIN: 'ignore', FAKE_DELAY: '350', FAKE_LINES: JSON.stringify(words(CLI_ANSWER, 2)) },
       },
     });
-    // A second one, its tools turned off: nothing it runs can read the computer, so every tier is offered.
+    // A second one, its tools turned off: nothing it runs can read the computer, so every tier is offered. It takes a
+    // model and an effort, lists its models, reports its argv, and leaves a helper running (as Cursor's worker-server).
+    ctx.safeReport = path.join(tmp, 'safe-report.json');
     addUserProfile({
       name: 'e2e-cli-safe',
       title: 'Fake Safe CLI',
       generate: {
         command: [[process.execPath, FAKE_CLI]],
-        args: [],
+        args: [['--model', '${model}'], ['--effort', '${effort}']],
         input: 'stdin',
         output: 'text',
         isolation: 'no-tools',
-        env: { FAKE_STDIN: 'ignore', FAKE_DELAY: '350', FAKE_LINES: JSON.stringify(words(SAFE_ANSWER, 2)) },
+        efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+        listModels: { args: ['list-models'], output: 'lines' },
+        env: {
+          FAKE_STDIN: 'ignore',
+          FAKE_DELAY: '350',
+          FAKE_LINES: JSON.stringify(words(SAFE_ANSWER, 2)),
+          FAKE_WORKER: '1',
+          FAKE_REPORT: ctx.safeReport,
+          FAKE_MODELS: JSON.stringify(['fake-small - Fake Small', 'fake-large - Fake Large', 'fake-large-thinking - Fake Large Thinking']),
+        },
       },
     });
     const { cliSources } = await import('../packages/daemon/src/models/cli/index.ts');
@@ -321,7 +347,7 @@ describe('a page asks an agent app for a model (sample via the app)', { skip: sk
       });
     });
     await until(() => ctx.daemon.models.list().harnesses.some(h => h.provider === 'harness:e2e-mcp' && h.available), 10000, 'the MCP client to be a source');
-    await answeredBy({ prefix: 'mcp', harness: 'e2e-mcp', title: 'Fake MCP App', answer: MCP_ANSWER, streams: false });
+    ctx.mcp = await answeredBy({ prefix: 'mcp', harness: 'e2e-mcp', title: 'Fake MCP App', answer: MCP_ANSWER, streams: false });
     const asked = requests.find(r => r.method === 'sampling/createMessage');
     assert.equal(asked.params.includeContext, 'none');
     assert.match(JSON.stringify(asked.params.messages), /Summarize/);
@@ -333,5 +359,149 @@ describe('a page asks an agent app for a model (sample via the app)', { skip: sk
     assert.ok(done.updates.length >= 2, `streamed line by line: ${done.updates.length}`);
     const grants = JSON.parse(fs.readFileSync(path.join(ctx.home, 'grants.json'), 'utf8'));
     assert.equal(grants.types?.page?.sample?.provider, 'harness:e2e-cli-safe', `allowed for every Page artifact: ${JSON.stringify(grants.types)}`);
+    const report = JSON.parse(fs.readFileSync(ctx.safeReport, 'utf8'));
+    assert.deepEqual(report.argv, [], 'no model or effort chosen: the app is given none');
+    assert.ok(report.worker, 'the command line started a helper');
+    await until(() => !alive(report.worker), 5000, 'the helper it left running to end with it');
+  });
+
+  it("the person picks the command line's model and effort in Settings → Models; its next call is given them", T, async () => {
+    const row = `document.querySelector('[data-model-source="harness:e2e-cli-safe"]')`;
+    const home = await ctx.browser.load(`${ctx.daemon.origin}/#models`, { ready: `!!${row}?.querySelector('[data-harness-summary]')` });
+    await home.colorScheme('light');
+    ctx.tabs.add(home);
+    assert.equal(await home.evaluate(`${row}.querySelector('[data-harness-summary]').textContent`), 'Model the app’s default · Effort the app’s default');
+    await clickOn(home, `${row}.querySelector('[data-harness-change]')`, 'Change');
+    const form = `document.querySelector('[data-harness-choice="e2e-cli-safe"]')`;
+    // The default model: from the list the command line prints, searched, the closest picked with Enter.
+    await clickOn(home, `${form}?.querySelector('[data-model-picker="default"]')`, 'the default model');
+    assert.ok(await home.waitFor("document.querySelector('[data-model-picker-list] [role=status]')?.textContent === '3 models'", 10000), `its list is read: ${await home.evaluate("document.querySelector('[data-model-picker-list]')?.textContent")}`);
+    await home.type('large think');
+    assert.ok(await home.waitFor("document.querySelector('[data-model-picker-list] [role=option]')?.dataset.modelOption === 'fake-large-thinking'", 5000), 'the closest match comes first');
+    await shots(home, 'choice-1-picker.png');
+    await home.press('Enter');
+    assert.ok(await home.waitFor(`${form}.querySelector('[data-model-picker="default"]').dataset.value === 'fake-large-thinking'`, 5000), 'picked');
+    // The quick model: a name the list does not have yet, typed.
+    await clickOn(home, `${form}.querySelector('[data-model-picker="quick"]')`, 'the quick model');
+    assert.ok(await home.waitFor("!!document.querySelector('[data-model-picker-list] input')", 5000));
+    await home.type('fake-next');
+    assert.ok(await home.waitFor("document.querySelector('[data-model-picker-list] [role=option]')?.textContent.includes('Use “fake-next”')", 5000), 'a name nothing matches can be used as typed');
+    await home.press('Enter');
+    assert.ok(await home.waitFor(`${form}.querySelector('[data-model-picker="quick"]').dataset.value === 'fake-next'`, 5000));
+    // The effort.
+    await clickOn(home, `${form}.querySelector('[data-harness-effort] [role=combobox]')`, 'the effort');
+    await clickOn(home, `[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'Extra high')`, 'Extra high');
+    assert.ok(await home.waitFor(`${form}.querySelector('[data-harness-effort]').dataset.harnessEffort === 'xhigh'`, 5000));
+    await shots(home, 'choice-2-form.png');
+    await clickOn(home, `${form}.querySelector('[data-harness-save]')`, 'Save');
+    assert.ok(await home.waitFor(`!${form} && ${row}.querySelector('[data-harness-summary]').textContent === 'Model fake-large-thinking · Effort Extra high'`, 10000), `saved: ${await home.evaluate(`${row}.textContent`)}`);
+    const saved = JSON.parse(fs.readFileSync(path.join(ctx.home, 'models.json'), 'utf8'));
+    assert.deepEqual(saved.harness, { 'e2e-cli-safe': { models: { default: 'fake-large-thinking', quick: 'fake-next' }, effort: 'xhigh' } });
+
+    // A Page artifact (every one is allowed to use it) asks again: the command line is given the model and the effort.
+    const artifact = await makeArtifact('Summary with a chosen model', 'e2e-cli-safe');
+    const page = await openShell(artifact);
+    await page.cdp('Page.bringToFront', {});
+    await page.click(...(await pointOf(page, '#summarize')));
+    const done = await ended(page, 1);
+    assert.equal(done.result.text.replace(/\s+/g, ' ').trim(), SAFE_ANSWER);
+    const report = JSON.parse(fs.readFileSync(ctx.safeReport, 'utf8'));
+    assert.deepEqual(report.argv, ['--model', 'fake-large-thinking', '--effort', 'xhigh']);
+    await until(() => !alive(report.worker), 5000, 'its helper to end with it');
+  });
+
+  it('the person picks the model and effort in the consent dialog; allowing keeps them on the source', T, async () => {
+    // Every Page artifact was allowed to use it: taken back, so the next one asks.
+    assert.ok(ctx.daemon.models.grants.revoke({ scope: 'type', typeId: 'page' }), 'the Page tier is taken back');
+    const artifact = await makeArtifact('Summary with a model chosen in the dialog', 'e2e-cli-safe');
+    const page = await openShell(artifact);
+    await page.cdp('Page.bringToFront', {});
+    const n = (await runCount(page)) + 1;
+    await page.click(...(await pointOf(page, '#summarize')));
+    assert.ok(await page.waitFor(`window === window.top && document.querySelector('[data-grant-ask]') && ${STILL}`, 15000), 'the consent dialog opens');
+    const strip = `document.querySelector('[data-source-choice="harness:e2e-cli-safe"]')`;
+    // The selected source's model and effort, as Settings → Models left them.
+    assert.ok(await page.waitFor(`${strip}?.querySelector('[data-model-picker="default"]')?.dataset.value === 'fake-large-thinking'`, 10000), `the dialog shows the source's model: ${await page.evaluate(`${strip}?.outerHTML ?? 'none'`)}`);
+    assert.equal(await page.evaluate(`${strip}.querySelector('[data-source-choice-effort]').dataset.sourceChoiceEffort`), 'xhigh');
+    assert.match(await page.evaluate(`${strip}.textContent`), /Kept for Fake Safe CLI when you allow/);
+    // Another model, searched; Enter in the search picks it and does not allow the page.
+    await tap(page, `${strip}.querySelector('[data-model-picker="default"]')`, 'the default model');
+    assert.ok(await page.waitFor("document.querySelector('[data-model-picker-list] [role=status]')?.textContent === '3 models'", 10000), `its list is read: ${await page.evaluate("document.querySelector('[data-model-picker-list]')?.textContent")}`);
+    await page.type('small');
+    assert.ok(await page.waitFor("document.querySelector('[data-model-picker-list] [role=option]')?.dataset.modelOption === 'fake-small'", 5000), 'the match comes first');
+    await page.press('Enter');
+    assert.ok(await page.waitFor(`!document.querySelector('[data-model-picker-list]') && ${strip}?.querySelector('[data-model-picker="default"]').dataset.value === 'fake-small'`, 5000), 'picked');
+    assert.ok(await page.evaluate("!!document.querySelector('[data-grant-ask]')"), 'Enter in the search did not answer the dialog');
+    assert.equal(await runCount(page), n, 'and the page still waits');
+    // A lower effort.
+    await tap(page, `${strip}.querySelector('[data-source-choice-effort] [role=combobox]')`, 'the effort');
+    await tap(page, `[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'Low')`, 'Low');
+    assert.ok(await page.waitFor(`${strip}.querySelector('[data-source-choice-effort]').dataset.sourceChoiceEffort === 'low'`, 5000));
+    await shots(page, 'choice-3-dialog.png');
+    // Nothing is kept until the person allows.
+    const before = JSON.parse(fs.readFileSync(path.join(ctx.home, 'models.json'), 'utf8'));
+    assert.deepEqual(before.harness['e2e-cli-safe'], { models: { default: 'fake-large-thinking', quick: 'fake-next' }, effort: 'xhigh' });
+    await tap(page, byText('Allow this page'), 'Allow this page');
+    assert.ok(await page.waitFor("window === window.top && !document.querySelector('[role=dialog]')", 10000), 'the dialog closes');
+    const done = await ended(page, n);
+    assert.equal(done.error, undefined, JSON.stringify(done.error));
+    const saved = JSON.parse(fs.readFileSync(path.join(ctx.home, 'models.json'), 'utf8'));
+    assert.deepEqual(saved.harness['e2e-cli-safe'], { models: { default: 'fake-small', quick: 'fake-next' }, effort: 'low' }, 'kept on the source, its other tier untouched');
+    const report = JSON.parse(fs.readFileSync(ctx.safeReport, 'utf8'));
+    assert.deepEqual(report.argv, ['--model', 'fake-small', '--effort', 'low']);
+    await until(() => !alive(report.worker), 5000, 'its helper to end with it');
+    ctx.chosen = { artifact, page };
+  });
+
+  it("the person changes the source's model and effort at any time in the AI models panel", T, async () => {
+    const { page } = ctx.chosen;
+    await page.cdp('Page.bringToFront', {});
+    await tap(page, "document.querySelector('[data-shell-ai-badge]')", 'the AI mark');
+    const strip = `document.querySelector('[data-shell-usage-panel] [data-source-choice="harness:e2e-cli-safe"]')`;
+    assert.ok(await page.waitFor(`${strip}?.querySelector('[data-model-picker="default"]')?.dataset.value === 'fake-small' && ${STILL}`, 10000), `the panel shows the source's model: ${await page.evaluate("document.querySelector('[data-shell-usage-panel]')?.textContent ?? 'no panel'")}`);
+    assert.equal(await page.evaluate(`${strip}.querySelector('[data-source-choice-effort]').dataset.sourceChoiceEffort`), 'low');
+    assert.match(await page.evaluate(`${strip}.textContent`), /Kept for Fake Safe CLI at once/);
+    const saved = () => JSON.parse(fs.readFileSync(path.join(ctx.home, 'models.json'), 'utf8')).harness['e2e-cli-safe'];
+    // The effort: kept as soon as it is picked.
+    await tap(page, `${strip}.querySelector('[data-source-choice-effort] [role=combobox]')`, 'the effort');
+    await tap(page, `[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'Medium')`, 'Medium');
+    assert.ok(await page.waitFor("document.querySelector('[data-shell-usage-panel] [role=status]')?.textContent === 'Saved for Fake Safe CLI.'", 10000), 'the panel says it is saved');
+    assert.equal(saved().effort, 'medium');
+    // The model: searched and picked, kept at once too.
+    await tap(page, `${strip}.querySelector('[data-model-picker="default"]')`, 'the default model');
+    assert.ok(await page.waitFor("document.querySelector('[data-model-picker-list] [role=status]')?.textContent === '3 models'", 10000), 'its list is read');
+    await page.type('large');
+    assert.ok(await page.waitFor("document.querySelector('[data-model-picker-list] [role=option]')?.dataset.modelOption === 'fake-large'", 5000), 'the match comes first');
+    await page.press('Enter');
+    await until(() => saved().models?.default === 'fake-large', 10000, 'the model to be kept');
+    assert.deepEqual(saved(), { models: { default: 'fake-large', quick: 'fake-next' }, effort: 'medium' });
+    assert.ok(await page.waitFor(`${strip}?.querySelector('[data-model-picker="default"]').dataset.value === 'fake-large' && document.querySelector('[data-usage-choice]')?.textContent.includes('fake-large')`, 10000), 'the panel shows the new choice');
+    await page.waitFor(STILL, 3000);
+    await shots(page, 'choice-4-panel.png');
+    // The page's next call uses them (not the cached answer of the old model).
+    await tap(page, byText('Close'), 'Close');
+    assert.ok(await page.waitFor("window === window.top && !document.querySelector('[role=dialog]')", 10000), 'the panel closes');
+    const n = (await runCount(page)) + 1;
+    await page.click(...(await pointOf(page, '#summarize')));
+    const done = await ended(page, n);
+    assert.equal(done.error, undefined, JSON.stringify(done.error));
+    const report = JSON.parse(fs.readFileSync(ctx.safeReport, 'utf8'));
+    assert.deepEqual(report.argv, ['--model', 'fake-large', '--effort', 'medium']);
+  });
+
+  it('the AI mark names the one source whose calls reported no token numbers, not the newest one', T, async () => {
+    // The MCP client reported none; the artifact now uses the command line, whose numbers are estimated.
+    const { artifact, page } = ctx.mcp;
+    const provider = 'harness:e2e-cli-safe';
+    ctx.daemon.models.grants.revoke({ scope: 'artifact', artifactId: artifact.id, provider }, ctx.daemon.models.harnessFacts(provider).who);
+    await page.cdp('Page.bringToFront', {});
+    const n = (await runCount(page)) + 1;
+    await page.click(...(await pointOf(page, '#summarize')));
+    await ended(page, n);
+    const label = () => page.evaluate("document.querySelector('[data-shell-ai-badge]')?.getAttribute('aria-label') ?? ''");
+    assert.ok(await page.waitFor("document.querySelector('[data-shell-ai-badge]')?.getAttribute('aria-label')?.includes('Fake Safe CLI')", 10000), `the mark names the source in use: ${await label()}`);
+    const title = await page.evaluate("document.querySelector('[data-shell-ai-badge]')?.getAttribute('title') ?? document.querySelector('[data-shell-ai-badge]')?.getAttribute('aria-label') ?? ''");
+    assert.match(title, /Fake MCP App reported no token numbers for 1 of 2 calls/, title);
+    assert.doesNotMatch(title, /Fake Safe CLI reported no token numbers/, title);
   });
 });

@@ -9,6 +9,8 @@ import { Button, ConfirmDialog, INPUT_CLASS, Segmented, SelectInput, SwitchInput
 import { ArrowDown, CircleCheck, Download, KeyRound, LoaderCircle, Plus, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ModelSourceForm } from '../../components/ModelSourceForm.tsx';
+import { harnessChoiceSummary } from '../../lib/model-picker.ts';
+import { HarnessChoiceEditor } from './HarnessChoiceEditor.tsx';
 import { errorText } from '../../lib/api.ts';
 import { models as modelRoutes, siteModels } from '../../lib/models-backend.ts';
 import { locale, t } from '../../lib/i18n.ts';
@@ -204,6 +206,21 @@ function Sources({ models, reload }: { models: ModelsListResponse; reload(): voi
               <div className="flex flex-wrap items-center gap-x-2">
                 <span className={cn('font-medium', !harness.available && 'text-fg-muted')}>{harness.title}</span>
                 <span className="text-xs text-fg-muted">{t('modelsAgentApp')}</span>
+                {harness.cli && editing !== harness.provider ? (
+                  <span className="ml-auto">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      data-harness-change=""
+                      onClick={() => {
+                        setAdding(false);
+                        setEditing(harness.provider);
+                      }}
+                    >
+                      {t('harnessChange')}
+                    </Button>
+                  </span>
+                ) : null}
               </div>
               <div className="text-xs text-fg-muted">
                 {harnessDetailOf(harness, t).map((line, i) => (
@@ -212,6 +229,21 @@ function Sources({ models, reload }: { models: ModelsListResponse; reload(): voi
                   </span>
                 ))}
               </div>
+              {harness.cli ? (
+                <div data-harness-summary="" className={cn('text-xs', harness.cli.applies ? 'text-fg-muted' : 'text-fg-subtle')}>
+                  {harnessChoiceSummary(harness.cli, t)}
+                </div>
+              ) : null}
+              {harness.cli && editing === harness.provider ? (
+                <HarnessChoiceEditor
+                  harness={harness}
+                  onSaved={() => {
+                    setEditing(null);
+                    reload();
+                  }}
+                  onCancel={() => setEditing(null)}
+                />
+              ) : null}
             </li>
           ))}
         </ul>

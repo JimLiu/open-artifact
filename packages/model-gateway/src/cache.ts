@@ -8,7 +8,7 @@
  * - An identical call made while the first runs shares its answer as it streams.
  */
 
-import { SAMPLE_CACHE_DEFAULT_MS, type SampleCallResult, type SampleEffort, type SampleInput, type SampleModelTier, type SampleWireImage } from '@open-artifact/protocol';
+import { SAMPLE_CACHE_DEFAULT_MS, type SampleCallResult, type ModelEffort, type SampleInput, type SampleModelTier, type SampleWireImage } from '@open-artifact/protocol';
 import { cancelled, SampleFailure, toSampleFailure } from './failure.ts';
 
 /** What makes two calls the same. */
@@ -19,8 +19,10 @@ export interface CacheKeyParts {
   input: SampleInput;
   modelTier: SampleModelTier;
   model?: string;
-  effort?: SampleEffort;
+  effort?: ModelEffort;
   images?: readonly SampleWireImage[];
+  /** The model that answers, as the source names it (the person may change a source's models). */
+  resolvedModel?: string;
   /** With `inherit`: the model the host names now (a different one is a different answer). */
   inheritModel?: string;
 }
@@ -39,6 +41,7 @@ export async function sampleCacheKey(parts: CacheKeyParts): Promise<string> {
     parts.effort ?? null,
     (parts.images ?? []).map((i) => [i.mediaType, i.data]),
     parts.modelTier === 'inherit' ? (parts.inheritModel ?? null) : null,
+    parts.resolvedModel ?? null,
   ]);
   return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical)));
 }

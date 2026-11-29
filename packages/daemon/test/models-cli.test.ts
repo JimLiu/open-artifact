@@ -160,6 +160,15 @@ test('a cancel ends the command and the process it started, promptly, and remove
   assert.equal(existsSync(String(got.cwd)), false);
 });
 
+test('a command that ends by itself takes along what it started in its group and left running', async () => {
+  const { generate, report } = fake({ FAKE_WORKER: '1', FAKE_LINES: JSON.stringify([delta('done'), resultLine('done')]) });
+  const result = await createCliProvider('fake', generate, { label: 'Fake' }).round(request(), () => undefined, new AbortController().signal);
+  assert.equal(result.text, 'done');
+  const got = report();
+  assert.ok(await gone(got.pid as number), 'the command ended');
+  assert.ok(await gone(got.worker as number), 'the helper it left running ended with it');
+});
+
 test('the time limit ends a silent command (upstream_error) and keeps text written before it (cut short)', async () => {
   const silent = fake({ FAKE_HANG: '1', FAKE_STDIN: 'ignore' });
   await assert.rejects(

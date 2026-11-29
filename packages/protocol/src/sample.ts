@@ -124,6 +124,13 @@ export type SampleModelTier = ModelTier | 'inherit';
 export type SampleEffort = 'low' | 'medium' | 'high';
 /** Every {@link SampleEffort}: any other `options.effort` is `invalid_request`. */
 export const SAMPLE_EFFORTS: readonly SampleEffort[] = Object.freeze(['low', 'medium', 'high']);
+/**
+ * How hard a source thinks, as the person sets it per source in Settings → Models (a page's `options.effort` is one of
+ * {@link SAMPLE_EFFORTS}). A command line takes the levels its profile lists; a key source takes {@link SAMPLE_EFFORTS}.
+ */
+export type ModelEffort = SampleEffort | 'xhigh' | 'max';
+/** Every {@link ModelEffort}, least first. */
+export const MODEL_EFFORTS: readonly ModelEffort[] = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
 /** `options.fast`: accepted and without effect here (`null` reads as `auto`). */
 export type SampleFast = 'auto' | false;
 
@@ -658,6 +665,21 @@ export interface ModelProviderConfig {
   models: TierModels;
   /** Models a page may name in `options.model`; empty or absent: none (named models answer with the tier). */
   allowModels?: string[];
+  /** How hard it thinks when the page does not say (`options.effort` wins); absent: the endpoint's own default. */
+  effort?: SampleEffort;
+}
+
+/**
+ * The person's choice for an agent app whose command line answers (`models.json`'s `harness`, by harness name): the
+ * model of each tier and how hard it thinks, passed to the command line. A tier left out answers with the profile's
+ * model for it, else with this `default`, else with the app's own default model. `effort` applies when the page does
+ * not say (`options.effort` wins). An app reached through its adapter or an MCP client answers with the model its own
+ * session picks: the choice is not sent there.
+ */
+export interface HarnessModelChoice {
+  models?: { default?: string; quick?: string; complex?: string };
+  /** One of the levels its profile lists ({@link HarnessGenerate.efforts}). */
+  effort?: ModelEffort;
 }
 
 /** `models.json`'s `limits`. */
@@ -679,6 +701,8 @@ export interface ModelsFile {
   /** Key sources by name (the name is what a {@link ProviderRef} says). */
   providers: Record<string, ModelProviderConfig>;
   limits?: ModelLimitsConfig;
+  /** The model and effort chosen for agent apps' command lines, by harness name. */
+  harness?: Record<string, HarnessModelChoice>;
 }
 
 /** The prefix of a {@link ProviderRef} naming a Harness. */
@@ -818,6 +842,7 @@ export interface ModelProviderView {
   keyEnv?: { name: string; set: boolean };
   models: TierModels;
   allowModels: string[];
+  effort?: SampleEffort;
 }
 
 /** A Harness as a model source: an agent app that can answer on the page's behalf. */
@@ -842,6 +867,45 @@ export interface HarnessSourceView {
   tools?: boolean;
   images?: boolean;
   tiers?: ModelTier[];
+  /**
+   * Its command line can be given a model and effort (Settings → Models): absent for an app without one. Present even
+   * while another way answers (then {@link HarnessCliChoiceView.applies} is false).
+   */
+  cli?: HarnessCliChoiceView;
+}
+
+/** What Settings → Models shows and lets the person change of an agent app's command line. */
+export interface HarnessCliChoiceView {
+  /** It takes a model (`${model}`). */
+  model: boolean;
+  /** The levels it takes (`${effort}`); empty: none. */
+  efforts: ModelEffort[];
+  /** It can list its models (`models.catalog`). */
+  lists: boolean;
+  /** Names it suggests when there is no list. */
+  known: string[];
+  /** The profile's own model of each tier (what answers when the person chose none). */
+  defaults: { default?: string; quick?: string; complex?: string };
+  /** What the person chose. */
+  choice: HarnessModelChoice;
+  /** Its command line is how the app answers now, so the choice applies; false while its adapter or MCP client answers. */
+  applies: boolean;
+}
+
+/** One model a list offers: its id (what is passed), and the app's own name for it. */
+export interface ModelCatalogEntry {
+  id: string;
+  label?: string;
+}
+
+/** `GET /api/open-artifact.models.catalog?provider=harness:<name>[&refresh=1]`: the models an app's command line takes. */
+export interface ModelsCatalogResponse {
+  provider: ProviderRef;
+  models: ModelCatalogEntry[];
+  /** When the list was read (ISO); it is kept a day unless `refresh`. */
+  at?: string;
+  /** Why there is no list (the person types a name instead). */
+  error?: string;
 }
 
 /**
@@ -876,6 +940,8 @@ export interface ModelsSetRequest {
   provider?: ModelProviderConfig;
   makeDefault?: boolean;
   limits?: ModelLimitsConfig;
+  /** An agent app's command-line choice, replacing what it had (`choice: {}` forgets it); `name` is the harness. */
+  harness?: { name: string; choice: HarnessModelChoice };
 }
 
 /** `POST /api/open-artifact.models.remove`: forget a key source. */
@@ -971,6 +1037,11 @@ export interface SampleUsageTotals {
   estimated: number;
   /** Calls whose source reported no numbers. */
   unreported: number;
+  /**
+   * The sources of the calls counted in {@link unreported}, each once: a note names the source only when there is one
+   * (an artifact may have changed sources within the period).
+   */
+  unreportedBy?: ProviderRef[];
 }
 
 /** One artifact's usage, as the "AI models" panel shows it. */
@@ -1002,6 +1073,8 @@ export const SAMPLE_LIBRARY_ROUTES = Object.freeze({
   modelsList: 'models.list',
   /** `POST` {@link ModelsSetRequest}. */
   modelsSet: 'models.set',
+  /** `GET` → {@link ModelsCatalogResponse}. */
+  modelsCatalog: 'models.catalog',
   /** `POST` {@link ModelsRemoveRequest}. */
   modelsRemove: 'models.remove',
   /** `POST` {@link ModelsTestRequest} → {@link ModelsTestResult}. */

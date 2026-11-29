@@ -87,7 +87,7 @@ test('routes are registered', () => {
   assert.equal(TYPE_API_ROUTES.sample, 'sample');
   assert.equal(TYPE_API_ROUTES.sampleTool, 'sample.tool');
   assert.equal(TYPE_API_ROUTES.sampleLimits, 'sample.limits');
-  for (const route of ['models.list', 'models.set', 'models.remove', 'models.test', 'grants.list', 'grants.answer', 'grants.revoke', 'usage.summary']) {
+  for (const route of ['models.list', 'models.set', 'models.remove', 'models.test', 'models.catalog', 'grants.list', 'grants.answer', 'grants.revoke', 'usage.summary']) {
     assert.ok((Object.values(LIBRARY_ROUTES) as string[]).includes(route), route);
   }
 });

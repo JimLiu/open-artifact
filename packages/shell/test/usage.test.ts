@@ -131,10 +131,15 @@ describe('token accuracy', () => {
 
   it('says in words which numbers are estimated or missing, naming the source', () => {
     assert.deepEqual(accuracyNotes(totals({ calls: 3, input: 1 }), say), []);
-    const notes = accuracyNotes(totals({ calls: 5, input: 1, estimated: 2, unreported: 1 }), say, 'Claude Code');
+    const name = (ref: string): string => ({ 'harness:claude-code': 'Claude Code', 'harness:copilot': 'GitHub Copilot' })[ref] ?? ref;
+    const notes = accuracyNotes(totals({ calls: 5, input: 1, estimated: 2, unreported: 1, unreportedBy: ['harness:claude-code'] }), say, name);
     assert.equal(notes.length, 2);
     assert.match(notes[0]!, /2 of 5 calls are estimated/);
     assert.match(notes[1]!, /Claude Code reported no token numbers for 1 of 5 calls/);
+    // Calls of several sources, or totals that do not say whose: nobody is named.
+    const mixed = accuracyNotes(totals({ calls: 5, input: 1, unreported: 2, unreportedBy: ['harness:cursor', 'harness:copilot'] }), say, name);
+    assert.match(mixed[0]!, /^No token numbers were reported for 2 of 5 calls/);
+    assert.match(accuracyNotes(totals({ calls: 5, input: 1, unreported: 1 }), say, name)[0]!, /^No token numbers were reported/);
   });
 
   it('says each recent call without its content', () => {
@@ -177,9 +182,18 @@ describe('the AI mark', () => {
   });
 
   it('unreported tokens: calls only, and the tooltip names who did not report', () => {
-    const text = badgeText(badgeOf(null, used({ today: totals({ calls: 7, unreported: 7 }) }))!, say, 'en');
+    const text = badgeText(badgeOf(null, used({ today: totals({ calls: 7, unreported: 7, unreportedBy: ['harness:claude-code'] }) }))!, say, 'en');
     assert.equal(text.full, 'AI · Claude Code · 7 today');
     assert.match(text.title, /Claude Code reported no token numbers for 7 of 7 calls/);
+  });
+
+  it('the source that did not report is named as itself, not as the newest call’s source', () => {
+    // The newest call was Claude Code's; the one without numbers was a cancelled Codex call earlier today.
+    const one = badgeText(badgeOf(null, used({ today: totals({ calls: 5, input: 10, unreported: 1, unreportedBy: ['harness:codex'] }) }), models)!, say, 'en');
+    assert.match(one.title, /Codex reported no token numbers for 1 of 5 calls/);
+    assert.doesNotMatch(one.title, /Claude Code reported/);
+    const two = badgeText(badgeOf(null, used({ today: totals({ calls: 5, input: 10, unreported: 2, unreportedBy: ['harness:codex', 'work-openai'] }) }), models)!, say, 'en');
+    assert.match(two.title, /No token numbers were reported for 2 of 5 calls/);
   });
 
   it('a running call says so', () => {

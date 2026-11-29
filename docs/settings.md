@@ -186,7 +186,7 @@ in an artifact's folder, so an export or a copy carries none of it.
 
 | File (in `~/.agents/open-artifact/`, or `$OPEN_ARTIFACT_HOME`) | Holds | Changed in |
 | --- | --- | --- |
-| `models.json` (`$OPEN_ARTIFACT_MODELS` names another path) | Your key sources, the default one, and the limits. Written with mode `0600`; a key may be written `${ENV_VAR}` to read it from the environment. No route ever answers a key: lists show its last four characters. | The home page's **Settings → Models**; the consent dialog's **Add a model source…** |
+| `models.json` (`$OPEN_ARTIFACT_MODELS` names another path) | Your key sources (with each one's effort), the default one, the limits, and the model and effort you chose for each agent app's command line (`harness`). Written with mode `0600`; a key may be written `${ENV_VAR}` to read it from the environment. No route ever answers a key: lists show its last four characters. | The home page's **Settings → Models**; the consent dialog's **Add a model source…** |
 | `grants.json` | What you allowed: one artifact, every artifact of a type, or every artifact (**Always allow**); a page refused with **Not this page**; and each artifact's connector permissions. A deleted artifact's entries go with it. | The dialog a page's first call opens; the page's **AI models** panel; **Settings → Models → Permissions** |
 | `usage/models.jsonl` | One line per model call: when, which artifact, source, model, tokens (exact, estimated or not reported), duration, result. Never the prompt or the answer, and never a key. A call you refused is kept too, as "not allowed", and counts toward no total; refusals of one artifact with the same code in the same minute are one line with a count (×N in the panel). Lines older than 400 days are folded into one total per artifact, and past 50,000 lines the oldest days are folded into one total per day, so the file stays small and the totals stay right. | Nothing: a record |
 | `connectors.json` (`$OPEN_ARTIFACT_CONNECTORS` names another path) | Your connectors: the MCP servers pages and Data dashboards may call. | By hand ([Data](types/data.md)) |
@@ -199,6 +199,24 @@ The limits in `models.json`, both in **Settings → Models → Limits**:
 | `limits.perArtifactPerHour` | `60` | Calls that reach a model, per artifact, per hour; `0` for no hourly limit. One more is refused `rate_limited`. |
 | `limits.maxOutputTokens` | `16000` | The output cap of each answer. |
 
+Choosing a source's model and effort, in **Settings → Models**:
+
+- A key source: its **Default**, **Quick** and **Complex** models (once **Fetch models** has listed them, a searchable
+  list; else typed), and its **Effort** (`low`, `medium` or `high`, kept as the source's `effort`).
+- An agent app: **Change** beside it opens the same pickers for its command line, filled from the models the app
+  itself lists (Cursor, GitHub Copilot, Codex; read once, kept a day, **Refresh the list** reads it again) or the names
+  it suggests (Claude Code), and its **Effort** of the levels it takes (up to `xhigh` and `max`). A model the list does
+  not have yet can be typed. Each field left at **The app’s default** passes nothing, so the app's own default answers.
+  Kept as `harness.<app>`: `{"models": {"default": "claude-sonnet-5.5"}, "effort": "xhigh"}`; **Use the app’s
+  defaults** forgets it. It applies while the app answers by its command line; an app that answers through its adapter
+  or MCP connection uses the model of its own session, and the editor says so.
+- Your effort answers when a page names none; a page's own `effort` wins. A level the source does not take is not
+  passed. The page's **AI models** panel shows the app's current choice.
+- The consent dialog offers the same choice for the source it has selected: its **Default model** (searchable) and its
+  **Effort**, under the list of sources. A change is kept on that source when you allow the page (so the source's
+  other pages use it too); **Don’t allow** keeps nothing. An app answering through its adapter or MCP connection has
+  nothing to choose there.
+
 Allowing and taking back:
 
 - A page's first call opens a dialog in the Open Artifact window: pick a source, then **Allow this page**, **Allow all
@@ -206,8 +224,10 @@ Allowing and taking back:
   **Always allow** runs without a dialog, and the window says so under its bar, with **Manage** and **Not this page**.
 - The window's **AI** mark opens the page's **AI models** panel (**AI models and connectors** once the page has
   connectors): the source, today's, this month's and all calls and tokens, the calls this hour against the limit, the
-  recent calls, **Change source** (for this page only), **Stop allowing this page** (or its type, or **Always
-  allow**), and, for connectors, **Stop allowing** each one.
+  recent calls, **Change source** (for this page only), **Model and effort** of the source in use (its default model,
+  searchable, and its effort: each change is kept on the source at once, so its other pages use it from their next
+  call), **Stop allowing this page** (or its type, or **Always allow**), and, for connectors, **Stop allowing** each
+  one.
 - A connector is allowed per artifact only, never per type or for every artifact. A tool the connector marks
   read-only then runs; any other call asks you each time with its arguments (**Allow once**, **Always allow this
   tool**, **Allow all declared tools**).

@@ -17,6 +17,7 @@ import {
   type GrantsListResponse,
   type GrantsRevokeRequest,
   type LibraryEvent,
+  type ModelsCatalogResponse,
   type ModelsListResponse,
   type ModelsSetRequest,
   type ModelsTestRequest,
@@ -171,6 +172,8 @@ export interface LibraryApi {
   modelsSet(request: ModelsSetRequest): Promise<unknown>;
   /** `POST models.remove`: forgets a key source. */
   modelsRemove(name: string): Promise<unknown>;
+  /** `GET models.catalog`: the models an agent app's command line takes (kept a day; `refresh` reads them again). */
+  modelsCatalog(provider: string, refresh?: boolean): Promise<ModelsCatalogResponse>;
   /** `POST models.test`: the shortest request to a saved source or an unsaved one; its answer says how it went. */
   modelsTest(request: ModelsTestRequest): Promise<ModelsTestResult>;
   /** `GET grants.list[?id=]`: the recorded permissions, and with `id` the one that governs that artifact. */
@@ -317,6 +320,7 @@ export function createLibraryApi(options: LibraryApiOptions = {}): LibraryApi {
     modelsList: () => call<ModelsListResponse>(SAMPLE_LIBRARY_ROUTES.modelsList),
     modelsSet: (request) => call<unknown>(SAMPLE_LIBRARY_ROUTES.modelsSet, { body: request }),
     modelsRemove: (name) => call<unknown>(SAMPLE_LIBRARY_ROUTES.modelsRemove, { body: { name } }),
+    modelsCatalog: (provider, refresh) => call<ModelsCatalogResponse>(SAMPLE_LIBRARY_ROUTES.modelsCatalog, { query: refresh ? { provider, refresh: '1' } : { provider } }),
     modelsTest: (request) => call<ModelsTestResult>(SAMPLE_LIBRARY_ROUTES.modelsTest, { body: request }),
     grantsList: (id) => call<GrantsListResponse>(SAMPLE_LIBRARY_ROUTES.grantsList, id ? { query: { id } } : {}),
     grantsAnswer: (request) => call<unknown>(SAMPLE_LIBRARY_ROUTES.grantsAnswer, { body: request }),

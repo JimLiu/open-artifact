@@ -8,10 +8,15 @@
 
 import {
   DEFAULT_MODEL_BASE_URLS,
+  HARNESS_NAME,
+  MODEL_EFFORTS,
   MODEL_PROVIDER_KINDS,
   OpenArtifactError,
   SAMPLE_DEFAULT_MAX_OUTPUT_TOKENS,
   SAMPLE_DEFAULT_PER_ARTIFACT_PER_HOUR,
+  SAMPLE_EFFORTS,
+  type HarnessModelChoice,
+  type ModelEffort,
   type ModelLimitsConfig,
   type ModelProviderConfig,
   type ModelProviderKind,
@@ -72,6 +77,7 @@ export function providerProblem(value: unknown, modelsOptional = false): string 
   if (value.allowModels !== undefined && (!Array.isArray(value.allowModels) || value.allowModels.some((m) => typeof m !== 'string' || !m.trim()))) {
     return 'allowModels: a list of model names.';
   }
+  if (value.effort !== undefined && !(SAMPLE_EFFORTS as readonly unknown[]).includes(value.effort)) return `effort: one of ${SAMPLE_EFFORTS.join(', ')}, or leave it out.`;
   return null;
 }
 
@@ -88,8 +94,45 @@ export function cleanProvider(value: Record<string, unknown>): ModelProviderConf
     ...(typeof value.apiKey === 'string' && value.apiKey ? { apiKey: value.apiKey } : {}),
     models: tiers,
     ...(Array.isArray(value.allowModels) && value.allowModels.length ? { allowModels: (value.allowModels as string[]).map((m) => m.trim()) } : {}),
+    ...((SAMPLE_EFFORTS as readonly unknown[]).includes(value.effort) ? { effort: value.effort as ModelProviderConfig['effort'] } : {}),
   };
 }
+
+/**
+ * A model name an agent app's command line is given: no control characters, and never one its argument parser could
+ * take for an option (it is passed as its own argument after `--model`).
+ */
+export const HARNESS_MODEL = /^[^\s\x00-\x1f\x7f-][^\x00-\x1f\x7f]{0,127}$/;
+
+/** Why an agent app's command-line choice is unusable, or null (its profile's own checks are the host's). */
+export function harnessChoiceProblem(value: unknown): string | null {
+  if (!isRecord(value)) return 'a choice is {models?, effort?}.';
+  if (value.models !== undefined) {
+    if (!isRecord(value.models)) return 'models: {default?, quick?, complex?}.';
+    for (const [tier, model] of Object.entries(value.models)) {
+      if (tier !== 'default' && tier !== 'quick' && tier !== 'complex') return `models.${tier}: only default, quick and complex.`;
+      // Empty: the tier is left out.
+      if (model !== undefined && (typeof model !== 'string' || (model.trim() !== '' && !HARNESS_MODEL.test(model.trim())))) {
+        return `models.${tier}: a model name (no spaces at the start, no leading -), or leave it out.`;
+      }
+    }
+  }
+  if (value.effort !== undefined && !(MODEL_EFFORTS as readonly unknown[]).includes(value.effort)) return `effort: one of ${MODEL_EFFORTS.join(', ')}, or leave it out.`;
+  return null;
+}
+
+/** A checked choice with only the known fields; empty tiers left out. */
+export function cleanHarnessChoice(value: Record<string, unknown>): HarnessModelChoice {
+  const raw = (isRecord(value.models) ? value.models : {}) as Record<string, string | undefined>;
+  const models: NonNullable<HarnessModelChoice['models']> = {};
+  for (const tier of ['default', 'quick', 'complex'] as const) if (raw[tier]?.trim()) models[tier] = raw[tier]!.trim();
+  return {
+    ...(Object.keys(models).length ? { models } : {}),
+    ...((MODEL_EFFORTS as readonly unknown[]).includes(value.effort) ? { effort: value.effort as ModelEffort } : {}),
+  };
+}
+
+const chose = (choice: HarnessModelChoice): boolean => !!choice.effort || !!choice.models;
 
 function cleanLimits(value: unknown): ModelLimitsConfig | undefined {
   if (!isRecord(value)) return undefined;
@@ -110,10 +153,19 @@ export function modelsFileOf(raw: unknown): ModelsFile {
     }
   }
   const limits = cleanLimits(raw.limits);
+  const harness: Record<string, HarnessModelChoice> = {};
+  if (isRecord(raw.harness)) {
+    for (const [name, value] of Object.entries(raw.harness)) {
+      if (!HARNESS_NAME.test(name) || harnessChoiceProblem(value)) continue;
+      const choice = cleanHarnessChoice(value as Record<string, unknown>);
+      if (chose(choice)) harness[name] = choice;
+    }
+  }
   return {
     ...(typeof raw.default === 'string' && raw.default ? { default: raw.default } : {}),
     providers,
     ...(limits ? { limits } : {}),
+    ...(Object.keys(harness).length ? { harness } : {}),
   };
 }
 
@@ -162,6 +214,7 @@ export function providerView(name: string, config: ModelProviderConfig, env: Sou
     hasKey: !!config.apiKey,
     models: { ...config.models },
     allowModels: [...(config.allowModels ?? [])],
+    ...(config.effort ? { effort: config.effort } : {}),
   };
   if (config.apiKey) {
     const variable = ENV_KEY.exec(config.apiKey);
@@ -203,7 +256,13 @@ export function keySource(name: string, config: ModelProviderConfig, options: { 
     label: labelOf(config),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
-  return { ref: name, provider, models: config.models, ...(config.allowModels?.length ? { allowModels: config.allowModels } : {}) };
+  return {
+    ref: name,
+    provider,
+    models: config.models,
+    ...(config.allowModels?.length ? { allowModels: config.allowModels } : {}),
+    ...(config.effort ? { effort: config.effort } : {}),
+  };
 }
 
 /** A checked source entry from a request (a `provider` of `models.set` or `models.test`); throws `invalid_argument`. */
@@ -256,10 +315,17 @@ export interface ModelsSetChange {
 }
 
 /**
- * `models.set` applied to `models.json`: a source added or changed (one without `apiKey` keeps the key it had), made
- * the default, and the limits changed. Throws `invalid_argument` on a request it cannot apply.
+ * What the host says of an agent app's command-line choice: why it cannot take it (an app without a command line, an
+ * effort its profile does not list), or null. A host without agent apps (a browser) leaves it out, and refuses them.
  */
-export function applyModelsSet(current: ModelsFile, request: Partial<ModelsSetRequest>): ModelsSetChange {
+export type HarnessChoiceCheck = (name: string, choice: HarnessModelChoice) => string | null;
+
+/**
+ * `models.set` applied to `models.json`: a source added or changed (one without `apiKey` keeps the key it had), made
+ * the default, the limits changed, and an agent app's command-line choice set or forgotten ({@link HarnessChoiceCheck}).
+ * Throws `invalid_argument` on a request it cannot apply.
+ */
+export function applyModelsSet(current: ModelsFile, request: Partial<ModelsSetRequest>, checkHarness?: HarnessChoiceCheck): ModelsSetChange {
   const next: ModelsFile = { ...current, providers: { ...current.providers } };
   const said: string[] = [];
   if (request.provider !== undefined) {
@@ -291,7 +357,29 @@ export function applyModelsSet(current: ModelsFile, request: Partial<ModelsSetRe
     next.limits = limits;
     said.push(`set the model limits to ${JSON.stringify(limitsOf(next))}`);
   }
-  if (!said.length) throw new OpenArtifactError('invalid_argument', 'models.set needs a provider (with its name), makeDefault, or limits.');
+  if (request.harness !== undefined) {
+    const asked = request.harness as unknown;
+    if (!isRecord(asked) || typeof asked.name !== 'string' || !HARNESS_NAME.test(asked.name)) {
+      throw new OpenArtifactError('invalid_argument', 'harness: {name, choice}, name an agent app.');
+    }
+    const name = asked.name;
+    const problem = harnessChoiceProblem(asked.choice);
+    if (problem) throw new OpenArtifactError('invalid_argument', `harness.choice.${problem}`);
+    const choice = cleanHarnessChoice(asked.choice as Record<string, unknown>);
+    const harness = { ...current.harness };
+    if (chose(choice)) {
+      const refused = checkHarness ? checkHarness(name, choice) : 'there are no agent apps here.';
+      if (refused) throw new OpenArtifactError('invalid_argument', `harness: ${refused}`);
+      harness[name] = choice;
+      said.push(`set the model of ${name}'s command line to ${JSON.stringify(choice)}`);
+    } else {
+      delete harness[name];
+      said.push(`forgot the model chosen for ${name}'s command line`);
+    }
+    if (Object.keys(harness).length) next.harness = harness;
+    else delete next.harness;
+  }
+  if (!said.length) throw new OpenArtifactError('invalid_argument', 'models.set needs a provider (with its name), makeDefault, limits, or harness.');
   return { models: next, said };
 }
 

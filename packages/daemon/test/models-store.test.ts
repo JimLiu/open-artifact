@@ -113,6 +113,7 @@ test('usage: one line per call, summaries by period, and the hourly counts start
   assert.equal(u!.total.calls, 4);
   assert.equal(u!.total.input, 20);
   assert.equal(u!.total.unreported, 1, 'the cached call reported nothing because it spent nothing: not counted');
+  assert.deepEqual(u!.total.unreportedBy, ['p'], 'whose calls reported nothing, each source once');
   assert.deepEqual(u!.hour, { calls: 7, limit: 60 });
   assert.ok(u!.recent.length === 4 && Date.parse(u!.recent[0]!.at) >= Date.parse(u!.recent[1]!.at));
   assert.equal(again.summary(() => ({ calls: 0, limit: 60 })).length, 2);

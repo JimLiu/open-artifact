@@ -5,7 +5,7 @@
 
 import type { ArtifactUsageSummary, GrantScope, HarnessSourceView, ModelsListResponse, SampleUsageTotals, SampleUsedEvent, ShellToHost } from '@open-artifact/protocol';
 import type { Locale } from '../lib/i18n.ts';
-import { NO_USAGE, accuracyNotes, compactNumber, harnessOf, sourceLabelOf, tokensText, viaSentence, type Say } from '../lib/usage.ts';
+import { NO_USAGE, accuracyNotes, compactNumber, harnessOf, sourceLabelOf, tokensText, unreportedSourceOf, viaSentence, type Say } from '../lib/usage.ts';
 
 /** What the AI mark draws from. */
 export interface Badge {
@@ -17,6 +17,8 @@ export interface Badge {
   running: boolean;
   /** The agent app the source is, as `models.list` shows it now (its note, whether it can answer). */
   harness?: Pick<HarnessSourceView, 'available' | 'note' | 'reason' | 'way'>;
+  /** The one source whose calls today reported no token numbers, by name (absent: none, or several). */
+  unreportedSource?: string;
 }
 
 /**
@@ -35,11 +37,16 @@ export function badgeOf(
   const harness = harnessOf(provider, models);
   // How it answered the newest call, else how it answers now.
   const way = newest?.provider === provider ? (newest?.way ?? harness?.way) : harness?.way;
+  const today = live?.today ?? summary?.today ?? { ...NO_USAGE };
+  const source = live?.source || sourceLabelOf(provider, models);
+  // The newest source's name as the event says it; another one's from the list.
+  const unreportedSource = unreportedSourceOf(today, (ref) => (ref === provider && source ? source : sourceLabelOf(ref, models)));
   return {
-    source: live?.source || sourceLabelOf(provider, models),
-    today: live?.today ?? summary?.today ?? { ...NO_USAGE },
+    source,
+    today,
     running: (live?.running ?? 0) > 0,
     ...(harness ? { harness: { available: harness.available, ...(harness.note ? { note: harness.note } : {}), ...(harness.reason ? { reason: harness.reason } : {}), ...(way ? { way } : {}) } } : {}),
+    ...(unreportedSource ? { unreportedSource } : {}),
   };
 }
 
@@ -69,7 +76,7 @@ export function badgeText(badge: Badge, say: Say, lang: Locale | string): BadgeT
     ? [viaSentence(badge.harness.way, badge.source || say('modelsAgentApp'), say), badge.harness.note ?? '', badge.harness.available ? '' : badge.harness.reason || say('grantUnavailable')]
     : [];
   const sentence = (line: string): string => (/[.!?。！？]$/.test(line) ? line : `${line}.`);
-  const title = [first, ...app.filter(Boolean).map(sentence), ...accuracyNotes(badge.today, say, badge.source || undefined)].join(' ');
+  const title = [first, ...app.filter(Boolean).map(sentence), ...accuracyNotes(badge.today, say, badge.unreportedSource ? () => badge.unreportedSource! : undefined)].join(' ');
   return { full, short, title, detail, count: calls };
 }
 
