@@ -6,7 +6,9 @@
   "description": "The Open Artifact protocol: typed contracts shared by the daemon, harness adapters, type servers, the Shell and pages.",
   "exports": {
     ".": "./src/index.ts",
-    "./workspace-files": "./src/workspace-files.ts"
+    "./workspace-files": "./src/workspace-files.ts",
+    "./sample": "./src/sample.ts",
+    "./page-mcp": "./src/page-mcp.ts"
   },
   "license": "Apache-2.0"
 }

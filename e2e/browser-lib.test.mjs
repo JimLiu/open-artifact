@@ -85,3 +85,107 @@ describe('the Chrome harness asks frames, not workers', { skip }, () => {
     }
   });
 });
+
+// The real mouse (`page.click`) and out-of-process frames. Chrome sends a mouse event to the frame whose region it is in
+// as of the last frame the tab drew, not as the document stands. A Shell dialog or menu added over the artifact's frame
+// (another site, so another process) and pressed at once, before the tab drew it, took the press into the frame under
+// it; a tab brought to the front and pressed at once could miss its frame. About one press in fifteen did, more on a
+// busy machine: the "page did not start a run" of the sample suites, and the Refresh the host-refresh suite never
+// pressed. The harness now waits for the tab to draw before it presses (as a person only presses on what is drawn).
+const OUTER = port => `<!doctype html><title>outer</title><body style="margin:0">
+<iframe src="http://localhost:${port}/inner" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>
+<script>
+  window.pressed = 0;
+  addEventListener('pointerdown', event => { if (event.target.id === 'over') window.pressed++; }, true);
+  window.cover = () => { const d = document.createElement('div'); d.id = 'over'; d.style.cssText = 'position:fixed;left:100px;top:100px;width:300px;height:200px;background:#c96442;z-index:9'; document.body.append(d); return true; };
+  window.uncover = () => (document.getElementById('over')?.remove(), true);
+  // A small overlay that slides down as it shows (a menu opening): where it is when measured is not where it stays.
+  window.slide = () => {
+    const d = document.createElement('div'); d.id = 'over'; d.style.cssText = 'position:fixed;left:200px;top:100px;width:40px;height:40px;background:#c96442;z-index:9'; document.body.append(d);
+    d.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(160px)' }], { duration: 80, fill: 'forwards' });
+    const box = d.getBoundingClientRect();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  };
+</script></body>`;
+const INNER = `<!doctype html><title>inner</title><body style="margin:0;height:100vh;background:#eee">
+<script>window.pressed = 0; addEventListener('pointerdown', () => window.pressed++, true);</script></body>`;
+
+describe('the Chrome harness presses on what the tab drew', { skip }, () => {
+  const ctx = {};
+  const ROUNDS = 40;
+
+  before(async () => {
+    ctx.server = http.createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(req.url === '/inner' ? INNER : OUTER(ctx.server.address().port));
+    });
+    await new Promise(resolve => ctx.server.listen(0, '127.0.0.1', resolve));
+    // The page on 127.0.0.1, its frame on localhost: two sites, so the frame has a process of its own.
+    ctx.url = `http://127.0.0.1:${ctx.server.address().port}/`;
+    ctx.browser = await launch({ width: 800, height: 600 });
+  });
+
+  after(async () => {
+    await ctx.browser?.close();
+    ctx.server?.closeAllConnections?.();
+    ctx.server?.close();
+  });
+
+  const open = () => ctx.browser.load(ctx.url, { ready: "location.pathname === '/inner'", ignore: [/favicon/] });
+  /** `window.pressed` of the page (`outer`) and of its frame (`inner`). */
+  const pressed = async page => {
+    const [outer, inner] = await Promise.all([page.evaluate('window.pressed'), page.evaluateAll("location.pathname === '/inner' ? window.pressed : undefined")]);
+    return { outer, inner: inner.find(v => v !== undefined) };
+  };
+
+  it('a press on an overlay added over an out-of-process frame reaches the overlay, every time', T, async () => {
+    const page = await open();
+    try {
+      for (let i = 1; i <= ROUNDS; i++) {
+        await page.evaluate('uncover()');
+        await page.click(20, 20);
+        await page.evaluate('cover()');
+        await page.click(250, 200);
+        await sleep(30);
+        assert.deepEqual(await pressed(page), { outer: i, inner: i }, `press ${i}: the first went to the frame, the second to the overlay`);
+      }
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('a press on an overlay that moves while the tab draws it reaches the overlay where it went, every time', T, async () => {
+    const page = await open();
+    try {
+      for (let i = 1; i <= ROUNDS; i++) {
+        await page.evaluate('uncover()');
+        await page.click(20, 20);
+        await page.click(...(await page.evaluate('slide()')));
+        await sleep(30);
+        assert.deepEqual(await pressed(page), { outer: i, inner: i }, `press ${i}: the first went to the frame, the second to the overlay`);
+      }
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('a press in a tab just brought to the front reaches its out-of-process frame, every time', T, async () => {
+    const [page, other] = [await open(), await open()];
+    try {
+      for (let i = 1; i <= ROUNDS; i++) {
+        await other.cdp('Page.bringToFront', {});
+        await other.click(20, 20);
+        await page.cdp('Page.bringToFront', {});
+        await page.click(250, 200);
+        await sleep(30);
+        assert.equal((await pressed(page)).inner, i, `press ${i} reached the frame`);
+      }
+      assert.deepEqual([page.problems, other.problems], [[], []]);
+    } finally {
+      await page.close();
+      await other.close();
+    }
+  });
+});

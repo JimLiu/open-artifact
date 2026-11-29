@@ -36,9 +36,10 @@ export {
   type RuntimeRecord,
   type RuntimesFile,
 } from './runtimes.ts';
-export { HarnessClient, type HarnessClientOptions, type HarnessConnectionState, type HelloExtras } from './client.ts';
+export { HarnessClient, NO_REPLY, type ClientCallHandlers, type HarnessClientOptions, type HarnessConnectionState, type HelloExtras } from './client.ts';
 export {
   KIT,
+  SAMPLE_REFUSAL_CODES,
   createHarness,
   ownsCall,
   type ArtifactChange,
@@ -51,9 +52,17 @@ export {
   type HarnessOptions,
   type HarnessRuntimeCalls,
   type OpenRequest,
+  type SampleOptions,
+  type SampleRound,
+  type SampleRoundResult,
+  type SampleRunContext,
   type WakeAnswer,
 } from './harness.ts';
+/** The shapes of `sample.create` (a page's model round answered by the app's own model). */
+export type { AdapterSampleCaps, HarnessSampleCancel, HarnessSampleCreateParams, HarnessSampleCreateResult, HarnessSampleDelta, SampleRoundStop, SampleTokenUsage, SampleToolCall, SampleToolSpec, SampleTurn } from '@open-artifact/protocol';
 export type { RuntimeStatus, RuntimeUpdateResult } from '@open-artifact/protocol';
+export { MCP_REFUSAL_CODES, type McpCallContext, type McpOptions } from './mcp.ts';
+export type { HarnessMcpCallToolParams, HarnessMcpListToolsParams, HarnessMcpListToolsResult, HarnessMcpServer, PageMcpToolResult } from '@open-artifact/protocol';
 /** A wake's structured copy: `source.requests[]` carry `userText` and `selectionSnapshot` (`wake.request.parts`). */
 export type { SelectionSnapshot, SelectionSnapshotItem, WakeSource, WakeSourceRequest } from '@open-artifact/protocol';
 export { remoteGate, remotePolicyOf, type AllowRemote, type RemotePage, type RemotePagePolicy, type RemotePageRequest } from './embed/remote.ts';

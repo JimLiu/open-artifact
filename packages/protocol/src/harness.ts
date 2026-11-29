@@ -19,6 +19,8 @@
 import type { OpenArtifactErrorBody } from './errors.ts';
 import type { HarnessInfo, LibraryEvent, OwnerStatus } from './library.ts';
 import type { SessionRef } from './refs.ts';
+import type { AdapterSampleCaps, HarnessSampleCancel, HarnessSampleCreateParams, HarnessSampleCreateResult, HarnessSampleDelta } from './sample.ts';
+import type { HarnessMcpCallToolParams, HarnessMcpCancel, HarnessMcpListToolsParams, HarnessMcpListToolsResult, PageMcpToolResult } from './page-mcp.ts';
 import type { HostToShell, ShellToHost } from './shell.ts';
 import type { ToolCallResult, ToolDefinition, ToolName } from './tools.ts';
 import type { WakeDeliverStatus, WakePayload } from './wake.ts';
@@ -64,6 +66,11 @@ export const PROTOCOL_MAX = 1;
  *   to its agent back in the session's inbox, ahead of what came since, so its next tool call, wait or attach has them.
  * - `wake.request.parts`: a wake's `source.requests[]` carry `userText` (the person's own words) and
  *   `selectionSnapshot` (what was selected when they sent it) when the page gave them.
+ * - `sample.create`: the daemon calls `sample.create` on an adapter whose caps declare `sample` (a page's model call
+ *   answered by the app's own model, one round at a time), takes `sample.delta` and sends `sample.cancel`.
+ * - `mcp.proxy`: a page's call of `host:<name>` goes to an adapter whose caps declare `mcp` and whose `mcp.listTools`
+ *   lists `<name>` (the artifact owner's app first): the daemon calls `mcp.listTools` and `mcp.callTool`, and sends
+ *   `mcp.cancel`.
  */
 export type HarnessFeature =
   | 'hello.profile'
@@ -85,14 +92,16 @@ export type HarnessFeature =
   | 'types.source'
   | 'view.open'
   | 'inbox.return'
-  | 'wake.request.parts';
+  | 'wake.request.parts'
+  | 'sample.create'
+  | 'mcp.proxy';
 
 /**
  * The features this release's daemon implements, the `features` its `hello` answers. Kept here, not in the daemon, so
  * the kit's fake daemon (`@open-artifact/harness-kit/testing`) answers the same list. A name goes in when the code
  * that answers it lands, never before, so an adapter can trust every name it reads.
  */
-export const HARNESS_FEATURES: readonly HarnessFeature[] = Object.freeze(['hello.profile', 'embed.origins', 'shell.command', 'shell.event', 'view.context', 'wake.from', 'wake.drafted', 'wake.session', 'skill.get', 'commands.list', 'session.may', 'tools.actions', 'quickstart.steps', 'types.remote', 'hello.runtime', 'runtime.update', 'types.source', 'view.open', 'inbox.return', 'wake.request.parts'] as const);
+export const HARNESS_FEATURES: readonly HarnessFeature[] = Object.freeze(['hello.profile', 'embed.origins', 'shell.command', 'shell.event', 'view.context', 'wake.from', 'wake.drafted', 'wake.session', 'skill.get', 'commands.list', 'session.may', 'tools.actions', 'quickstart.steps', 'types.remote', 'hello.runtime', 'runtime.update', 'types.source', 'view.open', 'inbox.return', 'wake.request.parts', 'sample.create', 'mcp.proxy'] as const);
 
 /** How a harness shows pages in its own UI: in a frame of its page, or in a top-level view (a webview). */
 export interface AdapterOpenCaps {
@@ -136,6 +145,16 @@ export interface AdapterCaps {
    * artifacts (there is no value for that); artifact events and the home page work the same either way.
    */
   library?: 'home' | 'cards' | 'own';
+  /**
+   * The adapter answers `sample.create`: one model round of a page's `sample` call, on the app's own model and quota.
+   * Not the session's agent: the round has no conversation history and no session tools.
+   */
+  sample?: AdapterSampleCaps;
+  /**
+   * The adapter lends its app's MCP servers to pages (feature `mcp.proxy`): it answers `mcp.listTools` and
+   * `mcp.callTool`. A page reaches them as `host:<server>`, only after the person allowed it in the Shell.
+   */
+  mcp?: boolean;
 }
 
 /** The Harness API versions an adapter speaks, said in `hello`. */
@@ -311,6 +330,50 @@ export interface HarnessNudge {
   envFile?: { dir: string; pattern: string; pid?: string };
 }
 
+/**
+ * The built-in readers of a {@link HarnessGenerate} command's output: plain text, or one CLI's event stream (Claude
+ * Code's `stream-json`, Cursor's `stream-json`, Copilot's `--output-format json`, Codex's `exec --json`).
+ */
+export type HarnessGenerateOutput = 'text' | 'claude-stream-json' | 'cursor-stream-json' | 'copilot-jsonl' | 'codex-jsonl';
+
+/**
+ * What a {@link HarnessGenerate} command can still do while it writes. `no-tools`: its arguments take every tool away.
+ * `read-only`: they cannot, but they make it read-only (it can still read files on this computer, and the person is
+ * told so before choosing it).
+ */
+export type HarnessGenerateIsolation = 'no-tools' | 'read-only';
+
+/**
+ * How the daemon has a harness's own command line write text for a page's `sample` call (a profile's `generate`): the
+ * person's installed and signed-in app answers, on their own plan. Like {@link HarnessNudge}, a program run with an
+ * argument list, never through a shell, in an empty temporary folder; only read from a profile file on disk that is
+ * shipped or the person's own, never from one an adapter reports.
+ */
+export interface HarnessGenerate {
+  /** The program, or programs to try in order, as {@link HarnessNudge.command}. */
+  command: string | Array<string | string[]>;
+  /**
+   * The arguments. `${system}` (the platform's instructions), `${prompt}` (the conversation as one text), `${model}`
+   * (the tier's model, from {@link models}) and `${effort}` (`low`, `medium` or `high`) are filled in, each into the
+   * argument it is in, once. A list in the list is an optional group: it is passed whole when every placeholder in it
+   * has a value and left out whole otherwise (`["--model", "${model}"]`); `${model}` and `${effort}` may only be in a
+   * group. A group with `${image}` is passed once per image of the call (the image's file in the temporary folder),
+   * and left out when there is none.
+   */
+  args: Array<string | string[]>;
+  /** Where the prompt goes: the program's standard input, or the argument with `${prompt}` (then required in `args`). */
+  input: 'stdin' | 'arg';
+  /** How its standard output is read. */
+  output: HarnessGenerateOutput;
+  /** Each tier's model name as the command line takes it. A tier left out passes no `${model}` group: the CLI's own default answers. */
+  models?: { quick?: string; default?: string; complex?: string };
+  isolation: HarnessGenerateIsolation;
+  /** Variables to add to the program's environment; `${env:NAME}` is a variable of the daemon's. */
+  env?: Record<string, string>;
+  /** It takes images (through a `${image}` group). */
+  images?: boolean;
+}
+
 /** Where a profile came from: shipped with the daemon, reported by an adapter in `hello`, or the person's own file. */
 export type HarnessProfileSource = 'shipped' | 'adapter' | 'user';
 
@@ -331,9 +394,10 @@ export interface HelloParams {
   kit?: { name: string; version: string };
   /**
    * The harness's profile, so the daemon knows it while no adapter is connected. The daemon keeps it as
-   * `harnesses/<name>.json` (`source: "adapter"`) and never takes `nudge` (or anything else that runs a command) from it.
+   * `harnesses/<name>.json` (`source: "adapter"`) and never takes `nudge` or `generate` (or anything else that runs a
+   * command) from it.
    */
-  profile?: Omit<Partial<HarnessProfile>, 'nudge'>;
+  profile?: Omit<Partial<HarnessProfile>, 'nudge' | 'generate'>;
   /** The runtime the harness carries. */
   runtime?: HarnessRuntime;
 }
@@ -573,6 +637,37 @@ export interface DaemonToAdapter {
   'host.open': { params: HostOpenParams; result: { opened: boolean } };
   /** The Shell in a top-level view this adapter opened said something (feature `shell.event`). */
   'shell.event': { params: ShellEventParams; result: { ok: true } };
+  /**
+   * One model round of a page's `sample` call, for an adapter whose caps declare `sample` (feature `sample.create`).
+   * Answered within `SAMPLE_ROUND_TIMEOUT_MS`; never answered after `sample.cancel` names its `id`. A refusal is a
+   * JSON-RPC error whose `data.code` is `rate_limited`, `unavailable` or `not_granted`; any other is a failed round.
+   */
+  'sample.create': { params: HarnessSampleCreateParams; result: HarnessSampleCreateResult };
+  /** The MCP servers the app lends pages, for an adapter whose caps declare `mcp` (feature `mcp.proxy`). */
+  'mcp.listTools': { params: HarnessMcpListToolsParams; result: HarnessMcpListToolsResult };
+  /**
+   * One tool call of a page, already allowed by the person (feature `mcp.proxy`). Answered within
+   * `HARNESS_MCP_CALL_TIMEOUT_MS`, never after `mcp.cancel` names its `id`. A tool that ran and failed is a result
+   * with `isError`; a refusal is a JSON-RPC error whose `data.code` is `rate_limited` (with `data.retryAfterMs`),
+   * `needs_reauth` or `server_unavailable`.
+   */
+  'mcp.callTool': { params: HarnessMcpCallToolParams; result: PageMcpToolResult };
+}
+
+/** Notifications the daemon sends an adapter (JSON-RPC requests without `id`): name → params. */
+export interface DaemonToAdapterNotifications {
+  /** A {@link HarnessEvent}, while the adapter is subscribed. */
+  event: HarnessEvent;
+  /** Stop round `id` of `sample.create`: abort it and send no answer (feature `sample.create`). */
+  'sample.cancel': HarnessSampleCancel;
+  /** Stop call `id` of `mcp.callTool` and send no answer (feature `mcp.proxy`). */
+  'mcp.cancel': HarnessMcpCancel;
+}
+
+/** Notifications an adapter sends the daemon: name → params. */
+export interface AdapterToDaemonNotifications {
+  /** More text of round `id` of `sample.create`, while it runs; only from an adapter whose `caps.sample.stream` is true. */
+  'sample.delta': HarnessSampleDelta;
 }
 
 /**
@@ -686,6 +781,11 @@ export interface HarnessProfile {
    * from a profile file on disk, never from one an adapter reports.
    */
   nudge?: HarnessNudge;
+  /**
+   * The command that writes text for a page's `sample` call with the harness's own command line. Only read from a
+   * profile file on disk, never from one an adapter reports.
+   */
+  generate?: HarnessGenerate;
   /**
    * How to find a session's folder when nothing said it (it reads files on this computer): only read from a profile
    * file on disk, never from one an adapter reports.

@@ -226,5 +226,12 @@ test('page capabilities: the shape a page may declare, and what it declares', as
   assert.deepEqual(declaredCapabilities(undefined), {});
   assert.deepEqual(declaredCapabilities(null), {});
   assert.ok(FRAME_BACKED_CAPABILITIES.includes('artifact') && FRAME_BACKED_CAPABILITIES.includes('permissions'));
-  assert.equal(FRAME_STUBBED_CAPABILITIES.mcp, 'server_not_connected');
+  // sample and mcp are backed (by the daemon's model gateway and connectors); tts and paste still only answer their error.
+  assert.ok(FRAME_BACKED_CAPABILITIES.includes('sample'));
+  assert.ok(FRAME_BACKED_CAPABILITIES.includes('mcp'));
+  assert.equal(Object.hasOwn(FRAME_STUBBED_CAPABILITIES, 'sample'), false);
+  assert.deepEqual(Object.keys(FRAME_STUBBED_CAPABILITIES).sort(), ['paste', 'tts']);
+  assert.equal(capabilitiesProblem({ sample: true }), null);
+  assert.equal(capabilitiesProblem({ sample: { images: true } }), null);
+  assert.deepEqual(declaredCapabilities({ sample: { images: true } }), { sample: { images: true } });
 });

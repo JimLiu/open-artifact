@@ -14,7 +14,9 @@
  *    and says it to the daemon; the token never crosses stdio); its `harness`, when given, must be `--harness`. The
  *    answer is the daemon's `HelloResult`. Errors carry `error.data` `{code, message, fix?}` as on the WebSocket.
  *  - bridge → host: requests `wake.deliver` (when `hello`'s caps say `wake`), `host.open` and `shell.event` (when they
- *    say `open`) (ids `d1`, `d2`, … the host answers with
+ *    say `open`), `sample.create` (when they say `sample`, with the notification `sample.cancel`; the host's
+ *    `sample.delta` notifications go on to the daemon), `mcp.listTools` and `mcp.callTool` (when they say `mcp`, with
+ *    the notification `mcp.cancel`) (ids `d1`, `d2`, … the host answers with
  *    `{"jsonrpc":"2.0","id":"d1","result":…}` or `error`); the notification `event` (`params`: a `HarnessEvent`) once
  *    the host said `subscribe {on: true}`.
  *  - bridge → host, the bridge's own notifications: `bridge.state` `{state: "connected" | "disconnected"}` when the
@@ -42,7 +44,7 @@ import {
   type SessionParams,
   type SessionStatus,
 } from '@open-artifact/protocol';
-import type { EnsureDaemonOptions, HelloExtras as HelloExtrasLike } from '@open-artifact/harness-kit';
+import { NO_REPLY, type ClientCallHandlers, type EnsureDaemonOptions, type HelloExtras as HelloExtrasLike } from '@open-artifact/harness-kit';
 import { HarnessClient, ownRuntime } from './client.ts';
 
 /** The longest line read, bytes. */
@@ -72,7 +74,7 @@ interface Incoming {
   error?: { code?: number; message?: string; data?: { code?: string; message?: string; fix?: string } };
 }
 
-const DAEMON_CALLS: ReadonlyArray<keyof DaemonToAdapter> = ['wake.deliver', 'host.open', 'shell.event'];
+const DAEMON_CALLS = ['wake.deliver', 'host.open', 'shell.event', 'sample.create', 'mcp.listTools', 'mcp.callTool'] as const satisfies ReadonlyArray<keyof DaemonToAdapter>;
 
 /** Runs the bridge until `input` ends. */
 export async function runStdioBridge(options: StdioBridgeOptions): Promise<void> {
@@ -95,6 +97,8 @@ export async function runStdioBridge(options: StdioBridgeOptions): Promise<void>
     });
 
   let client: HarnessClient | null = null;
+  /** Rounds of `sample.create` waiting for the host, by round id: a cancel ends the wait. */
+  const cancels = new Map<string, () => void>();
   let hello: HelloResult | null = null;
   let subscribed = false;
 
@@ -109,9 +113,36 @@ export async function runStdioBridge(options: StdioBridgeOptions): Promise<void>
     // Only the calls the host declared in its caps are forwarded (wake → wake.deliver; open → host.open, and the
     // shell.event of the views it opened). The daemon sends no others; one that came anyway is methodNotFound here.
     const declared: AdapterCaps = caps && typeof caps === 'object' ? caps : {};
-    const forwards: Record<(typeof DAEMON_CALLS)[number], boolean> = { 'wake.deliver': !!declared.wake, 'host.open': !!declared.open, 'shell.event': !!declared.open };
-    const handlers: DaemonCallHandlers = {};
+    const forwards: Record<(typeof DAEMON_CALLS)[number], boolean> = {
+      'wake.deliver': !!declared.wake,
+      'host.open': !!declared.open,
+      'shell.event': !!declared.open,
+      // A page's model round, and with it `sample.cancel` down and `sample.delta` up (see below).
+      'sample.create': !!declared.sample,
+      // The app's MCP servers lent to pages, and with them `mcp.cancel` down.
+      'mcp.listTools': declared.mcp === true,
+      'mcp.callTool': declared.mcp === true,
+    };
+    const handlers: DaemonCallHandlers & ClientCallHandlers = {};
     for (const method of DAEMON_CALLS) if (forwards[method]) (handlers as Record<string, (p: unknown) => Promise<unknown>>)[method] = (p) => callHost(method, p);
+    if (forwards['sample.create']) {
+      // A round the daemon cancels gets no answer from the host: stop waiting for one, and send none.
+      handlers['sample.create'] = ((p: { id?: unknown }) =>
+        new Promise((resolve, reject) => {
+          const round = typeof p?.id === 'string' ? p.id : '';
+          if (round) cancels.set(round, () => resolve(NO_REPLY));
+          callHost('sample.create', p).then(resolve, reject).finally(() => cancels.delete(round));
+        })) as never;
+    }
+    if (forwards['mcp.callTool']) {
+      // Like a round: a call the daemon cancels is answered by no one.
+      handlers['mcp.callTool'] = ((p: { id?: unknown }) =>
+        new Promise((resolve, reject) => {
+          const call = typeof p?.id === 'string' ? `mcp\n${p.id}` : '';
+          if (call) cancels.set(call, () => resolve(NO_REPLY));
+          callHost('mcp.callTool', p).then(resolve, reject).finally(() => cancels.delete(call));
+        })) as never;
+    }
     const made = new HarnessClient({
       harness,
       caps: declared,
@@ -119,6 +150,16 @@ export async function runStdioBridge(options: StdioBridgeOptions): Promise<void>
       handlers,
       onEvent: (event: HarnessEvent) => {
         if (subscribed) write({ method: 'event', params: event });
+      },
+      onNotification: (method, params) => {
+        if (method === 'sample.cancel' && forwards['sample.create']) {
+          write({ method, params });
+          cancels.get((params as { id?: string }).id ?? '')?.();
+        }
+        if (method === 'mcp.cancel' && forwards['mcp.callTool']) {
+          write({ method, params });
+          cancels.get(`mcp\n${(params as { id?: string }).id ?? ''}`)?.();
+        }
       },
       onState: (state) => write({ method: 'bridge.state', params: { state } }),
       onReattach: (attach: AttachParams, result) => write({ method: 'bridge.reattached', params: { params: attach, inbox: result.inbox ?? [] } }),
@@ -186,6 +227,11 @@ export async function runStdioBridge(options: StdioBridgeOptions): Promise<void>
     if (typeof message.method !== 'string') return fail(message.id ?? null, new OpenArtifactError('invalid_argument', 'A request needs a method.'));
     const params = message.params && typeof message.params === 'object' && !Array.isArray(message.params) ? (message.params as Record<string, unknown>) : {};
     const id = message.id;
+    if (message.method === 'sample.delta' && (id === undefined || id === null)) {
+      // More text of a round the daemon sent: straight on, as the notification it is.
+      if (client && typeof params.id === 'string' && typeof params.text === 'string') client.notify('sample.delta', { id: params.id, text: params.text });
+      return;
+    }
     void handle(message.method, params).then(
       (result) => {
         if (id !== undefined && id !== null) write({ id, result: result ?? null });

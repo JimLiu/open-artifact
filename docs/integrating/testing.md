@@ -37,6 +37,8 @@ await fake.close();
 | `setArtifact`, `removeArtifact` | what the Library API answers for an id (so `on('artifact')` can report it), and what `view.open` takes: `open-artifact://artifact/<id>` or the fake's `/a/<id>`, with a ticket when you declared `mode: 'view'` |
 | `setContext(id, context)` | what `view.context` answers |
 | `runtimeUpdate(available, installed)` | sends `runtime/update` |
+| `sample(params)` | sends `sample.create` to your `sample.run` ([sampling](sampling.md#test-it)); the round's `result`, its `deltas` (the `sample.delta` texts), `cancel()` (sends `sample.cancel`) and `answers` (0 after a cancel); `sampleDeltas` keeps every delta |
+| `mcpCall(params)` | sends `mcp.callTool` to your `mcp.callTool` ([connectors](connectors.md#test-it)); the call's `result` (rejects your refusal) and `cancel()` (sends `mcp.cancel`) |
 | `calls`, `hellos`, `sessions`, `shellCommands`, `thumbnails`, `connected` | what your adapter did |
 | `waitFor(method)` | resolves with the next call of that method |
 | `drop()` | drops the connection as a daemon that went away |
@@ -92,7 +94,9 @@ open-artifact doctor --harness my-agent
 
 It checks Node, the home folder, `settings.json`, the daemon (and that `daemon.json` is readable only by the person),
 whether type servers run as processes or in worker threads,
-the runtime, the types, the harness's profile, whether an adapter of the harness is connected, the tools, the person's
+the runtime, the types, the harness's profile, whether an adapter of the harness is connected, whether the app can
+answer pages' model calls and by which way (its adapter's `sample.create`, its MCP client's sampling, or its
+profile's `generate` command line, found on this computer or not; it only looks and never runs a model), the tools, the person's
 Open Artifact folder, where a session of the harness in the current folder (`--workspace <dir>` for another) keeps new
 artifacts and who chose that ([Settings](../settings.md#check-it-open-artifact-doctor)), the project's settings file,
 and each enabled remote type. It exits non-zero when a check fails; `--json` gives the findings to a script.

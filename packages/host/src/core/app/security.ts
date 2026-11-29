@@ -190,17 +190,18 @@ export function inlineScripts(html: string): string[] {
  * The CSP of the Shell (with `artifactId`: it frames that artifact's content origin and its broker talks to it over
  * HTTP and WebSocket) or of the home page (without). Scripts: the page's own files and its inline scripts by hash.
  */
-export async function pageCsp(html: string, config: Pick<HostConfig, 'contentOrigin'>, artifactId?: string): Promise<string> {
+export async function pageCsp(html: string, config: Pick<HostConfig, 'contentOrigin'> & Partial<Pick<HostConfig, 'appOrigin' | 'sample'>>, artifactId?: string): Promise<string> {
   const hashes = await Promise.all(inlineScripts(html).map(scriptHash));
   const content = artifactId ? contentOriginOf(config, artifactId) : null;
   const socket = content ? content.replace(/^http/, 'ws') : null;
+  const models = sampleConnectSrc(config);
   return [
     "default-src 'self'",
     `script-src 'self'${hashes.length > 0 ? ` ${[...new Set(hashes)].join(' ')}` : ''}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: https:${content ? ` ${content}` : ''}`,
     "font-src 'self' data:",
-    `connect-src 'self'${content ? ` ${content} ${socket}` : ''}`,
+    `connect-src 'self'${content ? ` ${content} ${socket}` : ''}${models ? ` ${models}` : ''}`,
     `frame-src ${content ?? "'none'"}`,
     "worker-src 'self' blob:",
     "object-src 'none'",
@@ -210,8 +211,22 @@ export async function pageCsp(html: string, config: Pick<HostConfig, 'contentOri
   ].join('; ');
 }
 
+/**
+ * What the app origin's pages (the Shell, the home page) may also connect to so the viewer's own key can reach a model
+ * from the browser (`OA_SAMPLE=viewer-key`): the `OA_SAMPLE_ENDPOINTS` origins, else any https origin (and, so a model
+ * on the viewer's own computer can be tried, loopback over http; on an http site, any http origin). Empty with
+ * `OA_SAMPLE=off`. Never part of an artifact page's own CSP: its sandbox origin reaches no model.
+ */
+export function sampleConnectSrc(config: Partial<Pick<HostConfig, 'appOrigin' | 'sample'>>): string {
+  const sample = config.sample ?? { mode: 'viewer-key' as const };
+  if (sample.mode === 'off') return '';
+  if (sample.endpoints?.length) return sample.endpoints.join(' ');
+  const httpSite = !!config.appOrigin && config.appOrigin.startsWith('http:');
+  return httpSite ? 'https: http:' : 'https: http://localhost:* http://127.0.0.1:* http://[::1]:*';
+}
+
 /** An HTML answer of a built page, never cached, under {@link pageCsp}, with {@link APP_OPENER_POLICY} where it works. */
-export async function builtPage(html: string, config: Pick<HostConfig, 'appOrigin' | 'contentOrigin'>, artifactId?: string, init: { status?: number; headers?: HeadersInit } = {}): Promise<Response> {
+export async function builtPage(html: string, config: Pick<HostConfig, 'appOrigin' | 'contentOrigin'> & Partial<Pick<HostConfig, 'sample'>>, artifactId?: string, init: { status?: number; headers?: HeadersInit } = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set('content-type', 'text/html; charset=utf-8');
   headers.set('cache-control', 'no-store');

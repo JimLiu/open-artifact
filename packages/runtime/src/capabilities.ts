@@ -37,11 +37,12 @@ import type {
   DocVersionResponse,
 } from './doc-api.ts';
 import type { SelectionSnapshot, SelectionSnapshotItem } from '@open-artifact/protocol';
+import type { SampleCapability } from './sample.ts';
 
 export type { SelectionSnapshot, SelectionSnapshotItem };
 
 /** Version of the capability contract described in this file. */
-export const CONTRACT_VERSION = '1.4.0';
+export const CONTRACT_VERSION = '1.5.0';
 
 /* -------------------------------------------------------------------------- */
 /* Errors                                                                     */
@@ -957,6 +958,11 @@ export interface CapabilityMap {
   doc: DocCapability;
   mcp: McpCapability;
   sheet: SheetCapability;
+  /**
+   * Asks the person's model (since 1.5.0; `null` on an older host, for a guest, or where the host serves no models).
+   * The page-facing `sample` function, `json` and `limits` on it, plus `state()` (see `sample.ts`).
+   */
+  sample: SampleCapability;
 }
 
 export type CapabilityName = keyof CapabilityMap;

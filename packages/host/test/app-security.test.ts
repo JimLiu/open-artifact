@@ -94,7 +94,7 @@ describe('app origin rules', () => {
     assert.ok(!/script-src[^;]*unsafe-inline/.test(csp));
     const content = `http://${board.id.replace('_', '-')}.content.localhost:4900`;
     assert.ok(csp.includes(`frame-src ${content};`), csp);
-    assert.ok(csp.includes(`connect-src 'self' ${content} ws://${board.id.replace('_', '-')}.content.localhost:4900;`), csp);
+    assert.ok(csp.includes(`connect-src 'self' ${content} ws://${board.id.replace('_', '-')}.content.localhost:4900 https: http:;`), csp);
     assert.ok(csp.includes("base-uri 'none'"));
     assert.ok(csp.includes("object-src 'none'"));
     // The home page frames nothing.

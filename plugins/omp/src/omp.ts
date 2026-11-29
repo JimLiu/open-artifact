@@ -32,6 +32,135 @@ export interface OmpContext {
   sessionManager: OmpSessionManager;
   /** False while OMP runs the agent, retries, compacts or continues with queued messages. */
   isIdle(): boolean;
+  /** The session's model now, or none when no model is set up. */
+  model?: OmpModel | undefined;
+  /** OMP's models and their auth: here, only to read a model's key and headers. */
+  modelRegistry?: OmpModelRegistry;
+  /** Model lookups as OMP's own selection does them: role aliases (`@smol`, `@slow`), `provider/id`, bare ids. */
+  models?: OmpModelQuery;
+}
+
+// ---- models (`@oh-my-pi/pi-ai`, which OMP serves to an extension that imports it) ----
+
+/** A model OMP knows. */
+export interface OmpModel {
+  id: string;
+  name?: string;
+  provider: string;
+  /** The wire protocol OMP speaks to it. */
+  api?: string;
+  /** What it reads: `text`, and `image` when it takes images. */
+  input?: string[];
+  /** It can think before it answers. */
+  reasoning?: boolean;
+  maxTokens?: number;
+}
+
+/** How long a model thinks. */
+export type OmpEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export interface OmpImageContent {
+  type: 'image';
+  /** Base64 bytes. */
+  data: string;
+  mimeType: string;
+}
+
+export interface OmpToolCall {
+  type: 'toolCall';
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface OmpUsage {
+  input: number;
+  output: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  totalTokens?: number;
+}
+
+export type OmpStopReason = 'stop' | 'length' | 'toolUse' | 'error' | 'aborted';
+
+export interface OmpUserMessage {
+  role: 'user';
+  content: string | Array<OmpTextContent | OmpImageContent>;
+  timestamp: number;
+}
+
+export interface OmpAssistantMessage {
+  role: 'assistant';
+  content: Array<OmpTextContent | OmpToolCall | { type: string; [key: string]: unknown }>;
+  api?: string;
+  provider: string;
+  model: string;
+  usage: OmpUsage;
+  stopReason: OmpStopReason;
+  /** Why the provider stopped, when it said (Anthropic's `{type: 'refusal'}`). */
+  stopDetails?: { type?: string; [key: string]: unknown } | null;
+  errorMessage?: string;
+  /** The HTTP status of a failed request. */
+  errorStatus?: number;
+  timestamp: number;
+}
+
+export interface OmpToolResultMessage {
+  role: 'toolResult';
+  toolCallId: string;
+  toolName: string;
+  content: OmpTextContent[];
+  isError: boolean;
+  timestamp: number;
+}
+
+export type OmpMessage = OmpUserMessage | OmpAssistantMessage | OmpToolResultMessage;
+
+/** What one model call reads. OMP's system prompt is a list of blocks. */
+export interface OmpLlmContext {
+  systemPrompt?: string[];
+  messages: OmpMessage[];
+  tools?: Array<{ name: string; description: string; parameters: unknown }>;
+}
+
+export interface OmpStreamOptions {
+  apiKey?: string;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+  maxTokens?: number;
+  reasoning?: OmpEffort;
+  toolChoice?: 'auto' | 'none';
+  /** `false`: no server-side turn chaining (OpenAI's `previous_response_id`, Anthropic's threads). */
+  statefulResponses?: boolean;
+}
+
+/** One event of a model call's stream (the ones this package reads; OMP sends more). */
+export type OmpStreamEvent =
+  | { type: 'text_delta'; delta: string }
+  | { type: 'done'; reason: OmpStopReason; message: OmpAssistantMessage }
+  | { type: 'error'; reason: 'aborted' | 'error'; error: OmpAssistantMessage }
+  | { type: string; [key: string]: unknown };
+
+/** A model call's stream: its events, then `result()` with the final message. */
+export interface OmpEventStream extends AsyncIterable<OmpStreamEvent> {
+  result(): Promise<OmpAssistantMessage>;
+}
+
+/** The part of `@oh-my-pi/pi-ai` this package calls. */
+export interface OmpAi {
+  streamSimple(model: OmpModel, context: OmpLlmContext, options?: OmpStreamOptions): OmpEventStream;
+}
+
+export interface OmpModelRegistry {
+  getApiKeyAndHeaders(model: OmpModel): Promise<{ ok: true; apiKey: string; headers?: Record<string, string> } | { ok: false; error: string }>;
+}
+
+export interface OmpModelQuery {
+  /** Authenticated models available this session. */
+  list(): OmpModel[];
+  current(): OmpModel | undefined;
+  /** A model string or role alias → a model, or undefined when nothing matches. */
+  resolve(spec: string): OmpModel | undefined;
 }
 
 /** How a tool is presented when enabled: `essential` stays top-level, `discoverable` is hidden until found. */

@@ -292,6 +292,30 @@ describe('page artifacts in an artifact\'s object', () => {
     assert.equal((await sessionOf(page, user(bob), 'editor')).me.canEdit, false);
   });
 
+  it("sample: the viewer's Shell answers it (OA_SAMPLE=viewer-key, the default); with OA_SAMPLE=off it is not served", async () => {
+    const files = (artifact: ArtifactRow): Record<string, string> => ({
+      '.artifact.json': JSON.stringify({ type: 'page', id: artifact.id, capabilities: { sample: {} } }),
+      'index.html': '<!doctype html><title>Ask</title>',
+    });
+    const asking = await catalog.createArtifact({ type: 'page', title: 'Ask', ownerUser: ada.id });
+    await objectOf(asking, files(asking));
+    const on = await sessionOf(asking, user(ada), 'owner');
+    assert.equal(on.sampleBy, 'shell');
+    assert.ok((on.grants as string[]).includes('sample'));
+    const kept = config;
+    config = { ...config, sample: { mode: 'off' } };
+    try {
+      const quiet = await catalog.createArtifact({ type: 'page', title: 'Quiet', ownerUser: ada.id });
+      await objectOf(quiet, files(quiet));
+      const off = await sessionOf(quiet, user(ada), 'owner');
+      assert.equal(off.sampleBy, undefined);
+      assert.equal((off.grants as string[]).includes('sample'), false);
+      assert.ok(off.stubs.sample, 'sample answers as not served');
+    } finally {
+      config = kept;
+    }
+  });
+
   it('serves the page on its page host, read only, with the network policy\'s CSP; a guest\'s page host works after the object forgot it', async () => {
     const { host, ver } = await pageHostFor(page, user(bob), 'viewer');
     const index = await at(page, host, '/');

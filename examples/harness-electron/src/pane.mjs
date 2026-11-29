@@ -11,6 +11,7 @@
  * - A hidden view is kept, not destroyed; where it was (`onPlace`) is remembered and sent back with `goto`.
  * - A theme change sends `host_hello` again (`setTheme`).
  * - Thumbnails: `capturePage()` as JPEG, saved with `saveThumbnail`.
+ * - With the Shell bar hidden, a page's model use comes as `onModelUse` / `onModelNotice` (logged here).
  */
 import { WebContentsView, nativeTheme, session as electronSession, shell } from 'electron';
 import { embedArtifact } from '@open-artifact/harness-kit/embed';
@@ -93,6 +94,12 @@ export class ArtifactPane {
       },
       capture: async () => (await view.webContents.capturePage()).toJPEG(70),
       saveThumbnail: (jpeg, artifact) => this.oa.saveThumbnail(artifact, jpeg),
+      // Only while the Shell bar is hidden (the Shell loaded with `?toolbar=0`, or an inline view): what its AI mark and
+      // notice would show. `caps.toolbar` alone does not hide the bar, so it does not send these.
+      onModelUse: ({ source, running, calls, tokens, approx }) =>
+        console.info(`[pane] ${source}: ${running} running, ${calls} today${tokens === null ? '' : `, ${approx ? '~' : ''}${tokens} tokens`}`),
+      onModelNotice: ({ source, scope }) =>
+        console.info(`[pane] a page started using ${source} without asking (allowed for ${scope === 'all' ? 'every artifact' : 'its type'}); change it in the Shell page`),
       onError: (error) => console.warn('[pane]', error),
     });
     this.views.set(request.url, { view, embed });

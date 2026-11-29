@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Summarize</title>
+<style>
+  :root { color-scheme: light; --bg: #faf9f5; --card: #ffffff; --line: #e4e1d8; --fg: #1f1e1b; --muted: #6b675e; --accent: #c96442; --danger: #b3261e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  .lede { margin: 0 0 20px; color: var(--muted); }
+  textarea { width: 100%; min-height: 120px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: inherit; font: inherit; resize: vertical; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+  button { height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .card { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  #status { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+  #status.error { color: var(--danger); }
+  #out { display: block; min-height: 48px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #tools { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+  #tools:empty { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Summarize</h1>
+  <p class="lede">Paste some text and let a model sum it up.</p>
+  <textarea id="text" aria-label="Text to summarize">Open Artifact keeps every artifact as a plain folder on this computer. A page can ask a model to write for it, once the person allows it.</textarea>
+  <div class="row">
+    <button id="summarize" class="primary">Summarize</button>
+    <button id="cancel" disabled>Cancel</button>
+    <button id="json">JSON</button>
+    <button id="tool">With tool</button>
+  </div>
+  <div class="card">
+    <p id="status">Ready</p>
+    <output id="out" aria-live="polite"></output>
+    <p id="tools"></p>
+  </div>
+</main>
+<script>
+  // Each run is recorded in window.runs (what onText carried, how it ended, and any onText after it ended), so a test
+  // reads exactly what the page saw.
+  (() => {
+    const $ = (id) => document.getElementById(id);
+    const runs = (window.runs = []);
+    let controller = null;
+    const sample = window.openArtifact.use('sample');
+
+    function start(kind) {
+      const run = { kind, updates: [], result: undefined, error: undefined, ended: false, late: 0, tools: [] };
+      runs.push(run);
+      controller = new AbortController();
+      $('cancel').disabled = false;
+      $('status').className = '';
+      $('status').textContent = 'Working…';
+      $('out').textContent = '';
+      $('tools').textContent = '';
+      const onText = ({ text, delta }) => {
+        if (run.ended) run.late++;
+        run.updates.push({ text, delta });
+        $('out').textContent = text;
+        $('status').textContent = 'Writing…';
+      };
+      return { run, options: { onText, signal: controller.signal } };
+    }
+    function finish(run, promise, show) {
+      return promise.then(
+        (value) => {
+          run.ended = true;
+          run.result = value;
+          $('status').textContent = 'Done';
+          show(value);
+        },
+        (error) => {
+          run.ended = true;
+          run.error = { code: error && error.code, message: error && error.message, text: error && error.text };
+          $('status').className = 'error';
+          $('status').textContent = `Error: ${run.error.code}`;
+        },
+      ).finally(() => {
+        $('cancel').disabled = true;
+        controller = null;
+      });
+    }
+
+    $('summarize').addEventListener('click', async () => {
+      const { run, options } = start('text');
+      const s = await sample;
+      finish(run, s(`Summarize in one sentence:\n\n${$('text').value}`, options), (r) => ($('out').textContent = r.text));
+    });
+    $('json').addEventListener('click', async () => {
+      const { run, options } = start('json');
+      const s = await sample;
+      finish(run, s.json(`Give {"title", "words"} for this text as JSON:\n\n${$('text').value}`, options), (v) => ($('out').textContent = JSON.stringify(v)));
+    });
+    $('tool').addEventListener('click', async () => {
+      const { run, options } = start('tool');
+      const s = await sample;
+      const tools = [{
+        name: 'word_count',
+        description: 'Counts the words of a text and returns the number.',
+        inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+        execute: ({ text }) => {
+          const count = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+          run.tools.push({ name: 'word_count', input: text, count });
+          $('tools').textContent = `word_count ran: ${count} words`;
+          return String(count);
+        },
+      }];
+      finish(run, s(`How many words are in this text? Use the tool.\n\n${$('text').value}`, { ...options, tools }), (r) => ($('out').textContent = r.text));
+    });
+    $('cancel').addEventListener('click', () => controller && controller.abort());
+    $('status').dataset.ready = '1';
+  })();
+</script>
+</body>
+</html>

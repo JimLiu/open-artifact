@@ -9,6 +9,8 @@
  *   across the frame boundary as the page's own Blob (structured clone shares its bytes), so a large video is not
  *   copied on the way. `downloads.check` asks the same rule without a file, for an export that is a print.
  * - `mcp` (the owner's connectors) is never offered: they live on the owner's computer.
+ * - `sample`, on a site whose `sample` the viewer's key answers ({@link CloudPolicy.sample}), runs in this window with
+ *   that key (`site-sample.ts`), not on the page's type server, which never holds a key.
  *
  * Everything else passes through to the page's type server as it is.
  */
@@ -62,6 +64,8 @@ export interface CloudPolicy {
   mayExport(): boolean | Promise<boolean>;
   /** Saves a file in the browser; default {@link saveInBrowser}. */
   save?: (file: { name: string; data: Blob }) => { savedTo?: string };
+  /** The editor's `sample` with the viewer's key, when this site answers it so (null or absent: the type server's). */
+  sample?: () => CapabilityMap['sample'] | null;
 }
 
 /** The message of a refused save, in the type server's words. */
@@ -86,6 +90,10 @@ export function cloudProvider(inner: CapabilityProvider, policy: CloudPolicy): C
     get<K extends CapabilityName>(name: K): Promise<CapabilityMap[K] | null> | CapabilityMap[K] | null {
       if (name === 'mcp') return null;
       if (name === 'downloads') return downloads as CapabilityMap[K];
+      if (name === 'sample' && policy.sample) {
+        const sample = policy.sample();
+        if (sample) return sample as CapabilityMap[K];
+      }
       return inner.get(name);
     },
   };

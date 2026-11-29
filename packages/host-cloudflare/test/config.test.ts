@@ -84,3 +84,11 @@ test('OA_TYPES_PUBLISH: admins by default, off, admins or members; refused other
   const same = { ...BASE, OA_CONTENT_ORIGIN: 'https://{id}.content.artifacts.example.com', OA_CONTENT_SAME_SITE: 'true' };
   assert.equal(parseCloudflareConfig({ ...same, OA_TYPES_PUBLISH: 'members' }).typesPublish, 'off');
 });
+
+test("OA_SAMPLE and OA_SAMPLE_ENDPOINTS are the core's: viewer-key by default, off, an origin list", () => {
+  assert.deepEqual(parseCloudflareConfig(BASE).sample, { mode: 'viewer-key' });
+  assert.deepEqual(parseCloudflareConfig({ ...BASE, OA_SAMPLE: 'off' }).sample, { mode: 'off' });
+  assert.deepEqual(parseCloudflareConfig({ ...BASE, OA_SAMPLE_ENDPOINTS: 'https://api.example.com/' }).sample, { mode: 'viewer-key', endpoints: ['https://api.example.com'] });
+  refused({ ...BASE, OA_SAMPLE: 'server' }, 'OA_SAMPLE');
+  refused({ ...BASE, OA_SAMPLE_ENDPOINTS: 'http://models.example.com' }, 'OA_SAMPLE_ENDPOINTS');
+});

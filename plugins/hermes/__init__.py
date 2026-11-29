@@ -15,6 +15,10 @@ What it does
   ``pre_llm_call`` and sees it as framed context, never as the user's own message.
 * Reports the agent's own file writes (``write_file`` / ``patch``) with ``agent.wrote`` and the session's running/idle
   status, both best effort.
+* Answers a page's model round (``sample.create``) with Hermes's own model access, ``ctx.llm.complete``: the person's
+  active provider and model, with the auth Hermes holds. The round is the page's turns only (never the session's
+  conversation), Hermes runs none of its tools, and the answer comes whole (no streaming, no native page tools, no
+  cancel). A model the page names is used only when Hermes lets this plugin choose one (``llm.model_override``).
 
 Outside the gateway (``hermes plugins list``, one-shot CLI, cron) nothing is spawned until a tool is actually called.
 """
@@ -33,9 +37,9 @@ from pathlib import Path
 from typing import Any, Optional
 
 try:  # loaded as a package by Hermes
-    from .bridge import Bridge, BridgeGone, RpcError
+    from .bridge import Bridge, BridgeGone, HostRefusal, RpcError
 except ImportError:  # loaded by path in tests
-    from bridge import Bridge, BridgeGone, RpcError  # type: ignore[no-redef]
+    from bridge import Bridge, BridgeGone, HostRefusal, RpcError  # type: ignore[no-redef]
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +118,93 @@ def route_of(params: dict) -> str:
     return "turn" if ((params.get("source") or {}).get("from") or {}).get("kind") == "owner" else "notice"
 
 
+# ---- pages' model rounds (sample.create) ----------------------------------------------------------------------------
+
+# What hello declares: one tier (the person's active model). Text only, the answer whole, page tools described in
+# text by the daemon: ``ctx.llm.complete`` returns the finished text and takes no tools, images in ``messages`` are
+# not documented for it, and it has no cancel.
+SAMPLE_CAPS = {"tiers": ["default"]}
+# The daemon waits 295 s for a round; Hermes's own timeout ends the call a little before that.
+SAMPLE_TIMEOUT_S = 280.0
+SAMPLE_PURPOSE = "open-artifact.sample"
+# Hermes's capability for choosing the model of ``ctx.llm`` calls (legacy key ``llm.allow_model_override``).
+MODEL_OVERRIDE = "llm.model_override"
+
+_RATE_LIMITED = re.compile(r"\b429\b|rate.?limit|too many requests|quota|usage limit", re.I)
+_SIGNED_OUT = re.compile(r"\b40[13]\b|unauthori[sz]ed|forbidden|authenticat|invalid.{0,20}(api.?key|token)|"
+                         r"api.?key|credential|not logged in|log ?in|sign ?in|expired.{0,20}token|token.{0,20}expired",
+                         re.I)
+# Hermes's own words for a context overflow (agent/error_classifier.py), the ones that cannot mean anything else.
+_TOO_LARGE = re.compile(r"\b413\b|context.?length|context.?window|context size|maximum context|prompt is too long|"
+                        r"input is too long|too many tokens|reduce the length|maximum allowed input length|"
+                        r"exceeds the maximum number of input tokens|max_model_len|payload too large", re.I)
+_NOT_SET_UP = re.compile(r"no llm provider configured|hermes setup", re.I)
+
+
+def _status_of(error: BaseException) -> Optional[int]:
+    for owner in (error, getattr(error, "response", None)):
+        for name in ("status_code", "status"):
+            value = getattr(owner, name, None)
+            if isinstance(value, int):
+                return value
+    return None
+
+
+def sample_failure(error: BaseException) -> Exception:
+    """What ``ctx.llm`` raised, as the refusal a page can act on, or a failed round. In Hermes's process the provider's
+    own exception arrives (with its status); from Hermes's plugin host it arrives as a ``PluginHostError`` whose message
+    starts with the original class name, so the class name and the words are read as well as the status."""
+    status = _status_of(error)
+    kind = str(getattr(error, "type_name", "") or type(error).__name__)
+    words = f"{kind}: {error}"
+    message = str(error) or kind
+    if status in (413,) or _TOO_LARGE.search(words) or kind in ("ContextLengthExceededError",):
+        return HostRefusal("prompt_too_large", message)
+    if status == 429 or kind == "RateLimitError" or _RATE_LIMITED.search(words):
+        return HostRefusal("rate_limited", message)
+    if status in (401, 403) or kind in ("AuthenticationError", "PermissionDeniedError") or _SIGNED_OUT.search(words):
+        return HostRefusal("session_expired", message)
+    if kind == "AuxiliaryClientUnavailable" or _NOT_SET_UP.search(words):
+        return HostRefusal("unavailable", message)
+    return RuntimeError(message)
+
+
+def sample_messages(system: str, turns: list) -> list[dict]:
+    """The round as Chat Completions messages: its system text, then its turns, nothing else. Page tool rounds come
+    as text (no native tools are declared, so the daemon describes them in the turns; any tool turn is read as text)."""
+    messages: list[dict] = [{"role": "system", "content": system}] if system else []
+    for turn in turns or []:
+        role = turn.get("role")
+        if role == "tool":
+            parts = [f"[tool result {r.get('id', '')}{' (error)' if r.get('isError') else ''}]\n{r.get('content', '')}"
+                     for r in turn.get("results") or []]
+            role, content = "user", "\n\n".join(parts)
+        else:
+            content = turn.get("content") or ""
+        if role not in ("user", "assistant") or not content:
+            continue
+        if len(messages) > (1 if system else 0) and messages[-1]["role"] == role:
+            messages[-1]["content"] += "\n\n" + content  # one role at a time, as strict providers want
+        else:
+            messages.append({"role": role, "content": content})
+    return messages
+
+
+def _field(value: Any, name: str) -> Any:
+    """A result field: an attribute of Hermes's dataclass, or a key of the record its plugin host hands back."""
+    if isinstance(value, dict):
+        return value.get(name)
+    return getattr(value, name, None)
+
+
+def host_llm(ctx: Any) -> Any:
+    """Hermes's ``ctx.llm`` facade, or None on a Hermes without one."""
+    try:
+        return getattr(ctx, "llm", None)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 class Adapter:
     """The adapter state shared by the tools, the hooks and the bridge's calls."""
 
@@ -132,17 +223,22 @@ class Adapter:
         self._save_lock = threading.Lock()
         self.wakes: list[dict] = []  # recent wake outcomes (for tests and /status-like inspection)
         self._stop = threading.Event()
+        caps: dict = {"agentName": AGENT_NAME, "tools": "native", "wake": {"resume": False},
+                      "commands": {"names": ["open-artifact"]}}
+        handlers: dict = {"wake.deliver": self.on_wake}
+        if host_llm(ctx) is not None:  # pages may ask Hermes's model only where Hermes gives plugins one
+            caps["sample"] = dict(SAMPLE_CAPS)
+            handlers["sample.create"] = self.on_sample
         hello = {
             "harness": HARNESS,
-            "caps": {"agentName": AGENT_NAME, "tools": "native", "wake": {"resume": False},
-                     "commands": {"names": ["open-artifact"]}},
+            "caps": caps,
             "kit": {"name": "hermes-open-artifact", "version": VERSION},
             "profile": {"title": "Hermes", "agentName": AGENT_NAME, "level": "L3", "entry": "harness-api",
                         "plugin": "hermes-open-artifact", "sessionEnv": "HERMES_SESSION_KEY",
                         "markers": ["HERMES_AGENT", "HERMES_SESSION_KEY"], "wake": ["live", "inbox"], "open": "browser",
                         "policy": {"artifacts": "home"}},
         }
-        self.bridge = Bridge(HARNESS, hello, {"wake.deliver": self.on_wake}, self.on_notify,
+        self.bridge = Bridge(HARNESS, hello, handlers, self.on_notify,
                              cli=cli or os.environ.get("OPEN_ARTIFACT_CLI") or _bundled_cli())
 
     # ---- sessions ----
@@ -314,6 +410,57 @@ class Adapter:
         # Not put back: kept here for the session's next tool result or turn.
         logger.info("open-artifact: keeping %d message(s) for %s", len(messages), session)
         self._keep(session, messages)
+
+    # ---- pages' model rounds ----
+
+    def on_sample(self, params: dict) -> dict:
+        """One ``sample.create`` round on Hermes's model. Runs on the bridge's thread for this request; Hermes's
+        ``ctx.llm.complete`` is its documented call from a plain thread. ``sample.cancel`` is not acted on: Hermes has
+        no way to stop the call, so the daemon stops waiting and drops the late answer."""
+        llm = host_llm(self.ctx)
+        if llm is None:
+            raise HostRefusal("unavailable", "This Hermes gives plugins no model access (ctx.llm).")
+        turns = params.get("turns") or []
+        if any(t.get("role") == "user" and t.get("images") for t in turns):
+            raise HostRefusal("unavailable", "Hermes answers a page with text only; it takes no images from one.")
+        messages = sample_messages(params.get("system") or "", turns)
+        kwargs: dict = {"timeout": SAMPLE_TIMEOUT_S, "purpose": SAMPLE_PURPOSE}
+        if isinstance(params.get("maxOutputTokens"), int) and params["maxOutputTokens"] > 0:
+            kwargs["max_tokens"] = params["maxOutputTokens"]
+        model = str(params.get("model") or "").strip()
+        try:
+            result = None
+            if model and self._may_choose_model():
+                try:
+                    result = llm.complete(messages, model=model, **kwargs)
+                except PermissionError as denied:  # Hermes's trust gate: answer with the person's own model
+                    logger.info("open-artifact: model %s not allowed (%s); using the active model", model, denied)
+            if result is None:
+                result = llm.complete(messages, **kwargs)
+        except HostRefusal:
+            raise
+        except Exception as error:  # noqa: BLE001
+            raise sample_failure(error) from error
+        answer: dict = {"text": str(_field(result, "text") or ""), "stop": "end"}
+        name = _field(result, "model")
+        if isinstance(name, str) and name and name != "default":
+            answer["model"] = name
+        usage = _field(result, "usage")
+        tokens_in, tokens_out = _field(usage, "input_tokens"), _field(usage, "output_tokens")
+        if isinstance(tokens_in, int) and isinstance(tokens_out, int) and (tokens_in or tokens_out):
+            answer["usage"] = {"input": tokens_in, "output": tokens_out}
+        return answer
+
+    def _may_choose_model(self) -> bool:
+        """Whether to ask for the page's model: Hermes says so (``has_capability``), or cannot say and its gate
+        decides (a refusal falls back to the active model)."""
+        probe = getattr(self.ctx, "has_capability", None)
+        if not callable(probe):
+            return True
+        try:
+            return bool(probe(MODEL_OVERRIDE))
+        except Exception:  # noqa: BLE001
+            return True
 
     def on_notify(self, method: str, params: dict) -> None:
         if method == "bridge.reattached":

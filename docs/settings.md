@@ -67,7 +67,7 @@ point at it.
 
 | You want | Do |
 | --- | --- |
-| One artifact somewhere else | Tell the agent: "put it in the project" or "put it in my Open Artifact folder". It passes `location: "workspace"` or `location: "home"`. Name an exact path and it passes `folder`. |
+| One artifact somewhere else | Tell the agent: "put it in the project" or "put it in my Open Artifact folder". It passes `location: "workspace"` or `location: "home"`. Name an exact path and it passes `folder`. A folder inside `~/.agents/open-artifact/` (or `$OPEN_ARTIFACT_HOME`), which holds the settings and keys, or a folder that holds it, is refused (`invalid_argument`). |
 | Everything in your Open Artifact folder | `open-artifact config set artifactsLocation home`, and [let your app write there](#let-your-app-write-to-the-open-artifact-folder). |
 | Everything in the workspace, visible to git | `open-artifact config set artifactsLocation workspace` |
 | One project differently, for you only | In the project: `open-artifact config set artifactsLocation home --local` |
@@ -176,6 +176,61 @@ open-artifact config unset artifactsLocation [--local | --project]
 - **Only you change settings.** Inside an agent's session `config set` and `config unset` are refused, as trusting a
   project or publishing is; `list` and `get` work anywhere. `--project` removes the file when nothing is left in it.
 
+## Models, permissions and connectors
+
+A page can ask a model to write (`use("sample")`), and so can a built-in editor (Sheets). You choose which **model
+source** answers: one of your own API keys (OpenAI-, Anthropic- or Gemini-compatible endpoints, a proxy, or a model on
+your network), or an **agent app** on this computer that can answer for pages (see
+[plugins](../plugins/README.md)). A page can also call tools of your connectors (`use("mcp")`). Nothing here is ever
+in an artifact's folder, so an export or a copy carries none of it.
+
+| File (in `~/.agents/open-artifact/`, or `$OPEN_ARTIFACT_HOME`) | Holds | Changed in |
+| --- | --- | --- |
+| `models.json` (`$OPEN_ARTIFACT_MODELS` names another path) | Your key sources, the default one, and the limits. Written with mode `0600`; a key may be written `${ENV_VAR}` to read it from the environment. No route ever answers a key: lists show its last four characters. | The home page's **Settings → Models**; the consent dialog's **Add a model source…** |
+| `grants.json` | What you allowed: one artifact, every artifact of a type, or every artifact (**Always allow**); a page refused with **Not this page**; and each artifact's connector permissions. A deleted artifact's entries go with it. | The dialog a page's first call opens; the page's **AI models** panel; **Settings → Models → Permissions** |
+| `usage/models.jsonl` | One line per model call: when, which artifact, source, model, tokens (exact, estimated or not reported), duration, result. Never the prompt or the answer, and never a key. A call you refused is kept too, as "not allowed", and counts toward no total; refusals of one artifact with the same code in the same minute are one line with a count (×N in the panel). Lines older than 400 days are folded into one total per artifact, and past 50,000 lines the oldest days are folded into one total per day, so the file stays small and the totals stay right. | Nothing: a record |
+| `connectors.json` (`$OPEN_ARTIFACT_CONNECTORS` names another path) | Your connectors: the MCP servers pages and Data dashboards may call. | By hand ([Data](types/data.md)) |
+| `connector-usage.json` | Each artifact's calls per connector and tool: counts, failures, the last call. Never arguments or results. | Nothing: a record |
+
+The limits in `models.json`, both in **Settings → Models → Limits**:
+
+| Key | Default | Means |
+| --- | --- | --- |
+| `limits.perArtifactPerHour` | `60` | Calls that reach a model, per artifact, per hour; `0` for no hourly limit. One more is refused `rate_limited`. |
+| `limits.maxOutputTokens` | `16000` | The output cap of each answer. |
+
+Allowing and taking back:
+
+- A page's first call opens a dialog in the Open Artifact window: pick a source, then **Allow this page**, **Allow all
+  <type> artifacts** or **Always allow, don’t ask again**. **Don’t allow** refuses it. A page allowed by its type or by
+  **Always allow** runs without a dialog, and the window says so under its bar, with **Manage** and **Not this page**.
+- The window's **AI** mark opens the page's **AI models** panel (**AI models and connectors** once the page has
+  connectors): the source, today's, this month's and all calls and tokens, the calls this hour against the limit, the
+  recent calls, **Change source** (for this page only), **Stop allowing this page** (or its type, or **Always
+  allow**), and, for connectors, **Stop allowing** each one.
+- A connector is allowed per artifact only, never per type or for every artifact. A tool the connector marks
+  read-only then runs; any other call asks you each time with its arguments (**Allow once**, **Always allow this
+  tool**, **Allow all declared tools**).
+- A source an agent app answers by its command line run read-only (Codex, Cursor: the program can still read files
+  while it writes) can be allowed for one artifact at a time only, and is never picked first while another source can
+  answer. One answered by MCP sampling is allowed for the client that answered; another client answering for the same
+  app asks you again.
+- Editing a key source keeps its saved key only while its kind and its endpoint's origin stay the same; changing
+  either asks for the key again. A source never follows a redirect (the message asks for the final address), and a
+  key the endpoint refuses is said in fixed words: no message carries the key or a piece of it.
+- An agent cannot allow anything for you: the routes that change sources, limits and permissions refuse a request
+  from inside an agent's session, and an agent does not edit these files for you.
+
+`open-artifact doctor --harness <name>` has a `harness-generate` check (**Model source**): whether that app can answer
+pages' model calls now, and by which way (its adapter, its MCP client, or its command line). It never runs a model.
+
+**On a site** (a self-hosted Open Artifact), a page's model calls use your own key too, but it is kept in your browser,
+for your account on that site, and your browser calls the endpoint directly: it never reaches the site's server (the
+endpoint must allow calls from the site, CORS). **This tab only, don’t save** keeps it in the tab's memory instead.
+Your permissions and usage are kept in the browser too, and signing out forgets that account's keys first. Allowing
+a page for its type or every artifact is offered only on artifacts you own on that site. The site's
+operator can turn this off or limit the endpoints ([hosting](hosting.md)). Connectors are not available to pages on a site.
+
 ## Check it: `open-artifact doctor`
 
 ```bash
@@ -204,3 +259,6 @@ doctor only reads: it changes neither your settings nor another app's.
   `Artifact {action: "publish", url, files}`.
 - Never run `open-artifact config set` yourself, and do not edit either settings file to change where artifacts go.
   Tell the person the command.
+- Never edit `models.json`, `grants.json` or `connectors.json`, and never allow a page's model or connector use for
+  the person. A page you write that uses a model or a connector must work when the answer is `not_granted`: tell the
+  person where to allow it (the dialog, or the page's **AI models** panel).

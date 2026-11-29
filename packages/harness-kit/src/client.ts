@@ -14,10 +14,12 @@ import {
   RPC_ERRORS,
   type AdapterCaps,
   type AdapterToDaemon,
+  type AdapterToDaemonNotifications,
   type AttachParams,
   type DaemonCallHandlers,
   type DaemonState,
   type DaemonToAdapter,
+  type DaemonToAdapterNotifications,
   type HarnessEvent,
   type HelloParams,
   type HelloResult,
@@ -27,6 +29,7 @@ import {
   type SessionStatus,
   type ToolCallResult,
   type ToolDefinition,
+  rpcErrorCode,
 } from '@open-artifact/protocol';
 import { ensureDaemon, readDaemon, type EnsureDaemonOptions } from './daemon.ts';
 
@@ -36,6 +39,17 @@ import { ensureDaemon, readDaemon, type EnsureDaemonOptions } from './daemon.ts'
  * reconnecting until it asks again).
  */
 export type HarnessConnectionState = 'connected' | 'disconnected' | 'stopped';
+
+/**
+ * What a handler returns to send no answer at all (a `sample.create` round the daemon cancelled: the daemon has stopped
+ * waiting for it, and an answer would only be noise).
+ */
+export const NO_REPLY: unique symbol = Symbol('open-artifact.no-reply');
+
+/** Handlers for the daemon's calls, as {@link HarnessClientOptions.handlers} takes them: each may answer {@link NO_REPLY}. */
+export type ClientCallHandlers = {
+  [M in keyof DaemonToAdapter]?: (params: DaemonToAdapter[M]['params']) => Promise<DaemonToAdapter[M]['result'] | typeof NO_REPLY> | DaemonToAdapter[M]['result'] | typeof NO_REPLY;
+};
 
 /** What else `hello` says besides the harness, its caps and the token. `protocols` defaults to what this kit speaks. */
 export type HelloExtras = Omit<HelloParams, 'harness' | 'token' | 'caps'>;
@@ -47,10 +61,15 @@ export interface HarnessClientOptions {
   caps?: AdapterCaps;
   /** More of `hello`: `kit`, `profile`, `runtime`, `protocols`. */
   hello?: HelloExtras;
-  /** Answers the daemon's calls (`wake.deliver`, `host.open`, `shell.event`). */
-  handlers?: DaemonCallHandlers;
+  /**
+   * Answers the daemon's calls (`wake.deliver`, `host.open`, `shell.event`, `sample.create`). A handler that throws an
+   * `OpenArtifactError` answers its `code` in `error.data`; any other throw answers a bare server error.
+   */
+  handlers?: DaemonCallHandlers | ClientCallHandlers;
   /** Takes events; when set, the client subscribes after connecting. */
   onEvent?: (event: HarnessEvent) => void;
+  /** Takes the daemon's other notifications (`sample.cancel`); `event` goes to {@link onEvent}. */
+  onNotification?: <N extends Exclude<keyof DaemonToAdapterNotifications, 'event'>>(method: N, params: DaemonToAdapterNotifications[N]) => void;
   onState?: (state: HarnessConnectionState) => void;
   /**
    * Called with what `session.attach` answered when the client attached a session again after a reconnect (its
@@ -157,7 +176,7 @@ export class HarnessClient {
       ws.addEventListener('open', () => resolveOpen(), { once: true });
       ws.addEventListener('error', () => rejectOpen(new OpenArtifactError('connect_failed', 'Could not connect to the open-artifact daemon.')), { once: true });
     });
-    ws.addEventListener('message', (event) => void this.onMessage(String(event.data)));
+    ws.addEventListener('message', (event) => void this.onMessage(String(event.data), ws));
     ws.addEventListener('close', () => this.onClose(ws));
     let hello: HelloResult;
     try {
@@ -234,7 +253,7 @@ export class HarnessClient {
     (this.retry as { unref?: () => void }).unref?.();
   }
 
-  private async onMessage(text: string): Promise<void> {
+  private async onMessage(text: string, ws: WebSocket): Promise<void> {
     let message: RpcRequest & Partial<RpcResponse>;
     try {
       message = JSON.parse(text);
@@ -260,22 +279,47 @@ export class HarnessClient {
       }
       return;
     }
-    if (message.id === undefined) return;
+    if (message.id === undefined) {
+      if (typeof message.method !== 'string') return;
+      try {
+        (this.options.onNotification as ((method: string, params: unknown) => void) | undefined)?.(message.method, message.params ?? {});
+      } catch (error) {
+        this.options.log?.(`open-artifact ${message.method}: ${(error as Error)?.message ?? error}`);
+      }
+      return;
+    }
+    // The answer goes back on the connection the call came on: never to a daemon connected since.
+    const reply = (answer: RpcResponse): void => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(answer));
+    };
     const handler = this.options.handlers?.[message.method as keyof DaemonToAdapter] as ((params: unknown) => unknown) | undefined;
     if (!handler) {
-      this.send({ jsonrpc: '2.0', id: message.id, error: { code: RPC_ERRORS.methodNotFound, message: `No handler for ${message.method}` } });
+      reply({ jsonrpc: '2.0', id: message.id, error: { code: RPC_ERRORS.methodNotFound, message: `No handler for ${message.method}` } });
       return;
     }
     try {
       const result = await handler(message.params ?? {});
-      this.send({ jsonrpc: '2.0', id: message.id, result: result ?? null });
+      if (result === NO_REPLY) return;
+      reply({ jsonrpc: '2.0', id: message.id, result: result ?? null });
     } catch (error) {
-      this.send({ jsonrpc: '2.0', id: message.id, error: { code: RPC_ERRORS.server, message: (error as Error)?.message ?? String(error) } });
+      if (error instanceof OpenArtifactError) {
+        reply({ jsonrpc: '2.0', id: message.id, error: { code: rpcErrorCode(error.code), message: error.message, data: error.toJSON() } });
+      } else reply({ jsonrpc: '2.0', id: message.id, error: { code: RPC_ERRORS.server, message: (error as Error)?.message ?? String(error) } });
     }
   }
 
   private send(message: RpcRequest | RpcResponse): void {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(message));
+  }
+
+  /**
+   * Sends the daemon a notification on the current connection (`sample.delta`). Returns whether it went out: not while
+   * disconnected, and nothing is kept for later.
+   */
+  notify<N extends keyof AdapterToDaemonNotifications>(method: N, params: AdapterToDaemonNotifications[N]): boolean {
+    if (!this.connected) return false;
+    this.send({ jsonrpc: '2.0', method, params });
+    return true;
   }
 
   /** Calls a daemon method on the current connection (without connecting). */

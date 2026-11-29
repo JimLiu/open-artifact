@@ -9,7 +9,7 @@
  *      is laid over the shipped profile, and never overwrites a file of the person's;
  *   3. the profile shipped with the daemon (`harnesses/` beside `src/`).
  *
- * An adapter's profile is data only: whatever could make the daemon run a command (`nudge`, `mcp`), write somewhere
+ * An adapter's profile is data only: whatever could make the daemon run a command (`nudge`, `generate`, `mcp`), write somewhere
  * (`skillsDir`) or read its files (`sessionWorkspace`) is dropped, and so is every field that does not have the expected shape.
  */
 
@@ -23,6 +23,7 @@ import {
   TOOL_SCHEMAS,
   type ActionKind,
   type AdapterCaps,
+  type HarnessGenerate,
   type HarnessNudge,
   type HarnessPolicy,
   type HarnessProfile,
@@ -85,7 +86,7 @@ const HOOK_EVENTS = new Set(['SessionStart', 'UserPromptSubmit', 'Stop']);
 const HOOK_DIALECTS = new Set(['claude-code', 'cursor', 'copilot', 'antigravity']);
 const ACTION_KINDS = new Set<ActionKind>(['read', 'write', 'ui', 'remove', 'person']);
 /** Fields an adapter may never set. */
-const NEVER_FROM_ADAPTER = new Set(['nudge', 'mcp', 'skillsDir', 'sessionWorkspace', 'source', 'name']);
+const NEVER_FROM_ADAPTER = new Set(['nudge', 'generate', 'mcp', 'skillsDir', 'sessionWorkspace', 'source', 'name']);
 /** At most this many entries in each list an adapter reports. */
 const LIST_MAX = 32;
 
@@ -284,6 +285,89 @@ export function nudgeOf(name: string, log?: (line: string) => void): HarnessNudg
   return shipped?.nudge === undefined ? null : validNudge(shipped.nudge);
 }
 
+const GENERATE_OUTPUTS = new Set(['text', 'claude-stream-json', 'cursor-stream-json', 'copilot-jsonl', 'codex-jsonl']);
+const GENERATE_PLACEHOLDER = /\$\{([a-z]+)\}/g;
+const GENERATE_ALWAYS = new Set(['system', 'prompt']);
+const GENERATE_OPTIONAL = new Set(['model', 'effort', 'image']);
+/** A tier's model name: no control characters, and never one an argument parser could take for an option. */
+const GENERATE_MODEL = /^[^\s\x00-\x1f\x7f-][^\x00-\x1f\x7f]{0,127}$/;
+
+/** The placeholders an argument names; `null` when it names one that does not exist. */
+function placeholdersOf(arg: string): string[] | null {
+  const names = [...arg.matchAll(GENERATE_PLACEHOLDER)].map((m) => m[1]!);
+  return names.every((name) => GENERATE_ALWAYS.has(name) || GENERATE_OPTIONAL.has(name)) ? names : null;
+}
+
+/**
+ * A profile's `generate` with the expected shape (see {@link HarnessGenerate}), or `null`: `command` as a nudge's;
+ * `${model}`, `${effort}` and `${image}` only inside a group, `${image}` only with `images: true`; `${prompt}` in an
+ * argument exactly when `input` is `arg`; a known `output` and `isolation`.
+ */
+export function validGenerate(value: unknown): HarnessGenerate | null {
+  if (!isObject(value)) return null;
+  const { command, args, input, output, models, isolation, env, images } = value;
+  // The command and environment follow the nudge's rules.
+  const base = validNudge({ command, args: [], ...(env !== undefined ? { env } : {}) });
+  if (!base) return null;
+  if (input !== 'stdin' && input !== 'arg') return null;
+  if (typeof output !== 'string' || !GENERATE_OUTPUTS.has(output)) return null;
+  if (isolation !== 'no-tools' && isolation !== 'read-only') return null;
+  if (images !== undefined && typeof images !== 'boolean') return null;
+  if (!Array.isArray(args) || args.length > 64) return null;
+  const seen = new Set<string>();
+  const kept: Array<string | string[]> = [];
+  for (const arg of args) {
+    const group = Array.isArray(arg);
+    const parts: unknown[] = group ? arg : [arg];
+    if (group && (!parts.length || parts.length > 8)) return null;
+    if (!parts.every((part) => typeof part === 'string' && part.length <= 4096)) return null;
+    for (const part of parts as string[]) {
+      const names = placeholdersOf(part);
+      if (!names) return null;
+      for (const name of names) {
+        if (GENERATE_OPTIONAL.has(name) && !group) return null;
+        if (name === 'image' && images !== true) return null;
+        seen.add(name);
+      }
+    }
+    kept.push(group ? [...(parts as string[])] : (arg as string));
+  }
+  if (seen.has('prompt') !== (input === 'arg')) return null;
+  let tiers: HarnessGenerate['models'];
+  if (models !== undefined) {
+    if (!isObject(models)) return null;
+    tiers = {};
+    for (const [tier, name] of Object.entries(models)) {
+      if ((tier !== 'quick' && tier !== 'default' && tier !== 'complex') || typeof name !== 'string' || !GENERATE_MODEL.test(name)) return null;
+      tiers[tier] = name;
+    }
+  }
+  return {
+    command: base.command,
+    args: kept,
+    input,
+    output: output as HarnessGenerate['output'],
+    ...(tiers ? { models: tiers } : {}),
+    isolation,
+    ...(base.env ? { env: base.env } : {}),
+    ...(images !== undefined ? { images } : {}),
+  };
+}
+
+/**
+ * The command that writes text for a page with the harness's own command line (`generate`): like {@link nudgeOf},
+ * only from the person's own profile file or the shipped one, never from a profile an adapter reported (one found
+ * there is ignored, and said in `log`). `null` when there is none, or it does not have the expected shape.
+ */
+export function generateOf(name: string, log?: (line: string) => void): HarnessGenerate | null {
+  if (!HARNESS_NAME.test(name)) return null;
+  const own = readProfile(homeProfileFile(name));
+  if (own && own.source !== 'adapter') return own.generate === undefined ? null : validGenerate(own.generate);
+  if (own?.generate !== undefined) log?.(`harness ${name}: the profile its adapter reported has a generate command, which is never run`);
+  const shipped = readProfile(join(shippedProfilesDir(), `${name}.json`));
+  return shipped?.generate === undefined ? null : validGenerate(shipped.generate);
+}
+
 /** How each named {@link SessionWorkspaceName} finds a session's folder. */
 const SESSION_WORKSPACES: Record<SessionWorkspaceName, (session: string) => string | null> = {
   'codex-rollout': (session) => codexThreadWorkspace(session),
@@ -394,6 +478,12 @@ export function addUserProfile(raw: unknown): { name: string; file: string; repl
   }
   if (raw.nudge !== undefined && !validNudge(raw.nudge)) {
     throw new OpenArtifactError('invalid_argument', '"nudge" is { command, args }: a program (or a list to try) and its arguments, with ${session} and ${text}.');
+  }
+  if (raw.generate !== undefined && !validGenerate(raw.generate)) {
+    throw new OpenArtifactError(
+      'invalid_argument',
+      '"generate" is { command, args, input, output, isolation }: a program (or a list to try), its arguments with ${system} and ${prompt} (${model} and ${effort} only in an optional group), input stdin or arg, a known output, and isolation no-tools or read-only.',
+    );
   }
   if (raw.markers !== undefined && !stringList(raw.markers, ENV_NAME)) {
     throw new OpenArtifactError('invalid_argument', '"markers" is a list of environment variable names.');

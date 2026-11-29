@@ -127,6 +127,9 @@ export function toHostMessage(host: HostInfo, message: ShellToHost): ShellToHost
       return { ...message, text: '' };
     case 'open_external':
     case 'saved_file':
+    // What a page does with a model is for a host the person set up, not any page that frames the Shell.
+    case 'model_use':
+    case 'model_notice':
       return null;
     default:
       return message;

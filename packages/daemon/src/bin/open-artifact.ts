@@ -38,6 +38,7 @@ import { harnessProfile, shippedProfilesDir } from '../harness.ts';
 import { addUserProfile, listProfiles, removeProfile } from '../harness-profiles.ts';
 import { hookDialectOf } from '../hook-dialects.ts';
 import { clientShowsApps } from '../mcp-app.ts';
+import { relaySamplingStream, samplingOf } from '../models/mcp-sampling.ts';
 import { files, openArtifactHome } from '../paths.ts';
 import { remoteRemovedText, remoteStatusText } from '../remote-status.ts';
 import type { CloudStatus, RemoteStatus } from '../link.ts';
@@ -336,7 +337,11 @@ async function mcpBridge(): Promise<void> {
   let state: DaemonState = await ensureDaemon();
   // The client shows MCP Apps (it said so in initialize): the daemon then offers ShowArtifact and its view.
   let apps = false;
+  // A client that declared `sampling`: its own session with the daemon, and the stream the daemon's requests come down.
+  let samplingSession: string | null = null;
+  let initialize: string | null = null;
   const headers = (): Record<string, string> => ({
+    ...(samplingSession ? { 'Mcp-Session-Id': samplingSession } : {}),
     'Content-Type': 'application/json',
     Authorization: `Bearer ${state.token}`,
     'X-Open-Artifact-Harness': harness,
@@ -354,7 +359,10 @@ async function mcpBridge(): Promise<void> {
     } catch {
       return;
     }
-    if (message.method === 'initialize') apps = clientShowsApps(message.params?.capabilities);
+    if (message.method === 'initialize') {
+      apps = clientShowsApps(message.params?.capabilities);
+      if (samplingOf(message.params?.capabilities).sampling) initialize = JSON.stringify(message);
+    }
     if (channel && message.method === 'notifications/initialized' && !watching) {
       watching = true;
       watchWakes({
@@ -380,6 +388,7 @@ async function mcpBridge(): Promise<void> {
           continue;
         }
         if (response.status === 202) return;
+        if (message.method === 'initialize' && initialize) startSampling(response.headers.get('mcp-session-id'));
         let text = await response.text();
         if (channel && message.method === 'initialize' && text) {
           // Declare the channel and say what its messages mean.
@@ -404,6 +413,42 @@ async function mcpBridge(): Promise<void> {
     }
     if (message.id !== undefined) {
       process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code: -32002, message: 'The open-artifact daemon is not reachable.' } })}\n`);
+    }
+  };
+  let relaying = false;
+  const startSampling = (id: string | null): void => {
+    if (!id || id === 'open-artifact') return;
+    samplingSession = id;
+    if (relaying) return;
+    relaying = true;
+    void relaySamplingStream({
+      // Waits for a daemon rather than starting one: an idle daemon stays stopped until the client calls.
+      target: async () => {
+        const running = await readDaemon();
+        if (!running) return null;
+        if (running.token !== state.token || running.url !== state.url) {
+          state = running;
+          if (!(await reinitialize())) return null;
+        }
+        return { url: state.url, headers: headers() };
+      },
+      reconnect: reinitialize,
+      write,
+    });
+  };
+  /** Sends the client's `initialize` again for a new session (the answer is the daemon's, not the client's to read). */
+  const reinitialize = async (): Promise<boolean> => {
+    if (!initialize) return false;
+    samplingSession = null;
+    try {
+      const response = await fetch(`${state.url}/mcp`, { method: 'POST', headers: headers(), body: initialize });
+      await response.text();
+      const id = response.headers.get('mcp-session-id');
+      if (!response.ok || !id || id === 'open-artifact') return false;
+      samplingSession = id;
+      return true;
+    } catch {
+      return false;
     }
   };
   const lines = createInterface({ input: process.stdin });

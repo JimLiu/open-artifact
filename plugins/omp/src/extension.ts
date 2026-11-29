@@ -16,6 +16,8 @@
  *   the skill and the request as one user message (OMP does not expand prompt templates in `sendUserMessage`).
  * - The session's state (`running` / `idle`) and the files OMP's own `write` and `edit` tools wrote (`agent.wrote`), so
  *   open pages follow at once.
+ * - Pages asking a model for text (`sample.create`), answered with OMP's models and auth, outside the session's
+ *   conversation (`src/sample.ts`).
  *
  * The daemon is only started by a tool call: a session that never makes an artifact starts nothing. When a daemon
  * already runs, the session connects at start so comments reach it.
@@ -26,8 +28,9 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHarness, installSkill, localSkill, readDaemon, renderSkill, type Harness, type InstallSkillOptions } from '@open-artifact/harness-kit';
 import { AGENT_PROMPT, TOOL_DEFINITIONS, toolCallContent, type CommandEntry, type SessionParams, type ToolCallResult, type ToolDefinition, type WakeDeliverParams, type WakeDeliverStatus } from '@open-artifact/protocol';
-import type { OmpAgentEndEvent, OmpCompletion, OmpContext, OmpExtensionAPI, OmpTextContent, OmpToolResult } from './omp.ts';
+import type { OmpAgentEndEvent, OmpAi, OmpCompletion, OmpContext, OmpExtensionAPI, OmpTextContent, OmpToolResult } from './omp.ts';
 import { hostRuntime } from './runtime.ts';
+import { hostAi, ompSample } from './sample.ts';
 
 /** The harness name: the daemon's profile `omp` (packages/daemon/harnesses/omp.json). */
 export const HARNESS = 'omp';
@@ -74,6 +77,8 @@ export interface OpenArtifactOmpOptions {
   refusalWindowMs?: number;
   /** Diagnostic log (default: stderr when `OMP_OPEN_ARTIFACT_DEBUG` is set). */
   log?: (line: string) => void;
+  /** OMP's model library, which pages' model rounds call (default: the one OMP serves, `@oh-my-pi/pi-ai`). */
+  ai?: () => Promise<OmpAi>;
 }
 
 /** A path as OMP's file tools take it (`@` prefix, `~`), made absolute against the session's folder. */
@@ -287,6 +292,8 @@ function setup(omp: OmpExtensionAPI, options: OpenArtifactOmpOptions): void {
 
   const open = async (): Promise<Harness> => {
     const runtime = options.runtime === undefined ? hostRuntime() : options.runtime;
+    // Pages may ask the session's model for text, outside the session's conversation.
+    const sample = ompSample(() => ctx, options.ai ?? hostAi);
     const h = await createHarness({
       harness: HARNESS,
       agentName: AGENT_NAME,
@@ -295,6 +302,7 @@ function setup(omp: OmpExtensionAPI, options: OpenArtifactOmpOptions): void {
       profile: { ...PROFILE, markers: [...PROFILE.markers], wake: [...PROFILE.wake] },
       wake,
       log,
+      ...(sample ? { sample } : {}),
       ...(options.home ? { home: options.home } : {}),
       ...(runtime ? { runtime } : {}),
     });

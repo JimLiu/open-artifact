@@ -117,9 +117,189 @@ export interface Downloads {
   save(options: { filename?: string; data: FileContent | Json }): Promise<{ status: 'saved' }>;
 }
 
+/**
+ * `granted`, `denied`, `prompt` (a `sample` call, or a first call to an `mcp:<server>`, would ask first), or a browser
+ * permission's own state.
+ */
+export type PermissionState = 'granted' | 'denied' | 'prompt' | 'unavailable';
+
 export interface Permissions {
-  state(name?: string): Promise<string | Record<string, string>>;
-  request(names?: string | string[]): Promise<Record<string, string>>;
+  state(): Promise<Record<string, PermissionState>>;
+  state(name: string): Promise<PermissionState>;
+  /** `request('sample')` opens the person's consent dialog (no model call); a bare `request()` asks nothing. */
+  request(names?: string | string[]): Promise<Record<string, PermissionState>>;
+  /** Opens the AI models panel for a page that declares `sample`; otherwise does nothing. */
+  manage(): Promise<void>;
+}
+
+// ---- sample -------------------------------------------------------------------------------------------------------
+
+export type SampleModelTier = 'default' | 'quick' | 'complex' | 'inherit';
+
+/** A prompt string, or turns that start and end with a `user` turn. */
+export type SampleInput = string | { role: 'user' | 'assistant'; content: string }[];
+
+export interface SampleTool {
+  /** Letters, digits, `_` and `-`, at most 128; unique in the list. */
+  name: string;
+  description: string;
+  /** JSON Schema of the one object argument. */
+  inputSchema?: { type: 'object'; properties?: Record<string, unknown>; required?: string[]; [keyword: string]: unknown };
+  /** Runs in the page; a string, or data that is JSON-encoded, goes back to the model. `signal` aborts after 150 s. */
+  execute(input: Record<string, unknown>, context: { signal: AbortSignal }): unknown;
+}
+
+export interface SampleOptions {
+  onText?: (update: { text: string; delta: string }) => void;
+  signal?: AbortSignal;
+  modelTier?: SampleModelTier;
+  model?: string;
+  effort?: 'low' | 'medium' | 'high';
+  fast?: 'auto' | false | null;
+  /** On by default (5 minutes); `false`, or `{ gcTime, refresh }`. Leave it out (or `false`) with `tools`. */
+  cache?: boolean | { gcTime?: number; refresh?: boolean };
+  tools?: SampleTool[];
+  /** Needs `capabilities: {"sample": {"images": true}}`; downsized in the page before they are sent. */
+  images?: Blob | Blob[] | ArrayLike<Blob>;
+}
+
+export interface SampleResult {
+  text: string;
+  truncated: boolean;
+  modelTierApplied: 'default' | 'quick' | 'complex';
+  modelApplied?: string;
+}
+
+/** What a call rejects with: a plain object, not an `Error`. */
+export interface SampleError {
+  code:
+    | 'cancelled' | 'invalid_request' | 'prompt_too_large' | 'transform_error' | 'queue_overflow' | 'not_granted'
+    | 'sampling_disabled' | 'not_declared' | 'capability_disabled' | 'capability_removed' | 'images_unavailable'
+    | 'tools_unavailable' | 'rate_limited' | 'session_expired' | 'image_rejected' | 'refused' | 'empty_completion'
+    | 'invalid_json' | 'upstream_error';
+  message: string;
+  /** What had streamed, or the raw reply on `invalid_json`. */
+  text?: string;
+}
+
+export interface SampleLimits {
+  maxPromptBytes: number;
+  images?: { maxCount: number; maxInputBytes: number; mediaTypes: string[]; maxSide?: number; maxBytes?: number; maxTotalBytes?: number };
+  tools?: { maxCount: number };
+  modelTiers?: SampleModelTier[];
+}
+
+/** `use('sample')`: a function, with `json` and `limits` on it. */
+export interface Sample {
+  (input: SampleInput, options?: SampleOptions): Promise<SampleResult>;
+  json<T = unknown>(input: SampleInput, options?: SampleOptions): Promise<T>;
+  limits(): Promise<SampleLimits>;
+}
+
+// ---- mcp ----------------------------------------------------------------------------------------------------------
+
+/** Why a connector call failed. Treat a code you do not know as `upstream_error`. */
+export type McpErrorCode =
+  | 'not_in_manifest' | 'server_not_found' | 'server_not_connected' | 'server_unavailable' | 'needs_reauth'
+  | 'consent_required' | 'approval_required' | 'not_granted' | 'tool_error' | 'bad_request' | 'cancelled'
+  | 'rate_limited' | 'upstream_error' | 'capability_disabled' | 'capability_removed';
+
+/** One content block of a tool's answer (`text`, `image`, `audio`, `resource`, `resource_link`). */
+export interface McpContent {
+  type: string;
+  text?: string;
+  [key: string]: unknown;
+}
+
+/** A tool's answer as the connector gave it. */
+export interface McpToolResult {
+  content: McpContent[];
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+  _meta?: Record<string, unknown>;
+}
+
+/** What a call rejects with: an `Error` named `McpError`. */
+export interface McpError extends Error {
+  code: McpErrorCode;
+  server?: string;
+  tool?: string;
+  retryable?: boolean;
+  retryAfterMs?: number;
+  /** `tool_error`: the tool's whole answer. */
+  result?: McpToolResult;
+}
+
+export interface McpCallResult extends McpToolResult {
+  /** `structuredContent`; else the first text block, parsed when it is JSON; else that text; else null. */
+  payload: unknown;
+  /** Set when the answer came from this view's cache. */
+  cache?: { storedAt: number; revalidating: boolean };
+}
+
+/** The tool's hints. Only `readOnlyHint: true` lets a call run without the person confirming it. */
+export interface McpToolAnnotations {
+  title?: string;
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
+export interface McpToolInfo {
+  name: string;
+  description?: string;
+  annotations?: McpToolAnnotations;
+}
+
+export interface McpToolDescription extends McpToolInfo {
+  inputSchema: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
+}
+
+export interface McpListResult {
+  servers: Array<{
+    server: string;
+    /** `connector`: set up on this computer; `host`: lent by an agent app (`host:<name>`). */
+    kind: 'connector' | 'host';
+    /** `unknown`: not allowed yet, or not answering; only the declared names are listed. */
+    authStatus: 'connected' | 'needs_reauth' | 'unknown';
+    tools: McpToolInfo[];
+  }>;
+}
+
+/**
+ * Read-only answers only. `false`: no cache. `staleTime` (ms, default 0): use a stored answer as it is, without a call.
+ * `gcTime` (ms, default 5 minutes, at most 7 days): how long it is kept after its last use. `refresh`: call now.
+ */
+export type McpCacheOptions = false | { staleTime?: number; gcTime?: number; refresh?: boolean };
+
+export interface McpCallOptions {
+  cache?: McpCacheOptions;
+  /** Aborting rejects `cancelled` and stops the call on the connector. */
+  signal?: AbortSignal;
+}
+
+export interface McpWatchOptions {
+  cache?: McpCacheOptions;
+  /** ms between polls: at least 30,000 (the default), at most 86,400,000. */
+  refetchInterval?: number;
+}
+
+export type McpWatchEvent = { type: 'data'; result: McpCallResult } | { type: 'error'; error: McpError };
+
+/** `mcp.server(name)`: each declared tool as a method resolving to the answer's `payload`. */
+export type McpServerHandle = Readonly<Record<string, (input?: Record<string, unknown>, options?: McpCallOptions) => Promise<unknown>>>;
+
+/** `use('mcp')`: tools of the person's connectors, as declared in `capabilities.mcp.servers`. */
+export interface Mcp {
+  callTool(server: string, tool: string, input?: Record<string, unknown>, options?: McpCallOptions): Promise<McpCallResult>;
+  listTools(server?: string): Promise<McpListResult>;
+  describeTool(server: string, tool: string): Promise<McpToolDescription>;
+  server(name: string): McpServerHandle;
+  /** Never asks the person; returns the function that stops it. */
+  watchTool(server: string, tool: string, input: Record<string, unknown> | undefined, handler: (event: McpWatchEvent) => void, options?: McpWatchOptions): () => void;
+  invalidate(server?: string, tool?: string, input?: Record<string, unknown>): void;
 }
 
 // ---- user ---------------------------------------------------------------------------------------------------------
@@ -211,6 +391,8 @@ export interface Capabilities {
   room: Room;
   comments: Comments;
   permissions: Permissions;
+  sample: Sample;
+  mcp: Mcp;
 }
 
 export interface PageRuntime {

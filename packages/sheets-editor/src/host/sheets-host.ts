@@ -4,6 +4,7 @@ import type {
   AgentStatus,
   Peer,
   RoomCapability,
+  SampleCapability,
   SheetCapability,
   SheetPerson,
   SheetWalkthrough,
@@ -15,7 +16,7 @@ import { isNonNullObject } from '../utils/objects.ts';
 import { setAgentName } from '../agent/agent-name.ts';
 import { startPageComments, type PageComments } from '../comments/page-comments.ts';
 
-export const SHEETS_CAPABILITIES = ['sheet', 'room', 'comments', 'downloads', 'agent'] as const;
+export const SHEETS_CAPABILITIES = ['sheet', 'room', 'comments', 'downloads', 'agent', 'sample'] as const;
 
 export type SheetsCapabilityName = (typeof SHEETS_CAPABILITIES)[number];
 
@@ -65,10 +66,17 @@ export interface PageUser {
   search(query: string): Promise<PersonProfile[]>;
 }
 
+import { samplePermissions, type PagePermissions } from './sample-permissions.ts';
+
+export { samplePermissions, type PagePermissionState, type PagePermissions } from './sample-permissions.ts';
+
 export interface PageCapabilities {
   user: PageUser;
   room: PageRoom | null;
   comments: PageComments | null;
+  /** The person's model (the runtime's `sample`): `null` where the host serves none, or for a guest. */
+  sample: SampleCapability | null;
+  permissions: PagePermissions;
 }
 
 /** What the page asks for by name; anything else is not to be had. */
@@ -209,7 +217,7 @@ export async function connectSheetsHost(): Promise<SheetsHost> {
       : createPageRoom(caps.room, caps.agent, meAsked, (peers) => {
           peersNow = peers;
         });
-  const capabilities: PageCapabilities = { user, room, comments: null };
+  const capabilities: PageCapabilities = { user, room, comments: null, sample: caps.sample, permissions: samplePermissions(caps.sample) };
   const page: PageApi = {
     use: async (name: string) => (name in capabilities ? capabilities[name as keyof PageCapabilities] : null),
   } as PageApi;

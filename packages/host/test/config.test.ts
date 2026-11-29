@@ -22,6 +22,7 @@ test('defaults', () => {
     linkMaxRole: 'editor',
     publicAccess: true,
     typesPublish: 'admins',
+    sample: { mode: 'viewer-key' },
   });
 });
 

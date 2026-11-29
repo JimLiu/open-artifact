@@ -15,6 +15,7 @@ import { keepNote, offersPurge, trashRows, type TrashRow } from '../trash.ts';
 import { dragHasFiles, uploadBusy, uploadPercent } from '../upload.ts';
 import { ArtifactList, Chip } from './ArtifactList.tsx';
 import { SiteTypeList } from './SiteTypes.tsx';
+import { ModelSettings } from './ModelSettings.tsx';
 
 /** "Upload": picks a .zip and sends it. */
 export function UploadButton() {
@@ -211,11 +212,14 @@ export function PurgeDialog() {
   );
 }
 
-/** The cloud home page's body: Artifacts (a drop target for a .zip), the site's Types (where it keeps them) and Trash. */
+/**
+ * The cloud home page's body: Artifacts (a drop target for a .zip), the site's Types (where it keeps them), Trash, and
+ * Models where the viewer's own key answers a page's `sample` (`/#models`).
+ */
 export function CloudLibrary() {
   const chosen = useHome((state) => state.cloudTab);
-  // `/#types` on a site that keeps no types: its artifacts.
-  const tab = chosen === 'types' && !homeBoot.cloud?.siteTypes ? 'artifacts' : chosen;
+  // `/#types` on a site that keeps no types (or `/#models` on one without `sample`): its artifacts.
+  const tab = (chosen === 'types' && !homeBoot.cloud?.siteTypes) || (chosen === 'models' && !homeBoot.cloud?.sample) ? 'artifacts' : chosen;
   return (
     <Tabs<CloudTab>
       value={tab}
@@ -235,6 +239,8 @@ export function CloudLibrary() {
         },
         ...(homeBoot.cloud?.siteTypes ? [{ value: 'types' as const, label: t('types'), content: <SiteTypeList /> }] : []),
         { value: 'trash', label: t('trash'), content: <TrashList /> },
+        // The viewer's own model keys, permissions and usage, kept in this browser.
+        ...(homeBoot.cloud?.sample ? [{ value: 'models' as const, label: t('modelsHeading'), content: <ModelSettings /> }] : []),
       ]}
     />
   );

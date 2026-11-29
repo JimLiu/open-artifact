@@ -259,6 +259,39 @@ export const TYPE_API_ROUTES = {
   task: 'task',
   /** `POST { id, at }`: the owner's view context of the artifact changed (the daemon tells adapters, throttled). */
   context: 'context',
+  /**
+   * `POST` `TypeApiSampleRequest` (sample.ts, with every `sample` body): a page's `sample` call, streamed. The one Type API route whose answer is a
+   * stream: NDJSON (`SAMPLE_STREAM_CONTENT_TYPE`) of `SampleStreamEvent`s, kept open until `done` or
+   * `error`; aborting the request cancels the call.
+   */
+  sample: 'sample',
+  /** `POST` `TypeApiSampleToolRequest`: one round's tool results for a running `sample` call. */
+  sampleTool: 'sample.tool',
+  /** `GET ?id=&view=[&images=1]` (`TypeApiSampleLimitsQuery`) → `SampleLimits`. */
+  sampleLimits: 'sample.limits',
+  /**
+   * `GET ?id=` → `{state: 'granted' | 'denied' | 'none'}`: whether the person's grants already cover the artifact's
+   * `sample` calls (its own, its type's or every artifact's), so an editor can tell without opening a consent dialog.
+   */
+  sampleState: 'sample.state',
+  /**
+   * `GET [?server=]` → `TypeApiMcpToolsResponse` (page-mcp.ts): the daemon's connectors and their tools, for a type's own
+   * editor. A type server that has a daemon asks it here instead of starting connectors itself.
+   */
+  mcpTools: 'mcp.tools',
+  /** `POST` `TypeApiMcpCallRequest`: one tool call of a type's own editor on the daemon's connectors → the tool's answer. */
+  mcpCall: 'mcp.call',
+  /**
+   * `POST` `TypeApiMcpPageCallRequest`: a page's `mcp` call (declaration, permission and confirmation checked by the
+   * daemon), streamed as NDJSON `McpStreamEvent`s until `done` or `error`; aborting the request cancels the call.
+   */
+  mcpPageCall: 'mcp.page.call',
+  /** `POST` `TypeApiMcpPageToolsRequest` → `PageMcpListResult`. */
+  mcpPageTools: 'mcp.page.tools',
+  /** `POST` `TypeApiMcpPageDescribeRequest` → `PageMcpToolDescription`. */
+  mcpPageDescribe: 'mcp.page.describe',
+  /** `GET ?id=&view=` → `FrameMcpState`. */
+  mcpPageState: 'mcp.page.state',
 } as const;
 
 /** `GET /api/open-artifact.type.artifact?id=`. */

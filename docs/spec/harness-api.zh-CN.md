@@ -50,6 +50,8 @@
 | `view.open` | 回答 `view.open`：在你的应用里显示它自己的某个作品所需的地址，不需要会话 |
 | `inbox.return` | 回答 `inbox.return`：你从会话收件箱取走、却没能交给它的 agent 的消息，放回去继续等 |
 | `wake.request.parts` | 可能在唤醒的 `source.requests` 各项上放 `userText`（用户打的字）和 `selectionSnapshot`（按发送时选中的内容） |
+| `sample.create` | 对 caps 声明了 `sample` 的适配器调用 `sample.create`，接收它的 `sample.delta` 通知，并发送 `sample.cancel` |
+| `mcp.proxy` | 把页面对 `host:<名字>` 的调用交给 caps 声明了 `mcp` 的适配器：调用 `mcp.listTools` 和 `mcp.callTool`，并发送 `mcp.cancel` |
 
 `session.*`、`tools.list`、`tools.call`、`agent.wrote`、`artifact.open`、`inbox.take`、`inbox.wait` 和 `subscribe` 是基础协议，不需要功能名。
 
@@ -77,6 +79,8 @@
 | `tools` | `'cli' \| 'mcp' \| 'native'` | 你的 Agent 怎么调用工具 |
 | `commands` | `{ names, menu? }` | 你的命令名；`menu`：你为每个类型列一个条目 |
 | `library` | `'home' \| 'cards' \| 'own'` | 人在哪里找到作品；只是声明（见下文） |
+| `sample` | `{ tiers?, images?, tools?, stream?, inherit? }` | 你回答 `sample.create`：用你应用自己的模型答页面的一轮模型调用（[见下文](#samplecreate)） |
+| `mcp` | boolean | 你回答 `mcp.listTools` 和 `mcp.callTool`：把你应用的 MCP 服务器以 `host:<名字>` 借给页面（[见下文](#mcpcalltool)） |
 
 `library` 不改变 daemon 或 Shell 的任何行为：daemon 检查这个值、记下它、写进日志和 `GET /api/open-artifact.harnesses`，`doctor --session` 会把它打印出来（不写时显示 `library (not said)`）。不管写哪个值或不写，作品事件、首页和 `embedLibrary` 都一样工作。你的应用没有列出作品的地方时就不写它；没有专门表示这种情况的值。
 
@@ -118,14 +122,89 @@
 | `wake.deliver` | `session`、`workspace`、`artifact`、`artifactId`、`text`、`source` | `{ status, session? }`；`status` 是 `delivered`、`resumed`、`queued`、`drafted` 或 `failed` |
 | `host.open` | `session`、`url`、`view_url`、`title?`、`view?`、`embed_url?`、`remote?`（`{ type, origins }`） | `{ opened }` |
 | `shell.event` | `view`、`session`、`event`（一条 Shell 消息） | `{ ok }` |
+| `sample.create` | `id`、`session?`、`workspace?`、`artifactId`、`artifact`、`system`、`turns`、`tier`、`model?`、`effort?`、`maxOutputTokens`、`tools?`、`lastRound?` | `{ text, stop, toolCalls?, model?, usage? }`；功能名 `sample.create`，[见下文](#samplecreate) |
+| `mcp.listTools` | `server?`、`artifactId?` | `{ servers: [{ server, tools, authStatus? }] }`；功能名 `mcp.proxy`，[见下文](#mcpcalltool) |
+| `mcp.callTool` | `id`、`server`、`tool`、`arguments`、`artifactId` | `{ content, structuredContent?, isError? }`；功能名 `mcp.proxy`，[见下文](#mcpcalltool) |
 
-在 stdio 上，桥只在你的 caps 有 `wake` 时转发 `wake.deliver`，只在有 `open` 时转发 `host.open` 和 `shell.event`。没有就收不到这些调用；守护进程不会发，万一来了，桥会回答 `method_not_found`。
+在 stdio 上，桥只在你的 caps 有 `wake` 时转发 `wake.deliver`，只在有 `open` 时转发 `host.open` 和 `shell.event`。没有就收不到这些调用；守护进程不会发，万一来了，桥会回答 `method_not_found`。只在你的 caps 有 `sample` 时转发 `sample.create` 和 `sample.cancel`，并把你发的 `sample.delta` 传给 daemon。只在你的 caps 有 `mcp` 时转发 `mcp.listTools`、`mcp.callTool` 和 `mcp.cancel`。
 
-daemon 等待回答 30 秒。没有回答、出错或 `failed` 都会让唤醒留在收件箱里（[唤醒](../integrating/wake.zh-CN.md)）。
+daemon 等待回答 30 秒（`sample.create` 更长，见下文）。没有回答、出错或 `failed` 都会让唤醒留在收件箱里（[唤醒](../integrating/wake.zh-CN.md)）。
+
+### `sample.create`
+
+页面一次 `sample` 调用中的一轮模型调用。只发给 `hello` 的 caps 声明了 `sample` 的适配器，而且只在用户选了这个应用作为该页面的模型来源时才发。授权、次数上限、缓存、框架说明（daemon 发来的 `system`）和页面工具的多轮循环都由 daemon 负责；适配器只回答这一轮。完整讲解见[替页面调用模型](../integrating/sampling.zh-CN.md)；类型是 `packages/protocol/src/sample.ts` 里的 `HarnessSampleCreateParams` 和 `HarnessSampleCreateResult`。
+
+回答的不是会话里的 Agent。这一轮不带对话历史，也不带会话的任何工具；`session` 和 `workspace` 只供参考（拥有该作品的会话），这一轮也不属于那个会话的对话。
+
+| `caps.sample` 字段 | 含义 |
+| --- | --- |
+| `tiers` | 你有模型的档位（`quick`、`default`、`complex`）；默认三个都有 |
+| `images` | 你接受最后一个 user turn 上的 `images` |
+| `tools` | 你接受 `tools` 并回答 `toolCalls`；不声明时 daemon 把页面工具写进文本里描述 |
+| `stream` | 你边写边发 `sample.delta` |
+| `inherit` | 你能用会话正在用的模型回答 `tier: 'inherit'` |
+
+| 参数 | |
+| --- | --- |
+| `id` | 这一轮的 id；`sample.delta` 和 `sample.cancel` 用它指明是哪一轮 |
+| `turns` | `{ role: 'user', content, images? }`、`{ role: 'assistant', content, toolCalls? }`、`{ role: 'tool', results }` |
+| `tier` | `quick`、`default`、`complex` 或 `inherit` |
+| `maxOutputTokens` | 这一轮的输出上限 |
+| `tools` | 页面的工具（`name`、`description`、`inputSchema?`），在你声明了 `caps.tools` 时才有 |
+| `lastRound` | 直接回答，不要调用工具 |
+
+结果的 `stop` 是 `end`、`length`、`tools`（配 `toolCalls`：`{ id, name, input }`）或 `refusal`；`usage` 是 `{ input, output }` token 数。`model` 是你的应用自己对回答模型的叫法，用量记录里原样显示。在 `lastRound` 上回答里带的工具调用不会执行：daemon 把这一轮的文字当作回答，不再跑下一轮。
+
+和它配套的有两种通知，都带这一轮的 `id`：
+
+| 通知 | 方向 | 参数 | |
+| --- | --- | --- | --- |
+| `sample.delta` | 适配器 → daemon | `{ id, text }` | 这一轮新写出的文字（增量，不是到目前为止的全文），在回答之前发；只在 `caps.sample.stream` 为真时发 |
+| `sample.cancel` | daemon → 适配器 | `{ id }` | 停掉这一轮：中止模型调用，之后不再为它发任何东西（没有增量，也没有回答） |
+
+daemon 为回答最多等 `SAMPLE_ROUND_TIMEOUT_MS`（295 000 毫秒），之后发送 `sample.cancel`。可以同时有几轮在进行。连接断开时，这条连接上的所有轮次都结束。
+
+要拒绝，就回一个 `data.code` 为下列之一的 JSON-RPC 错误：
+
+| `data.code` | |
+| --- | --- |
+| `rate_limited` | 你的模型或账户此刻被限流 |
+| `unavailable` | 你的应用现在答不了 |
+| `not_granted` | 你的应用自己的规则不允许它替这个页面回答 |
+| `session_expired` | 你的应用自己的登录或密钥被拒：页面收到 `session_expired`，并提示用户去登录你的应用 |
+| `prompt_too_large` | 这一轮超出了你的模型的上下文 |
+
+其他任何错误都算这一轮失败。没有 `caps.sample` 的适配器回答 `method_not_found`。
+
+### `mcp.callTool`
+
+页面对你的应用借出的服务器的一次工具调用。只发给 `hello` 的 caps 声明了 `mcp` 的 WebSocket 适配器（轮询的适配器不会被问到）。页面把服务器写成 `host:<名字>`，参数里的名字不带前缀。调用你之前，daemon 已经检查过：页面声明了这个工具，用户允许页面使用这个连接器；对你的清单里没标 `readOnlyHint: true` 的工具，用户还确认过这次调用。完整讲解见[把你的应用的连接器借给页面](../integrating/connectors.zh-CN.md)；类型在 `packages/protocol/src/page-mcp.ts`。
+
+`mcp.listTools` 回答你借出的服务器：`{ servers: [{ server, tools, authStatus? }] }`，每个工具是 `{ name, description?, inputSchema?, outputSchema?, annotations? }`，`authStatus` 为 `connected`（默认）或 `needs_reauth`。带 `server` 时只回答那一个。daemon 把 `host:<名字>` 交给清单里有 `<名字>` 的适配器，拥有该作品的会话所属的应用优先；它为清单等 15 秒，并一直留用到连接断开。
+
+| `mcp.callTool` 的参数 | |
+| --- | --- |
+| `id` | 这次调用的 id；`mcp.cancel` 用它指明 |
+| `server`、`tool` | 服务器（不带 `host:`）和工具 |
+| `arguments` | 页面的输入，一个对象 |
+| `artifactId` | 发起调用的页面所属的作品 |
+
+结果就是工具的结果：`content`（数组）、`structuredContent?`、`isError?`。工具执行了但失败，就返回带 `isError: true` 的结果；页面会收到带着它的 `tool_error`。daemon 最多等 `HARNESS_MCP_CALL_TIMEOUT_MS`（120 000 毫秒）；页面不等了或时间到了，它发送通知 `mcp.cancel` `{ id }`：停下调用，不再回答。
+
+要拒绝，就回一个 `data.code` 为下列之一的 JSON-RPC 错误：
+
+| `data.code` | 页面收到 |
+| --- | --- |
+| `rate_limited` | `rate_limited`，可重试；`data.retryAfterMs` 会传过去 |
+| `needs_reauth` | `needs_reauth` |
+| `server_unavailable` | `server_unavailable`，可重试 |
+| `timeout` | `upstream_error`，可重试 |
+
+其他任何错误都是 `upstream_error`。没有 `caps.mcp` 的适配器回答 `method_not_found`。
 
 ## 事件
 
-订阅期间，通知 `event` 携带以下之一：
+除了 `event`，通知还有 `sample.delta` 和 `sample.cancel`（[见上文](#samplecreate)），以及 `mcp.cancel`（[见上文](#mcpcalltool)）。订阅期间，通知 `event` 携带以下之一：
 
 | `type` | 字段 | 时机 |
 | --- | --- | --- |

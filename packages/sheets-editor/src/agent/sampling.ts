@@ -1,6 +1,5 @@
 import { isNonNullObject } from '../utils/objects.ts';
 import { parsePartialJson, readPartialStringField, parseMendedJson } from './partial-json.ts';
-import { mendCommandsReply } from '../ui/commands-from-words.ts';
 import type { NumberFormatReply } from '../format/custom-number-format.ts';
 import type { RestOfRowsAsk } from '../state/controller.ts';
 /** How the agent answered an ask, or why it did not. */
@@ -291,13 +290,3 @@ export const isSamplingGranted = async (getAgent: () => unknown): Promise<boolea
     return false;
   }
 };
-export const createCommandsSamplerWithoutAgent = (reportFault: (fault: unknown) => void): AgentSampler =>
-  createAgentSampler(
-    () => {
-      return;
-    },
-    reportFault,
-    {
-      mendsReplies: mendCommandsReply,
-    },
-  );

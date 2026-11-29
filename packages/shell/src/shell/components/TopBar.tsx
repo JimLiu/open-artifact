@@ -21,6 +21,7 @@ import { Peers } from './Peers.tsx';
 import { SharePanel } from './SharePanel.tsx';
 import { CommentsButton } from './CommentsButton.tsx';
 import { TitleMenu } from './TitleMenu.tsx';
+import { AiBadge } from './AiBadge.tsx';
 
 /** "<Agent> is working…" while the owner session runs. */
 function Working() {
@@ -150,6 +151,7 @@ export function TopBar() {
         {standalone && !docs ? <span className="truncate font-medium">{title}</span> : <TitleMenu />}
         <Working />
         <SaveState />
+        <AiBadge />
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         <Peers />

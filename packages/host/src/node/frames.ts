@@ -88,7 +88,7 @@ export interface SiteFrameTypes {
   client: FrameClientFiles;
 }
 
-const CLIENT_FILES = new Set(['runtime.js', 'imports.js', 'shell.js', 'shell.html', 'shell.css', 'comments.js', 'comments.css']);
+const CLIENT_FILES = new Set(['runtime.js', 'imports.js', 'shell.js', 'shell.html', 'shell.css', 'comments.js', 'comments.css', 'sample.js', 'mcp.js', 'mcp-shell.js']);
 
 /** The built frame client (`dist/daemon/frame-host/client`, what `scripts/build.mjs` `buildFrame` writes). */
 export function builtFrameClient(dir: string): FrameClientFiles {
@@ -445,6 +445,8 @@ export function createFrameEngine(options: FrameEngineOptions): FrameEngine {
       },
       agentName,
       agentWakesIdle: false,
+      // `OA_SAMPLE=viewer-key`: the viewer's Shell answers `sample` in the browser with their own key; never this server.
+      ...(config.sample?.mode !== 'off' ? { sampleBy: 'shell' as const } : {}),
     };
   };
 

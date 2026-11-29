@@ -295,6 +295,7 @@ export function createProductRoomHost(options: ProductRoomHostOptions): ProductR
       pageHostOf: (host) => pageHostOf(config, host),
       origins: (id) => ({ shell: contentOriginOf(config, id), template: pageOriginOf(config, id, 'a'.repeat(24)), frameSrc: pageHostSource(config), app: appOrigin }),
       pageOrigin: (id, opaque) => pageOriginOf(config, id, opaque),
+      sampleByShell: config.sample?.mode !== 'off',
       watchType: (id, type) => {
         void hub.watchType?.(id, type).catch(() => undefined);
       },

@@ -1,11 +1,14 @@
 import type { FrameDatabase } from './page-db.ts';
 import type { FrameServices } from './page-services.ts';
 import type { FrameComments } from './page-comments.ts';
+import type { SampleFunction } from '@open-artifact/protocol/sample';
 
 /** Namespaces the page host can supply. Each viewer's grants determine availability. */
 export interface PageCapabilities extends FrameServices {
   db: FrameDatabase;
   comments: FrameComments;
+  /** Asks a model, the person's choice of source (the `sample` declaration): a function, with `json` and `limits`. */
+  sample: SampleFunction;
   hot: {
     readonly data: undefined;
     readonly from: null;
@@ -20,7 +23,10 @@ export interface PageCapabilities extends FrameServices {
 
 /** Unknown names have no statically known operations. */
 export type PageNamespace<Name extends string> =
-  Name extends keyof PageCapabilities ? Readonly<PageCapabilities[Name]> : Readonly<Record<string, unknown>>;
+  Name extends keyof PageCapabilities ? Namespaced<PageCapabilities[Name]> : Readonly<Record<string, unknown>>;
+
+/** A namespace object is read-only; a callable one (`sample`) stays callable. */
+type Namespaced<T> = T extends (...args: never[]) => unknown ? T : Readonly<T>;
 
 type WaitingMember<Member> =
   Member extends (...args: infer Args) => infer Result

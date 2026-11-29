@@ -8,17 +8,17 @@ import type { UploadEvent, UploadState } from './upload.ts';
 import { uploadStep } from './upload.ts';
 
 /** The home page's tabs. */
-export type HomeTab = 'artifacts' | 'types';
+export type HomeTab = 'artifacts' | 'types' | 'settings';
 
 /** The cloud home page's tabs. */
-export type CloudTab = 'artifacts' | 'types' | 'trash';
+export type CloudTab = 'artifacts' | 'types' | 'trash' | 'models';
 
 /**
  * The tab the cloud home page opens on: the Trash for `/#trash` (where a trashed artifact's address sends its owner),
  * the site's types for `/#types` (where a type's page links back to).
  */
 export function initialCloudTab(hash: string = typeof location === 'undefined' ? '' : location.hash): CloudTab {
-  return hash === '#trash' ? 'trash' : hash === '#types' ? 'types' : 'artifacts';
+  return hash === '#trash' ? 'trash' : hash === '#types' ? 'types' : hash === '#models' ? 'models' : 'artifacts';
 }
 
 /** State of the home page. */
@@ -89,9 +89,17 @@ export interface HomeActions {
 
 const TAB_KEY = 'open-artifact.tab';
 
+/** The tab an address asks for: `/#models` and `/#settings` (where the Shell's AI models panel links) open Settings. */
+export function tabOfHash(hash: string): HomeTab | null {
+  return hash === '#models' || hash === '#settings' ? 'settings' : null;
+}
+
 function savedTab(): HomeTab {
+  const asked = typeof location === 'undefined' ? null : tabOfHash(location.hash);
+  if (asked) return asked;
   try {
-    return localStorage.getItem(TAB_KEY) === 'types' ? 'types' : 'artifacts';
+    const saved = localStorage.getItem(TAB_KEY);
+    return saved === 'types' || saved === 'settings' ? saved : 'artifacts';
   } catch {
     return 'artifacts';
   }

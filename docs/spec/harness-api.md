@@ -56,6 +56,8 @@ an `### Integrators` section in [CHANGELOG.md](../../CHANGELOG.md) saying what c
 | `view.open` | answers `view.open`: the addresses to show one of its own artifacts in your app, with no session |
 | `inbox.return` | answers `inbox.return`: messages you took from a session's inbox and could not hand to its agent wait there again |
 | `wake.request.parts` | may put `userText` (the person's words) and `selectionSnapshot` (what was selected at Send) on a wake's `source.requests` entries |
+| `sample.create` | calls `sample.create` on an adapter whose caps declare `sample`, takes its `sample.delta` notifications and sends `sample.cancel` |
+| `mcp.proxy` | sends a page's call of `host:<name>` to an adapter whose caps declare `mcp`: calls `mcp.listTools` and `mcp.callTool`, and sends `mcp.cancel` |
 
 `session.*`, `tools.list`, `tools.call`, `agent.wrote`, `artifact.open`, `inbox.take`, `inbox.wait` and `subscribe` are
 the base protocol and need no feature.
@@ -84,6 +86,8 @@ Result: `{ protocol, daemon, connection, features }`.
 | `tools` | `'cli' \| 'mcp' \| 'native'` | how your agent reaches the tools |
 | `commands` | `{ names, menu? }` | your command names; `menu`: you list one entry per type |
 | `library` | `'home' \| 'cards' \| 'own'` | where the person finds artifacts; informational only (see below) |
+| `sample` | `{ tiers?, images?, tools?, stream?, inherit? }` | you answer `sample.create`: a page's model round on your app's own model ([below](#samplecreate)) |
+| `mcp` | boolean | you answer `mcp.listTools` and `mcp.callTool`: you lend your app's MCP servers to pages as `host:<name>` ([below](#mcpcalltool)) |
 
 `library` changes nothing the daemon or the Shell does: the daemon checks the value, records it, writes it in its log
 and in `GET /api/open-artifact.harnesses`, and `doctor --session` prints it (`library (not said)` when it is left out).
@@ -135,17 +139,115 @@ ticketed `embed_url`; any other gets `embed_url` without a ticket. The daemon sh
 | `wake.deliver` | `session`, `workspace`, `artifact`, `artifactId`, `text`, `source` | `{ status, session? }`; `status` is `delivered`, `resumed`, `queued`, `drafted` or `failed` |
 | `host.open` | `session`, `url`, `view_url`, `title?`, `view?`, `embed_url?`, `remote?` (`{ type, origins }`) | `{ opened }` |
 | `shell.event` | `view`, `session`, `event` (a Shell message) | `{ ok }` |
+| `sample.create` | `id`, `session?`, `workspace?`, `artifactId`, `artifact`, `system`, `turns`, `tier`, `model?`, `effort?`, `maxOutputTokens`, `tools?`, `lastRound?` | `{ text, stop, toolCalls?, model?, usage? }`; feature `sample.create`, [below](#samplecreate) |
+| `mcp.listTools` | `server?`, `artifactId?` | `{ servers: [{ server, tools, authStatus? }] }`; feature `mcp.proxy`, [below](#mcpcalltool) |
+| `mcp.callTool` | `id`, `server`, `tool`, `arguments`, `artifactId` | `{ content, structuredContent?, isError? }`; feature `mcp.proxy`, [below](#mcpcalltool) |
 
 Over stdio the bridge forwards `wake.deliver` only when your caps have `wake`, and `host.open` and `shell.event` only
 when they have `open`. Without them you get no such call;
-the daemon does not send it, and one that came anyway is answered `method_not_found` by the bridge.
+the daemon does not send it, and one that came anyway is answered `method_not_found` by the bridge. It forwards
+`sample.create` and `sample.cancel` only when your caps have `sample`, and passes your `sample.delta` on. It forwards `mcp.listTools`, `mcp.callTool` and `mcp.cancel` only when your caps have `mcp`.
 
-The daemon waits 30 seconds for an answer. No answer, an error or `failed` keeps a wake in the inbox
-([wake](../integrating/wake.md)).
+The daemon waits 30 seconds for an answer (`sample.create`: longer, below). No answer, an error or `failed` keeps a
+wake in the inbox ([wake](../integrating/wake.md)).
+
+### `sample.create`
+
+One model round of a page's `sample` call, sent only to an adapter whose `hello` caps declare `sample` and only when
+the person chose that app as the page's model source. The daemon keeps consent, limits, the cache, the framing (the
+`system` it sends) and the loop of page tool rounds; the adapter answers the one round. A walk-through is in
+[sampling](../integrating/sampling.md); the types are `HarnessSampleCreateParams` and `HarnessSampleCreateResult` in
+`packages/protocol/src/sample.ts`.
+
+It is not the session's agent answering. The round carries no conversation history and none of the session's tools;
+`session` and `workspace` are informational only (the session that owns the artifact), and the round is not part of
+that session's conversation.
+
+| `caps.sample` field | Means |
+| --- | --- |
+| `tiers` | the tiers you have a model for (`quick`, `default`, `complex`); default all three |
+| `images` | you take `images` on the final user turn |
+| `tools` | you take `tools` and answer `toolCalls`; without it the daemon describes page tools in the text |
+| `stream` | you send `sample.delta` while you write |
+| `inherit` | you can answer `tier: 'inherit'` with the model the session uses |
+
+| Param | |
+| --- | --- |
+| `id` | the round's id; `sample.delta` and `sample.cancel` name it |
+| `turns` | `{ role: 'user', content, images? }`, `{ role: 'assistant', content, toolCalls? }`, `{ role: 'tool', results }` |
+| `tier` | `quick`, `default`, `complex` or `inherit` |
+| `maxOutputTokens` | the round's output cap |
+| `tools` | the page's tools (`name`, `description`, `inputSchema?`), when you declared `caps.tools` |
+| `lastRound` | answer, call no tool |
+
+The result's `stop` is `end`, `length`, `tools` (with `toolCalls`: `{ id, name, input }`) or `refusal`; `usage` is
+`{ input, output }` tokens. `model` is your app's own name for the model that answered, shown as it is in usage. On a
+`lastRound`, tool calls in the answer are not run: the daemon takes the round's text as the answer and runs no other
+round.
+
+Two notifications go with it, each naming the round's `id`:
+
+| Notification | Direction | Params | |
+| --- | --- | --- | --- |
+| `sample.delta` | adapter → daemon | `{ id, text }` | more text of the round (the delta, not the text so far), before the answer; only with `caps.sample.stream` |
+| `sample.cancel` | daemon → adapter | `{ id }` | stop the round: abort the model call, and send nothing more for it (no delta, no answer) |
+
+The daemon waits `SAMPLE_ROUND_TIMEOUT_MS` (295 000 ms) for the answer, then sends `sample.cancel`. Several rounds may
+be in flight at once. A dropped connection ends every round on it.
+
+To refuse, answer a JSON-RPC error whose `data.code` is one of:
+
+| `data.code` | |
+| --- | --- |
+| `rate_limited` | your model or account is rate limited now |
+| `unavailable` | your app cannot answer now |
+| `not_granted` | your app's own rules do not let it answer for this page |
+| `session_expired` | your app's own sign-in or key was rejected: the page hears `session_expired`, and the person is told to sign in to your app |
+| `prompt_too_large` | the round does not fit your model's context |
+
+Any other error is a failed round. An adapter without `caps.sample` answers `method_not_found`.
+
+### `mcp.callTool`
+
+One tool call of a page on a server your app lends, sent only to a WebSocket adapter whose `hello` caps declare `mcp`
+(an adapter that polls is never asked). The page names the server `host:<name>`; the params name it without the
+prefix. Before it calls you, the daemon checked that the page declared the tool, that the person allowed the page the
+connector, and, for a tool your listing does not mark `readOnlyHint: true`, that the person confirmed the call. A
+walk-through is in [connectors](../integrating/connectors.md); the types are in `packages/protocol/src/page-mcp.ts`.
+
+`mcp.listTools` answers the servers you lend: `{ servers: [{ server, tools, authStatus? }] }`, each tool
+`{ name, description?, inputSchema?, outputSchema?, annotations? }`, `authStatus` `connected` (the default) or
+`needs_reauth`. With `server`, only that one. The daemon routes `host:<name>` to the adapter whose listing has `<name>`,
+the app whose session owns the artifact first; it waits 15 seconds for a listing and keeps it until the connection
+goes.
+
+| Param of `mcp.callTool` | |
+| --- | --- |
+| `id` | the call's id; `mcp.cancel` names it |
+| `server`, `tool` | the server (without `host:`) and the tool |
+| `arguments` | the page's input, an object |
+| `artifactId` | the artifact whose page calls |
+
+The result is the tool's: `content` (an array), `structuredContent?`, `isError?`. A tool that ran and failed is a
+result with `isError: true`; the page hears `tool_error` with it. The daemon waits `HARNESS_MCP_CALL_TIMEOUT_MS`
+(120 000 ms), and sends the notification `mcp.cancel` `{ id }` when the page stops waiting or the time passes: stop
+the call and send no answer.
+
+To refuse, answer a JSON-RPC error whose `data.code` is one of:
+
+| `data.code` | The page hears |
+| --- | --- |
+| `rate_limited` | `rate_limited`, retryable; `data.retryAfterMs` passes on |
+| `needs_reauth` | `needs_reauth` |
+| `server_unavailable` | `server_unavailable`, retryable |
+| `timeout` | `upstream_error`, retryable |
+
+Any other error is `upstream_error`. An adapter without `caps.mcp` answers `method_not_found`.
 
 ## Events
 
-The notification `event` carries one of these, while you are subscribed:
+Besides `event`, the notifications are `sample.delta` and `sample.cancel` ([above](#samplecreate)), and `mcp.cancel` ([above](#mcpcalltool)). The notification
+`event` carries one of these, while you are subscribed:
 
 | `type` | Fields | When |
 | --- | --- | --- |

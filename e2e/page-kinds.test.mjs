@@ -251,7 +251,7 @@ describe('kinds of page', { skip: skip() }, () => {
     await page.close();
   });
 
-  it('capabilities: stubs answer with their codes, unknown and undeclared names give null; sub-rooms stay apart between two views', T, async () => {
+  it('capabilities: stubs answer with their codes, sample refuses a malformed call, unknown and undeclared names give null; sub-rooms stay apart between two views', T, async () => {
     const made = await makePage('capabilities', { mcp: true, sample: true, tts: true, paste: true, bogus: true, user: true, room: true });
     const { page } = made;
     const report = await inPage(page, 'window.report');
@@ -259,7 +259,7 @@ describe('kinds of page', { skip: skip() }, () => {
       db: null, assets: null, mcp: 'namespace', sample: 'namespace', tts: 'namespace', paste: 'namespace', bogus: null, user: 'namespace', room: 'namespace',
       selfIsArtifact: true, calls: undefined, permissions: undefined, me: undefined,
     });
-    assert.deepEqual(report.calls, { mcp: 'server_not_connected', sample: 'tools_unavailable', tts: 'capability_disabled', paste: 'capability_disabled' });
+    assert.deepEqual(report.calls, { mcp: 'server_not_connected', sample: 'invalid_request', tts: 'capability_disabled', paste: 'capability_disabled' });
     assert.equal(report.permissions.user, 'granted');
     assert.equal(report.permissions.db, undefined, 'db is not declared');
     assert.equal(report.me.isOwner, true);

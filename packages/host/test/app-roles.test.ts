@@ -258,6 +258,7 @@ describe('app roles', () => {
         appOrigin: app.config.appOrigin,
         signInUrl: `${app.config.appOrigin}/auth/sign-in?return_to=%2Fa%2F${board.id}`,
         signOutUrl: `${app.config.appOrigin}/auth/sign-out`,
+        sample: { mode: 'viewer-key' },
         role: 'owner',
         settings: { viewersCanExport: false, editorsCanAskAgent: false },
         // Ada's agent token stands for a computer she linked, not connected in this test.
@@ -328,6 +329,7 @@ describe('app roles', () => {
         appOrigin: app.config.appOrigin,
         signInUrl: `${app.config.appOrigin}/auth/sign-in?return_to=%2F`,
         signOutUrl: `${app.config.appOrigin}/auth/sign-out`,
+        sample: { mode: 'viewer-key' },
       });
       assert.ok(trashDays === undefined || Number.isInteger(trashDays));
       assert.ok(limits && limits.importBytes > 0);

@@ -6,7 +6,8 @@
  * URL layout (one server can host both types):
  *
  *     /<type>/<token>/                 the editor page of one open artifact
- *     /<type>/<token>/_api/…           its page API (`_api/mcp/*`: the owner's connectors, `connectors.ts`)
+ *     /<type>/<token>/_api/…           its page API (`_api/mcp/*`: the owner's connectors, `connectors.ts`;
+ *                                      `_api/sample*`: the owner's model, through the daemon, `sample.ts`)
  *     /<type>/<token>/project/<path>   its raw files (HTML is sandboxed)
  *     /<type>/<token>/…/support.js     the artboard runtime
  *     /_blob/<id>                      uploads of any open artifact
@@ -88,6 +89,7 @@ import { LanSharing, assertRoleMay, withShim, type ShareChange } from './sharing
 import { indexedUploads, normalizeSystemIndex } from '@open-artifact/design-system-core';
 import { sendArchive } from './archive.ts';
 import { ConnectorsHost } from './connectors.ts';
+import { DaemonConnectors, daemonMcpApiOf, type ConnectorsLike } from '@open-artifact/server-sdk/connectors/daemon';
 import { ConnectorShares, ShareRefusal } from './connector-shares.ts';
 import { McpError } from './mcp-client.ts';
 import { SHEET_API, SHEET_WALKTHROUGH_EVENT, type SheetReadRequest, type SheetSendRequest, type SheetWalkthrough, type WidgetRequest } from '@open-artifact/runtime/sheet-api';
@@ -99,6 +101,7 @@ import { DocHost, DocRequestError } from './docs/host.ts';
 import { DOC_ACTIONS, type DocActionName, isDocAction, runDocAction } from './docs/actions.ts';
 import { exportDocFile, importDocFile, DocTransferError } from './docs/transfer.ts';
 import { formatOf } from './docs/import.ts';
+import { SAMPLE_ROUTES, handleSample, sampleApiOf } from './sample.ts';
 
 /** Version reported by `/__open-artifact/health`. */
 export const SERVER_VERSION = '0.1.0';
@@ -665,7 +668,11 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
   let baseUrl = '';
   let lastActivity = Date.now();
   let ownConnectors: ConnectorsHost | null = null;
-  const connectors = (): ConnectorsHost => options.connectors ?? (ownConnectors ??= new ConnectorsHost({ log }));
+  const ownHost = (): ConnectorsHost => (ownConnectors ??= new ConnectorsHost({ log }));
+  // With a daemon, its connectors (one per computer); alone, the server's own. An embedder may hand in its own.
+  const daemonMcp = daemonMcpApiOf(options.daemon);
+  const viaDaemon: ConnectorsLike | null = daemonMcp ? new DaemonConnectors(daemonMcp, ownHost) : null;
+  const connectors = (): ConnectorsLike => options.connectors ?? viaDaemon ?? ownHost();
   let ownShares: ConnectorShares | null = null;
   /** The connectors owners share on their dashboards: kept beside `connectors.json`, run with its connectors. */
   const connectorShares = (): ConnectorShares =>
@@ -1347,13 +1354,21 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       if (route === API.mcpTools || route === API.mcpCall) throw unsupported('Connectors');
       if (route === API.downloads) throw unsupported('Saving a download');
       if (route === API.systemCopy) throw unsupported('Syncing an installed design system');
+      if (SAMPLE_ROUTES.has(route)) throw unsupported('Asking a model');
     }
     // Connectors run on this computer with the owner's credentials: no guest reaches them.
     if ((route === API.mcpTools || route === API.mcpCall) && who.role !== 'owner') throw new HttpError(403, 'not_granted', 'Only the owner can use connectors.');
+    // The person's model sources are theirs too.
+    if (SAMPLE_ROUTES.has(route) && who.role !== 'owner') throw new HttpError(403, 'not_granted', 'Only the owner can ask a model.');
     if (method !== 'GET') {
       assertSameOrigin(artifact, req);
       // A guest's role decides what they may write (their page only hides the rest).
       assertRoleMay(who, route, method, { commenterWrites: TYPES[artifact.type].commenterWrites !== undefined, editorsAskAgent: who.role === 'editor' && mayAskAgent(artifact.id, who) });
+    }
+    if (SAMPLE_ROUTES.has(route)) {
+      const api = sampleApiOf(daemon);
+      if (!api) throw new HttpError(404, 'not_found', 'No model is served here: this server was not started by an Open Artifact daemon.');
+      return handleSample(api, artifact.id, route, req, res, url, log);
     }
     /** Who a change is by, for events and the daemon. */
     const author = who.role === 'owner' ? 'owner' : `guest:${who.name}`;
@@ -1382,6 +1397,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
             ...(artifact.history ? { history: true } : {}),
             ...(artifact.sheet ? { sheet: true } : {}),
             ...(artifact.doc ? { doc: true } : {}),
+            // The editor's `sample` (`_api/sample`): the owner's, where a daemon serves models.
+            ...(who.role === 'owner' && !hosting && sampleApiOf(daemon) ? { sample: true } : {}),
           },
         };
         return sendJson(res, 200, body);

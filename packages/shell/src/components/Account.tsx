@@ -11,25 +11,29 @@ import { ExternalLink, LogIn, LogOut } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button, Menu, MenuItem, MenuLabel, MenuSeparator, toast } from '@open-artifact/ui';
 import type { HomeCloud } from '../lib/cloud.ts';
-import { accessLogoutOf, leavesSite, signInHref, signOutTarget, signsInThroughAccess, siteLinks } from '../lib/cloud.ts';
+import { accessLogoutOf, leavesSite, signInHref, signsInThroughAccess, siteLinks } from '../lib/cloud.ts';
+import { forgetSiteAccountKeys } from '../lib/models-backend.ts';
+import { accountOf } from '../lib/site-models.ts';
 import { avatarColor, initials } from '../lib/format.ts';
 import { t } from '../lib/i18n.ts';
+import { signOutSteps } from '../lib/sign-out.ts';
 
 /**
- * Signs out on the cloud host (a same-origin `POST`), then loads the page again as whoever is left, or, behind
+ * Forgets the model keys the account kept in this browser (with `account`) first, whatever the host then answers,
+ * then signs out on the cloud host (a same-origin `POST`) and loads the page again as whoever is left, or, behind
  * Cloudflare Access, goes to Access's logout address the host answered with (else the one `auth.me` named).
  */
-export async function signOut(signOutUrl: string): Promise<void> {
-  try {
-    const response = await fetch(signOutUrl, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: '{}' });
-    // Already signed out counts as done.
-    if (!response.ok && response.status !== 401) throw new Error(`HTTP ${response.status}`);
-    const target = signOutTarget(await response.json().catch(() => null)) ?? (await whatMeSays()).accessLogout;
-    if (target) location.href = target;
-    else location.reload();
-  } catch (error) {
-    toast.add({ title: t('signOutFailed', { error: error instanceof Error ? error.message : String(error) }) });
-  }
+export async function signOut(signOutUrl: string, account?: string): Promise<void> {
+  await signOutSteps(signOutUrl, account, {
+    forgetKeys: forgetSiteAccountKeys,
+    fetch: (url, init) => fetch(url, init),
+    accessLogout: async () => (await whatMeSays()).accessLogout,
+    go: (target) => {
+      if (target) location.href = target;
+      else location.reload();
+    },
+    failed: (error) => toast.add({ title: t('signOutFailed', { error }) }),
+  });
 }
 
 let meAsked: Promise<{ access: boolean; accessLogout: string | null }> | null = null;
@@ -113,7 +117,7 @@ export function Account({ cloud }: { cloud: Pick<HomeCloud, 'user' | 'signInUrl'
         </MenuItem>
       ))}
       {links.length > 0 ? <MenuSeparator /> : null}
-      <MenuItem icon={<LogOut className="size-3.5" />} onSelect={() => void signOut(cloud.signOutUrl)}>
+      <MenuItem icon={<LogOut className="size-3.5" />} onSelect={() => void signOut(cloud.signOutUrl, accountOf(cloud.user))}>
         {access ? t('signOutAccess') : t('signOut')}
       </MenuItem>
     </Menu>

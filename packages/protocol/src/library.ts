@@ -14,6 +14,8 @@ import type { TypeSourceKind } from './type-package.ts';
 import type { SessionRef } from './refs.ts';
 import type { ArtifactRole, ShareCloudView } from './type-server.ts';
 import type { WorkspaceDirectoryIdentity } from './workspace-files.ts';
+import { SAMPLE_LIBRARY_ROUTES, type SampleLibraryEvent } from './sample.ts';
+import type { PageMcpLibraryEvent } from './page-mcp.ts';
 
 /** The record the daemon keeps for one artifact (`artifacts/<id>.json`). */
 export interface ArtifactRecord {
@@ -369,7 +371,11 @@ export type LibraryEvent =
   | { type: 'harness/changed' }
   | { type: 'wake/state'; artifactId: string; via: string; status?: string }
   /** What the person selected on an artifact's page changed (throttled); read it with the Harness API's `view.context`. */
-  | { type: 'view/context'; id: string; at: string };
+  | { type: 'view/context'; id: string; at: string }
+  /** `grant/ask`, `grant/answered`, `sample/used`: a page's use of a model (sample.ts). */
+  | SampleLibraryEvent
+  /** `mcp/ask`, `mcp/answered`, `mcp/used`: a page's use of a connector (page-mcp.ts). */
+  | PageMcpLibraryEvent;
 
 /** `POST /api/open-artifact.artifacts.create`. */
 export interface CreateArtifactRequest {
@@ -643,6 +649,13 @@ export const LIBRARY_ROUTES = {
    * page, never from a page.
    */
   import: 'artifacts.import',
+  /**
+   * Model sources, the permissions to use them, and usage ({@link SAMPLE_LIBRARY_ROUTES}, bodies in sample.ts):
+   * `models.list`, `models.set`, `models.remove`, `models.test`, `grants.list`, `grants.answer`, `grants.revoke`,
+   * `usage.summary`. The person's: writes are refused from another origin and inside an agent's session, and no read
+   * answers a key.
+   */
+  ...SAMPLE_LIBRARY_ROUTES,
 } as const;
 
 /** `GET`/`POST /api/open-artifact.desktop.settings`. */
@@ -712,6 +725,11 @@ export interface ShellBoot {
    * trusted yet): no popups, no top navigation. Absent: no sandbox.
    */
   sandbox?: string;
+  /**
+   * The page declares connectors (`capabilities.mcp`) or the artifact has a connector permission: the Shell names its
+   * models panel "AI models and connectors". Absent: neither (or a daemon older than this field).
+   */
+  connectors?: boolean;
 }
 
 /** {@link ShellBoot.cloud}: the Shell as a cloud host serves it. */
@@ -732,6 +750,20 @@ export interface ShellCloud {
   agent?: CloudAgentView;
   /** What the host's plugins add to its pages (links, the site's brand); absent when they add nothing. */
   site?: CloudSiteUi;
+  /**
+   * How a page's `sample` (and an editor's) is answered on this site: with the viewer's own API key, which this Shell
+   * keeps in the browser and sends only to the endpoint the viewer entered. Absent: `sample` is not available here
+   * (`OA_SAMPLE=off`, or a host that predates it).
+   */
+  sample?: SiteSampleConfig;
+}
+
+/** {@link ShellCloud.sample}: the site's `OA_SAMPLE` and `OA_SAMPLE_ENDPOINTS`. */
+export interface SiteSampleConfig {
+  /** The viewer brings their own key. */
+  mode: 'viewer-key';
+  /** The endpoint origins a viewer may enter (`https://api.openai.com`, …); absent: any `https:` origin. */
+  endpoints?: string[];
 }
 
 /**

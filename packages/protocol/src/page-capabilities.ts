@@ -4,13 +4,15 @@
  * itself). Shared by frame-host, which grants them, and the daemon, which checks and stores them.
  */
 
-/** Capabilities frame-host backs on this computer; a declared one is granted. `artifact` and `permissions` always are. */
-export const FRAME_BACKED_CAPABILITIES: readonly string[] = Object.freeze(['db', 'artifact', 'assets', 'downloads', 'comments', 'user', 'room', 'permissions', 'network']);
+/**
+ * Capabilities frame-host backs on this computer; a declared one is granted. `artifact` and `permissions` always are.
+ * `sample` needs the daemon's model gateway: a host without one answers it as stubbed (`tools_unavailable`). `mcp`
+ * needs the daemon's connectors: a host without them answers every call `server_not_connected`.
+ */
+export const FRAME_BACKED_CAPABILITIES: readonly string[] = Object.freeze(['db', 'artifact', 'assets', 'downloads', 'comments', 'user', 'room', 'permissions', 'network', 'sample', 'mcp']);
 
 /** Declared capabilities that answer, but only with this error code: nothing on this computer can serve them. */
 export const FRAME_STUBBED_CAPABILITIES: Readonly<Record<string, string>> = Object.freeze({
-  mcp: 'server_not_connected',
-  sample: 'tools_unavailable',
   tts: 'capability_disabled',
   paste: 'capability_disabled',
 });

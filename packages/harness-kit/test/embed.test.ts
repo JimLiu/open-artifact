@@ -165,6 +165,26 @@ describe('embedArtifact in a frame', () => {
     assert.deepEqual(errors, []);
   });
 
+  it('model use with the bar hidden: onModelUse and onModelNotice hear the Shell; a bad scope is dropped', () => {
+    const win = new FakeWindow();
+    const frame = fakeFrame(`${SHELL}/a/art_aaaaaaaaaa`);
+    const uses: unknown[] = [];
+    const notices: unknown[] = [];
+    embedArtifact(frame, { window: win, toolbar: true, onModelUse: (use) => uses.push(use), onModelNotice: (notice) => notices.push(notice) });
+    win.dispatch(shellHello, SHELL, frame.contentWindow);
+    win.dispatch({ openArtifact: 'model_use', artifact: ART, source: 'OpenAI', running: 1, calls: 3, tokens: null, approx: false }, SHELL, frame.contentWindow);
+    win.dispatch({ openArtifact: 'model_use', artifact: ART, source: 'OpenAI', running: -2, calls: 4, tokens: 1200.7, approx: true }, SHELL, frame.contentWindow);
+    win.dispatch({ openArtifact: 'model_notice', artifact: ART, source: 'OpenAI', scope: 'type' }, SHELL, frame.contentWindow);
+    win.dispatch({ openArtifact: 'model_notice', artifact: ART, source: 'OpenAI', scope: 'artifact' }, SHELL, frame.contentWindow);
+    // Another window's message is not the Shell's.
+    win.dispatch({ openArtifact: 'model_notice', artifact: ART, source: 'x', scope: 'all' }, SHELL, {});
+    assert.deepEqual(uses, [
+      { artifact: ART, source: 'OpenAI', running: 1, calls: 3, tokens: null, approx: false },
+      { artifact: ART, source: 'OpenAI', running: 0, calls: 4, tokens: 1200, approx: true },
+    ]);
+    assert.deepEqual(notices, [{ artifact: ART, source: 'OpenAI', scope: 'type' }]);
+  });
+
   it('captures a thumbnail after the Shell is ready and hands it to saveThumbnail', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     const win = new FakeWindow();
@@ -297,6 +317,16 @@ describe('Harness: embedding methods against the fake daemon', () => {
     harness.on('shell', (event) => events.push(event));
     await daemon.shellEvent(opened.view!, { openArtifact: 'saved', state: 'saving', leaveLosesWork: true });
     assert.deepEqual(events, [{ view: opened.view, session: null, event: { openArtifact: 'saved', state: 'saving', leaveLosesWork: true } }]);
+
+    // The model messages of a view with the bar hidden reach embedArtifact's callbacks through a top-level transport.
+    const uses: unknown[] = [];
+    const embedded = embedArtifact(
+      { send: (command) => harness.shellCommand(opened.view!, command), onEvent: (listener) => harness.on('shell', (e) => e.view === opened.view && listener(e.event)) },
+      { url: opened.embedUrl!, toolbar: true, onModelUse: (use) => uses.push(use) },
+    );
+    await daemon.shellEvent(opened.view!, { openArtifact: 'model_use', artifact: ART, source: 'Claude Code', running: 0, calls: 1, tokens: 42, approx: false });
+    assert.deepEqual(uses, [{ artifact: ART, source: 'Claude Code', running: 0, calls: 1, tokens: 42, approx: false }]);
+    embedded.destroy();
 
     // An older daemon (no view.open): unsupported, and nothing is sent.
     const old = await startFakeDaemon({ features: [] });

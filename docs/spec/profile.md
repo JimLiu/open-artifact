@@ -42,6 +42,7 @@ profiles that ship. The type is `HarnessProfile` in `packages/protocol/src/harne
 | `markers` | string[] | yes | environment variables the harness sets in its agent's commands (person-only commands are refused where they are set) |
 | `hookDialect` | name or mapping | yes | the hook format ([below](#hook-dialects)) |
 | `nudge` | `{ command, args, env?, envFile? }` | **no** | the command that starts a turn in an idle session |
+| `generate` | `{ command, args, input, output, isolation, models?, env?, images? }` | **no** | the command line that writes text for a page's model call ([below](#generate)) |
 | `sessionWorkspace` | `"codex-rollout"` | **no** | how to find a session's folder when nothing said it |
 | `caps` | `AdapterCaps` | yes | how far the harness goes in each dimension ([Harness API](harness-api.md#adaptercaps)) |
 | `policy` | `{ offer?, reuse?, artifacts?, roles?, confirm? }` | yes | rules that are data ([below](#policy)) |
@@ -50,7 +51,7 @@ profiles that ship. The type is `HarnessProfile` in `packages/protocol/src/harne
 | `toolNames` | `{ Artifact?, ArtifactData?, ArtifactComments? }` | yes | the names the harness gave the tools |
 | `source` | `shipped` \| `adapter` \| `user` | no | where the profile came from |
 
-The fields an adapter may not set are the ones that would make the daemon run a command (`mcp`, `nudge`), write
+The fields an adapter may not set are the ones that would make the daemon run a command (`mcp`, `nudge`, `generate`), write
 somewhere (`skillsDir`) or read files (`sessionWorkspace`). They come only from a shipped file or the person's own.
 
 ### `policy`
@@ -80,6 +81,79 @@ is used. `env` adds variables (`${file.<field>}` reads `envFile`, `${env:NAME}` 
 `{ dir, pattern, pid? }`: a JSON file the running app writes; with none whose process is alive, nothing runs. On Windows
 only an `.exe` runs.
 
+### `generate`
+
+How the person's own installed and signed-in app writes text for a page's model call, on their own plan: the daemon
+runs its command line in its non-interactive mode. This is the third way an agent app can answer a page's model call
+([sampling](../integrating/sampling.md)); when the same app is also connected as an adapter that declared
+`caps.sample`, or as an MCP client that declared `sampling`, that way is used first (the adapter, then MCP, then the
+command line).
+
+```json
+{
+  "generate": {
+    "command": ["${env:OPEN_ARTIFACT_CLAUDE_BIN}", "claude"],
+    "args": ["-p", "--output-format", "stream-json", "--tools", "", "--system-prompt", "${system}",
+             ["--model", "${model}"], ["--effort", "${effort}"], "--max-turns", "1"],
+    "input": "stdin",
+    "output": "claude-stream-json",
+    "models": { "quick": "haiku", "default": "sonnet", "complex": "opus" },
+    "isolation": "no-tools"
+  }
+}
+```
+
+| Key | Means |
+| --- | --- |
+| `command` | as a nudge's: a program, or a list to try in order (a path, `~/…`, a name on `PATH`, or `${env:NAME}`) |
+| `args` | the arguments; `${system}` (the platform's instructions), `${prompt}` (the conversation as one text), `${model}`, `${effort}` (`low`, `medium` or `high`) and `${image}` are filled in, each into the argument it is in, once. A list inside the list is an optional group: passed whole when every placeholder in it has a value, left out whole otherwise, so a flag is never left without its value. `${model}` and `${effort}` may only be in a group; a group with `${image}` is passed once per image |
+| `input` | `stdin` (the prompt goes to standard input) or `arg` (it goes into the argument with `${prompt}`, which `args` must then have) |
+| `output` | the reader of its standard output (below) |
+| `models` | each tier's (`quick`, `default`, `complex`) model name as the command line takes it; a tier left out passes no `${model}` group, so the CLI's own default answers |
+| `isolation` | `no-tools`: the arguments take every tool away. `read-only`: they cannot, only make it read-only; the consent dialog then says the command line can still read files on this computer |
+| `env` | variables to add to its environment (`${env:NAME}` is the daemon's) |
+| `images` | `true`: it takes images (through a `${image}` group, each image's file in the temporary folder) |
+
+| `output` | Reads |
+| --- | --- |
+| `text` | standard output is the answer, handed on as it arrives; no model, usage or in-band errors |
+| `claude-stream-json` | Claude Code's `-p --output-format stream-json`: text deltas from the stream events, the whole answer and token usage from `result`, errors and plan limits in-band |
+| `cursor-stream-json` | Cursor's `cursor-agent -p --output-format stream-json --stream-partial-output`: new `assistant` text as deltas (reasoning skipped), the answer and usage from `result` |
+| `copilot-jsonl` | GitHub Copilot CLI's `--output-format json --stream on`: `assistant.message_delta` text, the last `assistant.message` as the final text, usage from `session.usage_checkpoint` |
+| `codex-jsonl` | Codex's `exec --json`: the last `agent_message` as the answer (nothing streams), usage from `turn.completed` |
+
+Like `nudge`, `generate` is read only from a shipped profile or the person's own file (`harness add`); one in a profile
+an adapter reports in `hello` is dropped and never run. It never runs through a shell.
+
+Each round:
+
+- The conversation becomes one prompt: a single user turn is passed as it is; a longer one is written out turn by
+  turn under role markers. The platform's instructions go through `${system}` when `args` has it, else first in the
+  prompt.
+- The program runs in a new, empty temporary folder (removed afterwards), so no project's instructions, settings or
+  MCP servers come with it. Its environment holds only what a command line needs: the home folder and user, `PATH`,
+  locale and time zone, the temp and platform folders, proxies and extra certificates, and the apps' own config-folder
+  variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`), plus the profile's `env`. No API keys, no agent
+  session markers, no Open Artifact variables.
+- The round has its own time limit (`SAMPLE_ROUND_TIMEOUT_MS`, 295 s). The program runs in its own process group: a
+  cancel or a time out ends the whole group.
+
+How it ends: the text written is the answer. A failure with no text is `session_expired` when the app is not signed
+in, `rate_limited` at a plan limit, otherwise `upstream_error` in the command line's own words. A non-zero exit or the
+time running out after some text keeps the text, cut short. Token counts are the command line's when it reports them,
+else estimated from the characters.
+
+Shipped:
+
+| App | Program | `isolation` | `output` | Tiers |
+| --- | --- | --- | --- | --- |
+| Claude Code | `$OPEN_ARTIFACT_CLAUDE_BIN`, `claude` | `no-tools` | `claude-stream-json` | `haiku`, `sonnet`, `opus` |
+| Cursor | `$OPEN_ARTIFACT_CURSOR_BIN`, `cursor-agent`, `~/.local/bin/cursor-agent` | `read-only` (`--mode ask`) | `cursor-stream-json` | the CLI's default |
+| GitHub Copilot | `$OPEN_ARTIFACT_COPILOT_BIN`, `copilot` | `no-tools` | `copilot-jsonl` | the CLI's default |
+| Codex | `$OPEN_ARTIFACT_CODEX_BIN`, the ChatGPT app's bundled `codex`, `codex` | `read-only` (`--sandbox read-only`) | `codex-jsonl` | the CLI's default |
+
+Each was checked against a captured run of the real command line; the readers' tests use those captures.
+
 ### Hook dialects
 
 `open-artifact hook <event> --harness <name>` maps the harness's hook events to the daemon's `SessionStart`,
@@ -98,7 +172,7 @@ field, wrap? } }, session?: [<input field names>], workspace?: [<input field nam
 ## `harness add`
 
 `open-artifact harness add <profile.json>` checks the file before writing it: `name` must be a harness name, `rules` at
-most 4000 characters, `nudge` `{ command, args }`, `markers` environment variable names, `hookDialect` a known name or a
+most 4000 characters, `nudge` `{ command, args }`, `generate` as [above](#generate), `markers` environment variable names, `hookDialect` a known name or a
 mapping, `sessionWorkspace` a known name. A bad field is refused with a sentence saying its shape.
 
 ```json

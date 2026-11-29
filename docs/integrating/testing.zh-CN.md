@@ -35,6 +35,8 @@ await fake.close();
 | `setArtifact`、`removeArtifact` | Library API 对某个 id 的回答（这样 `on('artifact')` 能报告它），也是 `view.open` 接受的作品：`open-artifact://artifact/<id>` 或假 daemon 的 `/a/<id>`，声明了 `mode: 'view'` 时带票据 |
 | `setContext(id, context)` | `view.context` 的回答 |
 | `runtimeUpdate(available, installed)` | 发送 `runtime/update` |
+| `sample(params)` | 向你的 `sample.run` 发送 `sample.create`（[替页面调用模型](sampling.zh-CN.md#测试)）；返回这一轮的 `result`、`deltas`（`sample.delta` 的文字）、`cancel()`（发送 `sample.cancel`）和 `answers`（取消后为 0）；`sampleDeltas` 记着所有增量 |
+| `mcpCall(params)` | 向你的 `mcp.callTool` 发送 `mcp.callTool`（[把你的应用的连接器借给页面](connectors.zh-CN.md#测试)）；返回这次调用的 `result`（你拒绝时它被拒绝）和 `cancel()`（发送 `mcp.cancel`） |
 | `calls`、`hellos`、`sessions`、`shellCommands`、`thumbnails`、`connected` | 你的适配器做了什么 |
 | `waitFor(method)` | 以该方法的下一次调用 resolve |
 | `drop()` | 像 daemon 消失那样断开连接 |
@@ -81,7 +83,7 @@ const answer = await api(state, 'artifacts.ask', { id, text: 'Make the title big
 open-artifact doctor --harness my-agent
 ```
 
-它检查 Node、主目录、`settings.json`、daemon（以及 `daemon.json` 只有本人能读）、类型服务器以进程还是 worker thread 运行、运行时、类型、该 harness 的 profile、该 harness 是否有适配器已连接、工具、人的 Open Artifact 文件夹、该 harness 在当前文件夹（`--workspace <dir>` 指定另一个）里的会话把新作品放在哪以及是谁选的（[设置](../settings.zh-CN.md#检查open-artifact-doctor)）、项目的设置文件，以及每个启用的远程类型。有检查失败时它以非零状态退出；`--json` 把结果交给脚本。
+它检查 Node、主目录、`settings.json`、daemon（以及 `daemon.json` 只有本人能读）、类型服务器以进程还是 worker thread 运行、运行时、类型、该 harness 的 profile、该 harness 是否有适配器已连接、这个应用能否回答页面的模型调用以及走哪条路（适配器的 `sample.create`、MCP 客户端的 sampling，或 profile 里 `generate` 的命令行在这台电脑上找不找得到；只看，从不调用模型）、工具、人的 Open Artifact 文件夹、该 harness 在当前文件夹（`--workspace <dir>` 指定另一个）里的会话把新作品放在哪以及是谁选的（[设置](../settings.zh-CN.md#检查open-artifact-doctor)）、项目的设置文件，以及每个启用的远程类型。有检查失败时它以非零状态退出；`--json` 把结果交给脚本。
 
 `GET /api/open-artifact.harnesses`（带令牌）列出已连接的适配器、它们的 caps 和会话。
 

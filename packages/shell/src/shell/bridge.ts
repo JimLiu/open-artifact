@@ -46,6 +46,8 @@ import {
   savedMessage, toHostMessage, type ExportEntry, type HostInfo,
 } from './model.ts';
 import { gotoCommand, placeOf } from './place.ts';
+import { onSamplePermission } from './sample-permission.ts';
+import { onSampleCall } from './site-sample.ts';
 import { useShell } from './store.ts';
 import { startViewChannel, viewSend } from './view-channel.ts';
 
@@ -420,6 +422,15 @@ function onPageMessage(message: PageToShell, event: MessageEvent): void {
       break;
     case 'chrome_export':
       exportState(message.request, message.state, message.reason);
+      break;
+    case 'sample_permission': {
+      const id = message.id;
+      void onSamplePermission(message.op, id, (state) => toPage({ openArtifact: 'sample_permission_r', id, state }));
+      break;
+    }
+    case 'sample_call':
+      // A site's page: its inner shell hands this window the call, which only it can make with the viewer's key.
+      onSampleCall(message, toPage);
       break;
     case 'chrome_exports': {
       const done = exportsWaiting.get(message.id);

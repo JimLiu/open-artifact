@@ -12,6 +12,8 @@
  *   through `resources_discover`; `/open-artifact <type> <what to make>` with the installed types as completions.
  * - The session's state (`running` / `idle`) and the files Pi's own `write` and `edit` tools wrote (`agent.wrote`), so
  *   open pages follow at once.
+ * - Pages asking a model for text (`sample.create`), answered with the session's model and Pi's own auth, outside the
+ *   session's conversation (`src/sample.ts`).
  *
  * The daemon is only started by a tool call: a session that never makes an artifact starts nothing. When a daemon
  * already runs, the session connects at start so comments reach it.
@@ -22,6 +24,7 @@ import { createHarness, installSkill, openArtifactHome, readDaemon, renderSkill,
 import { AGENT_PROMPT, TOOL_DEFINITIONS, toolCallContent, type CommandEntry, type SessionParams, type ToolCallResult, type ToolDefinition, type WakeDeliverParams, type WakeDeliverStatus } from '@open-artifact/protocol';
 import type { PiCompletion, PiContext, PiExtensionAPI, PiTextContent, PiToolResult } from './pi.ts';
 import { hostRuntime } from './runtime.ts';
+import { piSample } from './sample.ts';
 
 /** The harness name: the daemon's profile `pi` (packages/daemon/harnesses/pi.json). */
 export const HARNESS = 'pi';
@@ -208,6 +211,8 @@ function setup(pi: PiExtensionAPI, options: OpenArtifactPiOptions): void {
 
   const open = async (): Promise<Harness> => {
     const runtime = options.runtime === undefined ? hostRuntime() : options.runtime;
+    // Pages may ask the session's model for text, outside the session's conversation.
+    const sample = piSample(() => ctx);
     const h = await createHarness({
       harness: HARNESS,
       agentName: AGENT_NAME,
@@ -216,6 +221,7 @@ function setup(pi: PiExtensionAPI, options: OpenArtifactPiOptions): void {
       profile: { ...PROFILE, markers: [...PROFILE.markers], wake: [...PROFILE.wake] },
       wake,
       log,
+      ...(sample ? { sample } : {}),
       ...(options.home ? { home: options.home } : {}),
       ...(runtime ? { runtime } : {}),
     });

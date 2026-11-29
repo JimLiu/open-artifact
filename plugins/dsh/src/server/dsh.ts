@@ -67,6 +67,8 @@ export interface DshAgent {
   inject(message: DshUserMessage): void;
   /** End the running turn. `keepInbox` keeps what was queued for the next one. */
   cancel?(cause: { kind: 'user' }, options: { keepInbox: boolean }): void;
+  /** The session's model choice for its next steps. */
+  model?: { current?(): DshModelSelection | undefined };
 }
 
 /** A foreground wait of a timed `ask_user_question` (the userQuestions service's own). */
@@ -195,4 +197,91 @@ export function service<T>(ctx: DshContext, name: string): T | undefined {
   } catch {
     return undefined;
   }
+}
+
+// ---- models (`@deepseek-ai/dsh-llm`) ----
+
+/** A provider route, a model, and an effort the model offers. */
+export interface DshModelSelection {
+  provider: string;
+  model: string;
+  reasoningEffort?: string;
+}
+
+/** `ctx.get('agentDefaultModel')`: the model new sessions use. */
+export interface DshAgentDefaultModel {
+  currentSelection?(): DshModelSelection | undefined;
+}
+
+/** One block of a model message. A tool call's arguments are the raw JSON the model wrote. */
+export type DshLlmBlock =
+  | { type: 'text'; text: string }
+  | { type: 'reasoning'; text: string }
+  | { type: 'tool-call'; id: string; name: string; arguments: string }
+  | { type: string; [key: string]: unknown };
+
+/**
+ * A message of one request: a user input of that request only (no id, no source), or the durable shape DSH gives a
+ * model's answer and a tool's result.
+ */
+export type DshLlmMessage =
+  | { role: 'user'; content: DshLlmBlock[] }
+  | { role: 'assistant'; id: string; content: DshLlmBlock[]; source: { kind: 'model'; provider: string; model: string } }
+  | { role: 'tool'; id: string; content: DshLlmBlock[]; source: { kind: 'tool'; callId: string }; toolCallId: string; isError?: boolean };
+
+/** The call config `prepareCall` takes and resolves. */
+export interface DshLlmCallConfig {
+  provider: string;
+  model: string;
+  maxTokens?: number;
+  reasoningEffort?: string;
+}
+
+/** What DSH knows of a model as a call is prepared. */
+export interface DshLlmModelInfo {
+  id?: string;
+  inputModalities?: readonly string[];
+  defaultMaxTokens?: number;
+  reasoning?: { efforts: readonly { id: string }[]; defaultEffort?: string };
+}
+
+/** One request, fully assembled. */
+export interface DshGenerateOptions extends DshLlmCallConfig {
+  messages: DshLlmMessage[];
+  system?: string;
+  tools?: Array<{ name: string; description: string; parameters: Record<string, unknown> }>;
+  signal?: AbortSignal;
+  /** An auxiliary call's kind; the conversation's own requests leave it out. */
+  purpose?: string;
+}
+
+/** A failure DSH reports: a stable code (`RATE_LIMIT`, `AUTH`, …), its words, the HTTP status. */
+export interface DshLlmFailure {
+  code: string;
+  message: string;
+  status?: number;
+}
+
+/** One chunk of a call's stream. Every call ends with one `finish`. */
+export type DshLlmChunk =
+  | { type: 'text-delta'; index: number; text: string }
+  | { type: 'block-end'; index: number; block: DshLlmBlock }
+  | { type: 'usage'; usage: { inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number } }
+  | { type: 'finish'; reason: { kind: string; failure?: DshLlmFailure } }
+  | { type: string; [key: string]: unknown };
+
+/** A call bound to the adapter that will make it. */
+export interface DshPreparedLlmCall {
+  readonly config: DshLlmCallConfig;
+  readonly inputModalities?: readonly string[];
+  stream(options: DshGenerateOptions): AsyncIterable<DshLlmChunk>;
+}
+
+/** `ctx.get('llm')`: DSH's model runtime, with the auth its settings hold. */
+export interface DshLlm {
+  prepareCall(
+    config: DshLlmCallConfig,
+    signal?: AbortSignal,
+    configure?: (controls: Omit<DshLlmCallConfig, 'provider' | 'model'>, model: DshLlmModelInfo) => Omit<DshLlmCallConfig, 'provider' | 'model'>,
+  ): Promise<DshPreparedLlmCall>;
 }

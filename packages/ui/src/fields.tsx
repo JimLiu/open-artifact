@@ -282,6 +282,8 @@ export interface Option<T extends string> {
   label: ReactNode;
   /** Icon-only segments need an accessible name. */
   title?: string;
+  /** Listed but not to be picked (a select only). */
+  disabled?: boolean;
 }
 
 /** Props of {@link SelectInput}. */
@@ -336,7 +338,8 @@ export function SelectInput<T extends string>({ value, options, onChange, placeh
                 <BaseSelect.Item
                   key={option.value}
                   value={option.value}
-                  className="flex h-7 min-w-32 cursor-default select-none items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-hover"
+                  disabled={option.disabled}
+                  className="flex h-7 min-w-32 cursor-default select-none items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-hover data-[disabled]:text-fg-subtle"
                 >
                   <span className="flex size-4 items-center justify-center">
                     <BaseSelect.ItemIndicator>

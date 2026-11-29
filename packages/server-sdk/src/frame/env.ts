@@ -10,6 +10,8 @@
  * and core.ts, never local.ts.
  */
 
+import type { SampleLimits, TypeApiSampleLimitsQuery, TypeApiSampleRequest, TypeApiSampleToolRequest } from '@open-artifact/protocol';
+import type { FrameMcpService } from './mcp-relay.ts';
 import type { AgentHook } from '../serve.ts';
 import type { TypeApi } from '../daemon.ts';
 import type { Declaration } from './declaration.ts';
@@ -128,7 +130,7 @@ export interface FrameTypeSource {
   file(rel: string): FrameFile | null;
 }
 
-/** The browser files the core serves itself (`runtime.js`, `imports.js`, `shell.js`, `shell.html`, `shell.css`, `comments.js`, `comments.css`). */
+/** The browser files the core serves itself (`runtime.js`, `sample.js`, `imports.js`, `shell.js`, `shell.html`, `shell.css`, `comments.js`, `comments.css`). */
 export interface FrameClientFiles {
   /** The file, or null when there is none; throws when a script cannot be made (the message is logged). */
   file(name: string): FrameFile | null;
@@ -142,6 +144,40 @@ export interface FrameWatchHandlers {
 
 /** The daemon's side, on this computer: the change log and the agent's presence. */
 export type FrameDaemon = Pick<TypeApi, 'available' | 'touch' | 'presence'>;
+
+/**
+ * The model calls of the `sample` capability, as the daemon's Type API serves them (`sample`, `sample.tool`,
+ * `sample.limits`). The core checks every request first (grant, declaration, view) and only then hands it on.
+ */
+export interface FrameSampleService {
+  /**
+   * Starts one call. Resolves once the daemon answered (HTTP 200) with the NDJSON stream of `SampleStreamEvent`s,
+   * as raw bytes; rejects when it could not be started. Aborting `signal` cancels the call.
+   */
+  start(body: TypeApiSampleRequest, signal: AbortSignal): Promise<AsyncIterable<Uint8Array>>;
+  /** Hands back one round's tool results (`{ok: true}`, or `{error}`). */
+  tool(body: TypeApiSampleToolRequest): Promise<unknown>;
+  /** The view's limits. */
+  limits(query: TypeApiSampleLimitsQuery): Promise<SampleLimits>;
+  /**
+   * Whether the person's permissions already cover the artifact's calls (the daemon's `sample.state`), never asking;
+   * absent: `permissions.state("sample")` answers `prompt`.
+   */
+  state?(id: string): Promise<{ state: 'granted' | 'denied' | 'none' }>;
+  /** The Shell page of the artifact, where the person can allow it when no Shell shows it; absent or null: none. */
+  shellUrl?(id: string): Promise<string | null>;
+}
+
+/**
+ * The answer to `POST /api/frame/sample` once its checks passed: a stream of NDJSON lines (`SampleStreamEvent`s),
+ * ended after `done` or `error`. Answered by {@link FrameCore.sampleStream}; an adapter that cannot stream answers
+ * through `FrameCore.request`, which says so in one `error` line.
+ */
+export interface FrameSampleStream {
+  status: 200;
+  headers: Record<string, string | number>;
+  stream: AsyncIterable<Uint8Array>;
+}
 
 /** Everything {@link FrameCore} takes from where it runs. */
 export interface FrameEnv {
@@ -213,6 +249,21 @@ export interface FrameEnv {
   debug(): boolean;
   /** The daemon (this computer), or null. */
   daemon: FrameDaemon | null;
+  /**
+   * The `sample` capability's model calls. Absent: a declared `sample` answers only `tools_unavailable`, as a
+   * capability nothing here serves (every host but this computer's frame-host, for now).
+   */
+  sample?: FrameSampleService | undefined;
+  /**
+   * `shell`: the outer Shell answers a declared `sample` itself, in the browser, with the viewer's own key (a site with
+   * `OA_SAMPLE=viewer-key`): the inner shell hands the page's calls to it (`sample_call`), and nothing here serves them.
+   * Without an outer Shell a call answers `capability_disabled`.
+   */
+  sampleBy?: 'shell' | undefined;
+  /**
+   * A page's connector calls (`mcp`, through the daemon). Absent: a declared `mcp` answers only `server_not_connected`.
+   */
+  mcp?: FrameMcpService | undefined;
   /** Wakes the owner's session. */
   agentHook: AgentHook;
   agentName?: string;

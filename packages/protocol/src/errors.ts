@@ -24,6 +24,8 @@ export type OpenArtifactErrorCode =
   | 'unknown_action'
   | 'unknown_tool'
   | 'method_not_found'
+  /** A call the daemon made was stopped before it was answered (a page's model round it cancelled). */
+  | 'cancelled'
   | 'parse_error'
   | 'unsupported_protocol'
   | 'unknown_session'
@@ -33,6 +35,9 @@ export type OpenArtifactErrorCode =
   | 'type_not_runnable'
   | 'server_failed'
   | 'unavailable'
+  /** An agent app's refusal of a lent MCP server's call (`mcp.callTool`): the server is down, or wants signing in again. */
+  | 'server_unavailable'
+  | 'needs_reauth'
   /** An artifact was last written by a newer Open Artifact than this one (a write is refused, a read is noted). */
   | 'newer_release'
   /** A cloud host answered with a redirect: nothing is sent anywhere else. */

@@ -65,6 +65,7 @@ import { artifactsPlacement, workspaceArtifactsDir } from './settings.ts';
 import { ACTION_NAME, type TypeAction } from './servers.ts';
 import { changedFiles, sessionKeyOf, slugify, type ArtifactStore } from './store.ts';
 import { markerSourceOf, typeSourceOf } from './type-packages.ts';
+import { mcpPublishCheck } from './page-mcp.ts';
 import { isPageType, siteRefusal, skillBody, typeLocation, type ListedType, type TypeInfo, type TypeRegistry } from './types.ts';
 
 /** Characters of one file a read returns. */
@@ -444,6 +445,12 @@ export function capabilitiesOf(value: unknown, type: Pick<TypeInfo, 'id' | 'open
   }
   const problem = capabilitiesProblem(value);
   if (problem) throw new OpenArtifactError('invalid_argument', problem);
+  const mcp = mcpPublishCheck(value as Record<string, unknown>, () => []).problem;
+  if (mcp) {
+    throw new OpenArtifactError('invalid_argument', `capabilities.mcp: ${mcp}`, {
+      fix: 'Declare {"mcp": {"servers": [{"server": "<name in connectors.json, or host:<name>>", "tools": ["<tool>", ...]}]}}.',
+    });
+  }
   return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
 }
 
@@ -476,6 +483,7 @@ export function capabilityNotes(capabilities: Record<string, unknown> | null | u
   return [
     ...(stubbed.length ? [`${stubbed.join(', ')}: declared, but on this computer ${stubbed.length === 1 ? 'it answers' : 'they answer'} only with an error (${stubbed.map((n) => `${n}: ${FRAME_STUBBED_CAPABILITIES[n]}`).join(', ')}); the page should handle that.`] : []),
     ...(unknown.length ? [`${unknown.join(', ')}: no such capability here; use() gives the page null for ${unknown.length === 1 ? 'it' : 'them'}.`] : []),
+    ...(names.includes('mcp') ? mcpPublishCheck(capabilities).notes : []),
   ];
 }
 

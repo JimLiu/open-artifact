@@ -38,6 +38,7 @@ harness profile 是 daemon 在适配器开口之前（以及之外）对一个 A
 | `markers` | string[] | 是 | harness 在其 Agent 的命令里设置的环境变量（设置了它们的地方，仅限本人的命令会被拒绝） |
 | `hookDialect` | 名字或映射 | 是 | hook 格式（[见下文](#hook-方言)） |
 | `nudge` | `{ command, args, env?, envFile? }` | **否** | 在空闲会话里开启回合的命令 |
+| `generate` | `{ command, args, input, output, isolation, models?, env?, images? }` | **否** | 为页面的模型调用写文字的命令行（[见下文](#generate)） |
 | `sessionWorkspace` | `"codex-rollout"` | **否** | 没有人告知时怎么找到会话的目录 |
 | `caps` | `AdapterCaps` | 是 | harness 在每个维度上做到哪一步（[Harness API](harness-api.zh-CN.md#adaptercaps)） |
 | `policy` | `{ offer?, reuse?, artifacts?, roles?, confirm? }` | 是 | 以数据表示的规则（[见下文](#policy)） |
@@ -46,7 +47,7 @@ harness profile 是 daemon 在适配器开口之前（以及之外）对一个 A
 | `toolNames` | `{ Artifact?, ArtifactData?, ArtifactComments? }` | 是 | harness 给工具起的名字 |
 | `source` | `shipped` \| `adapter` \| `user` | 否 | profile 的来源 |
 
-适配器不能设置的，是会让 daemon 运行命令（`mcp`、`nudge`）、写入某处（`skillsDir`）或读取文件（`sessionWorkspace`）的字段。它们只来自随附的文件或人自己的文件。
+适配器不能设置的，是会让 daemon 运行命令（`mcp`、`nudge`、`generate`）、写入某处（`skillsDir`）或读取文件（`sessionWorkspace`）的字段。它们只来自随附的文件或人自己的文件。
 
 ### `policy`
 
@@ -71,6 +72,64 @@ harness profile 是 daemon 在适配器开口之前（以及之外）对一个 A
 
 `command` 是一个程序，或按顺序尝试的一组程序（路径、`~/…`、`PATH` 上的名字，或 `${env:NAME}`；列表里的列表是一个程序加上排在前面的参数）。`args` 里的 `${session}` 和 `${text}` 各自成为一个参数。不使用 shell。`env` 增加变量（`${file.<field>}` 读 `envFile`，`${env:NAME}` 读 daemon 自己的环境）。`envFile` 是 `{ dir, pattern, pid? }`：运行中的应用写的一个 JSON 文件；没有进程存活的文件时，什么都不运行。在 Windows 上只运行 `.exe`。
 
+### `generate`
+
+让人自己安装并已登录的应用，用人自己的套餐，为页面的模型调用写文字：daemon 以非交互模式运行它的命令行。这是 Agent 应用回答页面模型调用的第三种方式（[sampling](../integrating/sampling.zh-CN.md)）；同一个应用若还作为声明了 `caps.sample` 的适配器、或声明了 `sampling` 的 MCP 客户端连着，就先用那种方式（先适配器，再 MCP，最后命令行）。
+
+```json
+{
+  "generate": {
+    "command": ["${env:OPEN_ARTIFACT_CLAUDE_BIN}", "claude"],
+    "args": ["-p", "--output-format", "stream-json", "--tools", "", "--system-prompt", "${system}",
+             ["--model", "${model}"], ["--effort", "${effort}"], "--max-turns", "1"],
+    "input": "stdin",
+    "output": "claude-stream-json",
+    "models": { "quick": "haiku", "default": "sonnet", "complex": "opus" },
+    "isolation": "no-tools"
+  }
+}
+```
+
+| 键 | 含义 |
+| --- | --- |
+| `command` | 同 nudge：一个程序，或按顺序尝试的一组程序（路径、`~/…`、`PATH` 上的名字，或 `${env:NAME}`） |
+| `args` | 参数；`${system}`（平台的指令）、`${prompt}`（整段对话合成的一段文字）、`${model}`、`${effort}`（`low`、`medium` 或 `high`）和 `${image}` 会被填进各自所在的那个参数，只填一次。列表里的列表是可选组：组里每个占位符都有值时整组传入，否则整组省略，所以不会出现缺了值的选项。`${model}` 和 `${effort}` 只能放在组里；含 `${image}` 的组每张图传一次 |
+| `input` | `stdin`（提示词走标准输入）或 `arg`（放进含 `${prompt}` 的参数，此时 `args` 必须有它） |
+| `output` | 标准输出的读取器（见下表） |
+| `models` | 每个档位（`quick`、`default`、`complex`）对应的、命令行认的模型名；没写的档位不传 `${model}` 组，由 CLI 自己的默认模型回答 |
+| `isolation` | `no-tools`：参数拿走了所有工具。`read-only`：参数做不到，只能让它只读；这时授权对话框会说明这个命令行仍能读取这台电脑上的文件 |
+| `env` | 往它的环境里加的变量（`${env:NAME}` 读 daemon 自己的环境） |
+| `images` | `true`：它接受图片（通过 `${image}` 组，每张图是临时文件夹里的一个文件） |
+
+| `output` | 读取的内容 |
+| --- | --- |
+| `text` | 标准输出就是回答，边到边转交；没有模型名、用量或带内错误 |
+| `claude-stream-json` | Claude Code 的 `-p --output-format stream-json`：从流事件取文字增量，从 `result` 取完整回答和 token 用量，错误和套餐限额在输出里报告 |
+| `cursor-stream-json` | Cursor 的 `cursor-agent -p --output-format stream-json --stream-partial-output`：新的 `assistant` 文字作为增量（跳过推理），从 `result` 取回答和用量 |
+| `copilot-jsonl` | GitHub Copilot CLI 的 `--output-format json --stream on`：`assistant.message_delta` 的文字，最后一条 `assistant.message` 作为最终文字，从 `session.usage_checkpoint` 取用量 |
+| `codex-jsonl` | Codex 的 `exec --json`：最后一条 `agent_message` 就是回答（不流式），从 `turn.completed` 取用量 |
+
+和 `nudge` 一样，`generate` 只从随附的 profile 或人自己的文件（`harness add`）读取；适配器在 `hello` 里报告的 profile 带的 `generate` 会被丢弃，绝不运行。它从不通过 shell 运行。
+
+每一轮：
+
+- 对话合成一段提示词：只有一个用户回合时原样传入；更长的对话按回合逐个写出，每个回合带角色标记。`args` 里有 `${system}` 时平台的指令从那里传，否则放在提示词最前面。
+- 程序在一个新建的空临时文件夹里运行（结束后删除），所以不会带上任何项目的指令、设置或 MCP 服务器。它的环境里只有命令行需要的东西：主目录和用户、`PATH`、语言区域和时区、临时文件夹和平台目录、代理和额外证书，以及这些应用自己的配置目录变量（`CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`COPILOT_HOME`），再加上 profile 的 `env`。没有 API key，没有 Agent 会话标记，没有 Open Artifact 的变量。
+- 每轮有自己的时限（`SAMPLE_ROUND_TIMEOUT_MS`，295 秒）。程序在自己的进程组里运行：取消或超时会结束整个进程组。
+
+怎么结束：写出的文字就是回答。没有文字的失败，未登录时是 `session_expired`，碰到套餐限额是 `rate_limited`，其余是 `upstream_error`，用命令行自己的原话。已经写出一些文字后非零退出或超时，保留这些文字，标为被截断。token 数用命令行报告的；没报告时按字符数估算。
+
+随附的：
+
+| 应用 | 程序 | `isolation` | `output` | 档位 |
+| --- | --- | --- | --- | --- |
+| Claude Code | `$OPEN_ARTIFACT_CLAUDE_BIN`、`claude` | `no-tools` | `claude-stream-json` | `haiku`、`sonnet`、`opus` |
+| Cursor | `$OPEN_ARTIFACT_CURSOR_BIN`、`cursor-agent`、`~/.local/bin/cursor-agent` | `read-only`（`--mode ask`） | `cursor-stream-json` | CLI 的默认模型 |
+| GitHub Copilot | `$OPEN_ARTIFACT_COPILOT_BIN`、`copilot` | `no-tools` | `copilot-jsonl` | CLI 的默认模型 |
+| Codex | `$OPEN_ARTIFACT_CODEX_BIN`、ChatGPT 应用自带的 `codex`、`codex` | `read-only`（`--sandbox read-only`） | `codex-jsonl` | CLI 的默认模型 |
+
+每一项都对照过真实命令行的一次实际运行记录；读取器的测试用的就是这些记录。
+
 ### Hook 方言
 
 `open-artifact hook <event> --harness <name>` 把 harness 的 hook 事件映射到 daemon 的 `SessionStart`、`UserPromptSubmit` 和 `Stop`。
@@ -86,7 +145,7 @@ harness profile 是 daemon 在适配器开口之前（以及之外）对一个 A
 
 ## `harness add`
 
-`open-artifact harness add <profile.json>` 在写入前检查文件：`name` 必须是合法的 harness 名，`rules` 最多 4000 个字符，`nudge` 是 `{ command, args }`，`markers` 是环境变量名，`hookDialect` 是已知名字或映射，`sessionWorkspace` 是已知名字。不合格的字段会被拒绝，并附一句说明它应有的形状。
+`open-artifact harness add <profile.json>` 在写入前检查文件：`name` 必须是合法的 harness 名，`rules` 最多 4000 个字符，`nudge` 是 `{ command, args }`，`generate` 如[上文](#generate)所述，`markers` 是环境变量名，`hookDialect` 是已知名字或映射，`sessionWorkspace` 是已知名字。不合格的字段会被拒绝，并附一句说明它应有的形状。
 
 ```json
 {

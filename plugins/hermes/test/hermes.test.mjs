@@ -3,13 +3,15 @@
  * profile is the one the plugin says hello with, and in a fake gateway (test/fake_gateway.py) against a real daemon in
  * a temporary OPEN_ARTIFACT_HOME, through `open-artifact harness --stdio`, it registers the three tools and its hooks,
  * makes an artifact, takes the owner's Ask live as a user turn, and hands a refused one over in the next turn as data.
+ * A page's model round (test/sample_cases.py) is checked with Hermes's model call faked, alone and through the real
+ * stdio bridge to the kit's fake daemon.
  *
  * The Python parts are skipped, saying so, when python3 (3.9 or later) is not on the PATH.
  *
  * Run: node --test plugins/hermes/test/hermes.test.mjs
  */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -17,6 +19,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
 import { TOOL_DEFINITIONS } from '@open-artifact/protocol';
+import { startFakeDaemon } from '@open-artifact/harness-kit/testing';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const plugin = join(here, '..');
@@ -106,25 +109,88 @@ describe('the Hermes plugin\'s bridge', { skip: skip ?? false }, () => {
   });
 });
 
+/** The daemon's command line as one file, for `OPEN_ARTIFACT_CLI`. */
+function buildCli(dir) {
+  const bin = join(dir, 'open-artifact.mjs');
+  buildSync({
+    entryPoints: [join(repo, 'packages/daemon/src/bin/open-artifact.ts')],
+    outfile: bin,
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node22',
+    charset: 'utf8',
+    legalComments: 'none',
+    logLevel: 'silent',
+    banner: { js: "import { createRequire as __r } from 'node:module'; const require = __r(import.meta.url);" },
+  });
+  return bin;
+}
+
+/** The environment without the agent session these tests may run inside (its keys would be taken for the test's). */
+function outerEnv() {
+  const outer = { ...process.env };
+  for (const name of Object.keys(outer)) if (/^(HERMES_SESSION_|HERMES_AGENT$|OPEN_ARTIFACT_)/.test(name)) delete outer[name];
+  return outer;
+}
+
+describe('a page\'s model round in the Hermes plugin', { skip: skip ?? false }, () => {
+  it('declares caps.sample with ctx.llm, sends the round alone, maps refusals and the model choice', { timeout: 60_000 }, () => {
+    const run = spawnSync('python3', [join(here, 'sample_cases.py')], { encoding: 'utf8', timeout: 50_000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+    assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+    assert.deepEqual(run.stdout.trim().split('\n'), ['caps ok', 'messages ok', 'answer ok', 'model ok', 'refusals ok', 'wire ok']);
+  });
+
+  it('answers through the real stdio bridge: the answer whole, session_expired and prompt_too_large', { timeout: 90_000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oa-hermes-sample-'));
+    const home = join(dir, 'home');
+    mkdirSync(home);
+    const fake = await startFakeDaemon({ home, version: '999.0.0' });
+    const bin = buildCli(dir);
+    const child = spawn('python3', [join(here, 'sample_cases.py'), '--serve'], {
+      env: { ...outerEnv(), OPEN_ARTIFACT_HOME: home, OPEN_ARTIFACT_CLI: `"${process.execPath}" "${bin}"`, OPEN_ARTIFACT_HERMES_DATA: join(dir, 'data'), PYTHONDONTWRITEBYTECODE: '1' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (chunk) => (out += chunk));
+    child.stderr.on('data', (chunk) => (err += chunk));
+    try {
+      const deadline = Date.now() + 60_000;
+      while (!(out.includes('ready') && fake.hellos.length)) {
+        if (Date.now() > deadline || child.exitCode !== null) assert.fail(`the plugin did not connect:\n${out}\n${err}`);
+        await new Promise((done) => setTimeout(done, 50));
+      }
+      const hello = fake.hellos.at(-1);
+      assert.equal(hello.harness, 'hermes');
+      assert.deepEqual(hello.caps.sample, { tiers: ['default'] });
+
+      const round = fake.sample({ system: 'SYS', turns: [{ role: 'user', content: 'Say hi' }], maxOutputTokens: 321, session: 'agent:main:x' });
+      const answer = await round.result;
+      assert.equal(answer.stop, 'end');
+      assert.equal(answer.model, 'fake/model');
+      assert.deepEqual(answer.usage, { input: 5, output: 2 });
+      assert.deepEqual(JSON.parse(answer.text), { messages: [{ role: 'system', content: 'SYS' }, { role: 'user', content: 'Say hi' }], max_tokens: 321 });
+      assert.deepEqual(round.deltas, [], 'the answer comes whole');
+
+      await assert.rejects(fake.sample({ turns: [{ role: 'user', content: 'auth' }] }).result, (e) => e.code === 'session_expired');
+      await assert.rejects(fake.sample({ turns: [{ role: 'user', content: 'overflow' }] }).result, (e) => e.code === 'prompt_too_large');
+    } finally {
+      child.stdin.end();
+      await new Promise((done) => (child.exitCode !== null ? done() : child.once('exit', done)));
+      await fake.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the Hermes plugin in a fake gateway, against a real daemon', { skip: skip ?? false }, () => {
   let dir;
   let env;
 
   before(() => {
     dir = mkdtempSync(join(tmpdir(), 'oa-hermes-'));
-    const bin = join(dir, 'open-artifact.mjs');
-    buildSync({
-      entryPoints: [join(repo, 'packages/daemon/src/bin/open-artifact.ts')],
-      outfile: bin,
-      bundle: true,
-      platform: 'node',
-      format: 'esm',
-      target: 'node22',
-      charset: 'utf8',
-      legalComments: 'none',
-      logLevel: 'silent',
-      banner: { js: "import { createRequire as __r } from 'node:module'; const require = __r(import.meta.url);" },
-    });
+    const bin = buildCli(dir);
     const type = join(dir, 'types', 'note');
     mkdirSync(type, { recursive: true });
     writeFileSync(join(type, 'artifact-type.json'), JSON.stringify({ name: 'Note', description: 'A one-page note as a local HTML file.', when: 'The person wants a short note.' }));
@@ -133,10 +199,8 @@ describe('the Hermes plugin in a fake gateway, against a real daemon', { skip: s
     mkdirSync(join(dir, 'work'));
     // These tests may run inside an agent's session (a Hermes gateway's tool commands carry HERMES_SESSION_KEY): the
     // plugin would take that session for the test's own.
-    const outer = { ...process.env };
-    for (const name of Object.keys(outer)) if (/^(HERMES_SESSION_|HERMES_AGENT$|OPEN_ARTIFACT_)/.test(name)) delete outer[name];
     env = {
-      ...outer,
+      ...outerEnv(),
       OPEN_ARTIFACT_HOME: join(dir, 'home'),
       OPEN_ARTIFACT_USER_TYPES: join(dir, 'types'),
       OPEN_ARTIFACT_BUILTIN_TYPES: join(dir, 'builtin'),

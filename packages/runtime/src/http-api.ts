@@ -89,7 +89,24 @@ export const API = {
   dataShare: '_api/data/share',
   /** `POST` {@link DataSharedRequest} → {@link DataSharedResponse}: runs approved calls with the sharer's connector. */
   dataShared: '_api/data/shared',
+  /**
+   * `POST` {@link FrameSampleRequest} (`client`: the page's id): one `sample` call of the editor, answered as an NDJSON
+   * stream of `SampleStreamEvent`s until `done` or `error` (a refusal is one `error` line). Closing the request cancels
+   * the call. The owner only, on this computer.
+   */
+  sample: '_api/sample',
+  /** `POST` {@link FrameSampleToolRequest}: one round's tool results; answers `{ok: true}` or `{error}`. */
+  sampleTool: '_api/sample/tool',
+  /** `GET ?client=` → `SampleLimits`, or `{error}`. */
+  sampleLimits: '_api/sample/limits',
+  /** `GET` → {@link SampleStateResponse}: whether a call would go ahead without a consent dialog. */
+  sampleState: '_api/sample/state',
 } as const;
+
+/** `GET _api/sample/state` 200 body: `granted` (the person's grants cover the artifact), `denied`, or `none` (it would ask). */
+export interface SampleStateResponse {
+  state: 'granted' | 'denied' | 'none';
+}
 
 /** One exact call a share approves: its arguments keep their `{{filter}}` blanks. */
 export interface SharedConnectorCall {
@@ -168,7 +185,16 @@ export interface SessionResponse {
   viewer: Viewer;
   agent: AgentStatus;
   /** Stores the type keeps beside its files; absent ones are not offered (`db` / `comments` resolve `null`). */
-  stores?: { systemCopy?: boolean; db?: boolean; comments?: boolean; history?: boolean; sheet?: boolean; doc?: boolean };
+  stores?: {
+    systemCopy?: boolean;
+    db?: boolean;
+    comments?: boolean;
+    history?: boolean;
+    sheet?: boolean;
+    doc?: boolean;
+    /** The `sample` routes are served for this viewer (the owner, a daemon that streams `sample`, not hosted). */
+    sample?: boolean;
+  };
 }
 
 /** `GET _api/files` */

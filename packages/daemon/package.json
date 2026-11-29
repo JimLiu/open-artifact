@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@open-artifact/harness-kit": "0.18.0",
+    "@open-artifact/model-gateway": "0.18.0",
     "@open-artifact/protocol": "0.18.0",
     "@open-artifact/server-sdk": "0.18.0"
   },

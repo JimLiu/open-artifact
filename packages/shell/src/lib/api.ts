@@ -6,13 +6,21 @@
 
 import {
   LIBRARY_ROUTES,
+  SAMPLE_LIBRARY_ROUTES,
   type ArtifactDetail,
   type ArtifactView,
   type AskRequest,
   type AssignArtifactResult,
   type HarnessesResponse,
   type CreateArtifactRequest,
+  type GrantsAnswerRequest,
+  type GrantsListResponse,
+  type GrantsRevokeRequest,
   type LibraryEvent,
+  type ModelsListResponse,
+  type ModelsSetRequest,
+  type ModelsTestRequest,
+  type ModelsTestResult,
   type OpenArtifactErrorCode,
   type ShareRequest,
   type ShareView,
@@ -23,6 +31,7 @@ import {
   type TypePackagePreview,
   type TypesSettingResponse,
   type UpdateArtifactRequest,
+  type UsageSummaryResponse,
 } from '@open-artifact/protocol';
 import { BOOT_TIMEOUT_MS } from '../shell/preboot.ts';
 import type { CloudInfo, ConnectStart, ConnectWait, PublishResult, RemoteInfo, RemotesAnswer } from './publish.ts';
@@ -156,6 +165,22 @@ export interface LibraryApi {
    * that its data is published with it, `refresh` runs its queries on this computer now.
    */
   dataPublish(id: string, patch?: { publish?: boolean; refresh?: boolean }): Promise<DataPublishInfo>;
+  /** `GET models.list`: the model sources (never a key: a literal key's last four characters at most). */
+  modelsList(): Promise<ModelsListResponse>;
+  /** `POST models.set`: adds or changes a key source (the key goes in this body and nowhere else), or the limits. */
+  modelsSet(request: ModelsSetRequest): Promise<unknown>;
+  /** `POST models.remove`: forgets a key source. */
+  modelsRemove(name: string): Promise<unknown>;
+  /** `POST models.test`: the shortest request to a saved source or an unsaved one; its answer says how it went. */
+  modelsTest(request: ModelsTestRequest): Promise<ModelsTestResult>;
+  /** `GET grants.list[?id=]`: the recorded permissions, and with `id` the one that governs that artifact. */
+  grantsList(id?: string): Promise<GrantsListResponse>;
+  /** `POST grants.answer`: the person's answer to a `grant/ask`. */
+  grantsAnswer(request: GrantsAnswerRequest): Promise<unknown>;
+  /** `POST grants.revoke`: takes a permission back (or records "not this page"). */
+  grantsRevoke(request: GrantsRevokeRequest): Promise<unknown>;
+  /** `GET usage.summary[?id=]`: model use of every artifact that used one, or of that one. */
+  usageSummary(id?: string): Promise<UsageSummaryResponse>;
   /** The URL of the event stream. */
   readonly eventsUrl: string;
   /** `GET artifact.archive?id=`: the artifact's folder as a .zip (`HEAD` checks it can be zipped). */
@@ -289,6 +314,14 @@ export function createLibraryApi(options: LibraryApiOptions = {}): LibraryApi {
     publish: (id, remote, options = {}) => call<PublishResult>('artifacts.publish', { body: { id, remote, ...(options.data ? { data: true } : {}) } }),
     unpublish: (id) => call<{ url: string; id: string; view_url: string }>('artifacts.unpublish', { body: { id } }),
     dataPublish: (id, patch = {}) => call<DataPublishInfo>('artifacts.data', { body: { id, ...patch } }),
+    modelsList: () => call<ModelsListResponse>(SAMPLE_LIBRARY_ROUTES.modelsList),
+    modelsSet: (request) => call<unknown>(SAMPLE_LIBRARY_ROUTES.modelsSet, { body: request }),
+    modelsRemove: (name) => call<unknown>(SAMPLE_LIBRARY_ROUTES.modelsRemove, { body: { name } }),
+    modelsTest: (request) => call<ModelsTestResult>(SAMPLE_LIBRARY_ROUTES.modelsTest, { body: request }),
+    grantsList: (id) => call<GrantsListResponse>(SAMPLE_LIBRARY_ROUTES.grantsList, id ? { query: { id } } : {}),
+    grantsAnswer: (request) => call<unknown>(SAMPLE_LIBRARY_ROUTES.grantsAnswer, { body: request }),
+    grantsRevoke: (request) => call<unknown>(SAMPLE_LIBRARY_ROUTES.grantsRevoke, { body: request }),
+    usageSummary: (id) => call<UsageSummaryResponse>(SAMPLE_LIBRARY_ROUTES.usageSummary, id ? { query: { id } } : {}),
     eventsUrl: url(LIBRARY_ROUTES.events),
     archiveUrl: (id) => url(LIBRARY_ROUTES.archive, { id }),
     typeIconUrl: (id) => url('type.icon', { id }),
@@ -303,7 +336,7 @@ export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-const EVENT_TYPES = new Set(['artifacts/changed', 'types/changed', 'harness/changed', 'wake/state']);
+const EVENT_TYPES = new Set(['artifacts/changed', 'types/changed', 'harness/changed', 'wake/state', 'grant/ask', 'grant/answered', 'sample/used', 'mcp/ask', 'mcp/answered', 'mcp/used']);
 
 /** One `data:` line of `/api/open-artifact.events` → the event, or `null` when it is not one. */
 export function parseLibraryEvent(data: string): LibraryEvent | null {

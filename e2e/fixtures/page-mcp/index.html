@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notes</title>
+<style>
+  :root { color-scheme: light; --bg: #faf9f5; --card: #ffffff; --line: #e4e1d8; --fg: #1f1e1b; --muted: #6b675e; --accent: #c96442; --danger: #b3261e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  .lede { margin: 0 0 20px; color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+  input { flex: 1; min-width: 160px; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; font: inherit; }
+  button { height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .card { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); margin-bottom: 12px; }
+  #status { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+  #status.error { color: var(--danger); }
+  ul { margin: 0; padding-left: 20px; }
+  #ticks { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Notes</h1>
+  <p class="lede">A notebook kept by a connector on this computer.</p>
+  <div class="row">
+    <button id="load" class="primary">Load notes</button>
+    <input id="text" aria-label="New note" value="Call the plumber">
+    <button id="add">Add note</button>
+  </div>
+  <div class="card">
+    <p id="status">Ready</p>
+    <ul id="notes"></ul>
+  </div>
+  <div class="card"><span id="ticks">Not watching</span></div>
+</main>
+<script>
+  // Each call is recorded in window.calls (its result or error, as the page saw it), so a test reads exactly that.
+  (async () => {
+    const $ = (id) => document.getElementById(id);
+    const mcp = await window.openArtifact.use('mcp');
+    const calls = (window.calls = []);
+    const watches = (window.watches = {});
+    const plain = (value) => JSON.parse(JSON.stringify(value ?? null));
+    const show = (text, error) => {
+      $('status').textContent = text;
+      $('status').className = error ? 'error' : '';
+    };
+
+    /** Runs one call of the mcp API and records how it ended. */
+    window.go = (label, start) => {
+      const entry = { label, ended: false, result: undefined, error: undefined };
+      calls.push(entry);
+      Promise.resolve()
+        .then(start)
+        .then(
+          (value) => {
+            entry.ended = true;
+            entry.result = plain(value);
+          },
+          (error) => {
+            entry.ended = true;
+            entry.error = { name: error && error.name, code: error && error.code, message: error && error.message, server: error && error.server, tool: error && error.tool, result: plain(error && error.result), retryable: error && error.retryable };
+            show(`${label}: ${entry.error.code}`, true);
+          },
+        );
+      return calls.length;
+    };
+    window.mcp = mcp;
+
+    /** Starts a watch named `name`, recording each event. */
+    window.watch = (name, server, tool, input, options) => {
+      const events = (watches[name] = { events: [], stop: null });
+      events.stop = mcp.watchTool(server, tool, input, (ev) => {
+        events.events.push(plain(ev));
+        if (name === 'ticks') $('ticks').textContent = ev.type === 'data' ? `Tick ${ev.result.payload.n}` : `Watch stopped: ${ev.error.code}`;
+      }, options);
+      return true;
+    };
+
+    const render = (notes) => {
+      $('notes').replaceChildren(...notes.map((n) => Object.assign(document.createElement('li'), { textContent: n })));
+    };
+    $('load').addEventListener('click', () => {
+      show('Loading…');
+      go('load', () => mcp.server('notes').list_notes()).toString();
+      const entry = calls.at(-1);
+      const wait = setInterval(() => {
+        if (!entry.ended) return;
+        clearInterval(wait);
+        if (entry.result) {
+          render(entry.result.notes);
+          show(entry.result.notes.length === 1 ? '1 note' : `${entry.result.notes.length} notes`);
+        }
+      }, 50);
+    });
+    $('add').addEventListener('click', () => {
+      show('Adding…');
+      go('add', () => mcp.callTool('notes', 'add_note', { text: $('text').value })).toString();
+      const entry = calls.at(-1);
+      const wait = setInterval(() => {
+        if (!entry.ended) return;
+        clearInterval(wait);
+        if (!entry.result) return;
+        show(`Added: ${entry.result.payload.added}`);
+        mcp.server('notes').list_notes().then((r) => render(r.notes), () => {});
+      }, 50);
+    });
+    show('Ready');
+    $('status').dataset.ready = '1';
+  })();
+</script>
+</body>
+</html>

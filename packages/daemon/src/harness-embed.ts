@@ -312,6 +312,16 @@ export class EmbedViews {
   }
 
   /** The `embed.origins` answer. */
+  /** The harnesses whose adapters opened a view of the artifact that a Shell claimed, the latest first. */
+  openersOf(artifactId: string): string[] {
+    const out: string[] = [];
+    for (const view of [...this.views.values()].reverse()) {
+      const harness = view.conn.harness;
+      if (view.artifactId === artifactId && view.key && harness && !out.includes(harness)) out.push(harness);
+    }
+    return out;
+  }
+
   origins(): EmbedOriginsResult {
     try {
       return this.source();

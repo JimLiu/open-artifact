@@ -125,6 +125,19 @@ export interface HostConfig {
    * `admins`; `parseConfig` always sets it, and to `off` with `contentSameSite`.
    */
   typesPublish?: TypesPublishPolicy;
+  /**
+   * `OA_SAMPLE` and `OA_SAMPLE_ENDPOINTS`: how a page's `sample` is answered here. `viewer-key` (the default): with
+   * the viewer's own API key, which the browser keeps and sends only to the endpoint entered (`endpoints`: the origins
+   * one may enter; absent: any https origin). `off`: `sample` is not available. Absent reads as `viewer-key`.
+   */
+  sample?: SiteSampleSetting;
+}
+
+/** {@link HostConfig.sample}. */
+export interface SiteSampleSetting {
+  mode: 'viewer-key' | 'off';
+  /** The endpoint origins a viewer may enter, normalised; absent: any https origin. */
+  endpoints?: string[];
 }
 
 // ---------------------------------------------------------------------------

@@ -556,6 +556,18 @@ Not run here: no dashboard with a live connector was published while writing thi
 from `packages/daemon/src/data-refresh.ts`, the Share panel and the Data editor; the repository's
 `e2e/host-data.test.mjs` and `e2e/cloudflare-data.test.mjs` cover it.
 
+## Pages that use a model or connectors
+
+A page published to a site keeps its declaration, but what it reaches there differs from your computer:
+
+- **`sample`** runs with **each viewer's own key**, added in the same consent dialog and kept in their browser, which
+  calls the endpoint itself. Your keys, your agent apps and your permissions stay on your computer; a viewer allows
+  the page again for themselves. The site's operator may turn this off (`OA_SAMPLE=off`); then the page's calls reject
+  and it should show that a model is not available. See
+  [Pages and editors that ask a model](hosting.md#pages-and-editors-that-ask-a-model).
+- **`mcp`** is not served on a site: every call rejects `server_not_connected`. Unlike a Data dashboard, a page's
+  connector answers are not taken on your computer and put on the site.
+
 ## Limits
 
 - Snapshots, PDFs and videos are made on a computer: yours (the agent's, from the working copy) or a person's

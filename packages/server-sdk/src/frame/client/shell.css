@@ -43,3 +43,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
   padding: 8px 14px; border-radius: 10px; box-shadow: var(--shadow); max-width: calc(100vw - 32px);
 }
 .toast[hidden] { display: none; }
+/* A page's model call waits on the person, and no Shell shows this artifact: where to allow it. */
+.sample-ask {
+  position: fixed; top: 8px; right: 8px; z-index: 35; padding: 3px 10px; border-radius: 999px; font-size: 12px;
+  background: var(--card); color: var(--fg); border: 1px solid var(--line); box-shadow: var(--shadow); text-decoration: none;
+}
+.sample-ask:hover { border-color: var(--accent); color: var(--accent); }

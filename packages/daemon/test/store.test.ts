@@ -1,7 +1,7 @@
-import { tempDir } from './helpers.ts';
+import { TEST_HOME, tempDir } from './helpers.ts';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, symlinkSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { SessionRef, WakePayload } from '@open-artifact/protocol';
 import { Inbox } from '../src/inbox.ts';
@@ -36,6 +36,19 @@ test('store: create, get, list, update, remove and restore', () => {
   assert.equal(store.restore(record.id)?.id, record.id);
   assert.equal(store.get(record.id)?.title, 'One');
   assert.ok(changes.includes(`${record.id}:removed`));
+});
+
+test('store: an artifact folder is never the Open Artifact home, inside it, or around it (also through a link)', () => {
+  const store = new ArtifactStore();
+  for (const root of [TEST_HOME, join(TEST_HOME, 'artifacts', 'x'), join(TEST_HOME, 'usage'), dirname(TEST_HOME)]) {
+    assert.throws(() => store.create({ root, type: 'page', title: 'No' }), { code: 'invalid_argument' }, root);
+  }
+  const link = join(tempDir('open-artifact-link-'), 'to-home');
+  symlinkSync(TEST_HOME, link);
+  assert.throws(() => store.create({ root: join(link, 'page'), type: 'page', title: 'No' }), { code: 'invalid_argument' });
+  const fine = store.create({ root: join(tempDir('open-artifact-root-'), 'ok'), type: 'page', title: 'Yes' });
+  assert.throws(() => store.update(fine.id, { root: join(TEST_HOME, 'moved') }), { code: 'invalid_argument' }, 'nor moved there');
+  assert.equal(existsSync(join(TEST_HOME, 'artifacts', 'x')), false, 'nothing made there');
 });
 
 test('inbox: append, peek, take and wait', async () => {
