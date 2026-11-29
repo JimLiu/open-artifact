@@ -14,7 +14,8 @@ Options:
 
 | Option | What it does |
 | --- | --- |
-| `--only design,design-system` | Run some suites only (file names in `e2e/` without `.test.mjs`). |
+| `--only design,design-system` | Run some suites only (file names in `e2e/` without `.test.mjs`). A suite run in parts brings its parts (`design` brings `design-2` and `design-3`). |
+| `--concurrency 4` | Run that many suites at once (`E2E_CONCURRENCY`). The default is half the cores, at least 2 and at most 6. |
 | `--no-browser` | Skip the Chrome checks (`E2E_BROWSER=0`). |
 | `--keep` | Keep the temporary folders and print their paths (`E2E_KEEP=1`). |
 | `--dir <path>` | Test another copy of `artifact-types/` (`E2E_DIR`). |
@@ -24,6 +25,8 @@ Options:
 Chrome is found in its usual places, or set `E2E_CHROME` to its path. `E2E_HEADFUL=1` shows the window. Nothing has to be installed: the tests use `node:test`, and Chrome is driven over the DevTools protocol with Node's own WebSocket.
 
 Each test file runs its own server, with its own `OPEN_ARTIFACT_TYPE_SERVER_HOME` and `HOME`. It never meets the server you use yourself, or another test file's server.
+
+Several test files run at once (`--concurrency`), each in a process of its own. The longest suites start first (the `SLOW` list in `run.mjs`), so none of them starts last and runs on alone while the others are done; the rest follow by name. `run.mjs` starts the files with `run()` from `node:test`, not `node --test`, which sorts them by name. A full run took about 23 minutes two suites at a time, and about 8 six at a time. The design suite, the longest by far, runs its cases in Chrome in three parts side by side: `design.test.mjs` runs the shared main path and a third of them, and `design-2.test.mjs` and `design-3.test.mjs` import it as `design.test.mjs?part=2` and `?part=3`, each with a server of its own (`spec.part` in `lib/editor.mjs`). The cases are dealt out in turn, so each one makes and opens the artifact it needs. When you add a suite that takes a minute or more, put it in `SLOW`.
 
 `run.mjs` points `OPEN_ARTIFACT_HOME_WORKSPACE` at a temporary folder (unless you set it): an artifact a suite makes without naming a folder, from a session of an app without a profile, goes under the person's Open Artifact folder, and that must never be your real `~/OpenArtifact`.
 
@@ -85,12 +88,12 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`) 
 - A second folder joins the same server at its own address, and a save through one address lands only in that address's folder. Eight editor tabs open on one server all still reach it, and each is counted as an open page. Each page's event stream is a WebSocket, so it does not use up Chrome's six HTTP connections per host. A folder of the other type joins the same server too, and `status` lists them all.
 - `stop` ends the server and removes `server.json`. Run again, it says that no server is running.
 
-**Design only** (`design.test.mjs`)
+**Design only** (`design.test.mjs`, its cases in Chrome in three parts with `design-2.test.mjs` and `design-3.test.mjs`)
 
 - `check` names the missing `support.js` line, and flags a board that `canvas.json` does not place. It takes a `{{hole}}` in a `style-hover` (before, the hole's braces read as a way out of the rule and check failed), and still flags a `style-hover` that closes the rule.
 - `list` finds design systems under the given folders, and returns none when there are none.
 - In Chrome:
-  - Send to agent: the composer's request reaches `wait`;
+  - Send to agent: the composer's request, from a page of its own, reaches `wait`;
   - Send to agent with two elements selected (a click, then a Shift-click on the artboard) and two lines typed: the request in `_agent/done` has `userText` with the line break, its `text` starts with it, and its `selectionSnapshot` says `2 selected elements` with both items (and no `where`: the fixture canvas names no page), though Escape clears the selection right after Send;
   - Send to agent with 2,667 CJK characters (8,001 bytes of UTF-8) is not sent: the page says "That’s too long to send.", the composer stays open with the draft, and nothing is queued;
   - a comment in the Shell's comment layer: the box stops at 4,096 characters (its `maxLength`); 1,366 CJK characters (4,098 bytes of UTF-8) are not sent, the page says "That comment is too long." and the draft stays; a short comment is then saved to `comments.json` and listed in the comments panel (as the owner and as a commenter by link);

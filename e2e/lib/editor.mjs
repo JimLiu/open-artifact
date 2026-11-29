@@ -10,6 +10,10 @@
 // A type's test file gives what differs (see `spec` below). Its own cases go in `spec.offline` (before open),
 // `spec.online` (while the server runs) or `spec.chrome` (in the page the suite opened).
 //
+// A type with many cases in Chrome can run them in parts (`spec.part`), each part in a test file of its own, so the
+// parts run side by side (e2e/run.mjs runs several files at once). Part 1 runs the main path and its share of the
+// type's cases in Chrome; every other part opens a server and runs only its share.
+//
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -166,42 +170,40 @@ export async function startWait(ctx, root, timeout = 60) {
  *   diskEdit      {apply(ctx), text}: change the artifact on disk; `text` then shows in the open page
  *   ignore        regexps for browser problems that are expected
  *   offline(ctx), online(ctx)   more `it`s, before open and while the server runs
- *   chrome(ctx)   more `it`s in Chrome; `ctx.page()` is the page the suite opened
+ *   chrome(ctx, it)   more `it`s in Chrome, registered with the `it` given; `ctx.page()` is the page the suite
+ *                 opened (part 1 only)
+ *   part          {index, of}: run part `index` (from 1) of `of` (see the top of this file). The type's cases in Chrome
+ *                 are dealt out in turn, the first to part 1, the second to part 2, and so on; each must make and open
+ *                 what it needs (`ctx.openNew`), since the others run in another process.
  */
 export function editorSuite(spec) {
   const skip = skipFor(spec.type);
-  describe(spec.type, { skip }, () => {
+  const { index = 1, of = 1 } = spec.part ?? {};
+  // The `it` the type's cases in Chrome are registered with: this part's share of them.
+  let dealt = 0;
+  const share = (...args) => (dealt++ % of === index - 1 ? it(...args) : undefined);
+  if (index > 1) return describe(`${spec.type} (part ${index} of ${of})`, { skip }, () => {
     const ctx = { spec };
-    let browser = null;
+    failOnCrash();
+    before(async () => {
+      await setUp(ctx);
+      const out = await ctx.cli.json(['open', ctx.root, '--json']);
+      ctx.url = out.url;
+      ctx.origin = new URL(out.url).origin;
+    });
+    after(() => tearDown(ctx));
+    describe('in Chrome', { skip: chromeSkip() }, () => {
+      ctx.page = () => undefined;
+      spec.chrome?.(ctx, share);
+    });
+  });
+  describe(of > 1 ? `${spec.type} (part 1 of ${of})` : spec.type, { skip }, () => {
+    const ctx = { spec };
     failOnCrash();
 
-    before(async () => {
-      const { work, dir } = install(typePath(spec.type), spec.type);
-      ctx.work = work;
-      ctx.typeDir = dir;
-      ctx.home = path.join(tmpDir(`${spec.type}-state`), 'state');
-      ctx.userHome = tmpDir(`${spec.type}-home`);
-      ctx.downloads = path.join(ctx.userHome, 'Downloads');
-      ctx.cli = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: ctx.home, HOME: ctx.userHome, OPEN_ARTIFACT_USER: 'E2E' });
-      ctx.root = path.join(tmpDir(`${spec.type}-root`), 'artifact');
-      fs.mkdirSync(ctx.root);
-      await spec.make(ctx, ctx.root);
-      ctx.browser = async () => (browser ??= await launch());
-      /** Make another artifact of this type and open it: {root, url}. */
-      ctx.openNew = async (label, make = spec.make) => {
-        const root = path.join(tmpDir(`${spec.type}-${label}`), 'artifact');
-        fs.mkdirSync(root);
-        await make(ctx, root);
-        const out = await ctx.cli.json(['open', root, '--json']);
-        return { root, url: out.url };
-      };
-    });
+    before(() => setUp(ctx));
 
-    after(async () => {
-      if (browser) await browser.close();
-      await ctx.cli?.run(['stop']).catch(() => {});
-      removeTmp();
-    });
+    after(() => tearDown(ctx));
 
     it('--help prints the usage, and an unknown command fails', T, async () => {
       const r = await ctx.cli.run(['--help']);
@@ -477,7 +479,7 @@ export function editorSuite(spec) {
         assert.equal(await page.evaluate(status), false, 'the agent shows as waiting after wait ended');
       });
 
-      spec.chrome?.(ctx);
+      spec.chrome?.(ctx, share);
     });
 
     spec.online?.(ctx);
@@ -497,6 +499,38 @@ export function editorSuite(spec) {
       assert.equal(status.stdout.trim(), 'No local server is running.');
     });
   });
+}
+
+/** Install the type, give it a state folder and a HOME of its own, and make the suite's artifact (`ctx.root`). */
+async function setUp(ctx) {
+  const { spec } = ctx;
+  let browser = null;
+  ctx.closeBrowser = () => browser?.close();
+  const { work, dir } = install(typePath(spec.type), spec.type);
+  ctx.work = work;
+  ctx.typeDir = dir;
+  ctx.home = path.join(tmpDir(`${spec.type}-state`), 'state');
+  ctx.userHome = tmpDir(`${spec.type}-home`);
+  ctx.downloads = path.join(ctx.userHome, 'Downloads');
+  ctx.cli = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: ctx.home, HOME: ctx.userHome, OPEN_ARTIFACT_USER: 'E2E' });
+  ctx.root = path.join(tmpDir(`${spec.type}-root`), 'artifact');
+  fs.mkdirSync(ctx.root);
+  await spec.make(ctx, ctx.root);
+  ctx.browser = async () => (browser ??= await launch());
+  /** Make another artifact of this type and open it: {root, url}. */
+  ctx.openNew = async (label, make = spec.make) => {
+    const root = path.join(tmpDir(`${spec.type}-${label}`), 'artifact');
+    fs.mkdirSync(root);
+    await make(ctx, root);
+    const out = await ctx.cli.json(['open', root, '--json']);
+    return { root, url: out.url };
+  };
+}
+
+async function tearDown(ctx) {
+  await ctx.closeBrowser?.();
+  await ctx.cli?.run(['stop']).catch(() => {});
+  removeTmp();
 }
 
 /** The agent channel: a request from the page reaches `wait`, as plain files any agent can read. */
