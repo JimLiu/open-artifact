@@ -20,6 +20,21 @@ it('embeds offline fonts for the text used, caches downloads and writes license 
 
 const points = new Set([65]);
 const sheetLink = (family: string) => `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=${family}">`;
+
+/**
+ * Awaits `work` while holding a handle of this process: the abort that ends these hosts is `AbortSignal.timeout`, whose
+ * timer is unref'd. Node 24's test runner waits for a test's promise; Node 22's ends the process as soon as the event
+ * loop is empty, and the test is reported cancelled instead of awaited.
+ */
+async function held<T>(work: Promise<T>): Promise<T> {
+  const timer = setInterval(() => undefined, 50);
+  try {
+    return await work;
+  } finally {
+    clearInterval(timer);
+  }
+}
+
 const never = (signal: AbortSignal | null | undefined) => new Promise<never>((_, reject) => {
   signal?.addEventListener('abort', () => reject(signal.reason));
 });
@@ -33,9 +48,9 @@ it('stops waiting on a font host that never answered', async () => {
     calls.push(String(input));
     return never(init?.signal);
   }, 30);
-  assert.equal(await fonts.inline(sheetLink('A'), points), sheetLink('A'));
+  assert.equal(await held(fonts.inline(sheetLink('A'), points)), sheetLink('A'));
   const started = Date.now();
-  assert.equal(await fonts.inline(sheetLink('B'), points), sheetLink('B'));
+  assert.equal(await held(fonts.inline(sheetLink('B'), points)), sheetLink('B'));
   assert.ok(Date.now() - started < 25);
   assert.equal(calls.length, 1);
   assert.deepEqual([...fonts.missing], ['A', 'B']);
@@ -51,7 +66,7 @@ it('keeps asking a host that answered but sent a font too slowly', async () => {
     fontCalls.push(url.pathname);
     return new Response(stalledBody(init?.signal));
   }, 30);
-  assert.equal(await fonts.inline(sheetLink('A'), points), sheetLink('A'));
-  assert.equal(await fonts.inline(sheetLink('B'), points), sheetLink('B'));
+  assert.equal(await held(fonts.inline(sheetLink('A'), points)), sheetLink('A'));
+  assert.equal(await held(fonts.inline(sheetLink('B'), points)), sheetLink('B'));
   assert.deepEqual(fontCalls, ['/A.woff2', '/B.woff2']);
 });

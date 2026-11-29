@@ -1,4 +1,4 @@
-import { tempDir } from './helpers.ts';
+import { held, tempDir } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -53,7 +53,7 @@ test('inbox: append, peek, take and wait', async () => {
   const got = await waiting;
   assert.equal(got[0]?.text, 'second');
   assert.equal(inbox.count(key), 0, 'a waiter takes it; nothing stays behind');
-  assert.deepEqual(await inbox.wait(key, 30), [], 'times out empty');
+  assert.deepEqual(await held(inbox.wait(key, 30)), [], 'times out empty');
 });
 
 function router(live: LiveDelivery | null): { store: ArtifactStore; inbox: Inbox; wake: WakeRouter } {
@@ -72,10 +72,12 @@ test('wake: items in the merge window go out as one delivery', async () => {
     },
   });
   const record = store.create({ root: join(tempDir('open-artifact-root-'), 'w'), type: 'design', owner, title: 'Wake' });
-  const results = await Promise.all([
-    wake.queue(record.id, { thread: { id: 't1', messages: [{ from: 'user', text: 'Make it blue', at: new Date().toISOString() }] } }),
-    wake.ask(record.id, 'And bigger'),
-  ]);
+  const results = await held(
+    Promise.all([
+      wake.queue(record.id, { thread: { id: 't1', messages: [{ from: 'user', text: 'Make it blue', at: new Date().toISOString() }] } }),
+      wake.ask(record.id, 'And bigger'),
+    ]),
+  );
   assert.equal(delivered.length, 1, 'merged into one');
   assert.match(delivered[0]!.text, /Make it blue/);
   assert.match(delivered[0]!.text, /And bigger/);
@@ -101,18 +103,18 @@ test('wake: an inbox wake nudges its session; a live one does not', async () => 
   };
   const idle = make({ deliver: async () => null });
   const queued = idle.store.create({ root: join(tempDir('open-artifact-root-'), 'n'), type: 'design', owner, title: 'Nudged' });
-  assert.equal((await idle.wake.ask(queued.id, 'Shorter, please')).via, 'inbox');
+  assert.equal((await held(idle.wake.ask(queued.id, 'Shorter, please'))).via, 'inbox');
   assert.equal(nudged.length, 1);
   assert.deepEqual(nudged[0]!.target, owner);
   assert.match(nudged[0]!.artifact, new RegExp(queued.id));
 
   const orphan = idle.store.create({ root: join(tempDir('open-artifact-root-'), 'o'), type: 'design', title: 'Orphan' });
-  await idle.wake.ask(orphan.id, 'Anyone?');
+  await held(idle.wake.ask(orphan.id, 'Anyone?'));
   assert.equal(nudged.length, 1, 'no owner, nobody to nudge');
 
   const live = make({ deliver: async () => 'delivered' });
   const shown = live.store.create({ root: join(tempDir('open-artifact-root-'), 'l'), type: 'design', owner, title: 'Live' });
-  assert.equal((await live.wake.ask(shown.id, 'Hi')).via, 'live');
+  assert.equal((await held(live.wake.ask(shown.id, 'Hi'))).via, 'live');
   assert.equal(nudged.length, 1, 'delivered live, no nudge');
 });
 
@@ -133,12 +135,12 @@ test('wake: a session already nudged is not nudged again until it takes its inbo
   const key = sessionKeyOf(owner)!;
   inbox.take(key);
   const record = store.create({ root: join(tempDir('open-artifact-root-'), 'q'), type: 'design', owner, title: 'Queued' });
-  await wake.ask(record.id, 'One');
-  await wake.ask(record.id, 'Two');
+  await held(wake.ask(record.id, 'One'));
+  await held(wake.ask(record.id, 'Two'));
   assert.equal(nudges, 1, 'the first nudge’s turn takes both');
   assert.equal(inbox.count(key), 2);
   inbox.take(key);
-  await wake.ask(record.id, 'Three');
+  await held(wake.ask(record.id, 'Three'));
   assert.equal(nudges, 2, 'taken: the next wake nudges again');
   inbox.take(key);
 });
@@ -146,13 +148,13 @@ test('wake: a session already nudged is not nudged again until it takes its inbo
 test('wake: with nobody live it waits in the owner inbox, or the unowned one', async () => {
   const { store, inbox, wake } = router({ deliver: async () => null });
   const owned = store.create({ root: join(tempDir('open-artifact-root-'), 'a'), type: 'design', owner, title: 'Owned' });
-  assert.equal((await wake.ask(owned.id, 'Hello')).via, 'inbox');
+  assert.equal((await held(wake.ask(owned.id, 'Hello'))).via, 'inbox');
   const waiting = inbox.peek(sessionKeyOf(owner)!);
   assert.equal(waiting.length, 1);
   assert.equal(waiting[0]?.artifactId, owned.id);
   assert.match(waiting[0]!.text, /Hello/);
 
   const orphan = store.create({ root: join(tempDir('open-artifact-root-'), 'b'), type: 'design', title: 'Orphan' });
-  assert.equal((await wake.ask(orphan.id, 'Anyone?')).via, 'inbox');
+  assert.equal((await held(wake.ask(orphan.id, 'Anyone?'))).via, 'inbox');
   assert.ok(inbox.peek(UNOWNED_KEY).some((m) => m.artifactId === orphan.id));
 });
