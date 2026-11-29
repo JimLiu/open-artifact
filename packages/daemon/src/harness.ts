@@ -17,6 +17,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
+  HARNESS_MCP_CALL_TIMEOUT_MS,
   HARNESS_NAME,
   INBOX_RETURN_MAX,
   OpenArtifactError,
@@ -29,6 +30,10 @@ import {
   type AttachParams,
   type DaemonToAdapter,
   type HarnessEvent,
+  type HarnessMcpCallToolParams,
+  type PageMcpToolResult,
+  type HarnessSampleCreateParams,
+  type HarnessSampleCreateResult,
   type HarnessInfo,
   type HarnessesResponse,
   type HelloParams,
@@ -154,7 +159,13 @@ function sessionMayOf(value: unknown): SessionMay | undefined {
   return may;
 }
 
-type DaemonCall = <M extends keyof DaemonToAdapter>(method: M, params: DaemonToAdapter[M]['params']) => Promise<DaemonToAdapter[M]['result']>;
+/** A call's own wait (default {@link CALL_TIMEOUT_MS}), and a signal that stops waiting for its answer. */
+export interface DaemonCallOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+type DaemonCall = <M extends keyof DaemonToAdapter>(method: M, params: DaemonToAdapter[M]['params'], options?: DaemonCallOptions) => Promise<DaemonToAdapter[M]['result']>;
 
 /** An adapter's connection: a WebSocket or an HTTP poller. */
 export interface AdapterConnection {
@@ -216,15 +227,30 @@ class SocketConnection implements AdapterConnection {
     }
   }
 
-  call: DaemonCall = (method, params) => {
+  call: DaemonCall = (method, params, options = {}) => {
     const id = `d${this.nextId++}`;
     return new Promise((resolveCall, rejectCall) => {
+      const signal = options.signal;
+      const onAbort = (): void => {
+        const pending = this.pending.get(id);
+        if (!pending) return;
+        this.pending.delete(id);
+        clearTimeout(pending.timer);
+        pending.reject(new OpenArtifactError('cancelled', `${method} was cancelled`));
+      };
+      if (signal?.aborted) return rejectCall(new OpenArtifactError('cancelled', `${method} was cancelled`));
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        signal?.removeEventListener('abort', onAbort);
         rejectCall(new OpenArtifactError('timeout', `${method} timed out`));
-      }, CALL_TIMEOUT_MS);
+      }, options.timeoutMs ?? CALL_TIMEOUT_MS);
       timer.unref?.();
-      this.pending.set(id, { resolve: resolveCall as (value: unknown) => void, reject: rejectCall, timer });
+      const done = <T>(fn: (value: T) => void) => (value: T): void => {
+        signal?.removeEventListener('abort', onAbort);
+        fn(value);
+      };
+      this.pending.set(id, { resolve: done(resolveCall as (value: unknown) => void), reject: done(rejectCall), timer });
+      signal?.addEventListener('abort', onAbort, { once: true });
       this.send({ jsonrpc: '2.0', id, method, params });
     });
   };
@@ -247,7 +273,7 @@ class SocketConnection implements AdapterConnection {
       if (!pending) return;
       this.pending.delete(String(message.id));
       clearTimeout(pending.timer);
-      if (message.error) pending.reject(new OpenArtifactError(message.error.data?.code ?? String(message.error.code), message.error.message ?? 'error'));
+      if (message.error) pending.reject(Object.assign(new OpenArtifactError(message.error.data?.code ?? String(message.error.code), message.error.message ?? 'error'), message.error.data ? { data: message.error.data } : {}));
       else pending.resolve(message.result);
       return;
     }
@@ -432,6 +458,8 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
   readonly embed: EmbedViews;
   /** `view.context` and its events (`harness-view.ts`). */
   readonly contexts: ViewContexts;
+  /** `sample.create` rounds waiting for their answer, by round id: where their `sample.delta`s go. */
+  private readonly sampleRounds = new Map<string, { conn: AdapterConnection; onDelta: (text: string) => void }>();
 
   constructor(options: HarnessHubOptions) {
     super();
@@ -795,6 +823,63 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
     return !!result?.opened;
   }
 
+  /** The connections that answer `sample.create`: WebSocket adapters that said hello with `caps.sample` (a poller cannot be called). */
+  samplers(): AdapterConnection[] {
+    return [...this.connections].filter((c) => c.authed && !!c.harness && !c.polling && !!c.caps.sample && typeof c.caps.sample === 'object');
+  }
+
+  /**
+   * One model round on an adapter (`sample.create`): its `sample.delta`s go to `onDelta`, the answer resolves. When
+   * `signal` aborts, or `timeoutMs` passes, the adapter is sent `sample.cancel` and the round rejects (`cancelled`,
+   * `timeout`); a connection that drops rejects it `disconnected`; an adapter's refusal rejects with its `data.code`.
+   */
+  async sampleRound(
+    conn: AdapterConnection,
+    params: HarnessSampleCreateParams,
+    options: { onDelta: (text: string) => void; signal: AbortSignal; timeoutMs: number },
+  ): Promise<HarnessSampleCreateResult> {
+    const id = params.id;
+    if (this.sampleRounds.has(id)) throw new OpenArtifactError('conflict', `The round ${id} is running already.`);
+    this.sampleRounds.set(id, { conn, onDelta: options.onDelta });
+    const cancel = (): void => {
+      if (this.connections.has(conn)) conn.notify('sample.cancel', { id });
+    };
+    options.signal.addEventListener('abort', cancel, { once: true });
+    try {
+      return await conn.call('sample.create', params, { timeoutMs: options.timeoutMs, signal: options.signal });
+    } catch (error) {
+      if ((error as OpenArtifactError)?.code === 'timeout') cancel();
+      throw error;
+    } finally {
+      options.signal.removeEventListener('abort', cancel);
+      this.sampleRounds.delete(id);
+    }
+  }
+
+  /** The connections that lend their app's MCP servers (`caps.mcp`, feature `mcp.proxy`): WebSocket adapters only. */
+  mcpProxies(): AdapterConnection[] {
+    return [...this.connections].filter((c) => c.authed && !!c.harness && !c.polling && c.caps.mcp === true);
+  }
+
+  /**
+   * One page's tool call on an adapter (`mcp.callTool`). When `signal` aborts or the time passes, the adapter is sent
+   * `mcp.cancel` and the call rejects (`cancelled`, `timeout`).
+   */
+  async mcpCall(conn: AdapterConnection, params: HarnessMcpCallToolParams, signal: AbortSignal): Promise<PageMcpToolResult> {
+    const cancel = (): void => {
+      if (this.connections.has(conn)) conn.notify('mcp.cancel', { id: params.id });
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      return await conn.call('mcp.callTool', params, { timeoutMs: HARNESS_MCP_CALL_TIMEOUT_MS, signal });
+    } catch (error) {
+      if ((error as OpenArtifactError)?.code === 'timeout') cancel();
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', cancel);
+    }
+  }
+
   /** Sends an event to every subscribed adapter. */
   broadcast(event: HarnessEvent): void {
     for (const conn of this.connections) if (conn.authed && conn.subscribed) conn.notify('event', event);
@@ -833,6 +918,12 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
     }
     if (!conn.authed || !conn.harness) throw new OpenArtifactError('unauthorized', 'Say hello first.');
     const harness = conn.harness;
+    if (method === 'sample.delta') {
+      // A notification: more text of a round this connection was sent; anything else is dropped.
+      const round = typeof raw.id === 'string' ? this.sampleRounds.get(raw.id) : undefined;
+      if (round && round.conn === conn && typeof raw.text === 'string' && raw.text) round.onDelta(raw.text);
+      return null;
+    }
     switch (method as keyof AdapterToDaemon) {
       case 'session.attach': {
         const params = raw as AttachParams;

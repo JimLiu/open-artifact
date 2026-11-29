@@ -26,7 +26,10 @@ import { fileURLToPath } from 'node:url';
 import type { Site, SiteContext, StreamResponse } from '../serve.ts';
 import { FrameCore, colorOf, pageDeclaration, storedFile } from './core.ts';
 import { readDeclaration, type Declaration } from './declaration.ts';
-import type { FrameEnv, FrameFile, FrameReply, FrameRequest, FrameTypeSource, FrameViewer } from './env.ts';
+import { FRAME_MCP_ROUTES, FRAME_SAMPLE_ROUTES } from '@open-artifact/protocol';
+import type { FrameMcpService } from './mcp-relay.ts';
+import type { TypeApi } from '../daemon.ts';
+import type { FrameEnv, FrameFile, FrameReply, FrameRequest, FrameSampleService, FrameSampleStream, FrameTypeSource, FrameViewer } from './env.ts';
 import { FrameError, LINK_GUARD, staysInside } from './files.ts';
 import type { FrameEvent, FrameSession } from './wire.ts';
 
@@ -217,9 +220,39 @@ function scriptFromSource(file: string): string {
   return code;
 }
 
+/**
+ * The page side of `sample` from source: client/sample.ts takes its checks and helpers from the protocol's
+ * sample.ts (a build bundles the two), so here both are stripped and joined in one script, the protocol's part first
+ * (its exports become plain declarations) and the client's import of it left out.
+ */
+export function sampleScriptFromSource(clientFile: string, protocolFile: string): string {
+  const exports = /^export (?=(?:async function|const|function|let|class) )/gm;
+  const imports = /^import\s*\{[^}]*\}\s*from\s*'(?:@open-artifact\/protocol\/sample|\.\/sample-images\.ts)';?[ \t]*$/gm;
+  const protocol = scriptFromSource(protocolFile).replace(exports, '');
+  // The image preparation sample.ts imports (client/sample-images.ts, beside it): joined after the protocol's part.
+  const images = scriptFromSource(join(dirname(clientFile), 'sample-images.ts')).replace(imports, '').replace(exports, '');
+  const client = scriptFromSource(clientFile).replace(imports, '');
+  return `(() => {\n'use strict';\n${protocol}\n${images}\n${client}\n})();\n`;
+}
+
+/** Where the protocol's sample.ts is, from source. */
+function protocolSampleFile(): string {
+  return fileURLToPath(import.meta.resolve('@open-artifact/protocol/sample'));
+}
+
 /** The client folder: the built scripts, or, from source, the .ts with its types stripped. */
 function localClientFile(name: string): FrameFile | null {
-  if (name === 'runtime.js' || name === 'shell.js' || name === 'imports.js') {
+  if (name === 'sample.js') {
+    const built = join(CLIENT_DIR, name);
+    try {
+      if (statSync(built).isFile()) return storedFile(built);
+    } catch {
+      // not built: from source
+    }
+    const body = Buffer.from(sampleScriptFromSource(join(CLIENT_DIR, 'sample.ts'), protocolSampleFile()), 'utf8');
+    return { size: body.length, mtimeMs: null, body };
+  }
+  if (name === 'runtime.js' || name === 'shell.js' || name === 'imports.js' || name === 'mcp.js' || name === 'mcp-shell.js') {
     const built = join(CLIENT_DIR, name);
     try {
       if (statSync(built).isFile()) return storedFile(built);
@@ -240,6 +273,29 @@ export interface LocalFrameOptions {
   contentSecurityPolicy: string | null;
   allowedNetworkOrigins?: readonly string[];
   restricted: boolean;
+}
+
+/** A page's connector calls through the daemon's Type API, when there is a daemon to ask. */
+function daemonMcp(daemon: TypeApi | null | undefined): FrameMcpService | undefined {
+  if (!daemon?.available) return undefined;
+  return {
+    start: (body, signal) => daemon.mcpPageStream(body, signal),
+    tools: (body) => daemon.mcpPageTools(body),
+    describe: (body) => daemon.mcpPageDescribe(body),
+    state: (id, view) => daemon.mcpPageState(id, view),
+  };
+}
+
+/** `sample` through the daemon's Type API, when there is a daemon to ask. */
+function daemonSample(daemon: TypeApi | null | undefined): FrameSampleService | undefined {
+  if (!daemon?.available) return undefined;
+  return {
+    start: (body, signal) => daemon.sampleStream(body, signal),
+    tool: (body) => daemon.sampleTool(body),
+    limits: (query) => daemon.sampleLimits(query),
+    state: (id) => daemon.sampleState(id),
+    shellUrl: (id) => daemon.artifact(id).then((a) => (typeof a.view_url === 'string' && /^https?:\/\//i.test(a.view_url) ? a.view_url : null)),
+  };
 }
 
 /** frame-host's environment: this computer, its owner, the type folder, the client folder, `fs.watch`. */
@@ -314,6 +370,8 @@ export function localFrameEnv(root: string, ctx: SiteContext, options: LocalFram
     imports: ctx.workspace,
     debug: () => !!process.env.OPEN_ARTIFACT_FRAME_DEBUG,
     daemon: ctx.daemon,
+    sample: daemonSample(ctx.daemon),
+    mcp: daemonMcp(ctx.daemon),
     agentHook: ctx.agentHook,
     ...(ctx.agentName !== undefined ? { agentName: ctx.agentName } : {}),
     ...(ctx.agentWakesIdle !== undefined ? { agentWakesIdle: ctx.agentWakesIdle } : {}),
@@ -433,6 +491,11 @@ export class FrameSite extends FrameCore implements Site {
     return super.capability(cap, method, a, client, viewer, forShell);
   }
 
+  /** A snapshot's visit draws the page as it is: it asks no model. */
+  protected override sampleDisabled(viewer: FrameViewer): boolean {
+    return isSnapshotViewer(viewer) || super.sampleDisabled(viewer);
+  }
+
   /**
    * The inner shell's own POSTs other than capability calls, for a snapshot's viewer: an upload, a title, the agent
    * and its activity are answered here, as for a viewer who may not, and never reach the core (null: the core answers).
@@ -474,9 +537,36 @@ export class FrameSite extends FrameCore implements Site {
     }
     const refused = snapshot ? this.snapshotShellReply(plain) : null;
     if (refused) return sendReply(req, res, refused);
+    if (new URL(plain.url || '/', 'http://local').pathname === FRAME_SAMPLE_ROUTES.call) return this.sample(req, plain, res);
+    if (new URL(plain.url || '/', 'http://local').pathname === FRAME_MCP_ROUTES.call) return this.sample(req, plain, res, true);
     const reply = await this.request(plain);
     if ('events' in reply) return snapshot ? this.quietEvents(req, plain, res) : this.events(req, plain, res);
     sendReply(req, res, reply);
+  }
+
+  /**
+   * `POST /api/frame/sample`: the call's NDJSON stream, written line by line as the daemon sends it. The inner shell
+   * closing its request (the page cancelled, or went away) aborts the daemon's.
+   */
+  private async sample(req: IncomingMessage, plain: FrameRequest, res: ServerResponse, mcp = false): Promise<void> {
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+    // `mcp`: a connector call (`POST /api/frame/mcp/call`), streamed the same way.
+    const answer: FrameReply | FrameSampleStream = mcp ? await this.mcpStream(plain, controller.signal) : await this.sampleStream(plain, controller.signal);
+    if (!('stream' in answer)) return sendReply(req, res, answer);
+    res.writeHead(answer.status, answer.headers);
+    res.flushHeaders();
+    try {
+      for await (const chunk of answer.stream) {
+        if (controller.signal.aborted) break;
+        res.write(chunk);
+      }
+    } catch (error) {
+      this.log(`sample: ${(error as Error)?.message ?? error}`);
+    }
+    if (!res.writableEnded && !res.destroyed) res.end();
   }
 
   /**

@@ -35,6 +35,15 @@ class BridgeGone(RpcError):
     pass
 
 
+class HostRefusal(Exception):
+    """Raised by a handler to refuse the bridge's request for a reason the daemon knows: the answer's ``data.code`` is
+    ``code`` (``rate_limited``, ``unavailable``, ``session_expired``, ...), not the generic ``error``."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
 class Bridge:
     """One `open-artifact harness --stdio` child and the conversation over its stdin/stdout.
 
@@ -246,9 +255,11 @@ class Bridge:
             result = handler(message.get("params") or {})
             self._send(proc, {"id": message["id"], "result": result})
         except Exception as error:  # noqa: BLE001 — the bridge gets an error answer instead
-            logger.warning("open-artifact: answering %s failed: %s", method, error)
+            code = error.code if isinstance(error, HostRefusal) else "error"
+            (logger.info if isinstance(error, HostRefusal) else logger.warning)(
+                "open-artifact: answering %s failed (%s): %s", method, code, error)
             try:
                 self._send(proc, {"id": message["id"], "error": {
-                    "code": -32000, "message": str(error), "data": {"code": "error", "message": str(error)}}})
+                    "code": -32000, "message": str(error), "data": {"code": code, "message": str(error)}}})
             except Exception:  # noqa: BLE001
                 pass

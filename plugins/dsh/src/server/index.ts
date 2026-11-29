@@ -22,6 +22,8 @@
  * - Skill: `/open-artifact <type> …` makes an artifact of that type (skill.ts), rendered by the daemon for DSH.
  * - Routes: the Open Artifact page's (routes.ts), with its update check (updates.ts) and release notes (changelog.ts).
  *   The page itself is the browser half (`lib/client.js`, from src/client).
+ * - Models: a page asking a model for text (`sample.create`) is answered by DSH's model runtime, as a request of its
+ *   own outside every session (sample.ts).
  *
  * Not wired, for want of a DSH API: cards of the artifacts a turn made (`on('artifact')`; DSH has no place to attach
  * them to a message), the person's selection on the page as context (`context`; no hook before a message is sent) and
@@ -48,6 +50,7 @@ import {
 import { changelogReader } from './changelog.ts';
 import { HostOpens } from './host-open.ts';
 import { HARNESS, libraryApi, registerRoutes } from './routes.ts';
+import { dshSample } from './sample.ts';
 import { updateChecker, type PluginManager } from './updates.ts';
 import { skillProvider, SKILL_NAME, SKILL_RENDER } from './skill.ts';
 import { daemonOptions, PACKAGE_NAME, packageRoot, runtimeOf } from './vendor.ts';
@@ -220,6 +223,8 @@ export function setup(ctx: DshContext, config: Config = {}, deps: SetupDeps = {}
   };
 
   const connect = (): Promise<Harness> => {
+    // Pages may ask DSH's model for text, as requests of their own outside every session (sample.ts).
+    const sample = dshSample(ctx);
     const made = createHarness({
       harness: HARNESS,
       agentName,
@@ -236,6 +241,7 @@ export function setup(ctx: DshContext, config: Config = {}, deps: SetupDeps = {}
       log: (line) => log('warn', line),
       wake: onWake,
       open: (request) => hostOpens.open(request.session, request.embedUrl, request.title ?? '', { ...(request.view ? { view: request.view } : {}), agentName }),
+      ...(sample ? { sample } : {}),
       ...deps.harness,
     });
     made.then(

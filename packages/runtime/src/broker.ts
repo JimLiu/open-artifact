@@ -27,6 +27,8 @@ import {
   type CapError,
   type CapToPage,
   type CapToShell,
+  type PageToShell,
+  type SamplePermissionState,
 } from '@open-artifact/protocol';
 import {
   ArtifactError,
@@ -51,6 +53,8 @@ import {
 } from './capabilities.ts';
 import type { CapabilityProvider } from './client.ts';
 import { createLocalProvider } from './local-provider.ts';
+import { SAMPLE_TRANSPORT_METHODS, createSampleFunction, type SampleEndEvent, type SampleGrantState, type SampleTransport } from './sample.ts';
+import { SAMPLE_ACKED_WAIT_MS } from '@open-artifact/protocol/sample';
 import { shellOrigin } from './shell.ts';
 
 /**
@@ -72,6 +76,8 @@ export const BROKERED_METHODS: { readonly [K in CapabilityName]: readonly string
   doc: ['session', 'read', 'call', 'history', 'version', 'restore', 'importFile', 'exportFile'],
   mcp: ['callTool', 'listTools'],
   sheet: ['read', 'send', 'widget', 'importFile'],
+  // The transport under the page's `sample` function (sample.ts): the function itself runs in the page.
+  sample: SAMPLE_TRANSPORT_METHODS,
 };
 
 /**
@@ -88,12 +94,15 @@ export const BROKERED_EVENTS = {
   history: { onChange: 'change' },
   sheet: { onFrame: 'frame', onWalkthrough: 'walkthrough' },
   doc: { onFrame: 'frame' },
+  sample: { onEvent: 'event' },
 } as const satisfies Partial<Record<CapabilityName, Readonly<Record<string, string>>>>;
 
 const CALL_TIMEOUT: Partial<Record<CapabilityName, number>> = { downloads: 150_000, assets: 272_000, user: 20_000 };
 const DEFAULT_CALL_TIMEOUT = 130_000;
 /** After `cap_ack` (a consent prompt, a queue): the long deadline. */
 const ACKED_TIMEOUT = 900_000;
+/** How long `sample.request()` waits for the person to answer the Shell's dialog before it reads the state instead. */
+const SAMPLE_REQUEST_TIMEOUT = 900_000;
 /** Capabilities whose calls resolve `null` instead of rejecting when cut or timed out. */
 const RESOLVES_NULL = new Set<string>(['user']);
 
@@ -174,9 +183,35 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
     }, ms);
   };
 
+  /** `sample.request()` asks waiting on the Shell's `sample_permission_r`, by id. */
+  const permissionAsks = new Map<string, (state: SamplePermissionState | null) => void>();
+  /**
+   * The person is asked with the consent dialog a call would open, without a model call: the Shell's
+   * `sample_permission` (`op: 'request'`), as a page's `permissions.request("sample")` is. `null`: it cannot ask.
+   */
+  const askSamplePermission = (): Promise<SampleGrantState | null> =>
+    new Promise((resolve) => {
+      const id = nextId();
+      const timer = setTimeout(() => done(null), SAMPLE_REQUEST_TIMEOUT);
+      const done = (state: SamplePermissionState | null): void => {
+        clearTimeout(timer);
+        permissionAsks.delete(id);
+        resolve(state === 'granted' || state === 'denied' ? state : state === 'prompt' ? 'none' : null);
+      };
+      permissionAsks.set(id, done);
+      const message: PageToShell = { openArtifact: 'sample_permission', id, op: 'request' };
+      target.postMessage(message, { targetOrigin: origin, includeUserActivation: true } as WindowPostMessageOptions);
+    });
+
   const onMessage = (event: MessageEvent): void => {
     if (event.source !== target || event.origin !== origin) return;
     const data = event.data as CapToPage | null;
+    const answer = data as { openArtifact?: unknown; id?: unknown; state?: unknown } | null;
+    if (answer?.openArtifact === 'sample_permission_r' && typeof answer.id === 'string') {
+      const state = answer.state;
+      permissionAsks.get(answer.id)?.(state === 'granted' || state === 'prompt' || state === 'denied' ? state : null);
+      return;
+    }
     if (!data || typeof data !== 'object' || typeof data.openArtifact !== 'string' || !data.openArtifact.startsWith('cap_')) return;
     switch (data.openArtifact) {
       case 'cap_grant': {
@@ -407,6 +442,22 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
           listTools: (server) => c('listTools', server === undefined ? [] : [server]),
         };
         return ns;
+      }
+      case 'sample': {
+        // The Shell runs the HTTP transport; the checks, the tools and the timers stay here, in the page.
+        const transport: SampleTransport = {
+          start: (id, input, modelTier, options) =>
+            // No `cap_ack` comes (a consent dialog may be up): the page's own timers end a call that hangs.
+            (call('sample', 'start', [id, input, modelTier, options], true, SAMPLE_ACKED_WAIT_MS + 60_000) as Promise<SampleEndEvent>).catch(
+              (error: unknown): SampleEndEvent => ({ t: 'error', code: 'upstream_error', message: error instanceof Error ? error.message : String(error) }),
+            ),
+          toolResults: (id, results) => c<boolean>('toolResults', [id, results]),
+          cancel: (id) => c('cancel', [id]),
+          readLimits: () => c('readLimits'),
+          readState: () => c('readState'),
+          onEvent: (listener) => listen('sample', BROKERED_EVENTS.sample.onEvent, listener),
+        };
+        return createSampleFunction(transport, { ask: askSamplePermission });
       }
       default:
         return null;

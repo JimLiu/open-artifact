@@ -60,7 +60,7 @@ function expandHome(path: string, home: string): string {
 }
 
 /** `${env:NAME}` filled in from the daemon's environment; `null` when a variable it names is unset. */
-function fillEnv(text: string): string | null {
+export function fillEnv(text: string): string | null {
   let missing = false;
   const filled = text.replace(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => {
     const value = process.env[name];
@@ -70,7 +70,7 @@ function fillEnv(text: string): string | null {
   return missing ? null : filled;
 }
 
-const isFile = (path: string): boolean => {
+export const isFile = (path: string): boolean => {
   try {
     return statSync(path).isFile();
   } catch {

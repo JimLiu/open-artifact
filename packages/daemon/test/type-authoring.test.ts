@@ -367,9 +367,9 @@ ${o.notes === false ? '' : '<script type="text/plain" id="notes-for-claude">\nKe
     assert.equal(from.source, dir);
     assert.deepEqual(from.files, ['SKILL.md', 'artifact-type.json', 'icon.svg', 'index.html']);
     assert.deepEqual(from.skipped, ['preview.webp']);
-    assert.deepEqual(from.capabilities, { inferred: ['db', 'downloads', 'sample', 'network'], stubbed: ['sample'], unknown: ['telepathy'] });
+    assert.deepEqual(from.capabilities, { inferred: ['db', 'downloads', 'sample', 'network'], stubbed: [], unknown: ['telepathy'] });
     assert.ok(from.notes?.includes(SAVED_PAGE_NOTE), 'says the page was written by someone else');
-    assert.ok(from.notes?.some((n) => /sample answers only an error \(tools_unavailable\)/.test(n)), JSON.stringify(from.notes));
+    assert.ok(!from.notes?.some((n) => /only an error/.test(n)), 'sample is backed here: no stub note');
     assert.ok(from.notes?.some((n) => /telepathy, which Open Artifact does not know/.test(n)), JSON.stringify(from.notes));
     const html = readFileSync(join(from.dir, 'index.html'), 'utf8');
     assert.ok(!html.includes('frame-runtime') && !html.includes('__inlined_runtime'), 'the inlined runtime is gone');
@@ -456,7 +456,7 @@ ${o.notes === false ? '' : '<script type="text/plain" id="notes-for-claude">\nKe
   test('the pieces: stripFrameRuntime, capabilitiesUsed, withInferredCapabilities, pageNotes', () => {
     assert.equal(stripFrameRuntime(`a${RUNTIME}b${RUNTIME}c`), 'abc');
     assert.throws(() => stripFrameRuntime('<!-- frame-runtime -->x'), /no <!-- \/frame-runtime -->/);
-    assert.deepEqual(capabilitiesUsed(`use('self'); x.use("room"); useCap('mcp'); use(name); use('hot'); claude.use('network')`), { inferred: ['artifact', 'room', 'mcp', 'network'], stubbed: ['mcp'], unknown: [] });
+    assert.deepEqual(capabilitiesUsed(`use('self'); x.use("room"); useCap('mcp'); use(name); use('hot'); claude.use('network')`), { inferred: ['artifact', 'room', 'mcp', 'network'], stubbed: [], unknown: [] });
     assert.deepEqual(capabilitiesUsed(`
       <p>import x from '/_/openartifact:files'</p>
       <!-- <script type="module">import '/_/openartifact:files';</script> -->
@@ -472,7 +472,7 @@ ${o.notes === false ? '' : '<script type="text/plain" id="notes-for-claude">\nKe
         import('/_/openartifact:reads');
         export {default as myself} from '/_/openartifact:self';
         import '/_/openartifact:telepathy';
-      </script>`), { inferred: ['network', 'room', 'sample', 'artifact'], stubbed: ['sample'], unknown: ['telepathy'] });
+      </script>`), { inferred: ['network', 'room', 'sample', 'artifact'], stubbed: [], unknown: ['telepathy'] });
     const noKey = withInferredCapabilities('<script>\n  // artifact.json\n  var monitoring = {};\n  // rest\n</script>', 'x', ['db']);
     assert.deepEqual(readStaticDeclaration(noKey.html)!.capabilities, { db: {} });
     assert.equal(readStaticDeclaration(noKey.html)!.key, null, 'no key is added to a block that has none');

@@ -25,6 +25,13 @@
  * {@link FakeDaemon.thumbnails}), and health. {@link FakeDaemon.open} with `view` set plays a top-level view; then
  * {@link FakeDaemon.shellEvent} sends the adapter what its Shell said. `Harness.daemon.restart()` is refused against a
  * fake (`invalid_argument`): its `daemon.json` names this very process.
+ *
+ * {@link FakeDaemon.sample} plays the daemon's side of a page's model round: it sends `sample.create`, collects the
+ * adapter's `sample.delta` notifications for it, and `cancel()` sends `sample.cancel`:
+ *
+ *   const round = fake.sample({ turns: [{ role: 'user', content: 'Hi' }] });
+ *   const result = await round.result;   // what the adapter's `sample.run` resolved with
+ *   round.deltas;                        // the `sample.delta` texts, in order
  */
 
 import { createHash, randomBytes } from 'node:crypto';
@@ -58,6 +65,11 @@ import {
   type DaemonToAdapter,
   type EmbedOriginsResult,
   type HarnessEvent,
+  type HarnessSampleCreateParams,
+  type HarnessMcpCallToolParams,
+  type PageMcpToolResult,
+  type HarnessSampleCreateResult,
+  type HarnessSampleDelta,
   type HostToShell,
   type ShellEventParams,
   type ShellToHost,
@@ -81,6 +93,42 @@ export interface FakeCall {
   params: unknown;
   /** The connection it came on (1 for the first, 2 after one reconnect, …). */
   connection: number;
+}
+
+/** An error the adapter answered a call with: its message, and `error.data`'s `code` (`error` when it said none). */
+export interface FakeCallError extends Error {
+  code: string;
+  /** The JSON-RPC `error.code`. */
+  rpcCode?: number;
+  data?: { code?: string; message?: string; fix?: string };
+}
+
+/** One `sample.create` round the fake sent ({@link FakeDaemon.sample}). */
+export interface FakeSampleRound {
+  /** The round's id (`sample.delta` and `sample.cancel` name it). */
+  readonly id: string;
+  /** The params sent. */
+  readonly params: HarnessSampleCreateParams;
+  /** The texts of the adapter's `sample.delta`s for this round, in order. */
+  readonly deltas: string[];
+  /**
+   * The adapter's answer. Rejects with a {@link FakeCallError} when it answered an error, and with code `cancelled` as
+   * soon as {@link cancel} is called (an answer that still arrives counts in {@link answers}, not here).
+   */
+  readonly result: Promise<HarnessSampleCreateResult>;
+  /** How many answers (result or error) the adapter sent for this round: 0 or 1, also after a cancel. */
+  readonly answers: number;
+  /** Sends `sample.cancel` for this round. */
+  cancel(): void;
+}
+
+/** One `mcp.callTool` the fake sent ({@link FakeDaemon.mcpCall}). */
+export interface FakeMcpCall {
+  readonly params: HarnessMcpCallToolParams;
+  /** The adapter's answer; rejects with a {@link FakeCallError} on a refusal, and with code `cancelled` after {@link cancel}. */
+  readonly result: Promise<PageMcpToolResult>;
+  /** Sends `mcp.cancel` for this call. */
+  cancel(): void;
 }
 
 /** Options of {@link startFakeDaemon}. */
@@ -138,6 +186,19 @@ export interface FakeDaemon {
   wake(params: Partial<WakeDeliverParams> & { text: string }): Promise<WakeDeliverResult>;
   /** Sends `host.open` to the connected adapter. */
   open(params: Partial<HostOpenParams> & { url: string }): Promise<{ opened: boolean }>;
+  /**
+   * Sends `sample.create` to the connected adapter (missing params get defaults: a fresh `id`, artifact `a1`, an empty
+   * system prompt, one user turn, tier `default`, 16000 output tokens). `onDelta` sees each `sample.delta` text.
+   */
+  sample(params?: Partial<HarnessSampleCreateParams>, options?: { onDelta?: (text: string) => void }): FakeSampleRound;
+  /** Every `sample.delta` adapters sent, in order (also those of rounds the fake does not know). */
+  readonly sampleDeltas: HarnessSampleDelta[];
+  /**
+   * Sends `mcp.callTool` to the connected adapter, as the daemon does for a page's allowed call of `host:<server>`
+   * (missing params get defaults: a fresh `id`, artifact `a1`, no arguments). List the servers with
+   * `request('mcp.listTools', {})`.
+   */
+  mcpCall(params: Partial<HarnessMcpCallToolParams> & { server: string; tool: string }): FakeMcpCall;
   /** Sends any call to the connected adapter. */
   request<M extends keyof DaemonToAdapter>(method: M, params: DaemonToAdapter[M]['params']): Promise<DaemonToAdapter[M]['result']>;
   /** Sends an event to adapters that subscribed. */
@@ -191,6 +252,12 @@ export async function startFakeDaemon(options: FakeDaemonOptions = {}): Promise<
   let subscribed = false;
   let nextId = 1;
   const pending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+  const sampleDeltas: HarnessSampleDelta[] = [];
+  /** Rounds by their round id: who wants their deltas, and how many answers came. */
+  const sampleRounds = new Map<string, { deltas: string[]; onDelta?: (text: string) => void; answers: number }>();
+  /** JSON-RPC ids of `sample.create` calls → their round id, kept after a cancel so a late answer is counted. */
+  const sampleCalls = new Map<string, string>();
+  let nextRound = 1;
 
   const keyOf = (params: { session?: string | null; workspace?: string | null }): string =>
     params.session ? `${harness}:${params.session}` : `${harness}:w:${params.workspace ?? ''}`;
@@ -355,21 +422,40 @@ export async function startFakeDaemon(options: FakeDaemonOptions = {}): Promise<
   };
 
   const onMessage = async (connection: WebSocketConnection, id: number, text: string): Promise<void> => {
-    let message: { id?: string | number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { message: string } };
+    let message: { id?: string | number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { code?: number; message: string; data?: { code?: string; message?: string; fix?: string } } };
     try {
       message = JSON.parse(text);
     } catch {
       return;
     }
     if (!message.method) {
+      const round = sampleCalls.get(String(message.id));
+      if (round !== undefined) {
+        const known = sampleRounds.get(round);
+        if (known) known.answers++;
+      }
       const waiting = pending.get(String(message.id));
       if (!waiting) return;
       pending.delete(String(message.id));
-      if (message.error) waiting.reject(new Error(message.error.message));
-      else waiting.resolve(message.result);
+      if (message.error) {
+        const data = message.error.data;
+        waiting.reject(Object.assign(new Error(message.error.message), { code: data?.code ?? 'error', rpcCode: message.error.code, ...(data ? { data } : {}) }));
+      } else waiting.resolve(message.result);
       return;
     }
     record({ method: message.method, params: message.params ?? {}, connection: id });
+    if (message.method === 'sample.delta' && message.id === undefined) {
+      const delta = message.params as Partial<HarnessSampleDelta> | undefined;
+      if (typeof delta?.id === 'string' && typeof delta.text === 'string') {
+        sampleDeltas.push({ id: delta.id, text: delta.text });
+        const round = sampleRounds.get(delta.id);
+        if (round) {
+          round.deltas.push(delta.text);
+          round.onDelta?.(delta.text);
+        }
+      }
+      return;
+    }
     try {
       const result = await answer(message.method, message.params ?? {});
       if (message.id !== undefined) connection.sendText(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: result ?? null }));
@@ -438,16 +524,78 @@ export async function startFakeDaemon(options: FakeDaemonOptions = {}): Promise<
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'daemon.json'), JSON.stringify({ url: server.url, port: Number(server.url.split(':')[2]), pid: process.pid, token, version }));
 
-  const request = <M extends keyof DaemonToAdapter>(method: M, params: DaemonToAdapter[M]['params']): Promise<DaemonToAdapter[M]['result']> =>
+  /** Sends a call; `onId` learns its JSON-RPC id before it goes out. */
+  const send = <M extends keyof DaemonToAdapter>(method: M, params: DaemonToAdapter[M]['params'], onId?: (id: string) => void): Promise<DaemonToAdapter[M]['result']> =>
     new Promise((resolveCall, rejectCall) => {
       if (!socket || !said) {
-        rejectCall(new Error('No adapter is connected.'));
+        rejectCall(Object.assign(new Error('No adapter is connected.'), { code: 'disconnected' }));
         return;
       }
       const id = `d${nextId++}`;
+      onId?.(id);
       pending.set(id, { resolve: resolveCall as (value: unknown) => void, reject: rejectCall });
       socket.sendText(JSON.stringify({ jsonrpc: '2.0', id, method, params }));
     });
+  const request = <M extends keyof DaemonToAdapter>(method: M, params: DaemonToAdapter[M]['params']): Promise<DaemonToAdapter[M]['result']> => send(method, params);
+
+  const sample = (given: Partial<HarnessSampleCreateParams> = {}, opts: { onDelta?: (text: string) => void } = {}): FakeSampleRound => {
+    const params: HarnessSampleCreateParams = {
+      id: given.id ?? `r${nextRound++}`,
+      artifactId: 'a1',
+      artifact: 'Untitled',
+      system: '',
+      turns: [{ role: 'user', content: 'Hello' }],
+      tier: 'default',
+      maxOutputTokens: 16_000,
+      ...given,
+    };
+    const state = { deltas: [] as string[], answers: 0, ...(opts.onDelta ? { onDelta: opts.onDelta } : {}) };
+    sampleRounds.set(params.id, state);
+    let rpcId = '';
+    let cancelled: ((error: Error) => void) | null = null;
+    const stopped = new Promise<never>((_, reject) => (cancelled = reject));
+    stopped.catch(() => undefined);
+    const answered = send('sample.create', params, (id) => {
+      rpcId = id;
+      sampleCalls.set(id, params.id);
+    });
+    const result = Promise.race([answered, stopped]);
+    result.catch(() => undefined);
+    return {
+      id: params.id,
+      params,
+      deltas: state.deltas,
+      result,
+      get answers() {
+        return state.answers;
+      },
+      cancel() {
+        // The call stays known (its id), so an answer that still comes is counted, not lost.
+        pending.delete(rpcId);
+        if (socket && said) socket.sendText(JSON.stringify({ jsonrpc: '2.0', method: 'sample.cancel', params: { id: params.id } }));
+        cancelled?.(Object.assign(new Error(`Round ${params.id} was cancelled.`), { code: 'cancelled' }));
+      },
+    };
+  };
+
+  const mcpCall = (given: Partial<HarnessMcpCallToolParams> & { server: string; tool: string }): FakeMcpCall => {
+    const params: HarnessMcpCallToolParams = { id: given.id ?? `m${nextRound++}`, artifactId: 'a1', arguments: {}, ...given };
+    let rpcId = '';
+    let cancelled: ((error: Error) => void) | null = null;
+    const stopped = new Promise<never>((_, reject) => (cancelled = reject));
+    stopped.catch(() => undefined);
+    const result = Promise.race([send('mcp.callTool', params, (id) => (rpcId = id)), stopped]);
+    result.catch(() => undefined);
+    return {
+      params,
+      result,
+      cancel() {
+        pending.delete(rpcId);
+        if (socket && said) socket.sendText(JSON.stringify({ jsonrpc: '2.0', method: 'mcp.cancel', params: { id: params.id } }));
+        cancelled?.(Object.assign(new Error(`Call ${params.id} was cancelled.`), { code: 'cancelled' }));
+      },
+    };
+  };
 
   return {
     url: server.url,
@@ -490,6 +638,9 @@ export async function startFakeDaemon(options: FakeDaemonOptions = {}): Promise<
       return request('host.open', { ...params, session: params.session ?? null, view_url: params.view_url ?? `${server.url}/a/${id}` });
     },
     request,
+    sample,
+    sampleDeltas,
+    mcpCall,
     emit(event) {
       if (socket && said && subscribed) socket.sendText(JSON.stringify({ jsonrpc: '2.0', method: 'event', params: event }));
     },

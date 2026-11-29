@@ -10,7 +10,8 @@
  * and ids, `{code, message}` errors, per-capability timeouts and what they
  * do, acks (900 s once acked), `__frame_cap_rewired` with brokerGen, lazy
  * `__frame_cap_want` / `__frame_cap_grant`, the `user` config answered
- * locally. Deviations are marked "Here:".
+ * locally. Deviations are marked "Here:". `sample` lives in sample.ts, which
+ * this script loads on the page's first `use("sample")` or call.
  *
  * A plain script: types are imported, nothing else, so Node can serve it from
  * source with its types stripped, and esbuild builds it as one IIFE.
@@ -28,6 +29,9 @@ import type {
 } from '../page-db.ts';
 import type { FrameBoot, Peer } from '../wire.ts';
 import type { FramePageRuntime, PageCapabilities, PageNamespace } from '../page-api.ts';
+import type { SampleFunction, SampleLimits } from '@open-artifact/protocol/sample';
+import type { SampleHost, SampleModule } from './sample.ts';
+import type { McpPageHost, McpPageModule } from './mcp.ts';
 
 (() => {
   'use strict';
@@ -46,6 +50,12 @@ import type { FramePageRuntime, PageCapabilities, PageNamespace } from '../page-
   const ACKED_MS = 900_000;
   const BUDGET_MAX_MS = 600_000;
   const REWIRED_MESSAGE = 'may not have run: the artifact was updated before this call was answered';
+  /** The page side of `sample` (client/sample.ts), on this page's origin. */
+  const SAMPLE_SRC = '/_runtime/open-artifact-sample.js';
+  const SAMPLE_LOAD_MS = 15_000;
+  const MCP_SRC = '/_runtime/open-artifact-mcp.js';
+  /** The protocol's SAMPLE_MAX_QUEUED_BEFORE_START (a plain script: no values imported; a test holds them equal). */
+  const SAMPLE_MAX_EARLY = 6;
   const grants: string[] = Array.isArray(boot.grants) ? boot.grants.slice() : [];
   const stubs: string[] = Array.isArray(boot.stubs) ? boot.stubs.slice() : [];
 
@@ -59,11 +69,15 @@ import type { FramePageRuntime, PageCapabilities, PageNamespace } from '../page-
     permissions: [130_000, 'upstream_error', ACKED_MS],
     room: [130_000, 'upstream_error', 0],
     db: [130_000, 'unavailable', 0],
+    // Only its permission methods go through call(): `request` waits for the person once the shell acks it.
+    sample: [130_000, 'upstream_error', ACKED_MS],
+    // Only its permission state goes through call(); client/mcp.ts carries the rest.
+    mcp: [70_000, 'upstream_error', 0],
   };
   
-  const PREFIX: Record<string, string> = { downloads: 'd', assets: 'e', permissions: 'p', user: 'u', artifact: 's', room: 'r', comments: 'k', db: 'b' };
+  const PREFIX: Record<string, string> = { mcp: 'c', sample: 'a', downloads: 'd', assets: 'e', permissions: 'p', user: 'u', artifact: 's', room: 'r', comments: 'k', db: 'b' };
   /** Calls sent with the user's activation. */
-  const ACTIVATED: Record<string, true> = { 'permissions.request': true, 'room.sendToAgentSession': true };
+  const ACTIVATED: Record<string, true> = { 'permissions.request': true, 'sample.request': true, 'sample.manage': true, 'room.sendToAgentSession': true };
 
   interface Pending {
     cap: string;
@@ -203,6 +217,7 @@ import type { FramePageRuntime, PageCapabilities, PageNamespace } from '../page-
   const peerHandlers = new Set<(peers: PageRoomPeer[]) => void>();
   const connHandlers = new Set<(connected: boolean) => void>();
   const wants = new Map<string, (grant: Record<string, unknown>) => void>();
+  const sampleRoutes = new Map<string, (message: Record<string, unknown>) => void>();
   let anchors: { callbacks: FrameAnchorCallbacks } | null = null;
   let commentsMode = false;
 
@@ -211,6 +226,17 @@ import type { FramePageRuntime, PageCapabilities, PageNamespace } from '../page-
     const d = ev.data;
     if (!isRecord(d)) return;
     if (isRecord(d.__frame_init)) return finishInit(d.__frame_init);
+    // A `sample` call's (or its limits'): answers, acks and progress go to sample.ts.
+    const sampleRoute = typeof d.id === 'string' ? sampleRoutes.get(d.id) : undefined;
+    if (sampleRoute && (d.__frame_cap_r === true || d.__frame_cap_ack === true || d.__frame_cap_p === true)) return sampleRoute(d);
+    // A connector watch's answer (the inner shell polls it): client/mcp.ts hands it to the page's handler.
+    if (d.__frame_mcp_watch === true) return void mcpModule?.watchEvent(d);
+    if (d.__frame_cap_p === true) {
+      // Progress of any other call: it is alive, its timer starts again.
+      const p = typeof d.id === 'string' ? pending.get(d.id) : undefined;
+      if (p && typeof d.id === 'string') arm(d.id, p, ...timeoutOf(p.cap, p.method));
+      return;
+    }
     if (d.__frame_cap_r === true) {
       if (typeof d.id !== 'string') return;
       const p = pending.get(d.id);
@@ -269,6 +295,8 @@ import type { FramePageRuntime, PageCapabilities, PageNamespace } from '../page-
       connected = false;
       for (const fn of connHandlers) safely(fn, false);
     }
+    if (changed || gone('sample')) sampleModule?.rewired(REWIRED_MESSAGE);
+    if (changed || gone('mcp')) mcpModule?.rewired(REWIRED_MESSAGE, gone('mcp'));
   }
 
   function connect(): void {
@@ -657,8 +685,17 @@ import type { FramePageRuntime, PageCapabilities, PageNamespace } from '../page-
     },
   };
 
-  // Here: answered in the page; the person on this computer holds every capability the type declared.
+  // Here: answered in the page; the person on this computer holds every capability the type declared. `sample` is the
+  // exception: the person allows a page's model calls themselves, so its shell is asked (never with a dialog for state).
+  const samplePermission = (method: 'state' | 'request'): Promise<PagePermissionState> =>
+    call<unknown>('sample', method, {}).then(
+      (state) => (state === 'granted' || state === 'denied' || state === 'prompt' ? state : 'prompt'),
+      () => 'unavailable' as const,
+    );
   function permissionState(name: string): Promise<PagePermissionState> {
+    if (name === 'sample' && grants.indexOf('sample') >= 0) return samplePermission('state');
+    // `mcp:<server>`: whether the person allowed the page that connector (read, never asked).
+    if (name.startsWith('mcp:') && grants.indexOf('mcp') >= 0) return mcpPermission(name.slice(4));
     if (grants.indexOf(name === 'self' ? 'artifact' : name) >= 0) return Promise.resolve('granted');
     const perms = navigator.permissions;
     if (perms && typeof perms.query === 'function') {
@@ -669,9 +706,9 @@ import type { FramePageRuntime, PageCapabilities, PageNamespace } from '../page-
     }
     return Promise.resolve('unavailable');
   }
-  async function permissionMap(list: readonly string[]): Promise<Record<string, PagePermissionState>> {
+  async function permissionMap(list: readonly string[], request = false): Promise<Record<string, PagePermissionState>> {
     const out: Record<string, PagePermissionState> = {};
-    await Promise.all(list.map(async (n) => (out[String(n)] = await permissionState(String(n)))));
+    await Promise.all(list.map(async (n) => (out[String(n)] = request && String(n) === 'sample' && grants.indexOf('sample') >= 0 ? await samplePermission('request') : await permissionState(String(n)))));
     return out;
   }
   function stateOfPermissions(): Promise<Record<string, PagePermissionState>>;
@@ -682,8 +719,10 @@ import type { FramePageRuntime, PageCapabilities, PageNamespace } from '../page-
   }
   const permissions: FrameServices['permissions'] = {
     state: stateOfPermissions,
-    request: names => permissionMap(names === undefined ? grants : Array.isArray(names) ? names : [names]),
-    manage: () => Promise.resolve(),
+    // `sample` only when named: a bare request() asks the person nothing.
+    request: names => (names === undefined ? permissionMap(grants) : permissionMap(Array.isArray(names) ? names : [names], true)),
+    // The Shell's AI models panel, for a page that declares `sample`; nothing else to manage here.
+    manage: () => (grants.indexOf('sample') >= 0 ? call<unknown>('sample', 'manage', {}).then(() => undefined, () => undefined) : Promise.resolve()),
   };
 
   // ---- user ----------------------------------------------------------------------------------------------------------
@@ -1163,13 +1202,259 @@ import type { FramePageRuntime, PageCapabilities, PageNamespace } from '../page-
     },
   };
 
+  // ---- sample: loaded on first use ------------------------------------------------------------------------------------
+
+  let sampleModule: SampleModule | null = null;
+  let sampleLoading: Promise<SampleModule | null> | null = null;
+  const sampleHost: SampleHost = {
+    framed,
+    config: () => configs.sample || {},
+    budget: () => timeoutOf('sample', 'sample')[0],
+    id: () => {
+      crypto.getRandomValues(salt);
+      return `a${salt[0]!.toString(36)}.${++seq}`;
+    },
+    send: (id, method, args, activation) => {
+      if (!framed) return false;
+      const msg: Record<string, unknown> = { __frame_cap: true, cap: 'sample', id, method, args };
+      if (brokerGen !== undefined) msg.brokerGen = brokerGen;
+      try {
+        if (activation) parentWin.postMessage(msg, { targetOrigin: SHELL, includeUserActivation: true } as WindowPostMessageOptions);
+        else parentWin.postMessage(msg, SHELL);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    route: (id, handler) => {
+      if (handler) sampleRoutes.set(id, handler);
+      else sampleRoutes.delete(id);
+    },
+  };
+
+  /**
+   * sample.ts, once: a script of the page's origin that hands its factory to a one-time global. null when it did not
+   * load (a later call tries again).
+   */
+  function loadSample(): Promise<SampleModule | null> {
+    if (sampleModule) return Promise.resolve(sampleModule);
+    if (sampleLoading) return sampleLoading;
+    sampleLoading = new Promise((resolve) => {
+      const slot = '__openArtifactSample';
+      let over = false;
+      const done = (): void => {
+        if (over) return;
+        over = true;
+        clearTimeout(timer);
+        Reflect.deleteProperty(window, slot);
+        if (!sampleModule) sampleLoading = null;
+        resolve(sampleModule);
+      };
+      const timer = setTimeout(done, SAMPLE_LOAD_MS);
+      Object.defineProperty(window, slot, {
+        configurable: true,
+        value: (factory: (host: SampleHost) => SampleModule) => {
+          if (!sampleModule) sampleModule = factory(sampleHost);
+          done();
+        },
+      });
+      const script = document.createElement('script');
+      script.src = SAMPLE_SRC;
+      script.async = true;
+      script.addEventListener('load', done);
+      script.addEventListener('error', done);
+      (document.head || document.documentElement).appendChild(script);
+    });
+    return sampleLoading;
+  }
+
+  const sampleMissing = (): Promise<never> => Promise.reject({ code: 'upstream_error', message: 'The page side of sample did not load.' });
+  /** Whether the call's signal is already aborted (read as the page calls, before sample.ts may have loaded). */
+  const abortedSignal = (options: unknown): boolean => {
+    try {
+      return isRecord(options) && typeof AbortSignal !== 'undefined' && options.signal instanceof AbortSignal && options.signal.aborted;
+    } catch {
+      return false;
+    }
+  };
+  /** Calls made while sample.ts loads: at most as many as the shell would hold at once (running and waiting). */
+  let sampleEarly = 0;
+  const sampleCall = (json: boolean) => (input: unknown, options?: unknown): Promise<unknown> => {
+    const aborted = abortedSignal(options);
+    if (sampleModule) return sampleModule.call(input, options, json, aborted);
+    if (sampleEarly >= SAMPLE_MAX_EARLY) {
+      return Promise.reject({ code: 'queue_overflow', message: `At most ${SAMPLE_MAX_EARLY} sample calls may wait while the page side of sample loads.` });
+    }
+    sampleEarly++;
+    return loadSample().then(
+      (m) => {
+        sampleEarly--;
+        return m ? m.call(input, options, json, aborted) : sampleMissing();
+      },
+      (error: unknown) => {
+        sampleEarly--;
+        throw error;
+      },
+    );
+  };
+  /** `openArtifact.sample` and what `use("sample")` resolves with: a function, with `json` and `limits` on it. */
+  const sample = Object.freeze(
+    Object.assign(sampleCall(false), {
+      json: sampleCall(true),
+      limits: (): Promise<SampleLimits> => (sampleModule ? sampleModule.limits() : loadSample().then((m) => (m ? m.limits() : sampleMissing()))),
+    }),
+  ) as unknown as SampleFunction;
+
+  // ---- mcp: loaded on first use (client/mcp.ts; the inner shell keeps the cache and the watches) ----------------------
+
+  let mcpModule: McpPageModule | null = null;
+  let mcpLoading: Promise<McpPageModule | null> | null = null;
+  const mcpHost: McpPageHost = {
+    framed,
+    config: () => configs.mcp || {},
+    id: () => {
+      crypto.getRandomValues(salt);
+      return `c${salt[0]!.toString(36)}.${++seq}`;
+    },
+    send: (id, method, args) => {
+      if (!framed) return false;
+      const msg: Record<string, unknown> = { __frame_cap: true, cap: 'mcp', id, method, args };
+      if (brokerGen !== undefined) msg.brokerGen = brokerGen;
+      try {
+        parentWin.postMessage(msg, SHELL);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    // The shell's answers about a call come back by its id, as sample's do.
+    route: (id, handler) => sampleHost.route(id, handler),
+  };
+  function loadMcp(): Promise<McpPageModule | null> {
+    if (mcpModule) return Promise.resolve(mcpModule);
+    if (mcpLoading) return mcpLoading;
+    mcpLoading = new Promise((resolve) => {
+      const slot = '__openArtifactMcp';
+      let over = false;
+      const done = (): void => {
+        if (over) return;
+        over = true;
+        clearTimeout(timer);
+        Reflect.deleteProperty(window, slot);
+        if (!mcpModule) mcpLoading = null;
+        resolve(mcpModule);
+      };
+      const timer = setTimeout(done, SAMPLE_LOAD_MS);
+      Object.defineProperty(window, slot, {
+        configurable: true,
+        value: (factory: (host: McpPageHost) => McpPageModule) => {
+          if (!mcpModule) mcpModule = factory(mcpHost);
+          done();
+        },
+      });
+      const script = document.createElement('script');
+      script.src = MCP_SRC;
+      script.async = true;
+      script.addEventListener('load', done);
+      script.addEventListener('error', done);
+      (document.head || document.documentElement).appendChild(script);
+    });
+    return mcpLoading;
+  }
+  const mcpMissing = (): Error => frameError('upstream_error', 'The page side of mcp did not load.', { retryable: true }, 'McpError');
+  type McpMethod = (...args: unknown[]) => unknown;
+  const viaMcp = (name: 'callTool' | 'listTools' | 'describeTool') => (...args: unknown[]): Promise<unknown> =>
+    mcpModule ? ((mcpModule[name] as McpMethod)(...args) as Promise<unknown>) : loadMcp().then((m) => (m ? (m[name] as McpMethod)(...args) : Promise.reject(mcpMissing())));
+  const mcpPermission = (server: string): Promise<PagePermissionState> =>
+    call<unknown>('mcp', 'state', {}).then(
+      (state) => {
+        const v = isRecord(state) && isRecord(state.servers) ? state.servers[server] : undefined;
+        return v === 'granted' || v === 'denied' || v === 'prompt' ? v : 'unavailable';
+      },
+      () => 'unavailable' as const,
+    );
+  /** `openArtifact.mcp`, there from the start: each method waits for client/mcp.ts the first time. */
+  const mcp: Record<string, unknown> = Object.freeze({
+    callTool: viaMcp('callTool'),
+    listTools: viaMcp('listTools'),
+    describeTool: viaMcp('describeTool'),
+    invalidate: (...args: unknown[]): void => {
+      if (mcpModule) return (mcpModule.invalidate as McpMethod)(...args) as void;
+      void loadMcp().then((m) => m && (m.invalidate as McpMethod)(...args));
+    },
+    watchTool: (...args: unknown[]): (() => void) => {
+      if (mcpModule) return (mcpModule.watchTool as McpMethod)(...args) as () => void;
+      let stop: (() => void) | null = null;
+      let off = false;
+      void loadMcp().then((m) => {
+        if (off) return;
+        if (m) stop = (m.watchTool as McpMethod)(...args) as () => void;
+        else if (typeof args[3] === 'function') (args[3] as McpMethod)({ type: 'error', error: mcpMissing() });
+      });
+      return () => {
+        off = true;
+        stop?.();
+      };
+    },
+    server: (name: unknown): object => {
+      if (typeof name !== 'string' || !name) throw frameError('bad_request', 'mcp.server(name): the connector\'s name, as declared.', null, 'McpError');
+      return new Proxy(Object.freeze({}), {
+        get: (_t, tool) => {
+          if (typeof tool !== 'string' || tool === 'then' || tool === 'toJSON') return undefined;
+          return (input?: unknown, options?: unknown) => ((mcp.callTool as McpMethod)(name, tool, input, options) as Promise<unknown>).then((r: unknown) => (isRecord(r) ? r.payload : r));
+        },
+      });
+    },
+  });
+
   // ---- stubs, use(), window.openArtifact -----------------------------------------------------------------------------------
+
+  /**
+   * `mcp` where this host serves no connectors (a hosted site): the shape of {@link mcp}, every call answering the
+   * stub's code (`server_not_connected`). `server(name)` still hands out tools, `watchTool` an unsubscribe (its handler
+   * gets the error), and `invalidate` does nothing, so a page written for connectors meets its error, not a TypeError.
+   */
+  function mcpStub(): object {
+    const fail = (method: string) => (): Promise<never> => call<never>('mcp', method, {}, 'McpError');
+    const callTool = fail('callTool');
+    return Object.freeze({
+      callTool,
+      listTools: fail('listTools'),
+      describeTool: fail('describeTool'),
+      invalidate: (): void => undefined,
+      watchTool: (...args: unknown[]): (() => void) => {
+        const handler = args[3];
+        if (typeof handler !== 'function') throw frameError('bad_request', 'watchTool(server, tool, input, handler, options?): handler is a function.', null, 'McpError');
+        let off = false;
+        callTool().catch((error: unknown) => {
+          if (off) return;
+          try {
+            (handler as McpMethod)({ type: 'error', error });
+          } catch (e) {
+            console.error('openArtifact.mcp.watchTool handler threw:', e);
+          }
+        });
+        return () => {
+          off = true;
+        };
+      },
+      server: (name: unknown): object => {
+        if (typeof name !== 'string' || !name) throw frameError('bad_request', 'mcp.server(name): the connector\'s name, as declared.', null, 'McpError');
+        return new Proxy(Object.freeze({}), {
+          get: (_t, tool) => (typeof tool !== 'string' || tool === 'then' || tool === 'toJSON' ? undefined : callTool),
+        });
+      },
+    });
+  }
 
   /** A declared capability this host cannot serve: every method answers its error code. */
   function stub(name: string): object {
+    if (name === 'mcp') return mcpStub();
+    // `sample` is itself called (`await sample(prompt)`): its stub is a function that answers the code too.
     return new Proxy(
-      {},
+      name === 'sample' ? () => {} : {},
       {
+        apply: () => call(name, 'call', {}),
         get: (_t, prop) => {
           if (typeof prop === 'symbol' || prop === 'then' || prop === 'toJSON') return undefined;
           if (prop === 'available') return true;
@@ -1181,11 +1466,13 @@ import type { FramePageRuntime, PageCapabilities, PageNamespace } from '../page-
 
   // Here: no hot updates; `openArtifact.hot` is the inert shape a page can feature-test.
   const hot = Object.freeze({ data: undefined, from: null, gen: 0, signal: undefined, snapshot() {}, ready() {}, accept() {}, restart() {} });
-  const namespaces = { db, artifact: self, assets, downloads, user, permissions, room, comments, network } satisfies Omit<PageCapabilities, 'self' | 'hot'>;
+  const namespaces = { db, artifact: self, assets, downloads, user, permissions, room, comments, network } satisfies Omit<PageCapabilities, 'self' | 'hot' | 'sample'>;
   const mounted: Record<string, object> = Object.create(null);
   
   function namespaceOf(key: string): object | null {
     if (stubs.indexOf(key) >= 0) return (mounted[key] ||= stub(key));
+    if (key === 'sample') return sample;
+    if (key === 'mcp') return mcp;
     if (!Object.hasOwn(namespaces, key)) return null;
     if (!mounted[key]) {
       const ns: Record<string, unknown> = Object.create(null);
@@ -1225,13 +1512,14 @@ import type { FramePageRuntime, PageCapabilities, PageNamespace } from '../page-
     if (typeof name !== 'string') return Promise.resolve(null);
     if (name === 'hot') return Promise.resolve(hot);
     const key = name === 'self' ? 'artifact' : name;
-    if (!KNOWN.test(key) || (!Object.hasOwn(namespaces, key) && stubs.indexOf(key) < 0)) return Promise.resolve(null);
+    if (!KNOWN.test(key) || (!Object.hasOwn(namespaces, key) && key !== 'sample' && key !== 'mcp' && stubs.indexOf(key) < 0)) return Promise.resolve(null);
     let slot = slots.get(key);
     if (!slot) {
       slot = whenInit().then((got) => {
         if (!got) return null;
         if (stubs.indexOf(key) >= 0) return namespaceOf(key);
-        if (got.grants.has(key)) return namespaceOf(key);
+        // sample.ts is fetched now, so the first call does not wait for it (it resolves either way).
+        if (got.grants.has(key)) return key === 'sample' ? loadSample().then(() => namespaceOf(key)) : key === 'mcp' ? loadMcp().then(() => namespaceOf(key)) : namespaceOf(key);
         if (got.capWants && got.usable.includes(key)) return want(key);
         return null;
       });
@@ -1293,6 +1581,8 @@ import type { FramePageRuntime, PageCapabilities, PageNamespace } from '../page-
     if (event.persisted) return;
     for (const id of [...dbSubs.keys()]) dbCall('unsubscribe', { sub: id }).catch(() => {});
     dbSubs.clear();
+    sampleModule?.pagehide();
+    mcpModule?.pagehide();
   });
 
   connect();

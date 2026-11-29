@@ -34,6 +34,7 @@ import {
   type UserCapability,
 } from './capabilities.ts';
 import type { CapabilityProvider } from './client.ts';
+import { createHttpSampleTransport, createSampleFunction, withTransport } from './sample.ts';
 import {
   API,
   type AgentSendRequest,
@@ -545,6 +546,14 @@ export function createLocalProvider(options: LocalProviderOptions = {}): Capabil
         onWalkthrough: (listener: (walkthrough: SheetWalkthrough) => void) => subscribe(SHEET_WALKTHROUGH_EVENT, listener),
       };
       return capability;
+    },
+
+    async sample() {
+      const { stores } = await getSession();
+      // An older type server does not say it serves `sample`: the capability is not there.
+      if (!stores?.sample) return null;
+      const transport = createHttpSampleTransport({ url, client, routes: API });
+      return withTransport(createSampleFunction(transport), transport);
     },
 
     async downloads() {

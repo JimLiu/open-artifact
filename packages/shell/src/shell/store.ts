@@ -5,10 +5,12 @@
  */
 
 import { create } from 'zustand';
-import type { ArtifactDetail, ArtifactView, ChromeExportItem, ChromeReport, ShareView, ShellBoot } from '@open-artifact/protocol';
+import type { ArtifactDetail, ArtifactUsageSummary, ArtifactView, ChromeExportItem, ChromeReport, GrantAskEvent, GrantsListResponse, ModelsListResponse, SampleUsedEvent, ShareView, ShellBoot } from '@open-artifact/protocol';
 import type { DataPublishInfo } from '../lib/api.ts';
 import type { CloudInfo, ConnectStart, RemoteInfo } from '../lib/publish.ts';
+import { withAsk, withoutAsks } from './grant.ts';
 import { hasExportTab, normalizeReport, type HostInfo, type SentMessage } from './model.ts';
+import { noticeOnEvent, type UsageNotice } from './usage.ts';
 
 /** Which tab of the Share panel shows. */
 export type ShareTab = 'share' | 'export';
@@ -122,6 +124,20 @@ export interface ShellState {
   renaming: boolean;
   /** The delete confirmation is open. */
   confirmingDelete: boolean;
+  /** The `grant/ask`s waiting for this artifact, oldest first: the consent dialog shows the first (`grant.ts`). */
+  grantAsks: readonly GrantAskEvent[];
+  /** The latest `sample/used` of each artifact, by id: what the usage mark draws from. */
+  sampleUsed: Readonly<Record<string, SampleUsedEvent>>;
+  /** This artifact's model use (`usage.summary?id=`), read at load and after each call; `null` until read. */
+  usage: ArtifactUsageSummary | null;
+  /** What the AI models panel shows of the permissions (`grants.list?id=`); `null` until read. */
+  usageGrants: GrantsListResponse | null;
+  /** The model sources (`models.list`), for names and the source picker; `null` until read. */
+  usageModels: ModelsListResponse | null;
+  /** The AI models panel is open. */
+  usagePanelOpen: boolean;
+  /** The notice that the page started using a model without a dialog, while it shows (`usage.ts`). */
+  usageNotice: UsageNotice | null;
 }
 
 /** Changes to the Shell's state. */
@@ -156,6 +172,17 @@ export interface ShellActions {
   setConfirmingDelete(open: boolean): void;
   /** Closes every popup (a press went into the page's frame). */
   closePopups(): void;
+  /** A `grant/ask` came: kept when it is this artifact's and new (a second one waits behind the first, never stacked). */
+  addGrantAsk(event: GrantAskEvent): void;
+  /** Asks answered (here, in another tab, or dropped by the daemon) leave the list. */
+  removeGrantAsks(ids: readonly string[]): void;
+  /** A `sample/used` came: the latest of its artifact. */
+  setSampleUsed(event: SampleUsedEvent): void;
+  setUsage(usage: ArtifactUsageSummary | null): void;
+  setUsageGrants(grants: GrantsListResponse | null): void;
+  setUsageModels(models: ModelsListResponse | null): void;
+  setUsagePanelOpen(open: boolean): void;
+  setUsageNotice(notice: UsageNotice | null): void;
 }
 
 const EMPTY_SHARE: ShareState = { view: null, unsupported: false, error: '', exports: null, copied: null };
@@ -185,6 +212,13 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   askStatus: '',
   renaming: false,
   confirmingDelete: false,
+  grantAsks: [],
+  sampleUsed: {},
+  usage: null,
+  usageGrants: null,
+  usageModels: null,
+  usagePanelOpen: false,
+  usageNotice: null,
 
   setBoot: (boot, error = null, canRetry = false) => set((state) => ({
     boot, bootError: error, canRetry, bootGen: state.bootGen + 1,
@@ -237,6 +271,23 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   setRenaming: (renaming) => set({ renaming, menuOpen: false }),
   setConfirmingDelete: (confirmingDelete) => set({ confirmingDelete }),
   closePopups: () => set({ menuOpen: false, shareOpen: false, exportWanted: false }),
+  addGrantAsk: (event) => set((state) => {
+    const grantAsks = state.boot ? withAsk(state.grantAsks, event, state.boot.id) : state.grantAsks;
+    return grantAsks === state.grantAsks ? {} : { grantAsks };
+  }),
+  removeGrantAsks: (ids) => set((state) => {
+    const grantAsks = withoutAsks(state.grantAsks, ids);
+    return grantAsks === state.grantAsks ? {} : { grantAsks };
+  }),
+  setSampleUsed: (event) => set((state) => ({
+    sampleUsed: { ...state.sampleUsed, [event.artifactId]: event },
+    usageNotice: state.boot ? noticeOnEvent(state.usageNotice, event, state.boot.id) : state.usageNotice,
+  })),
+  setUsage: (usage) => set({ usage }),
+  setUsageGrants: (usageGrants) => set({ usageGrants }),
+  setUsageModels: (usageModels) => set({ usageModels }),
+  setUsagePanelOpen: (usagePanelOpen) => set(usagePanelOpen ? { usagePanelOpen, menuOpen: false, shareOpen: false } : { usagePanelOpen }),
+  setUsageNotice: (usageNotice) => set({ usageNotice }),
 }));
 
 /** The boot, for components that render only once it is known. */

@@ -10,7 +10,7 @@ import { SIGN_IN_PATH, SIGN_OUT_PATH } from '../auth/routes.ts';
 import { httpError } from '../http.ts';
 import { MCP_HARNESS, MCP_PRESENT_MS } from '../mcp/oauth.ts';
 import { siteUi } from '../plugins/hooks.ts';
-import type { ArtifactRole, ArtifactRow, Principal, UserPrincipal } from '../types.ts';
+import type { ArtifactRole, ArtifactRow, HostConfig, Principal, UserPrincipal } from '../types.ts';
 import { IMPORT_MAX_BYTES, type AppCtx } from './services.ts';
 
 /** The agent name pages show when the owner has never linked one (as the rooms say). */
@@ -129,7 +129,14 @@ function cloudAccount(ctx: AppCtx, principal: Principal, returnTo: string): Omit
     signInUrl: `${ctx.config.appOrigin}${SIGN_IN_PATH}?${new URLSearchParams({ return_to: returnTo })}`,
     signOutUrl: `${ctx.config.appOrigin}${SIGN_OUT_PATH}`,
     ...(site ? { site } : {}),
+    ...siteSample(ctx.config.sample),
   };
+}
+
+/** {@link ShellCloud.sample} from `OA_SAMPLE` / `OA_SAMPLE_ENDPOINTS`: nothing when `sample` is off here. */
+function siteSample(sample: HostConfig['sample']): Pick<ShellCloud, 'sample'> {
+  if (sample?.mode === 'off') return {};
+  return { sample: { mode: 'viewer-key', ...(sample?.endpoints?.length ? { endpoints: [...sample.endpoints] } : {}) } };
 }
 
 /** The home page's boot (`returnTo`: where signing in comes back to; a type's page passes its own path). */

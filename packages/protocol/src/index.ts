@@ -18,6 +18,8 @@
  * - `network.ts`: which host names plain `http` is allowed for (this computer, a private network).
  * - `title-from.ts`: reading a type's `titleFrom` (where an artifact's title lives in its files).
  * - `page-capabilities.ts`: the runtime capabilities of a frame page, and a `page` artifact's declaration of them.
+ * - `sample.ts`: the `sample` capability: the page API, its wire messages, `models.json`, `grants.json`, usage records.
+ * - `page-mcp.ts`: the `mcp` capability of a page: its declaration, page API, wire messages and Harness bodies.
  * - `declaration.ts`: a frame type's inline `// artifact.json` declaration, read statically (never run).
  * - `type-authoring.ts`: what `open-artifact types check` asks of a type folder, and of one to share.
  * - `type-package.ts`: type packages (`types pack`, `types install`): the share rules, the installed index, the notice.
@@ -43,6 +45,8 @@ export * from './mcp.ts';
 export * from './network.ts';
 export * from './title-from.ts';
 export * from './page-capabilities.ts';
+export * from './sample.ts';
+export * from './page-mcp.ts';
 export * from './declaration.ts';
 export * from './type-authoring.ts';
 export * from './type-package.ts';

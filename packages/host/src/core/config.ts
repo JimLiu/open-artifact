@@ -32,7 +32,7 @@
  */
 
 import { isPrivateNetworkHostName, PRIVATE_NETWORK_HTTP_RULE, TYPES_PUBLISH_POLICIES, type TypesPublishPolicy } from '@open-artifact/protocol';
-import type { AuthConfig, HostConfig, ShareRole, SignupPolicy } from './types.ts';
+import type { AuthConfig, HostConfig, ShareRole, SignupPolicy, SiteSampleSetting } from './types.ts';
 
 export const DEFAULT_APP_ORIGIN = 'http://localhost:4900';
 export const DEFAULT_CONTENT_ORIGIN = 'http://{id}.content.localhost:4900';
@@ -91,6 +91,7 @@ export function parseConfig(env: Record<string, string | undefined>): HostConfig
   if (ownerKey !== undefined && ownerKey.length < MIN_OWNER_KEY_LENGTH) throw new ConfigError('OA_OWNER_KEY', `must be at least ${MIN_OWNER_KEY_LENGTH} characters (leave it unset and the host generates one).`);
   const ownerName = value('OA_OWNER_NAME');
   const typesPublish = parseTypesPublish(value('OA_TYPES_PUBLISH'), contentSameSite);
+  const sample = parseSample(value('OA_SAMPLE'), value('OA_SAMPLE_ENDPOINTS'), allowHttp);
 
   return {
     appOrigin,
@@ -102,6 +103,7 @@ export function parseConfig(env: Record<string, string | undefined>): HostConfig
     linkMaxRole,
     publicAccess,
     typesPublish,
+    sample,
     ...(ownerKey !== undefined ? { ownerKey } : {}),
     ...(ownerName !== undefined ? { ownerName } : {}),
     ...(contentSameSite ? { contentSameSite: true } : {}),
@@ -297,4 +299,24 @@ function parseTypesPublish(raw: string | undefined, sameSite: boolean): TypesPub
   }
   if (sameSite) return 'off';
   return (v as TypesPublishPolicy | undefined) ?? 'admins';
+}
+
+/**
+ * `OA_SAMPLE` (`viewer-key`, the default, or `off`) and `OA_SAMPLE_ENDPOINTS` (comma-separated origins a viewer may
+ * enter as a model endpoint; http only for a private network name, or any with OA_ALLOW_HTTP).
+ */
+function parseSample(mode: string | undefined, endpoints: string | undefined, allowHttp: boolean): SiteSampleSetting {
+  const m = (mode ?? 'viewer-key').toLowerCase();
+  if (m !== 'viewer-key' && m !== 'off') throw new ConfigError('OA_SAMPLE', `must be viewer-key or off, not "${mode}".`);
+  if (m === 'off') return { mode: 'off' };
+  if (endpoints === undefined) return { mode: 'viewer-key' };
+  const list = [...new Set(endpoints.split(',').map((e) => e.trim()).filter(Boolean).map((e) => parseOrigin('OA_SAMPLE_ENDPOINTS', e.replace(/\/+$/, ''), allowHttp)))];
+  if (!list.length) throw new ConfigError('OA_SAMPLE_ENDPOINTS', 'lists no origin (leave it unset for any https origin).');
+  return { mode: 'viewer-key', endpoints: list };
+}
+
+/** The startup line that says how `sample` is answered (`models: viewer key (any https endpoint)`). */
+export function sampleSummary(sample: SiteSampleSetting | undefined): string {
+  if (sample?.mode === 'off') return 'models: off (OA_SAMPLE=off)';
+  return sample?.endpoints?.length ? `models: viewer key (${sample.endpoints.join(', ')})` : 'models: viewer key (any https endpoint)';
 }

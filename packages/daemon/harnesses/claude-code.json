@@ -25,6 +25,45 @@
     "CLAUDE_CODE_SESSION_ID"
   ],
   "hookDialect": "claude-code",
+  "generate": {
+    "command": [
+      "${env:OPEN_ARTIFACT_CLAUDE_BIN}",
+      "claude"
+    ],
+    "args": [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--include-partial-messages",
+      "--verbose",
+      "--tools",
+      "",
+      "--settings",
+      "{\"disableAllHooks\":true}",
+      "--system-prompt",
+      "${system}",
+      [
+        "--model",
+        "${model}"
+      ],
+      [
+        "--effort",
+        "${effort}"
+      ],
+      "--max-turns",
+      "1",
+      "--no-session-persistence",
+      "--strict-mcp-config"
+    ],
+    "input": "stdin",
+    "output": "claude-stream-json",
+    "models": {
+      "quick": "haiku",
+      "default": "sonnet",
+      "complex": "opus"
+    },
+    "isolation": "no-tools"
+  },
   "caps": {
     "tools": "mcp",
     "commands": {

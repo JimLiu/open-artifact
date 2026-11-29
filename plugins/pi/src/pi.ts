@@ -33,6 +33,126 @@ export interface PiContext {
   /** False while Pi runs the agent, retries, compacts or continues with queued messages. */
   isIdle(): boolean;
   ui: { notify(message: string, level?: 'info' | 'warning' | 'error'): void };
+  /** The model the session uses now (a live getter), or none when no model is set up. */
+  model?: PiModel | undefined;
+  /** Pi's models and their configured auth: a call made here is outside the session's conversation. */
+  modelRegistry?: PiModelRegistry;
+}
+
+// ---- models (`@earendil-works/pi-ai`, as `ctx.modelRegistry` hands them over) ----
+
+/** A model Pi knows. */
+export interface PiModel {
+  id: string;
+  name?: string;
+  provider: string;
+  /** The wire protocol Pi speaks to it (`anthropic-messages`, `openai-responses`, …). */
+  api?: string;
+  /** What it reads: `text`, and `image` when it takes images. */
+  input?: string[];
+  /** It can think before it answers. */
+  reasoning?: boolean;
+  maxTokens?: number;
+}
+
+/** How long a model thinks. */
+export type PiThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export interface PiImageContent {
+  type: 'image';
+  /** Base64 bytes. */
+  data: string;
+  mimeType: string;
+}
+
+export interface PiThinkingContent {
+  type: 'thinking';
+  thinking: string;
+}
+
+export interface PiToolCall {
+  type: 'toolCall';
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface PiUsage {
+  input: number;
+  output: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  totalTokens?: number;
+}
+
+export type PiStopReason = 'stop' | 'length' | 'toolUse' | 'error' | 'aborted';
+
+export interface PiUserMessage {
+  role: 'user';
+  content: string | Array<PiTextContent | PiImageContent>;
+  timestamp: number;
+}
+
+export interface PiAssistantMessage {
+  role: 'assistant';
+  content: Array<PiTextContent | PiThinkingContent | PiToolCall>;
+  api?: string;
+  provider: string;
+  model: string;
+  usage: PiUsage;
+  stopReason: PiStopReason;
+  /** The provider's own stop reason, when it said one (`refusal`, `content_filter`, `SAFETY`, …). */
+  rawStopReason?: string;
+  errorMessage?: string;
+  timestamp: number;
+}
+
+export interface PiToolResultMessage {
+  role: 'toolResult';
+  toolCallId: string;
+  toolName: string;
+  content: PiTextContent[];
+  isError: boolean;
+  timestamp: number;
+}
+
+export type PiMessage = PiUserMessage | PiAssistantMessage | PiToolResultMessage;
+
+/** What one model call reads. */
+export interface PiLlmContext {
+  systemPrompt?: string;
+  messages: PiMessage[];
+  tools?: Array<{ name: string; description: string; parameters: unknown }>;
+}
+
+export interface PiStreamOptions {
+  signal?: AbortSignal;
+  maxTokens?: number;
+  reasoning?: PiThinkingLevel;
+  toolChoice?: 'auto' | 'none';
+  /** Neither use nor record the provider's server-side conversation state. */
+  disableContinuation?: boolean;
+}
+
+/** One event of a model call's stream (the ones this package reads; Pi sends more). */
+export type PiStreamEvent =
+  | { type: 'text_delta'; delta: string }
+  | { type: 'toolcall_end'; toolCall: PiToolCall }
+  | { type: 'done'; reason: PiStopReason; message: PiAssistantMessage }
+  | { type: 'error'; reason: 'aborted' | 'error'; error: PiAssistantMessage }
+  | { type: string; [key: string]: unknown };
+
+/** A model call's stream: its events, then `result()` with the final message. */
+export interface PiEventStream extends AsyncIterable<PiStreamEvent> {
+  result(): Promise<PiAssistantMessage>;
+}
+
+export interface PiModelRegistry {
+  /** Streams one call with the model's configured auth. Throws when the model has no auth. */
+  streamSimple(model: PiModel, context: PiLlmContext, options?: PiStreamOptions): PiEventStream | Promise<PiEventStream>;
+  find?(provider: string, id: string): PiModel | undefined;
+  /** The models that have auth configured. */
+  getAvailable?(): PiModel[] | Promise<PiModel[]>;
 }
 
 /** A tool the model can call. */

@@ -83,6 +83,15 @@ import {
   SITE_TYPE_VISIBILITIES,
   siteTypePageOf,
   siteTypePagePath,
+  SAMPLE_LIBRARY_ROUTES,
+  parseProviderRef,
+  type SampleLibraryEvent,
+  type PageMcpLibraryEvent,
+  declaredMcpServers,
+  type TypeApiSampleRequest,
+  type TypeApiSampleToolRequest,
+  SAMPLE_ROUND_TIMEOUT_MS,
+  type AdapterSampleCaps,
 } from '@open-artifact/protocol';
 import { archiveEntries, sendArchive as sendFolderArchive, zipBytes } from '@open-artifact/server-sdk/zip';
 import { DATA_TYPE, DataRefresher } from './data-refresh.ts';
@@ -125,6 +134,11 @@ import { startDaemonProcess } from '@open-artifact/harness-kit';
 import { configSet } from './config.ts';
 import { loadSettings, saveCloudSettings, saveSettings } from './settings.ts';
 import { ArtifactStore, sessionKeyOf, userEditsAfter, type StoreChange } from './store.ts';
+import { ModelService, SAMPLE_BODY_LIMIT, type SampleArtifact } from './models/service.ts';
+import { PageMcpService, routePageMcp, type McpArtifact } from './page-mcp.ts';
+import { HarnessSources } from './models/harness-sources.ts';
+import { McpSampling } from './models/mcp-sampling.ts';
+import type { CliSource } from './models/cli/index.ts';
 import { Tools, type ShareAccess } from './tools.ts';
 import { BUILTIN_TYPE_IDS, TypeRegistry, isBuiltinPage, isSiteKindType, siteRefusal, typeLocation, type ListedType, type TypeInfo } from './types.ts';
 import { checkType, newType, setProjectTrusted, setTypeEnabled, typeFromPage, typeFromSaved } from './type-authoring.ts';
@@ -286,8 +300,8 @@ function readBody(req: IncomingMessage, limit = 4 << 20): Promise<Buffer> {
   });
 }
 
-async function readJsonBody<T = Record<string, unknown>>(req: IncomingMessage): Promise<Partial<T>> {
-  const buffer = await readBody(req);
+async function readJsonBody<T = Record<string, unknown>>(req: IncomingMessage, limit?: number): Promise<Partial<T>> {
+  const buffer = await readBody(req, limit);
   if (!buffer.length) return {};
   try {
     const parsed = JSON.parse(buffer.toString('utf8')) as unknown;
@@ -450,6 +464,10 @@ export interface DaemonOptions {
    * connected): true when it was started. `null` never does. Default {@link systemLaunchDesktop}.
    */
   launchDesktop?: ((url: string) => Promise<boolean>) | null;
+  /** How long a closed `sample` consent dialog keeps an artifact from asking again, ms (tests). Default 30 s. */
+  sampleConsentCooldownMs?: number;
+  /** The agent apps' command lines that can answer pages' model calls (tests). Default: the profiles' `generate`. */
+  harnessCli?: () => Promise<CliSource[]>;
 }
 
 /** A resolved artifact page. */
@@ -503,6 +521,14 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   readonly data: DataRefresher;
   /** The runtimes on this computer and updates (`runtime.ts`). */
   readonly runtime: RuntimeManager;
+  /** Pages' `sample` calls: the model gateway, consent, `models.json`, `grants.json` and usage (`models/`). */
+  readonly models: ModelService;
+  /** Connectors (`connectors.json`), for type servers and for pages' `use("mcp")` (page-mcp.ts). */
+  readonly pageMcp: PageMcpService;
+  /** The agent apps that can answer pages' `sample` calls (adapter, MCP sampling, command line). */
+  readonly harnessSources: HarnessSources;
+  /** MCP clients that declared `sampling`, and their streams (`GET /mcp`). */
+  readonly mcpSampling = new McpSampling();
   /** Tool calls running now (a runtime switch waits for none). */
   private toolCalls = 0;
   readonly shellDir: string;
@@ -514,6 +540,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   private readonly quiet: boolean;
   private readonly logFile: string;
   private readonly eventClients = new Set<ServerResponse>();
+  /** Artifacts whose Shell page this daemon served or booted since it started (see {@link shellShowing}). */
+  private readonly shellsServed = new Set<string>();
   private readonly typeEventClients = new Set<TypeEventClient>();
   private readonly typeTokens = new Map<string, string>();
   private readonly tokenTypes = new Map<string, string>();
@@ -550,6 +578,45 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     const log = (line: string): void => this.log(line);
     this.types = new TypeRegistry(() => this.settings, options.builtinTypesDir !== undefined ? { builtinDir: options.builtinTypesDir } : {});
     this.store = new ArtifactStore(options.workspaceFoldersOnly === true);
+    this.harnessSources = new HarnessSources({
+      // The hub is made below; it is there before any call asks.
+      adapters: () =>
+        (this.harnesses?.samplers() ?? []).map((conn) => ({
+          harness: conn.harness!,
+          ...(typeof conn.caps.agentName === 'string' && conn.caps.agentName ? { agentName: conn.caps.agentName } : {}),
+          caps: conn.caps.sample as AdapterSampleCaps,
+          round: (params, onDelta, signal) => this.harnesses.sampleRound(conn, params, { onDelta, signal, timeoutMs: SAMPLE_ROUND_TIMEOUT_MS }),
+        })),
+      mcp: () => this.mcpSampling.samplers(),
+      ...(options.harnessCli ? { cli: options.harnessCli } : {}),
+    });
+    this.models = new ModelService({
+      harnesses: this.harnessSources,
+      emit: (event) => this.libraryEvent(event),
+      shellShowing: (id) => this.shellShowing(id),
+      // The local Shell, also for a published artifact: the permission is this computer's.
+      shellUrl: (id) => `${this.origin}/a/${id}`,
+      log,
+      ...(options.sampleConsentCooldownMs !== undefined ? { consentCooldownMs: options.sampleConsentCooldownMs } : {}),
+    });
+    this.pageMcp = new PageMcpService({
+      grants: this.models.grants,
+      emit: (event) => this.libraryEvent(event),
+      shellShowing: (id) => this.shellShowing(id),
+      shellUrl: (id) => `${this.origin}/a/${id}`,
+      // The hub is made below; it is there before any call asks.
+      hosts: () =>
+        (this.harnesses?.mcpProxies() ?? []).map((conn) => ({
+          harness: conn.harness!,
+          title: this.harnesses.agentNameOf(conn.harness),
+          key: conn.id,
+          listTools: (params) => conn.call('mcp.listTools', params, { timeoutMs: 15_000 }),
+          callTool: (params, signal) => this.harnesses.mcpCall(conn, params, signal),
+        })),
+      log,
+      // "Don't allow" on a confirmation cools down as a closed model dialog does.
+      ...(options.sampleConsentCooldownMs !== undefined ? { confirmCooldownMs: options.sampleConsentCooldownMs } : {}),
+    });
     // A session took page requests that waited for it (or an adapter put them back): their pages show it.
     this.inbox = new Inbox({
       taken: (key, messages) => this.wakesMoved(key, messages, 'taken'),
@@ -679,9 +746,18 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       },
     });
     this.harnesses.on('changed', () => this.broadcast({ type: 'harness/changed' }));
+    // An app that connected with `caps.sample` stays listed once it goes (unavailable, "not connected").
+    this.harnesses.on('changed', () => void this.harnessSources.all());
+    // An adapter that lent `host:` connectors went away: its tool list is not kept.
+    this.harnesses.on('changed', () => this.pageMcp.hostsChanged());
     this.configureEmbedding();
     this.store.on('changed', (record: StoreChange) => {
-      if (record.removed) this.closePage(record);
+      if (record.removed) {
+        this.closePage(record);
+        // A deleted artifact's permissions go with it (grants.json); one put back asks again.
+        if (this.models.forget(record.id)) this.log(`sample: forgot the model permissions of the deleted artifact ${record.id}`);
+        this.pageMcp.forget(record.id);
+      }
       this.broadcast({ type: 'artifacts/changed', id: record.id, ...(record.removed ? { removed: true } : {}) });
     });
     this.types.on('changed', () => {
@@ -1061,7 +1137,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     this.runtime.tick(now);
     if (this.closed) return;
     if (!this.idleMs) return;
-    const busy = this.harnesses.connections.size > 0 || this.pages.size > 0 || this.eventClients.size > 0 || this.typeEventClients.size > 0 || this.link.busy();
+    const busy = this.harnesses.connections.size > 0 || this.mcpSampling.busy() || this.pages.size > 0 || this.eventClients.size > 0 || this.typeEventClients.size > 0 || this.link.busy();
     if (busy) this.lastActivity = Date.now();
     else if (Date.now() - this.lastActivity > this.idleMs) {
       this.close('idle');
@@ -1093,6 +1169,9 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     this.data.close();
     for (const client of this.typeEventClients) client.res.end();
     this.harnesses.close();
+    this.mcpSampling.close();
+    this.models.close();
+    void this.pageMcp.close();
     for (const res of this.eventClients) res.end();
     this.types.close();
     this.server.close();
@@ -1118,6 +1197,27 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       if (sessionKeyOf(this.store.get(artifactId)?.owner) !== key) continue;
       this.broadcast({ type: 'wake/state', artifactId, via });
     }
+  }
+
+  /**
+   * Sends an event to the Library event streams only: the Shells and the home page, not adapters or type servers. A
+   * page's model use (`grant/ask`, `grant/answered`, `sample/used`) goes this way: the question is the person's to
+   * answer, so it is not handed to the agent apps.
+   */
+  libraryEvent(event: SampleLibraryEvent | PageMcpLibraryEvent): void {
+    const line = `data: ${JSON.stringify(event)}\n\n`;
+    for (const res of this.eventClients) res.write(line);
+  }
+
+  /**
+   * Whether a Shell may be showing an artifact, so that a consent dialog can open there: a Library event stream is open
+   * (every Shell and the home page share one per browser, so it says nothing of which artifact), and this daemon served
+   * or booted the artifact's Shell page since it started. Without either, nothing can show the dialog, and the call's
+   * stream gets an `ask` line with the Shell's address. A Shell closed since still counts: then the dialog waits for
+   * the next one, as it would in a background tab.
+   */
+  shellShowing(id: string): boolean {
+    return this.eventClients.size > 0 && this.shellsServed.has(id);
   }
 
   /** Sends an event to the Library event streams, subscribed adapters and type servers. */
@@ -1343,6 +1443,8 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       // A restricted static type's page is framed by the Shell itself: the Shell sandboxes it (frame-host does that
       // for a frame type's page, inside its own page).
       ...(restrictedStatic(type) ? { sandbox: RESTRICTED_FRAME_SANDBOX } : {}),
+      // The models panel is named for connectors too once the page declares one or has a connector permission.
+      ...(declaredMcpServers(record.capabilities ?? null).length || Object.keys(this.models.grants.read().artifacts?.[record.id]?.mcp ?? {}).length ? { connectors: true } : {}),
     };
   }
 
@@ -1412,6 +1514,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       return;
     }
     const record = this.touchOpened(found);
+    this.shellsServed.add(record.id);
     let template: string | null = null;
     try {
       template = readFileSync(join(this.shellDir, 'index.html'), 'utf8');
@@ -2193,8 +2296,6 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       return sendJson(res, 401, { code: 'not_granted', message: 'The Type API takes the OPEN_ARTIFACT_TYPE_TOKEN of a server this daemon started.' });
     }
     const get = req.method === 'GET';
-    const body = get ? {} : await readJsonBody(req);
-    if (get) req.resume();
     const theirs = (raw: unknown): ArtifactRecord => {
       const id = artifactIdOf(String(raw ?? ''));
       const record = id ? this.store.get(id) : null;
@@ -2202,6 +2303,22 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       if (!record || record.type !== typeId) throw new OpenArtifactError('not_found', `No artifact ${String(raw)} of type ${typeId}.`);
       return record;
     };
+    if (name.startsWith('mcp.')) {
+      // Connectors (page-mcp.ts): a type's own editor, and pages' calls (`mcp.page.call` answers as a stream).
+      const body = get ? {} : await readJsonBody<Record<string, unknown>>(req);
+      if (get) req.resume();
+      return routePageMcp(this.pageMcp, name, { get, body, query: url.searchParams, res, artifact: (raw) => this.mcpArtifact(theirs(raw)), send: (status, out) => sendJson(res, status, out) });
+    }
+    if (name === TYPE_API_ROUTES.sample) {
+      // The one streamed Type API answer: once the body reads and names one of the type's artifacts, every outcome is a
+      // line of the stream (models/service.ts), not an HTTP status. Its body may carry images, so it may be larger.
+      if (get) throw new OpenArtifactError('invalid_argument', `type.${name} is a POST.`, { status: 405 });
+      const request = await readJsonBody<TypeApiSampleRequest>(req, SAMPLE_BODY_LIMIT);
+      const record = theirs(request.id);
+      return this.models.stream(this.sampleArtifact(record), request, res);
+    }
+    const body = get ? {} : await readJsonBody(req);
+    if (get) req.resume();
     switch (name) {
       case TYPE_API_ROUTES.artifact: {
         const record = theirs(url.searchParams.get('id'));
@@ -2290,8 +2407,162 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         if (report.done) this.taskEnded(typeId, { ...report, task } as TypeApiTask);
         return sendJson(res, 200, { ok: true });
       }
+      case TYPE_API_ROUTES.sampleTool: {
+        if (get) throw new OpenArtifactError('invalid_argument', `type.${name} is a POST.`, { status: 405 });
+        const request = body as Partial<TypeApiSampleToolRequest>;
+        return sendJson(res, 200, this.models.tool(theirs(request.id).id, request));
+      }
+      case TYPE_API_ROUTES.sampleLimits: {
+        const record = theirs(url.searchParams.get('id'));
+        return sendJson(res, 200, await this.models.limits(this.sampleArtifact(record), url.searchParams.get('images') === '1'));
+      }
+      case TYPE_API_ROUTES.sampleState: {
+        // Read only: whether a call would go ahead without a consent dialog. A decline for one view is not counted here.
+        const artifact = this.sampleArtifact(theirs(url.searchParams.get('id')));
+        return sendJson(res, 200, { state: this.models.grants.lookup(artifact.id, artifact.typeId, artifact.imagesDeclared === true).state });
+      }
       default:
         throw new OpenArtifactError('not_found', `No Type API call ${name}.`);
+    }
+  }
+
+  /** An artifact as a page's connector call needs it. */
+  private mcpArtifact(record: ArtifactRecord): McpArtifact {
+    const { typeNotice } = this.sampleArtifact(record);
+    return { id: record.id, title: record.title, ...(typeNotice ? { typeNotice } : {}), capabilities: record.capabilities ?? null, ownerHarness: record.owner?.harness ?? null };
+  }
+
+  /** An artifact as a `sample` call or the person's routes about it need it. */
+  private sampleArtifact(record: ArtifactRecord): SampleArtifact {
+    const type = this.typeOf(record);
+    const declared = record.capabilities?.sample;
+    const images = !!declared && typeof declared === 'object' && (declared as { images?: unknown }).images === true;
+    let typeNotice: string | undefined;
+    if (type && type.scope !== 'builtin' && !type.trusted) {
+      typeNotice =
+        type.scope === 'installed'
+          ? `This page comes from the type ${type.title}, installed from a package: it is not one of Open Artifact's own.`
+          : `This page comes from the type ${type.title} of a project folder you have not trusted: it is not one of Open Artifact's own.`;
+    }
+    const owner = record.owner?.harness ? { harness: record.owner.harness, session: record.owner.session ?? null, workspace: record.owner.workspace ?? null } : null;
+    const openers = this.harnesses.embed.openersOf(record.id);
+    return {
+      id: record.id,
+      typeId: record.type,
+      title: record.title,
+      imagesDeclared: images,
+      ...(typeNotice ? { typeNotice } : {}),
+      ...(owner ? { owner } : {}),
+      ...(openers.length ? { openers } : {}),
+    };
+  }
+
+  /**
+   * Why a call to one of the person's model routes is refused, or null: a write (and `models.test`, which spends a
+   * request with the key) comes only from the CLI (the token) or this daemon's own Shell and home page, never with
+   * another `Origin`, and never from inside an agent's session (`X-Open-Artifact-Agent`, the caller's word, as in
+   * {@link typesRefusal}). The reads are anyone's on this computer, as every Library read, and answer no key.
+   */
+  private modelsRefusal(req: IncomingMessage, name: string): string | null {
+    const from = this.originRefusal(req, name);
+    if (from) return from;
+    if (!req.headers['x-open-artifact-agent']) return null;
+    const S = SAMPLE_LIBRARY_ROUTES;
+    if (name === S.grantsAnswer) return "Allowing a page to use a model is for the person to decide: they answer in the dialog of the artifact's page.";
+    if (name === S.grantsRevoke) return "Taking back or refusing a page's use of a model is for the person to decide: they change it in the AI models panel of the artifact's page, or in the home page's settings.";
+    if (name === S.modelsTest) return "Testing a model source sends a request with its key: the person tests it in the model settings of the home page.";
+    return 'Adding, changing and removing model sources, and their limits, are for the person to decide: they do it in the model settings of the home page.';
+  }
+
+  /** The person's model routes: `models.*`, `grants.*`, `usage.summary` (bodies in sample.ts). */
+  private async modelsCall(req: IncomingMessage, res: ServerResponse, name: string, url: URL, get: boolean): Promise<void> {
+    const S = SAMPLE_LIBRARY_ROUTES;
+    const reads: string[] = [S.modelsList, S.grantsList, S.usageSummary];
+    if (reads.includes(name)) {
+      if (!get) throw new OpenArtifactError('invalid_argument', `${name} is a read (GET).`, { status: 405 });
+      if (name === S.modelsList) {
+        await this.models.refreshHarnesses();
+        return sendJson(res, 200, this.models.list());
+      }
+      const raw = url.searchParams.get('id');
+      const one = raw ? (artifactIdOf(raw) ?? raw) : undefined;
+      if (name === S.grantsList) return sendJson(res, 200, { ...this.models.grantsList(raw ? this.sampleArtifact(this.store.require(raw)) : undefined), mcpPending: this.pageMcp.pending(one) });
+      return sendJson(res, 200, { ...this.models.usageSummary(one), connectors: this.pageMcp.usage(one) });
+    }
+    if (get) throw new OpenArtifactError('invalid_argument', `${name} is a write (POST).`, { status: 405 });
+    const refusal = this.modelsRefusal(req, name);
+    if (refusal) {
+      req.resume();
+      return sendJson(res, 403, { code: 'not_granted', message: refusal });
+    }
+    const body = await readJsonBody<Record<string, unknown>>(req);
+    const by = (): string => this.askedBy(req, name);
+    switch (name) {
+      case S.modelsSet: {
+        const said = this.models.set(body);
+        this.log(`audit: ${said.join(', ')}, asked by ${by()}`);
+        return sendJson(res, 200, this.models.list());
+      }
+      case S.modelsRemove: {
+        const removed = this.models.remove(body);
+        this.log(`audit: ${removed ? 'removed' : 'asked to remove (not there)'} the model source ${String(body.name)}, asked by ${by()}`);
+        return sendJson(res, 200, this.models.list());
+      }
+      case S.modelsTest: {
+        const label = typeof body.name === 'string' ? `the model source ${body.name}` : 'an unsaved model source';
+        const result = await this.models.test(body);
+        this.log(`audit: tested ${label} (${result.ok ? 'it answered' : `failed${result.status ? `, HTTP ${result.status}` : ''}`}), asked by ${by()}`);
+        return sendJson(res, 200, result);
+      }
+      case S.grantsAnswer: {
+        if (this.pageMcp.owns(body.ask)) {
+          const answered = this.pageMcp.answer(body);
+          this.log(`audit: ${answered.what}, asked by ${by()}`);
+          return sendJson(res, 200, { ok: true, allowed: answered.allowed });
+        }
+        const answered = this.models.consent.answer(body);
+        const scope = answered.allowed ? (typeof body.scope === 'string' ? body.scope : 'artifact') : null;
+        const what = answered.allowed
+          ? `allowed ${scope === 'all' ? 'every artifact' : scope === 'type' ? `every artifact of the type of ${answered.artifactId}` : answered.artifactId} to use the model source ${String(body.provider ?? '(the preselected one)')}`
+          : `${body.dismissed === true ? 'closed the model question of' : 'did not allow'} ${answered.artifactId}`;
+        this.log(`audit: ${what}, asked by ${by()}`);
+        return sendJson(res, 200, { ok: true, allowed: answered.allowed });
+      }
+      case S.grantsRevoke: {
+        if (body.server !== undefined) {
+          const changed = this.pageMcp.revoke(body);
+          this.log(`audit: took back the permission of ${String(body.artifactId)} for ${body.tool ? `the remembered tool ${String(body.tool)} of ` : ''}the connector ${String(body.server)}${changed ? '' : ' (there was none)'}, asked by ${by()}`);
+          return sendJson(res, 200, { ok: true, changed });
+        }
+        // `provider`: the source is changed, to one that is configured (a key source) or a Harness's ref.
+        if (body.provider !== undefined) {
+          const ref = typeof body.provider === 'string' ? parseProviderRef(body.provider) : null;
+          if (!ref || (ref.kind === 'provider' && !this.models.list().providers.some((p) => p.name === ref.name))) {
+            throw new OpenArtifactError('invalid_argument', `provider: no model source ${String(body.provider)}.`);
+          }
+        }
+        const facts = typeof body.provider === 'string' ? this.models.harnessFacts(body.provider) : { artifactOnly: false };
+        // A read-only command line reads files while it writes: it may be allowed for one artifact at a time only.
+        if (facts.artifactOnly && (body.scope === 'type' || body.scope === 'all')) {
+          throw new OpenArtifactError('invalid_argument', `${String(body.provider)} can be allowed for one artifact only (scope: artifact).`);
+        }
+        const changed = this.models.grants.revoke(body, facts.who);
+        // The person chose the source for this page themselves (its `permissions.request`, or the panel): never the
+        // notice that it started using a model without asking. A permission taken back for one artifact (or a refusal
+        // recorded) starts its questions afresh.
+        if (typeof body.artifactId === 'string' && body.artifactId) {
+          if (body.provider !== undefined) this.models.consent.noted(body.artifactId);
+          else if (body.scope === 'artifact') this.models.consent.reset(body.artifactId);
+        }
+        const target = body.scope === 'all' ? 'every artifact' : body.scope === 'type' ? `the type ${String(body.typeId)}` : String(body.artifactId);
+        const what = body.provider !== undefined
+          ? `changed the model source of ${target} to ${String(body.provider)}`
+          : body.deny === true ? `refused model use for ${target}` : `took back the model permission of ${target}${changed ? '' : ' (there was none)'}`;
+        this.log(`audit: ${what}, asked by ${by()}`);
+        return sendJson(res, 200, { ok: true, changed });
+      }
+      default:
+        throw new OpenArtifactError('not_found', `No call ${name}.`);
     }
   }
 
@@ -2339,6 +2610,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         // The Shell's finished boot: joins the open its page started; `fresh=1` (the frame was refused) opens again.
         if (!get) throw new OpenArtifactError('invalid_argument', `${R.boot} is a read (GET).`);
         const record = this.store.require(url.searchParams.get('id'));
+        this.shellsServed.add(record.id);
         return sendJson(res, 200, await this.shellBoot(record, req, { reuse: url.searchParams.get('fresh') !== '1' }));
       }
       case R.types: {
@@ -2412,6 +2684,15 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       case R.typesUnpublish:
       case R.import:
         return this.typesCall(req, res, name, get);
+      case R.modelsList:
+      case R.modelsSet:
+      case R.modelsRemove:
+      case R.modelsTest:
+      case R.grantsList:
+      case R.grantsAnswer:
+      case R.grantsRevoke:
+      case R.usageSummary:
+        return this.modelsCall(req, res, name, url, get);
       case R.harnesses:
         return sendJson(res, 200, this.harnesses.info());
       case R.desktopSettings: {
@@ -2461,6 +2742,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       case R.events: {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
         res.write(': hello\n\n');
+        // A Shell that loaded after a page's call asked still opens the dialog.
+        for (const ask of this.models.consent.pending()) res.write(`data: ${JSON.stringify(ask)}\n\n`);
+        for (const ask of this.pageMcp.pending()) res.write(`data: ${JSON.stringify(ask)}\n\n`);
         this.eventClients.add(res);
         // The response's close: the request's fires once its (empty) body is read.
         res.on('close', () => this.eventClients.delete(res));
@@ -2872,9 +3156,19 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
   // ---- MCP --------------------------------------------------------------------------------------------------------
 
   private async mcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const sessionHeader = req.headers['mcp-session-id'];
+    const mcpSession = typeof sessionHeader === 'string' ? sessionHeader : undefined;
+    const authorized = this.hasToken(req) && req.headers.origin === undefined;
     if (req.method === 'DELETE') {
       req.resume();
+      if (authorized) this.mcpSampling.forget(mcpSession);
       res.writeHead(200).end();
+      return;
+    }
+    // A client that samples opens its stream: the daemon's `sampling/createMessage` requests come down it.
+    if (req.method === 'GET' && authorized && this.mcpSampling.knows(mcpSession) && String(req.headers.accept ?? '').includes('text/event-stream')) {
+      req.resume();
+      this.mcpSampling.open(mcpSession!, res);
       return;
     }
     if (req.method !== 'POST') {
@@ -2883,7 +3177,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       return;
     }
     // The bridge carries the token; a browser page cannot (it has no Authorization to give and its Origin is refused).
-    if (!this.hasToken(req) || req.headers.origin !== undefined) {
+    if (!authorized) {
       req.resume();
       return sendJson(res, 401, { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Unauthorized: run `open-artifact mcp`, which carries the daemon token.' } });
     }
@@ -2894,8 +3188,17 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       return sendJson(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
     }
     const ui = uiFromRequest(req);
+    // The client's answers to the daemon's own requests (sampling).
+    const messages = (Array.isArray(body) ? body : [body]).filter((message) => !this.mcpSampling.answer(mcpSession, message));
+    if (!messages.length) {
+      res.writeHead(202).end();
+      return;
+    }
+    body = Array.isArray(body) ? messages : messages[0]!;
+    let sampling: string | null = null;
     const one = (message: McpMessage): Promise<McpReply | null> => {
       const caller = callerFromRequest(req, this.harnesses, message?.params?._meta);
+      if (message?.method === 'initialize') sampling = this.mcpSampling.initialize(message, caller.harness) ?? sampling;
       return handleMcp(message, { tools: this.tools, caller, version: VERSION, workspaceOf: (ref) => this.harnesses.workspaceOf(ref), ui, origin: this.origin });
     };
     if (Array.isArray(body)) {
@@ -2905,7 +3208,8 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       return;
     }
     const out = await one(body);
-    if (out) return sendJson(res, 200, out, { 'Mcp-Session-Id': 'open-artifact' });
+    // A client that samples gets its own session, for its stream; the others share one.
+    if (out) return sendJson(res, 200, out, { 'Mcp-Session-Id': sampling ?? (this.mcpSampling.knows(mcpSession) ? mcpSession! : 'open-artifact') });
     res.writeHead(202).end();
   }
 

@@ -14,6 +14,7 @@ import {
   artifactIdOf,
   artifactUrl,
   type AdapterCaps,
+  type AdapterSampleCaps,
   type ArtifactDetail,
   type AttachParams,
   type CommandEntry,
@@ -26,11 +27,14 @@ import {
   type HarnessPolicy,
   type HarnessProfile,
   type HarnessRuntime,
+  type HarnessSampleCreateParams,
+  type HarnessSampleCreateResult,
   type HelloResult,
   type HostOpenParams,
   type InboxMessage,
   type RuntimeStatus,
   type RuntimeUpdateResult,
+  type SampleRoundStop,
   type SessionParams,
   type SessionStatus,
   type ToolCallResult,
@@ -41,12 +45,13 @@ import {
   type WakeSource,
   wakeSourceOf,
 } from '@open-artifact/protocol';
-import { HarnessClient, type HarnessConnectionState } from './client.ts';
+import { HarnessClient, NO_REPLY, type HarnessConnectionState } from './client.ts';
 import { api, ensureDaemon, readDaemon, restartDaemon, stopDaemon, type EnsureDaemonOptions } from './daemon.ts';
 import { commands, keepSkillInstalled, type InstallSkillOptions, type InstallSkillResult } from './skill.ts';
 import { contextBlock, readContext, type ArtifactContext } from './context.ts';
 import { remoteGate, remotePolicyOf, type AllowRemote, type RemotePage, type RemotePagePolicy } from './embed/remote.ts';
 import pkg from '../package.json' with { type: 'json' };
+import { mcpLender, type McpOptions } from './mcp.ts';
 
 /** This kit's name and version, said in `hello` (`kit`). */
 export const KIT = { name: '@open-artifact/harness-kit', version: (pkg as { version?: string }).version ?? '0.0.0' } as const;
@@ -108,6 +113,43 @@ export interface ArtifactReport {
   paths?: string[];
 }
 
+/** One model round, as {@link SampleOptions.run} gets it: `sample.create`'s params. */
+export type SampleRound = HarnessSampleCreateParams;
+
+/** What {@link SampleOptions.run} resolves with: `sample.create`'s answer. */
+export type SampleRoundResult = HarnessSampleCreateResult;
+
+/** The second argument of {@link SampleOptions.run}. */
+export interface SampleRunContext {
+  /**
+   * Hands over more of the answer as it is written (the delta, not the whole). Sent as `sample.delta` when
+   * `caps.stream` is true, else dropped; dropped too once the round ended or was cancelled. Empty strings are dropped.
+   */
+  onText(delta: string): void;
+  /** Aborts when the daemon cancels the round (`sample.cancel`) or the connection drops: stop, and spend no more. */
+  signal: AbortSignal;
+}
+
+/**
+ * The `sample` option of {@link createHarness}: the app answers a page's model calls with its own model, one round at
+ * a time. The daemon keeps consent, limits, the cache and the tool loop; `run` only answers the round it is given.
+ */
+export interface SampleOptions {
+  /** What `hello` declares as `caps.sample`. */
+  caps: AdapterSampleCaps;
+  /**
+   * Answers one round. Throw an error whose `code` is one of {@link SAMPLE_REFUSAL_CODES} to refuse for that reason
+   * (`session_expired`: the app's own sign-in or key was rejected; `prompt_too_large`: the round does not fit the
+   * model's context); any other throw is a failed round. Several rounds may run at once.
+   */
+  run(round: SampleRound, context: SampleRunContext): Promise<SampleRoundResult>;
+}
+
+/** The codes a `sample.create` refusal may carry; anything else a `run` throws answers `error`. */
+export const SAMPLE_REFUSAL_CODES = Object.freeze(['rate_limited', 'unavailable', 'not_granted', 'session_expired', 'prompt_too_large'] as const);
+
+const ROUND_STOPS: readonly SampleRoundStop[] = ['end', 'length', 'tools', 'refusal'];
+
 /** Options of {@link createHarness}. */
 export interface HarnessOptions {
   /** The harness name (`^[a-z0-9][a-z0-9._-]{0,40}$`). */
@@ -144,6 +186,16 @@ export interface HarnessOptions {
   wake?: (params: WakeDeliverParams) => WakeAnswer | Promise<WakeAnswer>;
   /** Shows a page in the harness's own UI (`host.open`). `false`: it was not shown. */
   open?: (request: OpenRequest) => boolean | void | Promise<boolean | void>;
+  /**
+   * Answers a page's model calls with the app's own model (`sample.create`, feature `sample.create`); `hello` declares
+   * `caps.sample` from it. Without it the adapter declares no `sample` and refuses the call as an unknown method.
+   */
+  sample?: SampleOptions;
+  /**
+   * Lends the app's own MCP servers to pages as `host:<server>` (feature `mcp.proxy`); `hello` declares `caps.mcp`.
+   * The daemon asks the person before any call reaches `callTool`.
+   */
+  mcp?: McpOptions;
   /** How long `wake` may take before the daemon is told it failed (and keeps the message), ms. Default 25 s. */
   wakeTimeoutMs?: number;
   /** Reconnect delays, ms: from `minMs` (default 1 s) doubling to `maxMs` (default 30 s). */
@@ -337,6 +389,10 @@ function capsOf(options: HarnessOptions): AdapterCaps {
     if (caps.open === undefined || caps.open === true) caps.open = options.embed ? { embed: options.embed.mode ?? 'frame', origins: [...options.embed.origins], remote: remotePolicyOf(options.embed.remote) } : true;
   } else delete caps.open;
   if (options.commands?.length && !caps.commands) caps.commands = { names: [...options.commands] };
+  if (options.sample) caps.sample = { ...options.sample.caps, ...(options.sample.caps.tiers ? { tiers: [...options.sample.caps.tiers] } : {}) };
+  else delete caps.sample;
+  if (options.mcp) caps.mcp = true;
+  else delete caps.mcp;
   return caps;
 }
 
@@ -485,6 +541,67 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
     return left;
   };
 
+  // ---- sample rounds ----
+
+  /** The rounds running now, by id: aborting one cancels it, and a cancelled one is never answered. */
+  const rounds = new Map<string, { controller: AbortController; cancelled: boolean }>();
+  /** Aborts round `id` (its signal's reason is the standard `AbortError`, as `fetch` and model SDKs expect). */
+  const cancelRound = (id: string, why: string): void => {
+    const round = rounds.get(id);
+    if (!round || round.cancelled) return;
+    round.cancelled = true;
+    log(`open-artifact sample ${id}: ${why}`);
+    round.controller.abort();
+  };
+  const cancelAllRounds = (why: string): void => {
+    for (const id of [...rounds.keys()]) cancelRound(id, why);
+  };
+
+  /** Answers `sample.create`: calls `run`, streams its text as `sample.delta`, maps what it throws. */
+  const sampleCreate = async (params: HarnessSampleCreateParams): Promise<HarnessSampleCreateResult | typeof NO_REPLY> => {
+    const sample = options.sample!;
+    const id = params?.id;
+    if (typeof id !== 'string' || !id) throw new OpenArtifactError('invalid_argument', 'sample.create: id is required.');
+    if (!Array.isArray(params.turns)) throw new OpenArtifactError('invalid_argument', 'sample.create: turns is an array.');
+    if (rounds.has(id)) throw new OpenArtifactError('invalid_argument', `sample.create: round ${id} is already running.`);
+    const round = { controller: new AbortController(), cancelled: false };
+    rounds.set(id, round);
+    let open = true;
+    const stream = sample.caps.stream === true;
+    const onText = (delta: string): void => {
+      if (!stream || !open || round.cancelled || typeof delta !== 'string' || !delta) return;
+      client.notify('sample.delta', { id, text: delta });
+    };
+    try {
+      const result = await sample.run(params, { onText, signal: round.controller.signal });
+      if (round.cancelled) return NO_REPLY;
+      if (!result || typeof result.text !== 'string' || !ROUND_STOPS.includes(result.stop)) {
+        throw new OpenArtifactError('error', 'sample.create: run resolved without { text, stop }.');
+      }
+      return {
+        text: result.text,
+        stop: result.stop,
+        ...(Array.isArray(result.toolCalls) && result.toolCalls.length ? { toolCalls: result.toolCalls } : {}),
+        ...(typeof result.model === 'string' && result.model ? { model: result.model } : {}),
+        ...(result.usage && typeof result.usage.input === 'number' && typeof result.usage.output === 'number' ? { usage: { input: result.usage.input, output: result.usage.output } } : {}),
+      };
+    } catch (error) {
+      if (round.cancelled) return NO_REPLY;
+      const code = (error as { code?: unknown } | null)?.code;
+      const message = (error as Error)?.message || String(error);
+      log(`open-artifact sample ${id}: ${message}`);
+      if (typeof code === 'string' && (SAMPLE_REFUSAL_CODES as readonly string[]).includes(code)) throw new OpenArtifactError(code, message);
+      throw new OpenArtifactError('error', message);
+    } finally {
+      open = false;
+      rounds.delete(id);
+    }
+  };
+
+  // ---- lent MCP servers ----
+
+  const lender = options.mcp ? mcpLender(options.mcp, log) : null;
+
   // ---- artifacts ----
 
   const known = new Map<string, HarnessArtifact>();
@@ -566,7 +683,16 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
     reconnect: { minMs: options.reconnect?.minMs ?? 1000, maxMs: options.reconnect?.maxMs ?? 30_000 },
     log,
     onEvent,
-    onState: (state) => emit('state', state),
+    onState: (state) => {
+      // A round's answer could only go to the connection it came on, which is gone: stop them all.
+      if (state !== 'connected') cancelAllRounds('The connection to the daemon dropped.');
+      if (state !== 'connected') lender?.cancelAll('The connection to the daemon dropped.');
+      emit('state', state);
+    },
+    onNotification: (method, params) => {
+      if (method === 'sample.cancel' && params && typeof params.id === 'string') cancelRound(params.id, 'The daemon cancelled the round.');
+      if (method === 'mcp.cancel') lender?.onCancel(params);
+    },
     onReattach: async (params, result) => {
       const left = await handOver(params, result.inbox);
       if (!left.length) return;
@@ -587,6 +713,8 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
     },
     handlers: {
       ...(options.wake ? { 'wake.deliver': (params: WakeDeliverParams) => wake(params) } : {}),
+      ...(options.sample ? { 'sample.create': sampleCreate } : {}),
+      ...(lender ? lender.handlers : {}),
       'shell.event': (params: ShellEventParams) => {
         emit('shell', params);
         return { ok: true } as const;
@@ -818,7 +946,10 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
         return client.stopped;
       },
     },
-    close: () => client.close(),
+    close: () => {
+      cancelAllRounds('The harness was closed.');
+      client.close();
+    },
   };
   return harness;
 }

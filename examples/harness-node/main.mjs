@@ -7,8 +7,10 @@
  *
  * It connects (starting the daemon when needed), attaches session `chat-1`, registers the tools, installs the skill,
  * makes an artifact (quickstart → publish → write a file → open), reads the page context, and then prints every wake
- * until it is stopped (`--once`: until the first). Every line it prints starts with a word a script can match:
- * `connected`, `tools`, `skill`, `card`, `published`, `opened`, `context`, `ready`, `wake`.
+ * until it is stopped (`--once`: until the first). With `HARNESS_NODE_MODEL_URL` and `HARNESS_NODE_MODEL` set it also
+ * answers pages' model calls with that endpoint (`sample.mjs`); with `HARNESS_NODE_MCP=1` it lends pages an MCP server
+ * of its own as `host:notes` (`mcp.mjs`). Every line it prints starts with a word a script can
+ * match: `connected`, `tools`, `skill`, `card`, `published`, `opened`, `context`, `ready`, `wake`.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -16,6 +18,8 @@ import { parseArgs } from 'node:util';
 import { ScriptedAgent } from './agent.mjs';
 import { followArtifacts } from './artifacts.mjs';
 import { callerOf, connectHarness } from './harness.mjs';
+import { modelFromEnv } from './sample.mjs';
+import { lentServersFromEnv } from './mcp.mjs';
 import { installSkill } from './skill.mjs';
 import { registerTools, reportWrites } from './tools.mjs';
 import { describeWake, requestBubbles, wakeHandler } from './wakes.mjs';
@@ -39,6 +43,10 @@ const oa = await connectHarness({
       if (stopAfterWake) setTimeout(() => void shutdown(0), 10);
     },
   }),
+  // Pages' model calls, answered by the endpoint the environment names; without one, no `sample` cap.
+  sample: modelFromEnv(),
+  // The app's own MCP servers, lent to pages as `host:<name>`; without HARNESS_NODE_MCP, no `mcp` cap.
+  mcp: lentServersFromEnv(),
   log: (line) => process.stderr.write(`[kit] ${line}\n`),
 });
 say(`connected ${oa.connected ? 'yes' : 'no'} features=${oa.features.length}`);

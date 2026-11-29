@@ -36,8 +36,12 @@
 | `open_external` | `url`（只限 `http(s)`） | 是 |
 | `saved_file` | `path`（绝对路径） | 是 |
 | `saved` | `state`（`saved`、`saving`、`unsaved`、`reconnecting`、`readonly` 或 `null`）、`leaveLosesWork` | |
+| `model_use` | `artifact`、`source`、`running`、`calls`、`tokens`（或 `null`）、`approx` | 是 |
+| `model_notice` | `artifact`、`source`、`scope`（`type` 或 `all`） | 是 |
 
 `place` 在 `shell_ready` 之后、位置每次变化时、以及作为对 `goto` 的回答发送。`saved` 在 `host_hello` 之后、页面的保存状态或 `leaveLosesWork` 每次变化时发送；页面还没报告、或正在加载另一个页面时 `state` 是 `null`。`leaveLosesWork: true` 表示现在关闭会丢失工作：关闭视图前先问人。旧版 Shell 不发 `saved`。
+
+`model_use` 和 `model_notice` 只在 Shell 顶栏隐藏时发送（`?toolbar=0`、内嵌视图；只声明 `caps.toolbar` 不会隐藏它），这时顶栏上的 AI 标记和它的提示显示不出来。页面的一次模型调用开始和结束时各发一条 `model_use`：`source` 是模型来源的名字，`running` 是正在进行的调用数，`calls` 和 `tokens` 是这个作品今天的调用数和 token 数（来源没报告 token 时 `tokens` 是 `null`），其中有估算的 token 数时 `approx: true`。页面没问就开始用模型时发 `model_notice`，因为它的类型的许可（`scope: 'type'`）或「以后都允许」（`'all'`）放行了它；顶栏本会用「管理」和「这个页面不允许」提示这件事。用你自己的方式显示它，要更改时把人带到 Shell 页面（它的「AI 模型」面板）。顶栏隐藏又没有已声明宿主时，Shell 改为在页面顶部显示这条提示。
 
 ## 首页 → 宿主
 
@@ -99,6 +103,8 @@ Shell 读取 `GET /api/open-artifact.embed`（`hosts`：已连接适配器在 `c
 | `onOpenExternal(url)` | 默认：`window.open` |
 | `onSavedFile(path)` | |
 | `onSaved({ state, leaveLosesWork })` | `saved` 消息 |
+| `onModelUse({ artifact, source, running, calls, tokens, approx })` | `model_use` 消息（顶栏隐藏、已声明宿主） |
+| `onModelNotice({ artifact, source, scope })` | `model_notice` 消息（顶栏隐藏、已声明宿主） |
 | `capture()`、`saveThumbnail(jpeg, artifact)` | 缩略图：就绪 2 秒后一次，之后位置变化时最多每分钟一次 |
 | `onError(error)` | 某个回调或缩略图失败 |
 | `window` | 监听的窗口 |

@@ -26,6 +26,8 @@
  * named.
  */
 
+import type { SampleStreamEvent } from './sample.ts';
+
 /** Path of the daemon's Shell page for an artifact: `/a/<id>`. */
 export function shellPath(id: string): string {
   return `/a/${encodeURIComponent(id)}`;
@@ -348,7 +350,21 @@ export type ShellToPage =
   | { openArtifact: 'files_changed'; paths: string[] }
   /** What became of a `clipboard_write`: written, or the reason it was not. */
   | { openArtifact: 'clipboard_done'; id: string; error?: string }
+  /**
+   * The answer to `sample_permission`: the page's `sample` permission after the person answered (`request`), or `null`
+   * once the AI models panel opened (`manage`) or when this Shell cannot ask.
+   */
+  | { openArtifact: 'sample_permission_r'; id: string; state: SamplePermissionState | null }
+  /**
+   * On a site that answers `sample` with the viewer's own key ({@link SiteSampleConfig}): one event of a
+   * `sample_call` the Shell runs. `sample` gets the call's events as the local stream carries them, ending with `done`
+   * or `error`; every other method gets one `result` (or an `error` event).
+   */
+  | { openArtifact: 'sample_ev'; id: string; ev: SampleStreamEvent | { t: 'result'; value: unknown } }
   | CapToPage;
+
+/** A page's `sample` permission as `permissions.state("sample")` says it. */
+export type SamplePermissionState = 'granted' | 'prompt' | 'denied';
 
 /** Page → Shell. */
 export type PageToShell =
@@ -380,6 +396,20 @@ export type PageToShell =
   | { openArtifact: 'clipboard_write'; id: string; types: string[] }
   /** The content of a `clipboard_write`, one Blob per format, or why there is none. */
   | { openArtifact: 'clipboard_data'; id: string; items?: Record<string, Blob>; error?: string }
+  /**
+   * The page's `permissions.request("sample")` (`request`: the Shell asks the person, as a call's consent dialog does,
+   * without a model call) or `permissions.manage()` (`manage`: the Shell opens its AI models panel). Answered with
+   * `sample_permission_r`.
+   */
+  | { openArtifact: 'sample_permission'; id: string; op: 'request' | 'manage' }
+  /**
+   * On a site that answers `sample` with the viewer's own key: the inner shell hands the page's `sample` methods to
+   * the Shell, which calls the endpoint from the browser (the key never reaches the page, the inner shell or the site).
+   * `method`: `sample` (args: input, tier, options), `toolResults` (args: the `sample` call's id, the results),
+   * `cancel` (args: that id), `state`, `limits`. `images`: whether the page declared `sample: {images: true}`.
+   * Answered with `sample_ev`.
+   */
+  | { openArtifact: 'sample_call'; id: string; method: 'sample' | 'toolResults' | 'cancel' | 'state' | 'limits'; args: unknown[]; images?: boolean }
   | CapToShell;
 
 // ---- host: Shell ⇄ embedding host --------------------------------------------------------------------------------
@@ -547,7 +577,20 @@ export type ShellToHost =
    * leaving now would lose work (the page's `leaveLosesWork`), so a host can warn before it closes its view. Sent right
    * after `shell_ready` and whenever either changes. A host that does not know it ignores it.
    */
-  | { openArtifact: 'saved'; state: ChromeSaved | null; leaveLosesWork: boolean };
+  | { openArtifact: 'saved'; state: ChromeSaved | null; leaveLosesWork: boolean }
+  /**
+   * The AI mark, for a view whose Shell bar is hidden (`?toolbar=0`, an inline view): the artifact used a model.
+   * `source`: the newest call's source, by name; `running`: calls running now; `calls` and `tokens`: today's (tokens
+   * `null` when none were reported); `approx`: some of today's token numbers were estimated or not reported. Sent on
+   * each call's start and end. Only to a declared host.
+   */
+  | { openArtifact: 'model_use'; artifact: string; source: string; running: number; calls: number; tokens: number | null; approx: boolean }
+  /**
+   * For a view whose Shell bar is hidden: the page started using a model without a dialog, because its type's
+   * permission (`scope: 'type'`) or "Always allow" (`'all'`) let it. The Shell bar would show a notice with "Manage" and
+   * "Not this page"; a host that shows its own may send the person to the Shell page. Only to a declared host.
+   */
+  | { openArtifact: 'model_notice'; artifact: string; source: string; scope: 'type' | 'all' };
 
 /** The save states {@link ChromeSaved} names, for checking a message's. */
 const CHROME_SAVED: readonly ChromeSaved[] = ['saved', 'saving', 'unsaved', 'reconnecting', 'readonly'];
@@ -605,6 +648,22 @@ export function shellToHostOf(value: unknown): ShellToHost | null {
       const state = value.state === null || value.state === undefined ? null : CHROME_SAVED.includes(value.state as ChromeSaved) ? (value.state as ChromeSaved) : undefined;
       return state === undefined ? null : { openArtifact: 'saved', state, leaveLosesWork: value.leaveLosesWork === true };
     }
+    case 'model_use': {
+      const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+      return {
+        openArtifact: 'model_use',
+        artifact: hostText(value.artifact, 200),
+        source: hostText(value.source, 200),
+        running: count(value.running),
+        calls: count(value.calls),
+        tokens: value.tokens === null || value.tokens === undefined ? null : count(value.tokens),
+        approx: value.approx === true,
+      };
+    }
+    case 'model_notice':
+      return value.scope === 'type' || value.scope === 'all'
+        ? { openArtifact: 'model_notice', artifact: hostText(value.artifact, 200), source: hostText(value.source, 200), scope: value.scope }
+        : null;
     default:
       return null;
   }

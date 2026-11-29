@@ -12,6 +12,7 @@
 import type { ArtifactRole, CloudAgentView, CloudSiteUi, GeneralAccess, HomeBoot, ShareCloudView, ShareRequest, ShareRole, ShareView, ShellBoot } from '@open-artifact/protocol';
 import type { MessageKey } from './i18n.ts';
 import { typePageOf } from './site-types.ts';
+import { siteSampleOf } from './site-models.ts';
 
 export type { HomeBoot };
 
@@ -51,6 +52,7 @@ export function homeBootOf(value: unknown): HomeBootRead {
   const importBytes = c.limits && typeof c.limits === 'object' ? c.limits.importBytes : undefined;
   const limits = typeof importBytes === 'number' && Number.isInteger(importBytes) && importBytes > 0 ? { importBytes } : undefined;
   const site = siteUiOf(c.site);
+  const sample = siteSampleOf(c.sample);
   const typePage = typePageOf(value);
   return {
     ...(typePage ? { typePage } : {}),
@@ -63,6 +65,7 @@ export function homeBootOf(value: unknown): HomeBootRead {
       ...(limits ? { limits } : {}),
       ...(site ? { site } : {}),
       ...(c.siteTypes === true ? { siteTypes: true } : {}),
+      ...(sample ? { sample } : {}),
     },
   };
 }
@@ -129,6 +132,14 @@ export function leavesSite(href: string, origin: string): boolean {
 /** The person's role on the artifact the Shell shows. */
 export function roleOf(boot: Pick<ShellBoot, 'typeServer' | 'cloud'> | null | undefined): ArtifactRole {
   return boot?.cloud?.role ?? boot?.typeServer?.role ?? 'owner';
+}
+
+/**
+ * The signed-in account owns the artifact a cloud host shows: only then may its wider AI-model permissions (a type,
+ * every page) cover it. An anonymous viewer owns nothing.
+ */
+export function ownsOnSite(boot: Pick<ShellBoot, 'cloud'> | null | undefined): boolean {
+  return boot?.cloud?.role === 'owner' && !!boot.cloud.user;
 }
 
 /** The role may change the artifact (and so rename it). */

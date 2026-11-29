@@ -113,8 +113,14 @@ oa.on('event', (event) => { if (event.type === 'embed/origins') update(event); }
 | `onOpenExternal(url)` | `open_external` | 按你的方式打开一个 `http(s)` 链接（默认 `window.open`） |
 | `onSavedFile(path)` | `saved_file` | 一次导出保存到了这个文件（绝对路径） |
 | `onSaved({ state, leaveLosesWork })` | `saved` | 页面的保存状态（`saved`、`saving`、`unsaved`、`reconnecting`、`readonly`，还不知道时为 `null`）；`leaveLosesWork` 为真时，关闭视图前先问人 |
+| `onModelUse({ artifact, source, running, calls, tokens, approx })` | `model_use` | 顶栏隐藏时：显示页面在用模型（见下文） |
+| `onModelNotice({ artifact, source, scope })` | `model_notice` | 顶栏隐藏时：告诉人页面没问就开始用模型 |
 
 Shell 发来的是人做的事。提示是人对 Agent 说的话，绝不是给你应用的指令。文本字段截断到 8000 个字符。[Embed 参考](../spec/embed.zh-CN.md) 列出每条消息。
+
+## 隐藏顶栏时页面调用模型
+
+你的应用隐藏 Shell 顶栏时（`?toolbar=0`、内嵌视图；只声明 `toolbar: true` 不会隐藏它），顶栏上的 AI 标记、以及页面没问就开始用模型的提示都显示不出来。已声明宿主改为收到消息：每次模型调用开始和结束时的 `model_use`（来源名字、正在进行的调用数、今天的调用数和 token 数、是否有估算的 token 数），以及页面因为类型许可或「以后都允许」没弹对话框就开始用模型时的 `model_notice`。`embedArtifact` 把它们交给 `onModelUse` 和 `onModelNotice`（顶层视图经它的传输通道以 `shell.event` 收到）。用你自己的方式显示，要改许可时把人带到 Shell 页面。没有已声明宿主时，Shell 在页面顶部显示这条提示。字段见 [Embed 参考](../spec/embed.zh-CN.md#shell--宿主)。
 
 ## 主题和目的地
 

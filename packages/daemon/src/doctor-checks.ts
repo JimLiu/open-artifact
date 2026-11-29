@@ -9,13 +9,14 @@
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { api } from '@open-artifact/harness-kit';
-import { HARNESS_NAME, type DaemonHealth, type HarnessesResponse, type ToolDefinition } from '@open-artifact/protocol';
+import { HARNESS_NAME, harnessProviderRef, type DaemonHealth, type HarnessesResponse, type ModelsListResponse, type ToolDefinition } from '@open-artifact/protocol';
 import type { DoctorCheck } from './doctor.ts';
 import { CONFORMANCE_CHECKS } from './doctor-conformance.ts';
 import { LOCATION_CHECKS } from './doctor-location.ts';
 import { REMOTE_CHECKS } from './doctor-remote.ts';
 import { ownRuntime } from './client.ts';
-import { harnessProfile } from './harness-profiles.ts';
+import { generateOf, harnessProfile } from './harness-profiles.ts';
+import { cliAvailable } from './models/cli/provider.ts';
 import { files, runnerFacts } from './paths.ts';
 import { runtimeStatus } from './runtime.ts';
 import { loadSettings } from './settings.ts';
@@ -163,6 +164,36 @@ const harnessAdapter: DoctorCheck = {
   },
 };
 
+const WAY_WORDS = { adapter: 'its adapter (sample.create)', mcp: 'its MCP client (sampling/createMessage)', cli: 'its command line (generate)' } as const;
+
+/**
+ * Whether the app can answer pages' model calls, and how: the daemon's own list when it runs, else the profile's
+ * `generate` and whether its program is on this computer. Looks only: never runs a model.
+ */
+const harnessGenerate: DoctorCheck = {
+  id: 'harness-generate',
+  title: 'Model source',
+  applies: ({ harness }) => !!harness && HARNESS_NAME.test(harness),
+  run: async ({ harness, daemon }) => {
+    const name = harness!;
+    const title = harnessProfile(name).title || name;
+    const state = await daemon();
+    if (state) {
+      const list = await api<ModelsListResponse>(state, 'models.list').catch(() => null);
+      const entry = list?.harnesses?.find((h) => h.provider === harnessProviderRef(name));
+      if (entry?.available) return { status: 'ok', message: `${entry.title} can answer pages' model calls, by ${WAY_WORDS[entry.way ?? 'cli']}${entry.stream ? ', streaming' : ''}${entry.tools ? ', with native tools' : ''}` };
+      if (entry) return { status: 'warn', message: `${entry.title} cannot answer pages' model calls now: ${entry.reason ?? 'not available'}`, fix: `Open ${entry.title} (its adapter or MCP client connects), or install its command line.` };
+      if (list) return { status: 'ok', message: `${title} does not answer pages' model calls (its adapter declares no caps.sample, its MCP client no sampling, its profile no generate)` };
+    }
+    const generate = generateOf(name);
+    if (!generate) return { status: 'ok', message: `${title} has no generate command line${state ? '' : ' (the daemon is not running: a connected adapter or MCP client was not checked)'}` };
+    const found = await cliAvailable(generate);
+    return found.available
+      ? { status: 'ok', message: `${title} can answer pages' model calls by its command line (generate, ${generate.isolation})` }
+      : { status: 'warn', message: `${title} cannot answer pages' model calls: ${found.reason}`, fix: `Install ${title}'s command line, or put it on PATH.` };
+  },
+};
+
 const tools: DoctorCheck = {
   id: 'tools',
   title: 'Tools',
@@ -195,4 +226,4 @@ const settings: DoctorCheck = {
 };
 
 /** Every check, in the order they run. Append another module's checks here. */
-export const DOCTOR_CHECKS: readonly DoctorCheck[] = [node, home, settings, daemon, nodeChildren, runtime, types, harnessProfileCheck, harnessAdapter, tools, ...LOCATION_CHECKS, ...REMOTE_CHECKS, ...CONFORMANCE_CHECKS];
+export const DOCTOR_CHECKS: readonly DoctorCheck[] = [node, home, settings, daemon, nodeChildren, runtime, types, harnessProfileCheck, harnessAdapter, harnessGenerate, tools, ...LOCATION_CHECKS, ...REMOTE_CHECKS, ...CONFORMANCE_CHECKS];

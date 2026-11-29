@@ -3,7 +3,7 @@
  * their results written to the store and failures shown as toasts.
  */
 
-import { DOC_FRAGMENT, SLIDE_FRAGMENT, artifactIdOf, type FrameDeniedReason, type HostDestination, type ShareView, type ShareRequest, type ShellBoot } from '@open-artifact/protocol';
+import { DOC_FRAGMENT, SLIDE_FRAGMENT, artifactIdOf, type FrameDeniedReason, type GrantAskEvent, type HostDestination, type ShareView, type ShareRequest, type ShellBoot } from '@open-artifact/protocol';
 import { toast } from '@open-artifact/ui';
 import { ApiError, answerOf, api, errorText, subscribeLibraryEvents } from '../lib/api.ts';
 import { copyText, fileNameOf } from '../lib/format.ts';
@@ -25,9 +25,13 @@ import {
 } from './model.ts';
 import { applyCloudChange, cloudSentLine, isCloud, mayExport, roleOf } from '../lib/cloud.ts';
 import { checkHostAddress, checkName, connectFailure, publishFailure, publishedOf, unpublishFailure, type Failure, type Said } from '../lib/publish.ts';
+import { answerOf as grantAnswerOf, coveredAsks, isRequestAsk, withPending, type GrantAnswer } from './grant.ts';
+import { answerRequestAsk } from './sample-permission.ts';
 import { installVitals, mark, takePrefetch, type Phase } from './preboot.ts';
 import { filesChanged, toHost } from './bridge.ts';
 import { useShell } from './store.ts';
+import { onSampleUsed } from './usage-actions.ts';
+import { models as modelRoutes, modelsServed, onSiteModelEvent, siteModels, siteModelsLoaded } from '../lib/models-backend.ts';
 
 const notify = (title: string): void => {
   toast.add({ title });
@@ -721,11 +725,35 @@ export async function ask(text: string, agent: string): Promise<boolean> {
   }
 }
 
+// ---- the consent dialog --------------------------------------------------------------------------------------------
+
+/**
+ * The person's answer to the dialog's ask (`grants.answer`): allowed with a source in a tier, or not. The other asks
+ * of the artifact waiting behind it that the answer covers ({@link coveredAsks}) get the same answer, so they do not
+ * open one after the other. Resolves an error to show in the dialog, or `null` once it is answered (or the daemon no
+ * longer has the ask: it was answered elsewhere or dropped).
+ */
+export async function answerGrant(ask: GrantAskEvent, answer: GrantAnswer): Promise<string | null> {
+  // A page's permissions.request("sample"): no call waits on it, the Shell records the answer itself.
+  if (isRequestAsk(ask)) return answerRequestAsk(ask, answer);
+  const body = grantAnswerOf(ask, answer);
+  const covered = coveredAsks(useShell.getState().grantAsks, ask, body);
+  try {
+    await modelRoutes.grantsAnswer(body);
+  } catch (error) {
+    if (!(error instanceof ApiError && error.code === 'not_found')) return t('grantCouldNotAnswer', { error: errorText(error) });
+  }
+  useShell.getState().removeGrantAsks([ask.ask, ...covered.map((other) => other.ask)]);
+  // Asks the daemon already settled with the first answer refuse this one: nothing to say.
+  for (const other of covered) void modelRoutes.grantsAnswer(grantAnswerOf(other, answer)).catch(() => undefined);
+  return null;
+}
+
 // ---- live updates --------------------------------------------------------------------------------------------------
 
 /** Follows `/api/open-artifact.events`: refreshes the artifact, forgets the library, passes file changes to the page. */
 export function startEvents(): () => void {
-  return subscribeLibraryEvents((event) => {
+  const stop = subscribeLibraryEvents((event) => {
     const boot = useShell.getState().boot;
     if (!boot) return;
     switch (event.type) {
@@ -747,8 +775,52 @@ export function startEvents(): () => void {
         if (event.via === 'taken') markSentTaken();
         void refreshArtifact();
         break;
+      case 'grant/ask':
+        // The store keeps only this artifact's (the dialog opens for it).
+        useShell.getState().addGrantAsk(event);
+        break;
+      case 'grant/answered':
+        // Answered in another tab, or dropped: its dialog closes here.
+        useShell.getState().removeGrantAsks([event.ask]);
+        break;
+      case 'sample/used':
+        // The AI mark's numbers, the notice of a page that started unasked, the panel read again (`usage-actions.ts`).
+        onSampleUsed(event);
+        break;
       default:
         break;
     }
   });
+  // On a site, this browser's own calls (`lib/models-backend.ts`): the same three events, from this window.
+  const stopSite = onSiteModelEvent((event) => {
+    if (event.type === 'grant/ask') useShell.getState().addGrantAsk(event);
+    else if (event.type === 'grant/answered') useShell.getState().removeGrantAsks([event.ask]);
+    else if (event.type === 'sample/used') onSampleUsed(event);
+  });
+  void loadPendingAsks();
+  return () => {
+    stop();
+    stopSite();
+  };
+}
+
+/**
+ * Opens the dialog for a question that went out before this Shell listened (`grants.list`'s `pending`): the stream
+ * this tab shares with the others does not replay it.
+ */
+async function loadPendingAsks(): Promise<void> {
+  const boot = useShell.getState().boot;
+  // No model service behind this Shell (a type server's own, a site with `sample` off): nothing to ask.
+  if (!boot || !modelsServed(boot)) return;
+  // A site's questions are this window's own: none waits before its gateway loads.
+  if (siteModels() && !siteModelsLoaded()) return;
+  try {
+    const { pending } = await modelRoutes.grantsList(boot.id);
+    useShell.setState((state) => {
+      const grantAsks = withPending(state.grantAsks, pending, boot.id);
+      return grantAsks === state.grantAsks ? {} : { grantAsks };
+    });
+  } catch {
+    // No model service (an older daemon, a cloud host): nothing waits.
+  }
 }

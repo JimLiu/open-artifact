@@ -26,6 +26,7 @@
 import type { ChromeAction, ChromeCommand, ChromeExportItem, ChromeFormat, ChromeReport, ChromeWhy, PageToShell, ShellToPage } from '@open-artifact/protocol';
 import type { CapErrorBody, FrameEvent, FrameInit, FrameSession } from '../wire.ts';
 import type { FrameCommentsUi, PageThread } from './comments-ui/main.tsx';
+import type { McpShellHost, McpShellModule } from './mcp-shell.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -174,6 +175,7 @@ type Any = any;
    */
   async function rewired(m: Extract<FrameEvent, { t: 'rewired' }>): Promise<void> {
     gen = m.brokerGen;
+    dropSamples();
     toPage({ __frame_cap_rewired: true, caps: m.caps.map((c) => (c === 'artifact' ? 'self' : c)).concat(m.caps.includes('artifact') ? ['artifact'] : []), brokerGen: gen });
     try {
       const r = await fetch(api('session'), { credentials: 'same-origin' });
@@ -256,6 +258,8 @@ type Any = any;
     if (session?.sandbox) f.setAttribute('sandbox', session.sandbox);
     f.src = pageUrl(ver);
     f.addEventListener('load', () => {
+      // A new document in the frame: the old one's model calls have no one to answer.
+      dropSamples();
       pageWin = f.contentWindow;
       chrome.answered = 0;
       chrome.sent = 0;
@@ -464,6 +468,10 @@ type Any = any;
     if (session && !session.grants.includes(capName) && !(capName in session.stubs)) {
       return reply({ error: { code: 'not_granted', message: `${capName}: ${UNDECLARED_MESSAGE}` } });
     }
+    // A stubbed `sample` goes the usual way below, to its one error.
+    if (capName === 'sample' && session?.grants.includes('sample')) return answerSample(m, reply);
+    // Connector calls: mcp-shell.ts (a stubbed `mcp` goes the usual way, to its one error).
+    if (capName === 'mcp' && session?.grants.includes('mcp')) return answerMcp(m, reply);
     const key = `${capName}.${m.method}`;
     if (ACKED.has(key)) toPage({ __frame_cap_ack: true, id: m.id });
     try {
@@ -500,6 +508,440 @@ type Any = any;
       const e = (error ?? {}) as Any;
       reply({ error: { ...e, code: e.code || 'upstream_error', message: e.message || String(error) } });
     }
+  }
+
+  // ---- sample: each call is a stream from frame-host ----------------------------------------------------------------
+
+  interface SampleCall {
+    controller: AbortController;
+    /** The call's id at frame-host (its `start` event), which tool results name. */
+    sample: string | null;
+    /** The round of the last `tool` event. */
+    round: number;
+    /** Answers the page once and stops the stream (no answer when the page is gone). */
+    end(body: { result?: unknown; error?: CapErrorBody } | null): void;
+  }
+  /** The `sample` calls under way, by the page's call id. */
+  const samples = new Map<string, SampleCall>();
+  /** The calls waiting on the person to allow them where no Shell shows this artifact: the link shown for them. */
+  const asking = new Map<string, string>();
+
+  /**
+   * The small link that sends the person to allow the page's model calls (`ask`): shown while a call waits on it, gone
+   * once no call does. Never in a snapshot's picture.
+   */
+  function showAsk(): void {
+    let link = document.getElementById('sampleAsk') as HTMLAnchorElement | null;
+    const url = [...asking.values()].pop();
+    if (!url || session?.snapshot) {
+      link?.remove();
+      return;
+    }
+    if (!link) {
+      link = document.createElement('a');
+      link.id = 'sampleAsk';
+      link.className = 'sample-ask';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Allow in Open Artifact';
+      link.title = 'This page asks to use a model. Open Artifact asks you first.';
+      // A question asked without a call (permissions.request or manage) is done once the person followed the link.
+      link.addEventListener('click', () => {
+        for (const key of [...asking.keys()]) if (!samples.has(key)) asking.delete(key);
+        setTimeout(showAsk);
+      });
+      document.body.append(link);
+    }
+    link.href = url;
+  }
+
+  const sampleError = (code: string, message: string): CapErrorBody => ({ code, message });
+
+  /** "Don't allow" was answered in this view (a call ended `not_granted` with no permission recorded): it holds here. */
+  let declinedHere = false;
+  /** The Shell page where the person can allow the page, as the last state read gave it. */
+  let permissionUrl = '';
+  /** The outer Shell's answers to `sample_permission`, by the page's call id. */
+  const permissionAsks = new Map<string, (state: 'granted' | 'prompt' | 'denied' | null) => void>();
+
+  /** `permissions.state("sample")`: frame-host reads the person's permissions (never a dialog); a decline here holds. */
+  async function samplePermission(): Promise<'granted' | 'prompt' | 'denied'> {
+    try {
+      const r = await fetch(api(`sample/state?client=${client}`), { credentials: 'same-origin' });
+      const out = await r.json().catch(() => null);
+      if (out && typeof out.url === 'string' && /^https?:\/\//i.test(out.url)) permissionUrl = out.url;
+      const state = out?.state;
+      if (state === 'granted' || state === 'denied') return state;
+    } catch {
+      // read as not decided
+    }
+    return declinedHere ? 'denied' : 'prompt';
+  }
+
+  /** The link to the Shell page for a permission question asked where no Shell shows the artifact; gone once followed. */
+  function askAt(key: string, url: string): void {
+    if (!url) return;
+    asking.set(key, url);
+    showAsk();
+  }
+
+  /** Asks the outer Shell (`sample_permission`) and waits for its answer, at most ten minutes. */
+  function askOuter(id: string, op: 'request' | 'manage'): Promise<'granted' | 'prompt' | 'denied' | null> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => done(null), 600_000);
+      const done = (state: 'granted' | 'prompt' | 'denied' | null): void => {
+        clearTimeout(timer);
+        permissionAsks.delete(id);
+        if (state === 'denied' && op === 'request') declinedHere = true;
+        resolve(state);
+      };
+      permissionAsks.set(id, done);
+      toOuter({ openArtifact: 'sample_permission', id, op });
+    });
+  }
+
+  /** The page's `sample` methods (`SAMPLE_METHODS`, and `limits`). */
+  async function answerSample(m: Any, reply: (body: { result?: unknown; error?: CapErrorBody }) => void): Promise<void> {
+    const args: unknown[] = Array.isArray(m.args) ? m.args : [];
+    const id = String(m.id ?? '');
+    // A site where the viewer's own key answers: the outer Shell runs the calls in the browser.
+    if (session?.sampleBy === 'shell') return answerSampleViaShell(m, id, args, reply);
+    switch (m.method) {
+      case 'sample':
+        return runSample(id, args);
+      case 'toolResults': {
+        reply({ result: null });
+        const call = samples.get(String(args[0] ?? ''));
+        if (!call || !call.sample) return;
+        const out = await post('sample/tool', { sample: call.sample, round: call.round, results: Array.isArray(args[1]) ? args[1] : [] }).catch((e) => ({ error: sampleError('upstream_error', String(e?.message ?? e)) }));
+        if (out?.error) call.end({ error: out.error });
+        return;
+      }
+      case 'cancelCall':
+        samples.get(String(args[0] ?? ''))?.end({ error: sampleError('cancelled', 'The call was cancelled.') });
+        return reply({ result: null });
+      case 'imagesRefused':
+        return reply({ result: null });
+      case 'state':
+        return reply({ result: await samplePermission() });
+      case 'request': {
+        const now = await samplePermission();
+        if (now !== 'prompt') return reply({ result: now });
+        // The outer Shell asks the person, as it does for a call, without a model call. With no Shell showing the
+        // artifact: the same link as a call's ask, and the page hears `prompt` (it learns more from its next call).
+        if (!outer) {
+          askAt(`request:${id}`, permissionUrl);
+          return reply({ result: 'prompt' });
+        }
+        toPage({ __frame_cap_ack: true, id });
+        return reply({ result: await askOuter(id, 'request') });
+      }
+      case 'manage':
+        if (!outer) {
+          if (!permissionUrl) await samplePermission();
+          askAt(`manage:${id}`, permissionUrl);
+          return reply({ result: null });
+        }
+        await askOuter(id, 'manage');
+        return reply({ result: null });
+      case 'limits': {
+        try {
+          const r = await fetch(api(`sample/limits?client=${client}`), { credentials: 'same-origin' });
+          const out = await r.json().catch(() => ({ error: sampleError('upstream_error', `HTTP ${r.status}`) }));
+          return reply(out?.error ? { error: out.error } : r.ok ? { result: out } : { error: sampleError('upstream_error', `HTTP ${r.status}`) });
+        } catch (e) {
+          return reply({ error: sampleError('upstream_error', String((e as Error)?.message ?? e)) });
+        }
+      }
+      default:
+        return reply({ error: sampleError('capability_removed', `sample.${String(m.method)} is not served here.`) });
+    }
+  }
+
+  /**
+   * One `sample` call: `POST api/frame/sample`, its NDJSON lines turned into the page's messages (`wait` → ack,
+   * `delta` and `tool` → progress, `done` / `error` → the answer). The page cancelling, or going away, aborts it.
+   */
+  async function runSample(id: string, args: unknown[]): Promise<void> {
+    if (samples.has(id)) return;
+    const controller = new AbortController();
+    let over = false;
+    const call: SampleCall = {
+      controller,
+      sample: null,
+      round: 0,
+      end: (body) => {
+        if (over) return;
+        over = true;
+        samples.delete(id);
+        if (asking.delete(id)) showAsk();
+        controller.abort();
+        if (body) toPage({ __frame_cap_r: true, id, ...body });
+      },
+    };
+    samples.set(id, call);
+    const unask = (): void => {
+      if (asking.delete(id)) showAsk();
+    };
+    /** One line; true once it ended the call. */
+    const line = (text: string): boolean => {
+      let ev: Any;
+      try {
+        ev = JSON.parse(text);
+      } catch {
+        return false;
+      }
+      if (!ev || typeof ev !== 'object') return false;
+      const { t, ...rest } = ev;
+      if (t === 'start' && typeof ev.sample === 'string') call.sample = ev.sample;
+      else if (t === 'wait') toPage({ __frame_cap_ack: true, id });
+      else if (t === 'ask' && typeof ev.url === 'string' && /^https?:\/\//i.test(ev.url)) {
+        toPage({ __frame_cap_ack: true, id });
+        asking.set(id, ev.url);
+        showAsk();
+      } else if (t === 'delta' && typeof ev.text === 'string') {
+        unask();
+        toPage({ __frame_cap_p: true, id, p: { type: 'text', text: ev.text } });
+      } else if (t === 'tool' && Array.isArray(ev.calls)) {
+        unask();
+        if (typeof ev.sample === 'string') call.sample = ev.sample;
+        call.round = Number(ev.round) || call.round + 1;
+        toPage({ __frame_cap_p: true, id, p: { type: 'tool_use', calls: ev.calls } });
+      } else if (t === 'done') {
+        call.end({ result: rest });
+        return true;
+      } else if (t === 'error') {
+        if (ev.code === 'not_granted') declinedHere = true;
+        call.end({ error: { ...rest, code: typeof ev.code === 'string' ? ev.code : 'upstream_error', message: typeof ev.message === 'string' ? ev.message : 'The model call failed.' } });
+        return true;
+      }
+      return false;
+    };
+    try {
+      const [input, modelTier, options] = args;
+      const r = await fetch(api('sample'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input, modelTier, options: options ?? {}, client, brokerGen: gen }),
+        credentials: 'same-origin',
+        signal: controller.signal,
+      });
+      if (!r.ok || !r.body) {
+        const out = await r.json().catch(() => null);
+        return call.end({ error: out?.error ?? sampleError('upstream_error', `HTTP ${r.status}`) });
+      }
+      const reader = r.body.getReader();
+      const decoder = new TextDecoder();
+      let buffered = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffered += decoder.decode(value, { stream: true });
+        let at: number;
+        while ((at = buffered.indexOf('\n')) >= 0) {
+          const text = buffered.slice(0, at).trim();
+          buffered = buffered.slice(at + 1);
+          if (text && line(text)) return;
+        }
+      }
+      buffered += decoder.decode();
+      if (buffered.trim() && line(buffered.trim())) return;
+      call.end({ error: sampleError('upstream_error', 'The model call ended without an answer.') });
+    } catch (e) {
+      if (!over) call.end({ error: sampleError('upstream_error', `The model call failed: ${String((e as Error)?.message ?? e)}`) });
+    }
+  }
+
+  // ---- sample through the outer Shell (`session.sampleBy === 'shell'`) ---------------------------------------------
+  //
+  // On a site the viewer's own key answers: the outer Shell keeps it and calls the endpoint itself. This frame only
+  // carries the page's methods there (`sample_call`) and the events back (`sample_ev`), in the same shapes the local
+  // stream has, so the page sees no difference. The key never comes here.
+
+  /** What the outer Shell answers, by the id this frame gave the request. */
+  const shellAnswers = new Map<string, (ev: Any) => void>();
+  let shellSeq = 0;
+
+  /** Whether the page declared `sample: {images: true}` (the outer Shell asks for that tier only then). */
+  const sampleImagesDeclared = (): boolean => {
+    const declared = session?.capabilities?.sample as Any;
+    return !!declared && typeof declared === 'object' && declared.images === true;
+  };
+
+  /** Hands one method to the outer Shell; `onEvent` hears each `sample_ev` until it returns true. */
+  function toShell(method: 'sample' | 'toolResults' | 'cancel' | 'state' | 'limits', args: unknown[], onEvent: (ev: Any) => boolean): string {
+    const key = `s${++shellSeq}`;
+    shellAnswers.set(key, (ev) => {
+      if (onEvent(ev)) shellAnswers.delete(key);
+    });
+    toOuter({ openArtifact: 'sample_call', id: key, method, args, images: sampleImagesDeclared() });
+    return key;
+  }
+
+  /** One method answered once (`result`, or an `error` event), at most a minute. */
+  function askShell(method: 'toolResults' | 'state' | 'limits', args: unknown[]): Promise<{ result?: unknown; error?: CapErrorBody }> {
+    return new Promise((resolve) => {
+      let key = '';
+      const timer = setTimeout(() => {
+        shellAnswers.delete(key);
+        resolve({ error: sampleError('upstream_error', 'Open Artifact did not answer.') });
+      }, 60_000);
+      key = toShell(method, args, (ev) => {
+        clearTimeout(timer);
+        if (ev?.t === 'error') resolve({ error: { code: typeof ev.code === 'string' ? ev.code : 'upstream_error', message: typeof ev.message === 'string' ? ev.message : 'The call failed.' } });
+        else resolve({ result: ev?.value ?? null });
+        return true;
+      });
+    });
+  }
+
+  async function answerSampleViaShell(m: Any, id: string, args: unknown[], reply: (body: { result?: unknown; error?: CapErrorBody }) => void): Promise<void> {
+    // No Open Artifact page around this one (the page was opened on its own): nothing holds the viewer's key.
+    if (!outer) {
+      if (m.method === 'state' || m.method === 'request') return reply({ result: 'prompt' });
+      if (m.method === 'manage' || m.method === 'imagesRefused' || m.method === 'toolResults' || m.method === 'cancelCall') return reply({ result: null });
+      return reply({ error: sampleError('capability_disabled', 'sample needs this page opened in Open Artifact on this site, where your own API key answers it.') });
+    }
+    switch (m.method) {
+      case 'sample':
+        return runSampleViaShell(id, args);
+      case 'toolResults': {
+        reply({ result: null });
+        const call = samples.get(String(args[0] ?? ''));
+        if (!call || !call.sample) return;
+        const out = await askShell('toolResults', [call.sample, Array.isArray(args[1]) ? args[1] : []]);
+        if (out.error) call.end({ error: out.error });
+        return;
+      }
+      case 'cancelCall':
+        samples.get(String(args[0] ?? ''))?.end({ error: sampleError('cancelled', 'The call was cancelled.') });
+        return reply({ result: null });
+      case 'imagesRefused':
+        return reply({ result: null });
+      case 'state': {
+        const out = await askShell('state', []);
+        const state = out.result === 'granted' || out.result === 'denied' ? out.result : declinedHere ? 'denied' : 'prompt';
+        return reply({ result: state });
+      }
+      case 'request': {
+        const now = await askShell('state', []);
+        if (now.result === 'granted' || now.result === 'denied') return reply({ result: now.result });
+        toPage({ __frame_cap_ack: true, id });
+        return reply({ result: await askOuter(id, 'request') });
+      }
+      case 'manage':
+        await askOuter(id, 'manage');
+        return reply({ result: null });
+      case 'limits':
+        return reply(await askShell('limits', []));
+      default:
+        return reply({ error: sampleError('capability_removed', `sample.${String(m.method)} is not served here.`) });
+    }
+  }
+
+  /** One `sample` call run by the outer Shell: its events become the page's messages, as {@link runSample}'s lines do. */
+  function runSampleViaShell(id: string, args: unknown[]): void {
+    if (samples.has(id)) return;
+    let over = false;
+    let key = '';
+    const call: SampleCall = {
+      controller: new AbortController(),
+      sample: null,
+      round: 0,
+      end: (body) => {
+        if (over) return;
+        over = true;
+        samples.delete(id);
+        shellAnswers.delete(key);
+        // Cancelled here, or the page went away: the Shell stops the request to the endpoint.
+        if (!body || body.error?.code === 'cancelled') toOuter({ openArtifact: 'sample_call', id: `${key}.x`, method: 'cancel', args: [key] });
+        if (body) toPage({ __frame_cap_r: true, id, ...body });
+      },
+    };
+    samples.set(id, call);
+    const [input, modelTier, options] = args;
+    key = toShell('sample', [input, modelTier, options ?? {}], (ev) => {
+      if (!ev || typeof ev !== 'object' || over) return over;
+      const { t, ...rest } = ev;
+      if (t === 'wait' || t === 'ask') toPage({ __frame_cap_ack: true, id });
+      else if (t === 'delta' && typeof ev.text === 'string') toPage({ __frame_cap_p: true, id, p: { type: 'text', text: ev.text } });
+      else if (t === 'tool' && Array.isArray(ev.calls)) {
+        call.round = Number(ev.round) || call.round + 1;
+        toPage({ __frame_cap_p: true, id, p: { type: 'tool_use', calls: ev.calls } });
+      } else if (t === 'done') {
+        over = true;
+        samples.delete(id);
+        toPage({ __frame_cap_r: true, id, result: rest });
+        return true;
+      } else if (t === 'error') {
+        if (ev.code === 'not_granted') declinedHere = true;
+        over = true;
+        samples.delete(id);
+        toPage({ __frame_cap_r: true, id, error: { ...rest, code: typeof ev.code === 'string' ? ev.code : 'upstream_error', message: typeof ev.message === 'string' ? ev.message : 'The model call failed.' } });
+        return true;
+      }
+      return false;
+    });
+    // Tool results name the call by the Shell's id.
+    call.sample = key;
+  }
+
+  /** The page went away, or was rewired: its `sample` streams stop, unanswered (its runtime ends the calls itself). */
+  function dropSamples(): void {
+    for (const call of [...samples.values()]) call.end(null);
+    mcpShell?.drop();
+  }
+
+  // ---- mcp: mcp-shell.js, loaded on the page's first connector message ----------------------------------------------
+
+  let mcpShell: McpShellModule | null = null;
+  let mcpShellLoading: Promise<McpShellModule | null> | null = null;
+  const mcpShellHost: McpShellHost = {
+    client,
+    gen: () => gen,
+    api: (name) => api(name),
+    toPage: (msg) => toPage(msg),
+    ask: (key, url) => {
+      if (url) asking.set(key, url);
+      else if (!asking.delete(key)) return;
+      showAsk();
+    },
+  };
+  function loadMcpShell(): Promise<McpShellModule | null> {
+    if (mcpShell) return Promise.resolve(mcpShell);
+    if (mcpShellLoading) return mcpShellLoading;
+    mcpShellLoading = new Promise((resolve) => {
+      const slot = '__openArtifactMcpShell';
+      let over = false;
+      const done = (): void => {
+        if (over) return;
+        over = true;
+        clearTimeout(timer);
+        Reflect.deleteProperty(window, slot);
+        if (!mcpShell) mcpShellLoading = null;
+        resolve(mcpShell);
+      };
+      const timer = setTimeout(done, 15_000);
+      Object.defineProperty(window, slot, {
+        configurable: true,
+        value: (factory: (host: McpShellHost) => McpShellModule) => {
+          if (!mcpShell) mcpShell = factory(mcpShellHost);
+          done();
+        },
+      });
+      const script = document.createElement('script');
+      script.src = new URL('mcp-shell.js', location.href).href;
+      script.async = true;
+      script.addEventListener('load', done);
+      script.addEventListener('error', done);
+      document.head.appendChild(script);
+    });
+    return mcpShellLoading;
+  }
+  async function answerMcp(m: Any, reply: (body: { result?: unknown; error?: CapErrorBody }) => void): Promise<void> {
+    const mod = await loadMcpShell();
+    if (!mod) return reply({ error: { code: 'upstream_error', message: 'The connector side of this view did not load.' } });
+    mod.answer(m, reply as (body: { result?: unknown; error?: unknown }) => void);
   }
 
   /** `__frame_cap_want`: a grant with the cap's config, or none (the page's use() resolves null). */
@@ -827,6 +1269,11 @@ type Any = any;
     }
     // This host watches the artifact's files itself (a change reloads the page here).
     if (m.openArtifact === 'files_changed') return toOuter({ openArtifact: 'files_changed_ok' });
+    if (m.openArtifact === 'sample_permission_r') {
+      const state = m.state === 'granted' || m.state === 'prompt' || m.state === 'denied' ? m.state : null;
+      return permissionAsks.get(String(m.id))?.(state);
+    }
+    if (m.openArtifact === 'sample_ev') return shellAnswers.get(String(m.id))?.(m.ev);
     if (m.openArtifact !== 'chrome_cmd') return;
     const c = m as ChromeCommand;
     if (c.cmd === 'comments_mode') setMode(c.on ?? !comments.on);

@@ -45,13 +45,19 @@ keeps running.
 2. **You call methods** with ids of your own (strings or numbers): `session.attach`, `tools.list`, `tools.call`,
    `subscribe`, ….
 3. **The bridge calls you** with ids `d1`, `d2`, …: `wake.deliver` when your caps have `wake`, `host.open` and
-   `shell.event` when they have `open`. Without those caps you get none of these calls. Answer each with the same id,
-   within 30 seconds, or the daemon counts it failed.
-4. **Notifications** have no id: `event` (only after `subscribe {"on": true}`), and the bridge's own `bridge.state
+   `shell.event` when they have `open`, `sample.create` when they have `sample` (a page's model round:
+   [sampling](sampling.md#without-the-kit)), `mcp.listTools` and `mcp.callTool` when they have `mcp` (your MCP servers
+   lent to pages: [connectors](connectors.md#without-the-kit)). Without those caps you get none of these calls. Answer
+   each with the same id, within 30 seconds, or the daemon counts it failed; `sample.create` may take up to 295
+   seconds, `mcp.callTool` up to 120, and `mcp.listTools` 15.
+4. **Notifications** have no id: `event` (only after `subscribe {"on": true}`), `sample.cancel {id}` and
+   `mcp.cancel {id}` (stop that round or call and answer nothing; the bridge stops waiting for it and passes on nothing
+   you send for it later), and the bridge's own `bridge.state
    {state: "connected" | "disconnected"}` and `bridge.reattached {params, inbox}` (a session attached again after a
    reconnect, with what waited for it). That `inbox` was taken out of the daemon: what you cannot hand to the session,
    put back with `inbox.return {session, workspace, messages}` (feature `inbox.return`), so its next tool call or wait
-   has it.
+   has it. You may send one notification yourself: `sample.delta {id, text}`, more text of a round you are writing,
+   which the bridge passes on to the daemon.
 
 ```text
 → {"jsonrpc":"2.0","id":1,"method":"hello","params":{"harness":"my-agent","caps":{"agentName":"My Agent","tools":"native","wake":{}}}}

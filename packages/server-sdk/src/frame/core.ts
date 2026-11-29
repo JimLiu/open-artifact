@@ -19,13 +19,28 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { FRAME_BACKED_CAPABILITIES, FRAME_STUBBED_CAPABILITIES, RESTRICTED_FRAME_SANDBOX, declaredCapabilities, titleInHtml } from '@open-artifact/protocol';
+import {
+  FRAME_BACKED_CAPABILITIES,
+  FRAME_MCP_ROUTES,
+  FRAME_SAMPLE_ROUTES,
+  declaredMcpServers,
+  FRAME_STUBBED_CAPABILITIES,
+  RESTRICTED_FRAME_SANDBOX,
+  declaredCapabilities,
+  titleInHtml,
+  type SampleError,
+  type FrameSampleState,
+  type SampleLimits,
+  type TypeApiSampleRequest,
+} from '@open-artifact/protocol';
 import type { ArtifactRef, ServerAction } from '../serve.ts';
 import { AGENT_AUTHOR, COMMENTS_FILE, CommentStore, agentView, type Author, type Thread } from './comments.ts';
 import { compileDbRules, dbAllows, meets, topicLevel, uploadLevel, userScopes, type DbRules } from './access.ts';
 import { DbStore, checkSpec, docPathsOf, newDocId, splitPath } from './db.ts';
 import type { Declaration } from './declaration.ts';
-import type { FrameEnv, FrameEventsAsk, FrameFile, FrameLevel, FramePerson, FrameReply, FrameRequest, FrameViewer } from './env.ts';
+import type { FrameEnv, FrameEventsAsk, FrameFile, FrameLevel, FramePerson, FrameReply, FrameRequest, FrameSampleStream, FrameViewer } from './env.ts';
+import { SAMPLE_BODY_MAX, SAMPLE_STREAM_HEADERS, checkSampleRequest, checkToolRequest, relaySample, sampleError, sampleErrorReply } from './sample-relay.ts';
+import { FrameMcp, MCP_BODY_MAX, MCP_UNSERVED, mcpErrorReply, mcpServed } from './mcp-relay.ts';
 import { BlobStore, FileStore, blobClaims, type BlobMeta, FrameError, cleanPath, contentTypeOf, reservedPath, typePath, type FileWrite, type PublishResult } from './files.ts';
 import {
   STALE_GEN_MESSAGE,
@@ -130,6 +145,12 @@ export function mountFrameCore(root: string, env: FrameEnv): FrameCore {
 
 /** Where a served page loads the Frame Runtime from (sendIndex puts it first in the page's <head>). */
 const RUNTIME_SRC = '/_runtime/open-artifact-frame.js';
+/** The page side of `sample`, which the runtime loads on the page's first `use("sample")` (client/sample.ts). */
+const SAMPLE_SRC = '/_runtime/open-artifact-sample.js';
+/** The page side of `mcp`, loaded on the page's first `use("mcp")` (client/mcp.ts); its inner shell side, `/mcp-shell.js`. */
+const MCP_SRC = '/_runtime/open-artifact-mcp.js';
+/** What a declared `sample` answers where nothing serves it ({@link FrameEnv.sample} absent). */
+const SAMPLE_UNSERVED = 'tools_unavailable';
 
 /**
  * A document as the page wrote it, without the runtime sendIndex put in its <head>: what a page that publishes itself
@@ -188,6 +209,18 @@ export class FrameCore {
   private readonly pending = new Set<string>();
   /** Page mode: the capabilities last read from the marker, to tell when they change. */
   private capsSeen = '';
+  /** The `mcp` routes (mcp-relay.ts). */
+  private readonly mcp = new FrameMcp({
+    id: () => this.id,
+    service: () => this.env.mcp,
+    capabilities: () => this.caps,
+    stub: () => this.stubs.mcp,
+    granted: (viewer) => this.grantsFor(viewer).includes('mcp'),
+    disabled: (viewer) => this.sampleDisabled(viewer),
+    brokerGen: () => this.brokerGen,
+    validClient: (client) => FrameCore.validClient(client),
+    log: (line) => this.log(line),
+  });
 
   constructor(root: string, declaration: Declaration, env: FrameEnv) {
     this.root = root;
@@ -228,8 +261,12 @@ export class FrameCore {
     this.declaration = declaration;
     if (this.pageMode) this.capsSeen = JSON.stringify(declaration.capabilities ?? {});
     const caps = declaration.capabilities ?? {};
-    this.grants = [...new Set([...Object.keys(caps).filter((c) => BACKED.has(c)), 'artifact', 'permissions'])];
-    this.stubs = Object.fromEntries(Object.keys(caps).flatMap((c) => (STUBBED[c] ? [[c, STUBBED[c]]] : [])));
+    // `sample` is backed only where the environment serves it; elsewhere it answers as it did before it was.
+    const served = (c: string): boolean => BACKED.has(c) && (c !== 'sample' || !!this.env.sample || this.env.sampleBy === 'shell') && (c !== 'mcp' || mcpServed(this.env.mcp, caps));
+    this.grants = [...new Set([...Object.keys(caps).filter(served), 'artifact', 'permissions'])];
+    this.stubs = Object.fromEntries(
+      Object.keys(caps).flatMap((c) => (STUBBED[c] ? [[c, STUBBED[c]]] : c === 'sample' && !served(c) ? [[c, SAMPLE_UNSERVED]] : c === 'mcp' && !served(c) ? [[c, MCP_UNSERVED]] : [])),
+    );
     const flags = caps.flags;
     this.flagKeys = isObject(flags) && Array.isArray(flags.keys) ? flags.keys.filter((k): k is string => typeof k === 'string') : [];
     this.dbRules = compileDbRules(caps.db);
@@ -532,6 +569,7 @@ export class FrameCore {
     if (blob) return this.sendBlob(req, blob[1]!);
     if (p === '/' || p === '/index.html') return this.sendClientFile(req, 'shell.html');
     if (p === '/shell.js' || p === '/shell.css' || p === '/comments.js' || p === '/comments.css') return this.sendClientFile(req, p.slice(1));
+    if (p === '/mcp-shell.js') return this.sendScript(req, 'mcp-shell');
     if (!p.startsWith('/api/frame/')) return deny(404, 'Not found');
     if (!this.sameOrigin(req)) return deny(403, 'Not from this page.');
     const name = p.slice('/api/frame/'.length);
@@ -539,6 +577,9 @@ export class FrameCore {
       if (name === 'events' && req.method === 'GET') return { events: true };
       const viewer = this.viewerOf(req);
       if (name === 'session' && req.method === 'GET') return json(200, this.session(viewer));
+      if (p === FRAME_SAMPLE_ROUTES.limits && req.method === 'GET') return json(200, await this.sampleLimits(String(url.searchParams.get('client') ?? ''), viewer));
+      if (p === FRAME_SAMPLE_ROUTES.state && req.method === 'GET') return json(200, await this.sampleState(viewer));
+      if (p === FRAME_MCP_ROUTES.state && req.method === 'GET') return json(200, await this.mcp.answer(p, {}, url.searchParams, viewer));
       if (req.method !== 'POST') return deny(405, 'Method not allowed');
       if (name === 'upload') {
         const stale = this.gate('assets', numberOrUndefined(url.searchParams.get('gen')));
@@ -551,14 +592,165 @@ export class FrameCore {
         return json(200, { result: out });
       }
       if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) return deny(415, 'JSON only.');
+      if (p === FRAME_SAMPLE_ROUTES.call) {
+        // An adapter that streams answers this route with sampleStream(); through request() it can only say no.
+        const body = JSON.parse(bufferOf(await req.body(SAMPLE_BODY_MAX)).toString('utf8') || '{}') as Args;
+        const call = this.sampleCall(isObject(body) ? body : {}, viewer);
+        return sampleErrorReply('code' in call ? call : sampleError('upstream_error', 'This host does not stream sample calls.'));
+      }
+      if (p === FRAME_MCP_ROUTES.call) {
+        // As sample: an adapter that streams answers this route with mcpStream().
+        const body = JSON.parse(bufferOf(await req.body(MCP_BODY_MAX)).toString('utf8') || '{}') as Args;
+        const call = this.mcp.call(isObject(body) ? body : {}, viewer);
+        return mcpErrorReply('code' in call ? call : { code: 'upstream_error', message: 'This host does not stream connector calls.' });
+      }
+      if (p === FRAME_MCP_ROUTES.tools || p === FRAME_MCP_ROUTES.describe) {
+        const body = JSON.parse(bufferOf(await req.body(MCP_BODY_MAX)).toString('utf8') || '{}') as Args;
+        return json(200, await this.mcp.answer(p, isObject(body) ? body : {}, url.searchParams, viewer));
+      }
       const body = JSON.parse(bufferOf(await req.body(BODY_MAX)).toString('utf8') || '{}') as Args;
       if (name === 'cap') return json(200, await this.call(body, viewer));
+      if (p === FRAME_SAMPLE_ROUTES.tool) return json(200, await this.sampleTool(isObject(body) ? body : {}, viewer));
       if (name === 'title') return json(200, await this.proposeTitle(body, viewer));
       if (name === 'agent') return json(200, await this.askAgent(body, viewer));
       if (name === 'activity') return json(200, await this.activity(viewer));
       return deny(404, 'Not found');
     } catch (error) {
       return json((error as FrameError)?.status ?? 500, { error: errorOf(error) });
+    }
+  }
+
+  /**
+   * `POST /api/frame/mcp/call`, for an adapter that can stream (as {@link sampleStream}): the checks, then the call's
+   * NDJSON stream from the daemon (mcp-relay.ts), or one `error` line.
+   */
+  async mcpStream(req: FrameRequest, signal: AbortSignal): Promise<FrameReply | FrameSampleStream> {
+    if (!this.env.admit(req)) return deny(403, 'Frame pages open on this computer only.');
+    if (this.readOnly(req) !== false) return deny(403, 'Not with this token.');
+    if (!this.sameOrigin(req)) return deny(403, 'Not from this page.');
+    if (req.method !== 'POST') return deny(405, 'Method not allowed');
+    if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) return deny(415, 'JSON only.');
+    try {
+      const viewer = this.viewerOf(req);
+      const parsed: unknown = JSON.parse(bufferOf(await req.body(MCP_BODY_MAX)).toString('utf8') || '{}');
+      return this.mcp.stream(isObject(parsed) ? parsed : {}, viewer, signal);
+    } catch (error) {
+      return json((error as FrameError)?.status ?? 500, { error: errorOf(error) });
+    }
+  }
+
+  // ---- sample (sample-relay.ts holds the checks and the relay) -----------------------------------------------------
+
+  /** Whether the declaration lets the page send images with `sample` (`{sample: {images: true}}`). */
+  get sampleImages(): boolean {
+    const declared = this.caps.sample;
+    return isObject(declared) && declared.images === true;
+  }
+
+  /**
+   * Whether `viewer` is granted `sample` but this view cannot use it (`capability_disabled`): the page's read-only
+   * token, and, in an adapter that has them, a snapshot's visit.
+   */
+  protected sampleDisabled(viewer: FrameViewer): boolean {
+    return !!viewer.readOnly;
+  }
+
+  /** Why one view may not use `sample` at all, or null. */
+  private sampleUnusable(viewer: FrameViewer, forLimits = false): SampleError | null {
+    if (this.stubs.sample) return sampleError(this.stubs.sample as SampleError['code'], 'sample is not available on this computer.');
+    if (!this.grantsFor(viewer).includes('sample')) return sampleError('not_declared', `sample: ${UNDECLARED_MESSAGE}`);
+    if (!this.env.sample) return sampleError(SAMPLE_UNSERVED, 'sample is not available on this computer.');
+    if (!forLimits && this.sampleDisabled(viewer)) return sampleError('capability_disabled', 'sample is not available in this view (a snapshot of the page).');
+    return null;
+  }
+
+  /** A `POST /api/frame/sample` body as the daemon is asked, or why it is refused before the daemon sees it. */
+  private sampleCall(body: Args, viewer: FrameViewer): TypeApiSampleRequest | SampleError {
+    if (typeof body.brokerGen === 'number' && body.brokerGen !== this.brokerGen) return sampleError('upstream_error', STALE_GEN_MESSAGE);
+    const unusable = this.sampleUnusable(viewer);
+    if (unusable) return unusable;
+    const client = String(body.client ?? '');
+    if (!FrameCore.validClient(client)) return sampleError('invalid_request', 'Not a client id.');
+    const checked = checkSampleRequest(body, this.sampleImages);
+    if ('code' in checked) return checked;
+    return { id: this.id, view: client, runtime: 'page', images: this.sampleImages, ...checked };
+  }
+
+  /**
+   * `POST /api/frame/sample`, for an adapter that can stream: the same checks as every inner shell route, then the
+   * call's NDJSON stream from the daemon (see sample-relay.ts), or a reply (a refusal is one `error` line). Aborting
+   * `signal` (the inner shell closed the request) cancels the call.
+   */
+  async sampleStream(req: FrameRequest, signal: AbortSignal): Promise<FrameReply | FrameSampleStream> {
+    const denied = (): FrameReply | null => {
+      if (!this.env.admit(req)) return deny(403, 'Frame pages open on this computer only.');
+      if (this.readOnly(req) !== false) return deny(403, 'Not with this token.');
+      if (!this.sameOrigin(req)) return deny(403, 'Not from this page.');
+      if (req.method !== 'POST') return deny(405, 'Method not allowed');
+      if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) return deny(415, 'JSON only.');
+      return null;
+    };
+    const no = denied();
+    if (no) return { ...no, headers: { ...no.headers, 'Referrer-Policy': 'no-referrer' } };
+    try {
+      const viewer = this.viewerOf(req);
+      const parsed: unknown = JSON.parse(bufferOf(await req.body(SAMPLE_BODY_MAX)).toString('utf8') || '{}');
+      const body: Args = isObject(parsed) ? parsed : {};
+      const call = this.sampleCall(body, viewer);
+      if ('code' in call) return sampleErrorReply(call);
+      return { status: 200, headers: { ...SAMPLE_STREAM_HEADERS }, stream: relaySample(this.env.sample!, call, signal, (line) => this.log(line)) };
+    } catch (error) {
+      const reply = json((error as FrameError)?.status ?? 500, { error: errorOf(error) });
+      reply.headers['Referrer-Policy'] = 'no-referrer';
+      return reply;
+    }
+  }
+
+  /** `POST /api/frame/sample/tool`: one round's tool results, handed on (`{ok: true}`, or `{error}`). */
+  private async sampleTool(body: Args, viewer: FrameViewer): Promise<unknown> {
+    const unusable = this.sampleUnusable(viewer);
+    if (unusable) return { error: unusable };
+    const checked = checkToolRequest(body);
+    if ('code' in checked) return { error: checked };
+    try {
+      const answer = await this.env.sample!.tool({ id: this.id, ...checked });
+      return isObject(answer) && isObject(answer.error) ? answer : { ok: true };
+    } catch (error) {
+      return { error: errorOf(error) };
+    }
+  }
+
+  /** `GET /api/frame/sample/limits?client=`: the view's limits (a snapshot may read them too), or `{error}`. */
+  private async sampleLimits(client: string, viewer: FrameViewer): Promise<SampleLimits | { error: SampleError }> {
+    const unusable = this.sampleUnusable(viewer, true);
+    if (unusable) return { error: unusable };
+    if (!FrameCore.validClient(client)) return { error: sampleError('invalid_request', 'Not a client id.') };
+    try {
+      const limits = await this.env.sample!.limits({ id: this.id, view: client, ...(this.sampleImages ? { images: '1' as const } : {}) });
+      if (!isObject(limits)) return { error: sampleError('upstream_error', 'The limits could not be read.') };
+      // Never an images member for a page that does not declare them, whatever the daemon said.
+      const { images, ...rest } = limits;
+      return this.sampleImages && images ? { ...rest, images } : rest;
+    } catch (error) {
+      return { error: errorOf(error) as SampleError };
+    }
+  }
+
+  /**
+   * `GET /api/frame/sample/state`: whether the page's calls would be asked about (`permissions.state("sample")`), read
+   * from the person's permissions without asking, and the Shell page where they can change it. Or `{error}`.
+   */
+  private async sampleState(viewer: FrameViewer): Promise<FrameSampleState | { error: SampleError }> {
+    const unusable = this.sampleUnusable(viewer, true);
+    if (unusable) return { error: unusable };
+    const service = this.env.sample!;
+    try {
+      const found = service.state ? (await service.state(this.id)).state : 'none';
+      const state = found === 'granted' || found === 'denied' ? found : 'prompt';
+      const url = service.shellUrl ? await service.shellUrl(this.id).catch(() => null) : null;
+      return url ? { state, url } : { state };
+    } catch (error) {
+      return { error: errorOf(error) as SampleError };
     }
   }
 
@@ -591,6 +783,8 @@ export class FrameCore {
               };
         out[cap] = { id: viewer.id, color: viewer.color, owner: viewer.level === 'owner', canEdit: FrameCore.edits(viewer), profile, email, ...can };
       } else if (cap === 'room') out[cap] = { limits: ROOM_LIMITS };
+      else if (cap === 'sample') out[cap] = { images: this.sampleImages };
+      else if (cap === 'mcp') out[cap] = { servers: declaredMcpServers(this.caps) };
       else if (cap === 'network') {
         const declaration = this.caps.network;
         const optional = isObject(declaration) && declaration.optional === true;
@@ -616,6 +810,7 @@ export class FrameCore {
       contentOrigin: this.pageOriginFor(viewer),
       shellOrigin: this.shellOrigin,
       ...(this.env.origins.outer?.length ? { outerOrigins: [...this.env.origins.outer] } : {}),
+      ...(this.env.sampleBy === 'shell' ? { sampleBy: 'shell' as const } : {}),
       brokerGen: this.brokerGen,
       grants: this.grantsFor(viewer),
       stubs: this.stubs,
@@ -762,6 +957,8 @@ export class FrameCore {
   async capability(cap: string, method: string, a: Args, client: string, viewer: FrameViewer, forShell = false): Promise<unknown> {
     if (this.stubs[cap]) throw new FrameError(this.stubs[cap]!, `${cap} is not available on this computer.`);
     if (!this.grantsFor(viewer).includes(cap)) throw new FrameError('not_granted', `${cap}: ${UNDECLARED_MESSAGE}`);
+    if (cap === 'sample') throw new FrameError('invalid_request', `sample calls are streamed: POST ${FRAME_SAMPLE_ROUTES.call}.`);
+    if (cap === 'mcp') throw new FrameError('invalid_request', `mcp calls go through ${FRAME_MCP_ROUTES.call}.`);
     const path = (): string => String(a.path ?? '');
     const doc = (): string[] => splitPath(path(), 'doc');
     switch (`${cap}.${method}`) {
@@ -1164,6 +1361,8 @@ export class FrameCore {
     const p = url.pathname;
     if (p === '/' || p === '/index.html') return { status: 302, headers: { Location: `/_f/${this.ver}/${url.search}`, 'Cache-Control': 'no-store' }, body: null };
     if (p === RUNTIME_SRC) return this.sendScript(req, 'runtime');
+    if (p === SAMPLE_SRC) return this.sendScript(req, 'sample');
+    if (p === MCP_SRC) return this.sendScript(req, 'mcp');
     if (p.startsWith('/_/openartifact:')) return this.capabilityModule(req, p);
     const blob = /^\/_blob\/([0-9a-f]{32})$/.exec(p);
     if (blob) return this.sendBlob(req, blob[1]!);
@@ -1305,7 +1504,7 @@ export class FrameCore {
   }
 
   /** A browser script: the built `<name>.js`, or one the environment makes (from source, locally). */
-  private sendScript(req: FrameRequest, name: 'runtime' | 'shell' | 'imports'): FrameReply {
+  private sendScript(req: FrameRequest, name: 'runtime' | 'shell' | 'imports' | 'sample' | 'mcp' | 'mcp-shell'): FrameReply {
     let file: FrameFile | null;
     try {
       file = this.env.client.file(`${name}.js`);

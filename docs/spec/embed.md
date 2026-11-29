@@ -44,11 +44,22 @@ or holds (so an artifact kept in the person's Open Artifact folder is still list
 | `open_external` | `url` (`http(s)` only) | yes |
 | `saved_file` | `path` (absolute) | yes |
 | `saved` | `state` (`saved`, `saving`, `unsaved`, `reconnecting`, `readonly`, or `null`), `leaveLosesWork` | |
+| `model_use` | `artifact`, `source`, `running`, `calls`, `tokens` (or `null`), `approx` | yes |
+| `model_notice` | `artifact`, `source`, `scope` (`type` or `all`) | yes |
 
 `place` comes after `shell_ready`, whenever the place changes, and in answer to `goto`. `saved` comes after
 `host_hello` and whenever the page's save state or `leaveLosesWork` changes; `state` is `null` before the page reports
 one and while another page loads. `leaveLosesWork: true` means closing now loses work: ask before you close the view.
 An older Shell sends no `saved`.
+
+`model_use` and `model_notice` come only while the Shell bar is hidden (`?toolbar=0`, an inline view; `caps.toolbar` alone does not hide it),
+where the bar's AI mark and its notice cannot show. `model_use` comes when a page's model call starts and when it
+ends: `source` is the model source by name, `running` the calls running now, `calls` and `tokens` today's for this
+artifact (`tokens` is `null` when the source reported none), and `approx: true` when some of those token numbers are
+estimated. `model_notice` comes when a page starts using a model without asking, because its type's permission
+(`scope: 'type'`) or "Always allow" (`'all'`) let it; the bar would say so with "Manage" and "Not this page". Show it
+your way, and send the person to the Shell page (its AI models panel) to change it. With the bar hidden and no
+declared host, the Shell shows that notice over the top of the page instead.
 
 ## Home page → host
 
@@ -121,6 +132,8 @@ A ticket ends with its adapter connection.
 | `onOpenExternal(url)` | default: `window.open` |
 | `onSavedFile(path)` | |
 | `onSaved({ state, leaveLosesWork })` | the `saved` message |
+| `onModelUse({ artifact, source, running, calls, tokens, approx })` | the `model_use` message (bar hidden, declared host) |
+| `onModelNotice({ artifact, source, scope })` | the `model_notice` message (bar hidden, declared host) |
 | `capture()`, `saveThumbnail(jpeg, artifact)` | thumbnails: 2 s after ready, then after a place change at most once a minute |
 | `onError(error)` | a callback or a thumbnail failed |
 | `window` | the window to listen on |

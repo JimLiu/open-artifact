@@ -17,7 +17,7 @@ import {
   type ArtifactRecord,
   type SessionRef,
 } from '@open-artifact/protocol';
-import { ensureDir, files, readJson, writeJson } from './paths.ts';
+import { ensureDir, files, homeRootProblem, readJson, writeJson } from './paths.ts';
 import { WorkspaceDirectory, type WorkspaceDirectoryIdentity } from '@open-artifact/protocol/workspace-files';
 
 /** A new artifact id: `art_` + base36 time + 16 random hex digits. */
@@ -167,6 +167,8 @@ export class ArtifactStore extends EventEmitter<{ changed: [StoreChange] }> {
     const identity = fields.workspaceDirectory;
     if (this.enforceWorkspaceDirectories && !identity) throw new OpenArtifactError('not_granted', 'An authorized workspace is required.');
     const workspace = identity ? new WorkspaceDirectory(identity.root, identity) : undefined;
+    const homeProblem = homeRootProblem(workspace?.resolve(fields.root) ?? resolve(fields.root));
+    if (homeProblem) throw new OpenArtifactError('invalid_argument', homeProblem);
     const record: ArtifactRecord = {
       id: newArtifactId(),
       root: workspace?.resolve(fields.root) ?? resolve(fields.root),
@@ -234,6 +236,10 @@ export class ArtifactStore extends EventEmitter<{ changed: [StoreChange] }> {
   update(id: string, patch: Partial<ArtifactRecord>): ArtifactRecord {
     const record = this.get(id);
     if (!record) throw new OpenArtifactError('not_found', `No artifact ${id}.`);
+    if (patch.root && patch.root !== record.root) {
+      const homeProblem = homeRootProblem(patch.root);
+      if (homeProblem) throw new OpenArtifactError('invalid_argument', homeProblem);
+    }
     return this.save({ ...record, ...patch, updatedAt: patch.updatedAt ?? new Date().toISOString() });
   }
 

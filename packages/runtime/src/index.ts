@@ -10,6 +10,7 @@
  * - `doc-api.ts`: the Docs type's HTTP contract (the `doc` capability).
  * - `shell.ts`: the page side of the Open Artifact Shell protocol.
  * - `untrusted.ts`: fencing untrusted text before it reaches a model.
+ * - `sample.ts`: the `sample` capability (asking the person's model) and its transports.
  */
 export * from './capabilities.ts';
 export * from './client.ts';
@@ -20,3 +21,4 @@ export * from './sheet-api.ts';
 export * from './doc-api.ts';
 export * from './shell.ts';
 export * from './untrusted.ts';
+export * from './sample.ts';

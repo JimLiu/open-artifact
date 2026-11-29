@@ -271,5 +271,6 @@ describe('the cloud home page opens on the Trash for /#trash', () => {
     assert.equal(initialCloudTab('#trash'), 'trash');
     assert.equal(initialCloudTab(''), 'artifacts');
     assert.equal(initialCloudTab('#other'), 'artifacts');
+    assert.equal(initialCloudTab('#models'), 'models');
   });
 });

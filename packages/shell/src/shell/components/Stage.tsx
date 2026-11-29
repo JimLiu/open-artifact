@@ -14,6 +14,7 @@ import { ask, frameShown, markPhase, newSession, retryBoot, startBlank } from '.
 import { useAgentName, useCloud, useMayAsk } from '../hooks.ts';
 import { COVER_FADE_MS, addressWithoutThread, pageAddress, pageOriginOf, withBrief } from '../model.ts';
 import { alignSpin } from '../preboot.ts';
+import { pageBehindDialog } from '../page-inert.ts';
 import { useBoot, useShell } from '../store.ts';
 
 /**
@@ -53,6 +54,8 @@ const reducedMotion = (): boolean => {
 export function PageFrame() {
   const boot = useBoot();
   const ready = useShell((state) => state.pageReady);
+  // A dialog of the Shell's own over the page: the page cannot take the focus from it.
+  const behind = useShell(pageBehindDialog);
   const [covered, setCovered] = useState(true);
   // Computed once: the `comment` thread moves from the Shell's address to the page's.
   const src = useMemo(() => pageAddress(boot, location.href, embedded), [boot]);
@@ -90,7 +93,7 @@ export function PageFrame() {
         // A restricted static type's page (installed, or a project not trusted yet): no popups, no top navigation.
         sandbox={boot.pageKind === 'static' && boot.sandbox ? boot.sandbox : undefined}
         onLoad={onLoad}
-        inert={!ready}
+        inert={!ready || behind}
         className="absolute inset-0 size-full border-0 bg-surface"
       />
       {(!ready || covered) && <PageLoading hiding={ready} />}

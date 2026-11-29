@@ -53,7 +53,7 @@ describe('editorsAskAgent', () => {
       assert.equal(roleMay('owner', route), true, route);
     }
     // The other owner-only routes stay the owner's.
-    for (const route of [API.mcpCall, API.downloads, SHEET_API.importFile]) assert.equal(roleMay('editor', route, { editorsAskAgent: true }), false, route);
+    for (const route of [API.mcpCall, API.downloads, SHEET_API.importFile, API.sample, API.sampleTool]) assert.equal(roleMay('editor', route, { editorsAskAgent: true }), false, route);
   });
 });
 
@@ -61,6 +61,8 @@ describe('isOwnerOnlyRoute', () => {
   it('names the routes only the owner may call', () => {
     assert.equal(isOwnerOnlyRoute(API.mcpCall), true);
     assert.equal(isOwnerOnlyRoute(API.commentsSend), true);
+    assert.equal(isOwnerOnlyRoute(API.sample), true);
+    assert.equal(isOwnerOnlyRoute(API.sampleTool), true);
     assert.equal(isOwnerOnlyRoute(API.publish), false);
     assert.equal(isOwnerOnlyRoute('_api/something-new'), false);
   });

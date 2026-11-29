@@ -160,6 +160,8 @@ export function describeCaps(caps: AdapterCaps): string {
     open ? `open ${open.embed} (${open.origins.length} origin${open.origins.length === 1 ? '' : 's'}, remote ${open.remote ?? 'ask'})` : caps.open ? 'open' : 'no open',
     caps.commands?.names.length ? `commands ${caps.commands.names.join(', ')}${caps.commands.menu ? ' (menu)' : ''}` : 'no commands',
     `library ${caps.library ?? '(not said)'}`,
+    caps.sample && typeof caps.sample === 'object' ? `sample${caps.sample.stream ? ' stream' : ''}${caps.sample.tools ? ' tools' : ''}${caps.sample.images ? ' images' : ''}` : 'no sample',
+    caps.mcp === true ? 'mcp (lends its servers)' : 'no mcp',
   ];
   return parts.join('; ');
 }
@@ -224,6 +226,12 @@ const profileStep: DoctorCheck = {
         ? { status: 'ok', message: `Conformance profile: ${context.harness} (${profile.source}), agent "${profile.agentName}"; adapter caps: ${describeCaps(run.caps)}` }
         : { status: 'warn', message: `Conformance profile: no profile of ${context.harness} (the defaults apply); adapter caps: ${describeCaps(run.caps)}`, fix: 'Send profile in hello (the kit does from createHarness options), or add one with open-artifact harness add.' },
     );
+    if (run.caps.sample && !run.hello?.features.includes('sample.create')) {
+      found.push({ status: 'warn', message: 'Conformance profile: the adapter declares caps.sample, but the daemon does not list the feature sample.create', fix: 'Update the Open Artifact runtime this computer runs.' });
+    }
+    if (run.caps.mcp === true && !run.hello?.features.includes('mcp.proxy')) {
+      found.push({ status: 'warn', message: 'Conformance profile: the adapter declares caps.mcp, but the daemon does not list the feature mcp.proxy', fix: 'Update the Open Artifact runtime this computer runs.' });
+    }
     if (!run.caps.tools) found.push({ status: 'warn', message: 'Conformance profile: the adapter did not say how its agent reaches the tools (caps.tools)', fix: 'Say caps.tools: "native", "mcp" or "cli" in hello.' });
     const markers = profile.markers ?? [];
     if (!markers.length) found.push(na('profile', 'the profile declares no session markers', 'Markers matter for an agent that runs open-artifact commands; a native-tools host needs none.'));

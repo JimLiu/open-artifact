@@ -15,7 +15,12 @@
 // Input goes through the DevTools protocol as real events: `page.click`, `page.clickTimes` (2 = a word, 3 = a
 // paragraph), `page.rightClick` (a context menu), `page.hover` (the mouse over a point, nothing pressed),
 // `page.dragMouse` (pressed, moved, let go), `page.type` (keys, to whatever has focus), `page.press` (a named key or a
-// shortcut) and `page.typeIme` (composed text, as pinyin sends it). E2E_HEADFUL=1 runs Chrome with a window, to watch a
+// shortcut) and `page.typeIme` (composed text, as pinyin sends it). The mouse waits for the tab to draw what its
+// document holds first (`drawn` below): Chrome sends a press to an out-of-process frame by the last frame it drew, so a
+// press sent right after a dialog or menu was added over a frame, or right after the tab came to the front, went to the
+// frame under it, or to the Shell instead of the frame. `page.screenshot(file)` saves what the tab shows as a
+// PNG, and `page.colorScheme('light')` makes its pages see that theme; `shots(name)` (below) saves one only when
+// OA_E2E_SHOTS names a folder. E2E_HEADFUL=1 runs Chrome with a window, to watch a
 // case; the default is headless.
 //
 // A DevTools call Chrome does not answer within a bound (E2E_CALL_TIMEOUT_MS, default 60 s; `launch({callTimeout})`,
@@ -29,6 +34,57 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+/**
+ * In a tab's top page, for a press at (x, y): where to press. At once (x, y) itself when no frame of another origin lies
+ * under that point: Chrome hit-tests the document as it is now, and the press goes where it was aimed. Over such a
+ * frame, once the tab has drawn what it holds now and the element that was under the point holds still (see `drawn` in
+ * `launch`), and where that element is by then: what a caller measured may have moved meanwhile (a menu still opening, a
+ * card sliding into place).
+ */
+const DRAWN = (x, y) => `new Promise(resolve => {
+  const x = ${Number(x)}, y = ${Number(y)};
+  // The element under the point, through the frames of this origin, and the offset of the document that holds it.
+  let doc = document, left = 0, top = 0, hit = null, foreign = false;
+  for (;;) {
+    hit = doc.elementFromPoint(x - left, y - top);
+    if (!hit || !(hit instanceof doc.defaultView.HTMLIFrameElement || hit.tagName === 'FRAME')) break;
+    let inner = null;
+    try { inner = hit.contentDocument; } catch {}
+    const box = hit.getBoundingClientRect();
+    if (!inner) { foreign = true; break; }
+    doc = inner; left += box.x + hit.clientLeft; top += box.y + hit.clientTop;
+  }
+  // A frame of another origin anywhere under the point, even behind what is on top there (a dialog over the page).
+  const under = (d, ox, oy) => [...d.querySelectorAll('iframe, frame')].some(frame => {
+    const box = frame.getBoundingClientRect();
+    const fx = ox + box.x + frame.clientLeft, fy = oy + box.y + frame.clientTop;
+    if (!box.width || x < fx || y < fy || x >= fx + frame.clientWidth || y >= fy + frame.clientHeight) return false;
+    let inner = null;
+    try { inner = frame.contentDocument; } catch {}
+    return !inner || under(inner, fx, fy);
+  });
+  if (!foreign && !under(document, 0, 0)) return resolve([x, y]);
+  const was = hit?.getBoundingClientRect();
+  const aim = () => {
+    if (!hit?.isConnected || !was?.width || !was?.height) return [x, y];
+    const now = hit.getBoundingClientRect();
+    if (!now.width || !now.height) return [x, y];
+    return [left + now.x + (x - left - was.x) * now.width / was.width, top + now.y + (y - top - was.y) * now.height / was.height];
+  };
+  const cap = setTimeout(() => resolve(aim()), 1000);
+  // Two frames drawn, and the element held still over the last one: what was drawn is where it is.
+  const key = () => { const r = hit?.isConnected ? hit.getBoundingClientRect() : null; return r ? [r.x, r.y, r.width, r.height].join() : ''; };
+  const draw = (frames = 0, last = key()) => requestAnimationFrame(() => {
+    const now = key();
+    if (frames >= 1 && now === last) { clearTimeout(cap); resolve(aim()); } else draw(frames + 1, now);
+  });
+  if (document.visibilityState !== 'hidden') return draw();
+  // Just brought to the front: the page hears it shortly. A tab left behind is not drawn; it is not waited for.
+  const shown = () => { clearTimeout(behind); draw(); };
+  const behind = setTimeout(() => { document.removeEventListener('visibilitychange', shown); clearTimeout(cap); resolve([x, y]); }, 250);
+  document.addEventListener('visibilitychange', shown, { once: true });
+})`;
+
 const CANDIDATES = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
@@ -38,6 +94,16 @@ const CANDIDATES = [
   '/usr/bin/chromium',
   '/usr/bin/chromium-browser',
 ];
+
+/**
+ * Screenshots for a person to look at, only when `OA_E2E_SHOTS` names a folder: `shots(page, name)` saves
+ * `<folder>/<name>`, and does nothing (and costs nothing) when the variable is unset. `shots.dir` is that folder, or null.
+ */
+export function screenshots(dir = process.env.OA_E2E_SHOTS || null) {
+  const shots = async (page, name) => (dir ? page.screenshot(path.join(dir, name)) : null);
+  shots.dir = dir ? path.resolve(dir) : null;
+  return shots;
+}
 
 export function findChrome() {
   if (process.env.E2E_CHROME) return fs.existsSync(process.env.E2E_CHROME) ? process.env.E2E_CHROME : null;
@@ -582,6 +648,23 @@ export async function launch({ chrome = findChrome(), width = 1440, height = 900
       if (r.exceptionDetails) throw new Error(`${expression}: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
       return r.result?.value;
     }
+    /**
+     * Before a press at (x, y) over a frame in a process of its own: resolves once the tab has drawn its document as it
+     * is now (two animation frames of the top page; a hidden tab first gets a moment to show, as it does after
+     * Page.bringToFront). Chrome sends a mouse event to such a frame by the regions of the last frame it drew, not by
+     * the document: before that, a press meant for a dialog just added over the frame reaches the frame, and one in a
+     * tab just brought to the front can miss it. A person only presses on what has been drawn.
+     * Anywhere else nothing waits: Chrome hit-tests the document as it is, and a wait would only let what the caller
+     * measured move away before the press (a card sliding into place, a menu opening). Not even asked in a tab with no
+     * such frame. Bounded, so a page that draws nothing does not hold the mouse.
+     */
+    async function drawn(x, y) { if (process.env.E2E_NO_DRAWN) return [x, y];
+      if (![...sessions].some(session => kinds.get(session) === 'iframe')) return [x, y];
+      // A page held by a dialog of its own (alert) answers nothing: the mouse goes after a few seconds all the same.
+      const r = await onTop('Runtime.evaluate', { expression: DRAWN(x, y), awaitPromise: true, returnByValue: true }, 'drawn', { timeout: 3000, onUnanswered: () => undefined }).catch(() => undefined);
+      const at = r?.result?.value;
+      return Array.isArray(at) && at.every(Number.isFinite) ? at : [x, y];
+    }
     /** Wait until `expression` is truthy in some frame; false after `ms`. */
     async function waitFor(expression, ms = timeout) {
       const until = Date.now() + ms;
@@ -599,11 +682,13 @@ export async function launch({ chrome = findChrome(), width = 1440, height = 900
      */
     async function click(x, y, { ctrl = false, meta = false, shift = false } = {}) {
       const modifiers = (ctrl ? 2 : 0) | (meta ? 4 : 0) | (shift ? 8 : 0);
+      [x, y] = await drawn(x, y);
       await onTop('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, modifiers });
       for (const type of ['mousePressed', 'mouseReleased']) await onTop('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, modifiers });
     }
     /** Move the real mouse to (x, y) and press nothing: what shows on hover (a card's buttons) shows. */
     async function hover(x, y) {
+      [x, y] = await drawn(x, y);
       await onTop('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     }
     /**
@@ -612,6 +697,7 @@ export async function launch({ chrome = findChrome(), width = 1440, height = 900
      */
     async function dragMouse([x, y], [toX, toY], { steps = 10, button = 'left' } = {}) {
       const buttons = { left: 1, right: 2, middle: 4 }[button];
+      [x, y] = await drawn(x, y);
       await onTop('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
       await onTop('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, buttons, clickCount: 1 });
       for (let n = 1; n <= steps; n++) {
@@ -622,11 +708,13 @@ export async function launch({ chrome = findChrome(), width = 1440, height = 900
     }
     /** Click with the real mouse's right button at (x, y): the page gets a contextmenu event, as from a person. */
     async function rightClick(x, y) {
+      [x, y] = await drawn(x, y);
       await onTop('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
       for (const type of ['mousePressed', 'mouseReleased']) await onTop('Input.dispatchMouseEvent', { type, x, y, button: 'right', buttons: 2, clickCount: 1 });
     }
     /** Click with the real mouse `count` times in a row (2 selects a word, 3 a paragraph). */
     async function clickTimes(x, y, count) {
+      [x, y] = await drawn(x, y);
       await onTop('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
       for (let n = 1; n <= count; n++) {
         for (const type of ['mousePressed', 'mouseReleased']) await onTop('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: n });
@@ -671,7 +759,16 @@ export async function launch({ chrome = findChrome(), width = 1440, height = 900
     }
     /** A raw DevTools call on the page's own session (benchmarks: Input, Performance, Memory). */
     const cdp = (method, params = {}, options) => call(method, params, top, undefined, options);
-    const page = { problems, crashedFrames, urls, evaluate, evaluateAll, evaluateFrames, crashed, waitFor, click, clickTimes, rightClick, hover, dragMouse, type, typeIme, press, close, cdp };
+    /** Save what the tab shows now (its viewport, frames included) as a PNG at `file`; its folder is made. */
+    async function screenshot(file) {
+      const { data } = await onTop('Page.captureScreenshot', { format: 'png' });
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, Buffer.from(data, 'base64'));
+      return file;
+    }
+    /** The `prefers-color-scheme` the tab's pages see ('light' or 'dark'; '' for the system's). */
+    const colorScheme = scheme => onTop('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+    const page = { problems, crashedFrames, urls, evaluate, evaluateAll, evaluateFrames, crashed, waitFor, click, clickTimes, rightClick, hover, dragMouse, type, typeIme, press, close, cdp, screenshot, colorScheme };
     async function close() {
       closedAt ??= Date.now();
       pagesOpen.delete(page);

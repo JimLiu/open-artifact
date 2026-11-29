@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caption helper</title>
+<style>
+  :root { color-scheme: light dark; --bg: #faf9f5; --card: #ffffff; --line: #e4e1d8; --fg: #1f1e1b; --muted: #6b675e; --accent: #c96442; --danger: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1f1e1b; --card: #2a2925; --line: #3d3b35; --fg: #f0eee6; --muted: #a8a397; --accent: #d97757; --danger: #f2a8a0; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  .lede { margin: 0 0 20px; color: var(--muted); }
+  textarea { width: 100%; min-height: 96px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: inherit; font: inherit; resize: vertical; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+  button { height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .card { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  #status { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+  #status.error { color: var(--danger); }
+  #out { display: block; min-height: 48px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #perm { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+  #perm:empty { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Caption helper</h1>
+  <p class="lede">Write a caption for a text, or for a picture this page draws.</p>
+  <textarea id="text" aria-label="Text to caption">A quiet harbour at dawn, boats tied up, gulls on the posts.</textarea>
+  <div class="row">
+    <button id="ask" class="primary">Caption</button>
+    <button id="image">Caption a picture</button>
+    <button id="state">Permission state</button>
+    <button id="request">Ask permission</button>
+    <button id="manage">Manage</button>
+  </div>
+  <div class="card">
+    <p id="status">Ready</p>
+    <output id="out" aria-live="polite"></output>
+    <p id="perm"></p>
+  </div>
+</main>
+<script>
+  // Each model call is recorded in window.runs, each permissions answer in window.perms, so a test reads exactly what
+  // the page saw. The picture is drawn here: large (2400×1800) and noisy, so the page side of sample has to make it
+  // smaller before it leaves; window.picked records the bytes the page handed over.
+  (() => {
+    const $ = (id) => document.getElementById(id);
+    const runs = (window.runs = []);
+    const perms = (window.perms = []);
+    const sample = window.openArtifact.use('sample');
+
+    function record(kind, promise) {
+      const run = { kind, result: undefined, error: undefined, ended: false };
+      runs.push(run);
+      $('status').className = '';
+      $('status').textContent = 'Working…';
+      $('out').textContent = '';
+      return promise.then(
+        (value) => {
+          run.ended = true;
+          run.result = value;
+          $('status').textContent = 'Done';
+          $('out').textContent = value.text;
+        },
+        (error) => {
+          run.ended = true;
+          run.error = { code: error && error.code, message: error && error.message };
+          $('status').className = 'error';
+          $('status').textContent = `Error: ${run.error.code}`;
+        },
+      );
+    }
+
+    function picture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 2400;
+      canvas.height = 1800;
+      const g = canvas.getContext('2d');
+      const sky = g.createLinearGradient(0, 0, 0, 1800);
+      sky.addColorStop(0, '#f6c28b');
+      sky.addColorStop(1, '#2f5d7c');
+      g.fillStyle = sky;
+      g.fillRect(0, 0, 2400, 1800);
+      // Noise in every pixel block: a PNG of it stays large.
+      const block = g.getImageData(0, 0, 2400, 1800);
+      for (let i = 0; i < block.data.length; i += 4) {
+        const n = (Math.random() - 0.5) * 90;
+        block.data[i] += n;
+        block.data[i + 1] += n;
+        block.data[i + 2] += n;
+      }
+      g.putImageData(block, 0, 0);
+      return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    }
+
+    $('ask').addEventListener('click', async () => {
+      const s = await sample;
+      record('text', s(`Write a one-line caption for:\n\n${$('text').value}`));
+    });
+    $('image').addEventListener('click', async () => {
+      const blob = await picture();
+      window.picked = { size: blob.size, type: blob.type };
+      const s = await sample;
+      record('image', s('Write a one-line caption for this picture.', { images: [blob] }));
+    });
+    const answer = (op, promise) =>
+      promise.then((value) => {
+        perms.push({ op, value });
+        $('perm').textContent = `${op}: ${JSON.stringify(value)}`;
+      });
+    $('state').addEventListener('click', () => answer('state', window.openArtifact.permissions.state('sample')));
+    $('request').addEventListener('click', () => answer('request', window.openArtifact.permissions.request('sample')));
+    $('manage').addEventListener('click', () => answer('manage', window.openArtifact.permissions.manage()));
+    $('status').dataset.ready = '1';
+  })();
+</script>
+</body>
+</html>

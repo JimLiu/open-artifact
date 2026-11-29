@@ -42,7 +42,7 @@ import { signInWith } from '../core/auth/accounts.ts';
 import { ensureOwnerKey, OWNER_KEY_ATTEMPTS, OWNER_KEY_HASH, OWNER_KEY_PROVIDER, OWNER_SUBJECT } from '../core/auth/owner-key.ts';
 import { SIGN_IN_PATH } from '../core/auth/routes.ts';
 import { newArtifactId, type Catalog } from '../core/catalog/catalog.ts';
-import { ConfigError, DEFAULT_APP_ORIGIN, parseConfig } from '../core/config.ts';
+import { ConfigError, DEFAULT_APP_ORIGIN, parseConfig, sampleSummary } from '../core/config.ts';
 import { parseTrashDays } from '../core/catalog/trash.ts';
 import { LINK_ACCESS_TTL_MS, LINK_REFRESH_TTL_MS, LINK_SCOPE } from '../core/link/services.ts';
 import type { HostConfig } from '../core/types.ts';
@@ -132,6 +132,7 @@ async function serve(env: Env): Promise<void> {
   log(`  app:     ${config.appOrigin}`);
   log(`  content: ${config.contentOrigin}${config.contentSameSite ? ' (same site as the app: OA_CONTENT_SAME_SITE)' : ''}`);
   log(`  data:   ${node.dataDir}`);
+  log(`  ${sampleSummary(config.sample)}`);
   log(
     frames
       ? `  pages:   on (each page on its own host, ${pageHostSource(config).replace('*', '<id>--<opaque>')}; network: ${parsePageNetwork(filled)})`

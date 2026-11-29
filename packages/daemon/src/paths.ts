@@ -6,7 +6,7 @@
 
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { OpenArtifactError } from '@open-artifact/protocol';
 
 /**
@@ -55,6 +55,36 @@ export function expandHome(path: string): string {
 /** `~/.agents/open-artifact`, or `$OPEN_ARTIFACT_HOME`. */
 export function openArtifactHome(): string {
   return resolve(expandHome(process.env.OPEN_ARTIFACT_HOME || '~/.agents/open-artifact'));
+}
+
+/** A path with its links resolved as far as it exists (the rest as written). */
+function realOrResolved(path: string): string {
+  let at = resolve(path);
+  const rest: string[] = [];
+  for (;;) {
+    try {
+      return join(realpathSync(at), ...rest.reverse());
+    } catch {
+      const up = dirname(at);
+      if (up === at) return resolve(path);
+      rest.push(basename(at));
+      at = up;
+    }
+  }
+}
+
+/**
+ * Why `root` cannot be an artifact's folder, or null: the Open Artifact home itself, a folder inside it (its records,
+ * permissions, keys and logs: a page must never be served from there or write there), or a folder that holds it (a
+ * page's files would include them).
+ */
+export function homeRootProblem(root: string, home: string = openArtifactHome()): string | null {
+  const r = realOrResolved(root);
+  const h = realOrResolved(home);
+  const within = (a: string, b: string): boolean => a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);
+  if (within(r, h)) return `${root} is inside the Open Artifact folder (${home}), which holds its settings and keys: choose a folder outside it.`;
+  if (within(h, r)) return `${root} holds the Open Artifact folder (${home}), which holds its settings and keys: choose a folder that does not.`;
+  return null;
 }
 
 /** Well-known files and folders under {@link openArtifactHome}. */

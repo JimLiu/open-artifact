@@ -2,23 +2,28 @@
  * The headless host against a real daemon, in a temporary `OPEN_ARTIFACT_HOME`: `main.mjs` makes an artifact of a
  * small user type, a page request (`artifacts.ask`, what the Shell's "Ask" sends) wakes its session, and the
  * session's line says it came from the owner. The shared modules (allowlist, wakes, cards, places) get their own
- * tests first: `examples/harness-electron` uses them as they are.
+ * tests first: `examples/harness-electron` uses them as they are. `sample.mjs` answers model rounds from the kit's
+ * fake daemon with a small local stand-in for an OpenAI-compatible endpoint.
  *
  * Run: node --test examples/harness-node/harness-node.test.mjs
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
-import { api, readDaemon } from '@open-artifact/harness-kit';
+import { api, createHarness, readDaemon } from '@open-artifact/harness-kit';
+import { startFakeDaemon } from '@open-artifact/harness-kit/testing';
 import { OriginAllowlist } from './allowlist.mjs';
 import { cardOf, followArtifacts } from './artifacts.mjs';
 import { hostRuntime, runtimeFolders } from './harness.mjs';
 import { PlaceMemory } from './places.mjs';
+import { modelFromEnv } from './sample.mjs';
+import { lentServersFromEnv, notesServer } from './mcp.mjs';
 import { describeWake, requestBubbles, routeOf, wakeHandler } from './wakes.mjs';
 import { ScriptedAgent } from './agent.mjs';
 
@@ -148,6 +153,129 @@ describe('shared modules', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+/**
+ * A stand-in for an OpenAI-compatible `/chat/completions`: streams `words` as server-sent events, or answers `status`;
+ * `hold` keeps the stream open after the first word (until the client goes away). Keeps every request body.
+ */
+async function startFakeOpenAi({ words = ['Hel', 'lo'], status = 200, hold = false } = {}) {
+  const bodies = [];
+  const closed = [];
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      bodies.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(body) });
+      if (status !== 200) return void res.writeHead(status).end('{}');
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.on('close', () => closed.push(req.url));
+      const send = (event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
+      for (const [i, word] of words.entries()) {
+        send({ model: 'fake-1', choices: [{ delta: { content: word }, finish_reason: null }] });
+        if (hold && i === 0) return;
+      }
+      send({ model: 'fake-1', choices: [{ delta: {}, finish_reason: 'stop' }] });
+      send({ model: 'fake-1', choices: [], usage: { prompt_tokens: 7, completion_tokens: 2 } });
+      res.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  return { url: `http://127.0.0.1:${server.address().port}/v1`, bodies, closed, close: () => new Promise((done) => (server.closeAllConnections(), server.close(done))) };
+}
+
+describe('mcp.mjs: an MCP server of the app lent to pages', () => {
+  const opened = [];
+  after(async () => {
+    for (const item of opened.reverse()) await item.close();
+  });
+
+  it('declares caps.mcp only when the environment asks, and answers list, write and tool errors', async () => {
+    assert.equal(lentServersFromEnv({}), undefined);
+    const daemon = await startFakeDaemon();
+    opened.push(daemon);
+    const oa = await createHarness({ harness: 'example-node', home: daemon.home, autoStart: false, mcp: lentServersFromEnv({ HARNESS_NODE_MCP: '1' }) });
+    opened.push(oa);
+    assert.equal(daemon.hellos.at(-1).caps.mcp, true);
+    const listed = await daemon.request('mcp.listTools', {});
+    assert.deepEqual(listed.servers[0].tools.map((t) => t.name), ['list_notes', 'add_note', 'broken']);
+    const added = await daemon.mcpCall({ server: 'notes', tool: 'add_note', arguments: { text: 'hi' } }).result;
+    assert.deepEqual(added.structuredContent, { added: 'hi', count: 1 });
+    const listedNotes = await daemon.mcpCall({ server: 'notes', tool: 'list_notes' }).result;
+    assert.equal(listedNotes.structuredContent.notes[0].text, 'hi');
+    assert.equal((await daemon.mcpCall({ server: 'notes', tool: 'broken' }).result).isError, true);
+    await assert.rejects(daemon.mcpCall({ server: 'other', tool: 'x' }).result, (error) => error.code === 'server_unavailable');
+    assert.equal(typeof notesServer().callTool, 'function');
+  });
+});
+
+describe('sample.mjs: rounds answered by an OpenAI-compatible endpoint', () => {
+  const opened = [];
+  after(async () => {
+    for (const item of opened.reverse()) await item.close();
+  });
+  const connect = async (sample) => {
+    const daemon = await startFakeDaemon();
+    opened.push(daemon);
+    const oa = await createHarness({ harness: 'example-node', home: daemon.home, autoStart: false, sample });
+    opened.push(oa);
+    return daemon;
+  };
+  const until = async (check, ms = 3000) => {
+    for (const end = Date.now() + ms; !check(); ) {
+      if (Date.now() > end) throw new Error('timed out waiting');
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  };
+
+  it('declares nothing without an endpoint in the environment', async () => {
+    assert.equal(modelFromEnv({}), undefined);
+    assert.equal(modelFromEnv({ HARNESS_NODE_MODEL_URL: 'http://x/v1' }), undefined);
+    const daemon = await connect(modelFromEnv({}));
+    assert.equal(daemon.hellos.at(-1).caps.sample, undefined);
+  });
+
+  it('streams a round from the endpoint and answers it', async () => {
+    const model = await startFakeOpenAi();
+    opened.push(model);
+    const daemon = await connect(modelFromEnv({ HARNESS_NODE_MODEL_URL: `${model.url}/`, HARNESS_NODE_MODEL: 'fake-1', HARNESS_NODE_MODEL_KEY: 'k-test' }));
+    assert.deepEqual(daemon.hellos.at(-1).caps.sample, { tiers: ['default'], stream: true });
+    const round = daemon.sample({ system: 'Be brief.', turns: [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Yes?' }, { role: 'user', content: 'Greet me' }], maxOutputTokens: 50 });
+    assert.deepEqual(await round.result, { text: 'Hello', stop: 'end', model: 'fake-1', usage: { input: 7, output: 2 } });
+    assert.deepEqual(round.deltas, ['Hel', 'lo']);
+    const sent = model.bodies[0];
+    assert.equal(sent.url, '/v1/chat/completions');
+    assert.equal(sent.auth, 'Bearer k-test');
+    assert.equal(sent.body.model, 'fake-1');
+    assert.equal(sent.body.max_tokens, 50);
+    assert.equal(sent.body.stream, true);
+    assert.deepEqual(sent.body.messages, [
+      { role: 'system', content: 'Be brief.' },
+      { role: 'user', content: 'Hi' },
+      { role: 'assistant', content: 'Yes?' },
+      { role: 'user', content: 'Greet me' },
+    ]);
+  });
+
+  it('says rate_limited for HTTP 429', async () => {
+    const model = await startFakeOpenAi({ status: 429 });
+    opened.push(model);
+    const daemon = await connect(modelFromEnv({ HARNESS_NODE_MODEL_URL: model.url, HARNESS_NODE_MODEL: 'fake-1' }));
+    await assert.rejects(daemon.sample().result, (error) => error.code === 'rate_limited');
+    assert.equal(model.bodies[0].auth, undefined, 'no key, no Authorization header');
+  });
+
+  it('stops the request when the round is cancelled', async () => {
+    const model = await startFakeOpenAi({ hold: true });
+    opened.push(model);
+    const daemon = await connect(modelFromEnv({ HARNESS_NODE_MODEL_URL: model.url, HARNESS_NODE_MODEL: 'fake-1' }));
+    const round = daemon.sample();
+    await until(() => round.deltas.length === 1);
+    round.cancel();
+    await until(() => model.closed.length === 1);
+    await new Promise((done) => setTimeout(done, 30));
+    assert.equal(round.answers, 0);
   });
 });
 

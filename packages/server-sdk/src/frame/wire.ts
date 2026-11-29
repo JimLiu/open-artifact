@@ -51,6 +51,8 @@ export interface FrameSession {
   shellOrigin: string;
   /** The outer Shells besides a loopback one the inner shell may speak to (`FrameOrigins.outer`); absent: none. */
   outerOrigins?: string[];
+  /** `shell`: the outer Shell answers `sample` with the viewer's own key (`FrameEnv.sampleBy`); absent: frame-host does. */
+  sampleBy?: 'shell';
   /** The broker generation: calls stamped with another one are not run. */
   brokerGen: number;
   grants: string[];

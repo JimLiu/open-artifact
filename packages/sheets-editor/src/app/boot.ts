@@ -41,7 +41,8 @@ import { createSheetAnchorLinks, createGuideFromStream } from '../shell/sheet-li
 import { createCsvExport, type FileExportDeps } from '../export/file-export.ts';
 import { createXlsxDownload } from '../export/xlsx-download.ts';
 import { deflateRawCompressor } from '../export/zip.ts';
-import { createAgentSampler, createCommandsSamplerWithoutAgent, askSamplingPermission, isSamplingGranted } from '../agent/sampling.ts';
+import { createAgentSampler, askSamplingPermission, isSamplingGranted } from '../agent/sampling.ts';
+import { mendCommandsReply } from '../ui/commands-from-words.ts';
 import { createChatWithAgent } from '../agent/chat-with-agent.ts';
 import { createHostComments, commentsForOtherSheet } from '../comments/agent-ai-comments.ts';
 import { createChangesByAgentTracker } from '../agent/changes-by-agent.ts';
@@ -271,7 +272,7 @@ export async function bootSheetsPage({ host, app }: BootOptions): Promise<void> 
   let agentForRowsAskedFor = createAgentSampler(getPage, reportSoftly, { mendsReplies: true });
   let agentForFormulas = createAgentSampler(getPage, reportSoftly);
   let agentForFixes = createAgentSampler(getPage, reportSoftly);
-  let agentForCommands = createCommandsSamplerWithoutAgent(reportSoftly);
+  let agentForCommands = createAgentSampler(getPage, reportSoftly, { mendsReplies: mendCommandsReply });
   let chatWithAgent = createChatWithAgent(getPage, reportSoftly, () => frameChrome.saysLeaveLosesWork());
   let hostComments = createHostComments(getPage, reportSoftly, () => keepKeysOffCells(true));
   let changesByAgent = createChangesByAgentTracker(agentActivity);

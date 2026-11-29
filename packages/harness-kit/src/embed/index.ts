@@ -27,6 +27,8 @@
  * The kit captures {@link THUMBNAIL_DELAY_MS} after the Shell is ready, then after a place change at most once every
  * {@link THUMBNAIL_INTERVAL_MS}.
  *
+ * Model use: with the Shell bar hidden, `onModelUse` and `onModelNotice` hear what its AI mark and notice would show.
+ *
  * Save state: `onSaved` hears the page's save state and whether leaving now loses work (the Shell's `saved`, after it
  * is ready and on each change), and `saved` keeps the last one, so a host can ask before it closes its view.
  */
@@ -51,6 +53,31 @@ export interface EmbedSavedState {
   state: ChromeSaved | null;
   /** Leaving now would lose work: ask before closing the view. */
   leaveLosesWork: boolean;
+}
+
+/**
+ * A page of the view used a model while the Shell bar is hidden (the Shell's `model_use`, on each call's start and
+ * end): the source by name, calls running now, and today's calls and tokens of the artifact (`tokens` is `null` when
+ * none were reported; `approx` when some are estimated). The bar's AI mark would show it; show it your way.
+ */
+export interface EmbedModelUse {
+  artifact: string;
+  source: string;
+  running: number;
+  calls: number;
+  tokens: number | null;
+  approx: boolean;
+}
+
+/**
+ * A page of the view started using a model without a dialog, because its type's permission (`scope: 'type'`) or
+ * "Always allow" (`'all'`) let it (the Shell's `model_notice`, while its bar is hidden). Say so your way, and send the
+ * person to the Shell page (its AI models panel) to change it.
+ */
+export interface EmbedModelNotice {
+  artifact: string;
+  source: string;
+  scope: 'type' | 'all';
 }
 
 /** How long after the Shell is ready the first thumbnail is captured. */
@@ -131,6 +158,10 @@ export interface EmbedArtifactOptions {
   onSavedFile?(path: string): void;
   /** The page's save state changed (and once when the Shell is ready). A Shell older than this kit never sends it. */
   onSaved?(state: EmbedSavedState): void;
+  /** A page used a model while the Shell bar is hidden (the Shell loaded with `?toolbar=0`, or an inline view). Declared hosts only. */
+  onModelUse?(event: EmbedModelUse): void;
+  /** A page started using a model without a dialog while the Shell bar is hidden. Declared hosts only. */
+  onModelNotice?(event: EmbedModelNotice): void;
   /** Takes a JPEG of the view, or `null` when it cannot now. */
   capture?(): Promise<Blob | Uint8Array | ArrayBuffer | null> | Blob | Uint8Array | ArrayBuffer | null;
   /** Stores a captured thumbnail (JPEG bytes) of `artifact`. */
@@ -322,6 +353,16 @@ export function embedArtifact(target: EmbedFrame | EmbedTransport, options: Embe
         const now: EmbedSavedState = { state: message.state, leaveLosesWork: message.leaveLosesWork };
         saved = now;
         safely(() => options.onSaved?.({ ...now }));
+        break;
+      }
+      case 'model_use': {
+        const { openArtifact: _kind, ...use } = message;
+        safely(() => options.onModelUse?.(use));
+        break;
+      }
+      case 'model_notice': {
+        const { openArtifact: _kind, ...notice } = message;
+        safely(() => options.onModelNotice?.(notice));
         break;
       }
       // Anything else (a message of a newer Shell) is not this kit's to answer.

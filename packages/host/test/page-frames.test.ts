@@ -298,6 +298,24 @@ describe('page artifacts on the site', () => {
     assert.equal(script.headers['content-security-policy'], installedTypeCsp([]));
   });
 
+  it("sample is served by the viewer's Shell (OA_SAMPLE=viewer-key): the session says so, the page's CSP reaches no model", async () => {
+    const asking = await catalog.createArtifact({ type: 'page', title: 'Ask', ownerUser: ada.id });
+    const root = rooms.rootOf(asking.id);
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, '.artifact.json'), JSON.stringify({ type: 'page', id: asking.id, capabilities: { sample: {} } }));
+    await writeFile(join(root, 'index.html'), '<!doctype html><title>Ask</title><script src="app.js"></script>');
+    await writeFile(join(root, 'app.js'), '/* ask */');
+    await catalog.upsertGrant({ artifactId: asking.id, subjectKind: 'user', subject: bob.id, role: 'viewer', createdBy: ada.id });
+    for (const [who, role] of [[ada, 'owner'], [bob, 'viewer']] as const) {
+      const session = await sessionOf(asking, user(who), role);
+      assert.equal(session.sampleBy, 'shell', role);
+      assert.ok((session.grants as string[]).includes('sample'), role);
+      assert.equal(session.stubs.sample, undefined, role);
+    }
+    const { host, ver } = await pageHostFor(asking, user(ada), 'owner');
+    assert.equal((await at(host, `/_f/${ver}/app.js`)).headers['content-security-policy'], installedTypeCsp([]));
+  });
+
   it('a page host cannot reach the API, the inner shell or another artifact; a page token is no page host', async () => {
     const owner = await rooms.pageFor(page, user(ada), 'owner');
     const { host, ver } = await pageHostFor(page, user(ada), 'owner');

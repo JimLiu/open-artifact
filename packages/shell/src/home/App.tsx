@@ -11,6 +11,7 @@ import { CreateDialog, RenameDialog, UndoBar } from './components/Dialogs.tsx';
 import { InstallTypeDialog } from './components/InstallTypeDialog.tsx';
 import { NewTypeDialog } from './components/NewTypeDialog.tsx';
 import { TypeList } from './components/TypeList.tsx';
+import { ModelSettings } from './components/ModelSettings.tsx';
 import { TypePage } from './components/SiteTypes.tsx';
 import { Account } from '../components/Account.tsx';
 import { SiteBrand, SiteHomeLinks } from '../components/SiteBrand.tsx';
@@ -94,6 +95,7 @@ export function App() {
             items={[
               { value: 'artifacts', label: t('artifacts'), content: <ArtifactList /> },
               { value: 'types', label: t('types'), content: <TypeList /> },
+              { value: 'settings', label: t('settings'), content: <ModelSettings /> },
             ]}
           />
         )}

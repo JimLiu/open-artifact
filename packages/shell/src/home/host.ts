@@ -8,6 +8,8 @@
 import { isShellMessage, type HomeToHost, type HostCaps, type HostLibraryFilter } from '@open-artifact/protocol';
 import { HOME_BOOT_GLOBAL, homeBootOf, type HomeBootRead } from '../lib/cloud.ts';
 import { hostsForHellos } from '../lib/host-origins.ts';
+import { setSiteModels } from '../lib/models-backend.ts';
+import { siteModelsOf } from '../lib/site-models.ts';
 import { homeHostOf } from './model.ts';
 import { useHome } from './store.ts';
 
@@ -17,6 +19,9 @@ import { useHome } from './store.ts';
  * page is the local one.
  */
 export const homeBoot: HomeBootRead = homeBootOf((window as unknown as Record<string, unknown>)[HOME_BOOT_GLOBAL]);
+
+// A site whose `sample` the viewer's key answers: Settings → Models reads and writes this browser's.
+setSiteModels(siteModelsOf(homeBoot.cloud, location.origin));
 
 /** The host that embeds the home page. */
 export interface HomeHost {

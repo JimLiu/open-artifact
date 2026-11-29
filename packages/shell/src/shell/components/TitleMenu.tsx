@@ -1,6 +1,6 @@
 /**
  * The title button and the artifact's menu under it (Switch artifact,
- * Share, Export, the page's own actions, Pin, Rename, Duplicate, Version
+ * Share, Export, AI models, the page's own actions, Pin, Rename, Duplicate, Version
  * history, Storage, Delete…), or the rename field in its place.
  */
 
@@ -28,6 +28,7 @@ import {
   Save,
   Search,
   Share,
+  Sparkles,
   Trash2,
   Undo2,
 } from 'lucide-react';
@@ -53,6 +54,9 @@ import { useAgentName, useCanOpenSession, useCloud, useOwner, useRole, useTitle 
 import { actionLabel, whyText } from '../labels.ts';
 import { actionOf, hasExportTab, menuActions, offersSwitch, switchPool } from '../model.ts';
 import { useBoot, useShell } from '../store.ts';
+import { modelsServed } from '../../lib/models-backend.ts';
+import { panelWords } from '../mcp-connectors.ts';
+import { useHasConnectors } from './ConnectorsSection.tsx';
 
 import { DocCopyDialog } from './DocCopyDialog.tsx';
 
@@ -175,6 +179,9 @@ export function TitleMenu() {
   const cloud = !!cloudInfo;
   const role = useRole();
   const local = !cloud;
+  const hasConnectors = useHasConnectors(boot.id, boot.connectors);
+  // The AI models panel: only where a model service answers (not a type server's own Shell, with no daemon behind it).
+  const modelsHere = local && modelsServed(boot);
   const canRename = mayEdit(role);
   const canPin = local || !!cloudInfo?.user;
   const pageActions = menuActions(report).filter(action => boot.type !== 'docs' || (action.id !== 'rename_doc' && action.id !== 'open_page_list'));
@@ -276,6 +283,11 @@ export function TitleMenu() {
         <MenuItem icon={<Download className="size-3.5" />} disabled={!hasExportTab(report)} onSelect={() => store.openShare('export')}>
           {t('export')}
         </MenuItem>
+        {modelsHere ? (
+          <MenuItem icon={<Sparkles className="size-3.5" />} onSelect={() => store.setUsagePanelOpen(true)}>
+            {t(panelWords(hasConnectors).menu)}
+          </MenuItem>
+        ) : null}
         {canOpen && owner ? (
           <MenuItem icon={<MessageSquare className="size-3.5" />} shortcut={owner.live ? (owner.harnessTitle ?? owner.harness) : `${owner.harnessTitle ?? owner.harness} · ${t('offline')}`} onSelect={openSession}>
             {t('openSession')}

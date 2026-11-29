@@ -291,6 +291,8 @@ export interface RoomPages {
   people(artifactId: string): Promise<FramePerson[]>;
   /** A core of a published type opened: the hub is to tell this room when the type changes. */
   watchType?(artifactId: string, type: string): void;
+  /** `OA_SAMPLE=viewer-key`: the viewer's Shell answers `sample` in the browser with their own key (`FrameEnv.sampleBy`). */
+  sampleByShell?: boolean;
 }
 
 // ---- the object's side: one artifact's core -------------------------------------------------------------------------
@@ -791,6 +793,7 @@ export class RoomFrames {
       },
       agentName,
       agentWakesIdle: false,
+      ...(pages.sampleByShell ? { sampleBy: 'shell' as const } : {}),
     };
   }
 

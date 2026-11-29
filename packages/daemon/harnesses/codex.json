@@ -39,6 +39,37 @@
       "${text}"
     ]
   },
+  "generate": {
+    "command": [
+      "${env:OPEN_ARTIFACT_CODEX_BIN}",
+      "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+      "codex"
+    ],
+    "args": [
+      "exec",
+      "--json",
+      "--sandbox",
+      "read-only",
+      "--skip-git-repo-check",
+      "--ephemeral",
+      "--ignore-user-config",
+      "--ignore-rules",
+      "--color",
+      "never",
+      [
+        "--model",
+        "${model}"
+      ],
+      [
+        "-c",
+        "model_reasoning_effort=\"${effort}\""
+      ],
+      "-"
+    ],
+    "input": "stdin",
+    "output": "codex-jsonl",
+    "isolation": "read-only"
+  },
   "caps": {
     "tools": "mcp",
     "commands": {

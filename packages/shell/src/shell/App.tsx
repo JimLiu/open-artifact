@@ -5,21 +5,31 @@ import { LoaderCircle, TriangleAlert } from 'lucide-react';
 import { useEffect } from 'react';
 import { EmptyState } from '@open-artifact/ui';
 import { t } from '../lib/i18n.ts';
-import { isCloud } from '../lib/cloud.ts';
+import { isCloud, ownsOnSite } from '../lib/cloud.ts';
 import { cloudMayExport, loadLibrary, refreshArtifact, restoreSent, startEvents } from './actions.ts';
 import { setCloudPolicy } from './broker.ts';
+import { editorSample } from './site-sample.ts';
+import { noteSiteArtifact, setSiteModels, siteModels } from '../lib/models-backend.ts';
+import { siteModelsOf } from '../lib/site-models.ts';
 import { embedded, startBridge } from './bridge.ts';
 import { AskPane } from './components/AskPane.tsx';
+import { GrantDialog } from './components/GrantDialog.tsx';
+import { ConnectorsDialog } from './components/ConnectorsDialog.tsx';
 import { Stage } from './components/Stage.tsx';
 import { TopBar } from './components/TopBar.tsx';
 import { addressWithout, inlineView, panelOf } from './model.ts';
 import { takeOver } from './preboot.ts';
+import { loadUsage } from './usage-actions.ts';
+import { noticeInPage, startHostUsage } from './host-usage.ts';
+import { UsageNoticeBar } from './components/UsageNotice.tsx';
+import { UsagePanel } from './components/UsagePanel.tsx';
 import { useShell } from './store.ts';
 
 /** The Shell once its boot is known: starts the protocols, the event stream and the first loads. */
 function Shell() {
   const barHidden = useShell(state => state.barHidden || (!!state.boot && inlineView(state.boot, location.href, embedded)));
   const askOpen = useShell((state) => state.askOpen);
+  const inPageNotice = useShell((state) => noticeInPage(state, barHidden) && !!state.boot && state.usageNotice?.artifactId === state.boot.id);
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const store = useShell.getState();
@@ -33,26 +43,47 @@ function Shell() {
       if (rest) history.replaceState(history.state, '', rest);
     }
     // A cloud host: the page's downloads save in the browser, and no connectors (before the page asks for anything).
-    if (isCloud(store.boot)) setCloudPolicy({ mayExport: cloudMayExport });
+    // A site whose `sample` the viewer's key answers: this browser runs the calls (`lib/models-backend.ts`).
+    setSiteModels(siteModelsOf(store.boot?.cloud, location.origin));
+    if (isCloud(store.boot)) setCloudPolicy({ mayExport: cloudMayExport, sample: editorSample });
+    if (store.boot && siteModels()) noteSiteArtifact({ id: store.boot.id, typeId: store.boot.type, title: store.boot.title, owned: ownsOnSite(store.boot) });
     const stopBridge = startBridge();
     if (store.boot?.typeServer) return stopBridge;
+    // Without the bar, the AI mark and the notice go to a declared host.
+    const stopHostUsage = startHostUsage(() => {
+      const state = useShell.getState();
+      return state.barHidden || (!!state.boot && inlineView(state.boot, location.href, embedded));
+    });
     restoreSent();
     const stopEvents = startEvents();
     // The artifact says whether it is published to the web (`remote`); the sync state is the Share panel's to load.
     void refreshArtifact();
     void loadLibrary();
+    // Whether the page ever used a model: the AI mark shows from the start.
+    void loadUsage();
     return () => {
       stopBridge();
       stopEvents();
+      stopHostUsage();
     };
   }, []);
   return (
     <div className="flex h-full flex-col overflow-hidden bg-canvas text-fg">
       {barHidden ? null : <TopBar />}
+      {barHidden ? null : <UsageNoticeBar />}
       <div className="relative flex min-h-0 flex-1">
         <Stage />
+        {inPageNotice ? (
+          // No bar and no host to tell: the notice shows over the top of the page, so it is still seen.
+          <div data-shell-usage-notice-in-page="" className="pointer-events-auto absolute inset-x-0 top-0 z-20 shadow-sm">
+            <UsageNoticeBar />
+          </div>
+        ) : null}
         {askOpen && !barHidden ? <AskPane /> : null}
       </div>
+      <GrantDialog />
+      <ConnectorsDialog />
+      <UsagePanel />
     </div>
   );
 }
