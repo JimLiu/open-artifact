@@ -300,7 +300,10 @@ describe('a page asks a model (sample)', { skip: skip() }, () => {
     assert.equal(ask.preselect, ask.choices[0].provider, 'the saved source is preselected');
     assert.ok(await page.waitFor(`${rowOf('Fake OpenAI')}?.querySelector('input:checked')`, 5000), 'and checked');
     assert.equal(JSON.stringify(ask).includes(KEY), false, 'the ask carries no key');
-    assert.equal(await page.evaluate("document.activeElement?.hasAttribute('data-grant-deny')"), true, "Don't allow has the focus, not the checked source: a stray Enter allows nothing");
+    // The page's frame keeps the focus from the press that started the run until the Shell takes it back for the
+    // dialog (a moment later on a busy machine); an Enter there goes to the page, which cannot allow itself.
+    assert.ok(await page.waitFor("document.activeElement?.hasAttribute('data-grant-deny')", 3000),
+      `Don't allow has the focus, not the checked source (a stray Enter allows nothing); the focus is on ${await page.evaluate("document.activeElement?.outerHTML.slice(0, 120)")}`);
     await tap(page, byText('Don’t allow'), 'Don’t allow');
     await waitNoDialog(page);
     const refused = await ended(page, n);
