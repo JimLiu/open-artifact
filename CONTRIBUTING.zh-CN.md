@@ -41,6 +41,9 @@ npm run check
 用 LF 换行检出仓库（克隆前先 `git config core.autocrlf false`）。有些测试拿生成的文本和磁盘上的文件比对，CRLF 检出
 会让它们失败。
 
+用户文件夹的名字里有非 ASCII 字符（比如中文）时，用 Node 24.15 或更新的版本跑测试：测试用的临时目录在用户文件夹下，
+更早的版本里 Node 的 `fs.cpSync` 在 Windows 上遇到这样的路径会出错，而有些测试用它复制文件夹。
+
 ## 报告 bug
 
 用 [bug 表单](https://github.com/JimLiu/open-artifact/issues/new/choose)。它会问你用的 Agent 应用和版本、artifact 类型和

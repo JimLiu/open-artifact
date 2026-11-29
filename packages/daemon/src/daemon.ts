@@ -10,7 +10,8 @@
 
 import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { appendFileSync, cpSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync, writeSync, closeSync, type Dirent, type FSWatcher } from 'node:fs';
+import { appendFileSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync, writeSync, closeSync, type Dirent, type FSWatcher } from 'node:fs';
+import { cp } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { userInfo } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
@@ -1697,8 +1698,10 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       }
     }
     const files = directory ? new WorkspaceDirectory(source) : undefined;
+    // `cp`, not `cpSync`: on Windows, `cpSync` before Node 24.15 fails on a folder whose path holds characters outside
+    // ASCII, and artifacts live under the user's folder, whose name often does.
     for (const name of children) {
-      cpSync(join(source, name), join(root, name), {
+      await cp(join(source, name), join(root, name), {
         recursive: true, errorOnExist: false,
         ...(files ? { dereference: true, filter: (path: string) => { files.resolve(path); return true; } } : {}),
       });
