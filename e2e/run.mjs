@@ -7,7 +7,7 @@
 //                                             parts brings its parts, design-2 and design-3)
 //   npm run e2e -- --no-browser               skip the Chrome checks
 //   npm run e2e -- --keep                     keep the temporary folders
-//   npm run e2e -- --concurrency 4            suites at once (default: half the cores, 2 to 6; E2E_CONCURRENCY)
+//   npm run e2e -- --concurrency 4            suites at once (default: half the cores, 2 to 8; E2E_CONCURRENCY)
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,7 +28,7 @@ env.OPEN_ARTIFACT_HOME_WORKSPACE ??= fs.mkdtempSync(path.join(os.tmpdir(), 'open
 const { agentVariables } = await import('../packages/daemon/src/agent-session.ts');
 for (const variable of agentVariables([path.join(path.dirname(here), 'packages', 'daemon', 'harnesses')]).keys()) delete env[variable];
 let only = null;
-let concurrency = Number(env.E2E_CONCURRENCY) || Math.max(2, Math.min(6, Math.floor(os.availableParallelism() / 2)));
+let concurrency = Number(env.E2E_CONCURRENCY) || Math.max(2, Math.min(8, Math.floor(os.availableParallelism() / 2)));
 
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
