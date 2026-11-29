@@ -15,10 +15,10 @@
 // Input goes through the DevTools protocol as real events: `page.click`, `page.clickTimes` (2 = a word, 3 = a
 // paragraph), `page.rightClick` (a context menu), `page.hover` (the mouse over a point, nothing pressed),
 // `page.dragMouse` (pressed, moved, let go), `page.type` (keys, to whatever has focus), `page.press` (a named key or a
-// shortcut) and `page.typeIme` (composed text, as pinyin sends it). The mouse waits for the tab to draw what its
-// document holds first (`drawn` below): Chrome sends a press to an out-of-process frame by the last frame it drew, so a
-// press sent right after a dialog or menu was added over a frame, or right after the tab came to the front, went to the
-// frame under it, or to the Shell instead of the frame. `page.screenshot(file)` saves what the tab shows as a
+// shortcut) and `page.typeIme` (composed text, as pinyin sends it). Over a frame of another origin the mouse waits
+// for the tab to draw what its document holds first (`drawn` below): Chrome sends a press to an out-of-process frame by
+// the last frame it drew, so a press sent right after a dialog or menu was added over a frame, or right after the tab
+// came to the front, went to the frame under it, or to the Shell instead of the frame. Elsewhere it presses at once. `page.screenshot(file)` saves what the tab shows as a
 // PNG, and `page.colorScheme('light')` makes its pages see that theme; `shots(name)` (below) saves one only when
 // OA_E2E_SHOTS names a folder. E2E_HEADFUL=1 runs Chrome with a window, to watch a
 // case; the default is headless.
@@ -649,16 +649,17 @@ export async function launch({ chrome = findChrome(), width = 1440, height = 900
       return r.result?.value;
     }
     /**
-     * Before a press at (x, y) over a frame in a process of its own: resolves once the tab has drawn its document as it
-     * is now (two animation frames of the top page; a hidden tab first gets a moment to show, as it does after
-     * Page.bringToFront). Chrome sends a mouse event to such a frame by the regions of the last frame it drew, not by
+     * Where to press for (x, y). Over a frame of another origin (which may run in a process of its own): once the tab
+     * has drawn its document as it is now (two animation frames of the top page, the element under the point holding
+     * still; a hidden tab first gets a moment to show, as it does after Page.bringToFront), at the point where that
+     * element is by then. Chrome sends a mouse event to such a frame by the regions of the last frame it drew, not by
      * the document: before that, a press meant for a dialog just added over the frame reaches the frame, and one in a
      * tab just brought to the front can miss it. A person only presses on what has been drawn.
-     * Anywhere else nothing waits: Chrome hit-tests the document as it is, and a wait would only let what the caller
+     * Anywhere else (x, y) at once: Chrome hit-tests the document as it is, and a wait would only let what the caller
      * measured move away before the press (a card sliding into place, a menu opening). Not even asked in a tab with no
-     * such frame. Bounded, so a page that draws nothing does not hold the mouse.
+     * frame in a process of its own. Bounded, so a page that draws nothing does not hold the mouse.
      */
-    async function drawn(x, y) { if (process.env.E2E_NO_DRAWN) return [x, y];
+    async function drawn(x, y) {
       if (![...sessions].some(session => kinds.get(session) === 'iframe')) return [x, y];
       // A page held by a dialog of its own (alert) answers nothing: the mouse goes after a few seconds all the same.
       const r = await onTop('Runtime.evaluate', { expression: DRAWN(x, y), awaitPromise: true, returnByValue: true }, 'drawn', { timeout: 3000, onUnanswered: () => undefined }).catch(() => undefined);
