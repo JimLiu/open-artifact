@@ -1723,6 +1723,13 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     return readJson<{ v?: string } | null>(join(files.thumbnails(), `${id}.json`), null)?.v ?? null;
   }
 
+  /** The thumbnail's Library API address (carrying its content stamp as `v=`), or `null` when none exists. */
+  private thumbnailUrlOf(id: string): string | null {
+    const v = this.thumbnailOf(id);
+    if (!v || !existsSync(this.thumbnailFile(id))) return null;
+    return `/api/open-artifact.${LIBRARY_ROUTES.thumbnail}?id=${encodeURIComponent(id)}&v=${encodeURIComponent(v)}`;
+  }
+
   /** One artifact as lists show it. */
   artifactView(record: ArtifactRecord): ArtifactView {
     const type = this.typeOf(record);
@@ -1748,7 +1755,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       updatedAt: record.updatedAt,
       openedAt: record.openedAt ?? null,
       contentAt: this.contentAt(record),
-      thumbnail: this.thumbnailOf(record.id),
+      thumbnail: this.thumbnailUrlOf(record.id),
       shared: this.sharedOnLan(record),
       open: this.pages.has(record.id),
       remote: record.remote ? { name: record.remote.name, host: record.remote.host, url: record.remote.url, syncedAt: record.remote.syncedAt } : null,

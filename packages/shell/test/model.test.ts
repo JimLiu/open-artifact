@@ -28,7 +28,7 @@ import {
   switchPool,
   type Owner,
 } from '../src/shell/model.ts';
-import { createGroupOf, createGroups, defaultCreatable, inProject, isCreatable, ownerBadge, shownProject, sortArtifacts } from '../src/home/model.ts';
+import { createGroupOf, createGroups, defaultCreatable, inProject, isCreatable, ownerBadge, shownProject, sortArtifacts, thumbnailSrc } from '../src/home/model.ts';
 import { useShell } from '../src/shell/store.ts';
 
 const owner = (patch: Partial<Owner> = {}): Owner => ({ harness: 'dsh', session: 's1', workspace: null, live: true, status: 'idle', ...patch });
@@ -237,6 +237,23 @@ describe('home model', () => {
       artifact('pinned', { pinned: true, contentAt: '2025-01-01T00:00:00Z' }),
     ]);
     assert.deepEqual(sorted.map((a) => a.id), ['pinned', 'new', 'old']);
+  });
+
+  it('turns a thumbnail URL or raw version stamp into an image address', () => {
+    assert.equal(thumbnailSrc(artifact('a1', { thumbnail: null })), null);
+    assert.equal(thumbnailSrc(artifact('a1', { thumbnail: '   ' })), null);
+    assert.equal(
+      thumbnailSrc(artifact('a1', { thumbnail: '/api/open-artifact.artifacts.thumbnail?id=a1&v=1' })),
+      '/api/open-artifact.artifacts.thumbnail?id=a1&v=1',
+    );
+    assert.equal(
+      thumbnailSrc(artifact('a1', { thumbnail: 'https://cdn.example/a1.jpg' })),
+      'https://cdn.example/a1.jpg',
+    );
+    assert.equal(
+      thumbnailSrc(artifact('a1', { thumbnail: '2026-11-29T12:00:00Z' })),
+      '/api/open-artifact.artifacts.thumbnail?id=a1&v=2026-11-29T12%3A00%3A00Z',
+    );
   });
 
   it('creates usable design and page built-ins and custom types, not the other built-ins', () => {

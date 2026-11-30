@@ -2,14 +2,14 @@
 
 import { NO_PROJECT, projectChoices, projectName, type ArtifactView, type ProjectChoice } from '@open-artifact/protocol';
 import { Cloud, Copy, Ellipsis, ExternalLink, Folder, Link, MessageSquare, Pencil, Pin, PinOff, Trash2, TriangleAlert } from 'lucide-react';
-import type { MouseEvent, ReactNode } from 'react';
+import { useState, type MouseEvent, type ReactNode } from 'react';
 import { Button, EmptyState, IconButton, Menu, MenuItem, MenuSeparator } from '@open-artifact/ui';
 import { OwnerBadge } from '../../components/OwnerBadge.tsx';
 import { ago } from '../../lib/format.ts';
 import { locale, t } from '../../lib/i18n.ts';
 import { backToSession, copyWebLink, deleteArtifact, duplicateArtifact, openArtifact, openOnWeb, shellHref, togglePin } from '../actions.ts';
 import { homeBoot } from '../host.ts';
-import { forHost, inProject, ownerBadge, shownProject, sortArtifacts } from '../model.ts';
+import { forHost, inProject, ownerBadge, shownProject, sortArtifacts, thumbnailSrc } from '../model.ts';
 import { useHome } from '../store.ts';
 
 /** A small rounded label. */
@@ -29,6 +29,8 @@ function ArtifactCard({ artifact }: { artifact: ArtifactView }) {
   // A host lists artifacts shared with the person too: renaming needs an editor; pins are the person's own.
   const canRename = local || artifact.role === undefined || artifact.role === 'owner' || artifact.role === 'editor';
   const canGoBack = local && !!(host?.caps.sessions && artifact.owner?.session && (!host.harness || artifact.owner.harness === host.harness));
+  const thumbnail = thumbnailSrc(artifact);
+  const [brokenThumbnail, setBrokenThumbnail] = useState<string | null>(null);
   // Anywhere on the card opens it; the title stays a real link for the keyboard and new tabs.
   const onClick = (event: MouseEvent<HTMLDivElement>): void => {
     const target = event.target as HTMLElement;
@@ -40,8 +42,14 @@ function ArtifactCard({ artifact }: { artifact: ArtifactView }) {
       onClick={onClick}
       className="group flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border border-line bg-surface transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-popup"
     >
-      {artifact.thumbnail ? (
-        <img src={artifact.thumbnail} alt="" loading="lazy" className="aspect-[16/9] w-full border-b border-line bg-surface-2 object-cover object-top" />
+      {thumbnail && brokenThumbnail !== thumbnail ? (
+        <img
+          src={thumbnail}
+          alt=""
+          loading="lazy"
+          onError={() => setBrokenThumbnail(thumbnail)}
+          className="aspect-[16/9] w-full border-b border-line bg-surface-2 object-cover object-top"
+        />
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col gap-1.5 p-3.5">
         <a

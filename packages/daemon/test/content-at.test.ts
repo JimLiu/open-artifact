@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { readDaemon } from '../src/client.ts';
 import { startDaemon, type Daemon } from '../src/daemon.ts';
 
 let daemon: Daemon;
@@ -51,4 +52,34 @@ test('contentAt: _agent/, _blobs/ and history/ do not count, a content file does
   assert.equal(contentAt(made.id), '2026-05-01T00:00:00.000Z', 'a content file in a folder counts');
   write(root, 'index.html', '2026-06-01T00:00:00.000Z');
   assert.equal(contentAt(made.id), '2026-06-01T00:00:00.000Z', 'the content file changed');
+});
+
+test('thumbnail: artifactView exposes the thumbnail API URL and GET serves the saved JPEG', async () => {
+  const root = tempDir('open-artifact-thumb-');
+  write(root, 'index.html', '2026-06-01T00:00:00.000Z');
+  const made = daemon.store.create({ root, type: 'page', typeSource: 'builtin', owner: null, title: 'Thumb' });
+  assert.equal(daemon.artifactView(made).thumbnail, null);
+
+  const state = (await readDaemon())!;
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+  const stamp = '2026-06-01T00:00:00.000Z';
+  const save = await fetch(
+    `${state.url}/api/open-artifact.artifacts.thumbnail?id=${encodeURIComponent(made.id)}&v=${encodeURIComponent(stamp)}`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${state.token}`, 'Content-Type': 'image/jpeg' },
+      body: jpeg,
+    },
+  );
+  assert.equal(save.status, 200);
+  const view = daemon.artifactView(made);
+  assert.equal(
+    view.thumbnail,
+    `/api/open-artifact.artifacts.thumbnail?id=${encodeURIComponent(made.id)}&v=${encodeURIComponent(stamp)}`,
+  );
+
+  const fetched = await fetch(`${state.url}${view.thumbnail}`);
+  assert.equal(fetched.status, 200);
+  assert.equal(fetched.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual(Buffer.from(await fetched.arrayBuffer()), jpeg);
 });

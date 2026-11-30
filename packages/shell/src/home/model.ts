@@ -1,6 +1,6 @@
 /** The home page's pure logic: ordering, what can be created, owner badges. No DOM. */
 
-import { builtinStartOf, hostToShellOf, NO_PROJECT, type ArtifactView, type HostLibraryFilter, type ProjectChoice, type TypeView } from '@open-artifact/protocol';
+import { builtinStartOf, hostToShellOf, LIBRARY_ROUTES, NO_PROJECT, type ArtifactView, type HostLibraryFilter, type ProjectChoice, type TypeView } from '@open-artifact/protocol';
 import type { HomeHost } from './host.ts';
 import type { BadgeState } from '../components/OwnerBadge.tsx';
 
@@ -118,4 +118,15 @@ export function homeHostOf(message: unknown, origin: string, declared: boolean):
   const hello = hostToShellOf(message);
   if (!hello || hello.openArtifact !== 'host_hello') return null;
   return { origin, caps: hello.caps, harness: hello.harness ?? null, agentName: hello.agentName ?? null, declared, library: hello.library ?? null };
+}
+
+/**
+ * The image address for an artifact's thumbnail, or `null` when it has none.
+ * Accepts a full URL, an absolute path (`/api/…`), or a raw version stamp from an older daemon.
+ */
+export function thumbnailSrc(artifact: Pick<ArtifactView, 'id' | 'thumbnail'>): string | null {
+  const value = artifact.thumbnail?.trim();
+  if (!value) return null;
+  if (value.startsWith('/') || /^[a-z][a-z0-9+.-]*:/i.test(value)) return value;
+  return `/api/open-artifact.${LIBRARY_ROUTES.thumbnail}?id=${encodeURIComponent(artifact.id)}&v=${encodeURIComponent(value)}`;
 }
