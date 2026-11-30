@@ -12,6 +12,9 @@ import { getDocs, orderedTabs, setDocs, useDocs } from './store.ts';
 
 type Json = Record<string, unknown>;
 
+/** How long the page waits for its writes to land before it goes on without them (a comment naming typed words). */
+export const SETTLE_MS = 3_000;
+
 export interface OpenTab {
   id: string;
   sync: TabSync;
@@ -90,6 +93,13 @@ export class DocClient {
   /** Lets every write sent so far land. */
   async settled(): Promise<void> {
     await Promise.all([...this.open.values()].map(tab => tab.sync.settled()));
+  }
+
+  /** Lets every write sent so far land, waiting at most `ms`: a server that can't be reached holds nothing up. */
+  async settledWithin(ms: number = SETTLE_MS): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([this.settled(), new Promise<void>(done => (timer = setTimeout(done, ms)))]);
+    clearTimeout(timer);
   }
 
   stop(): void {
@@ -245,6 +255,9 @@ export const docClient = (): DocClient => {
   if (!current) throw new Error('the doc is not open yet');
   return current;
 };
+
+/** The doc's client, or `null` before the doc is open. */
+export const maybeDocClient = (): DocClient | null => current;
 
 export const setDocClient = (client: DocClient) => {
   current = client;

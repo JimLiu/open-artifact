@@ -8,6 +8,7 @@ import { stackCards } from '../src/margin/stack.ts';
 import { insertMention, matchCandidates, mentionQuery, mentionsIn, splitMentions, type MentionCandidate } from '../src/comments/mentions.ts';
 import { canDeleteThread, commentInLink, commentLink, isEmoji, isReactionThread, reactionCount } from '../src/comments/threads.ts';
 import { pmDocOf } from '../src/editor/binding.ts';
+import { CELLS_GONE, CELL_GONE, PARAGRAPH_GONE, TEXT_GONE, goneTarget } from '../src/comments/target.ts';
 
 const session = { sess: 's1', next: 1 };
 
@@ -230,5 +231,54 @@ describe('threads', () => {
     const link = commentLink('https://example.com/doc?tab=t1#x', 'th1', 't2');
     assert.equal(link, 'https://example.com/doc?tab=t2&comment=th1');
     assert.equal(commentInLink(link), 'th1');
+  });
+});
+
+describe('what a new thread is on, when it is posted', () => {
+  const del = (shadow: DocState, ids: string[]) => applyOps(shadow, [{ op: 'delete', target: { kind: 'blocks', ids } }], session).doc;
+
+  it('posts on words still there, and says when they were deleted even if the same words are elsewhere', () => {
+    const shadow = docOf('Review here. Review there.');
+    const doc = pmDocOf(shadow);
+    const at = find(doc, 'Review');
+    const range = idsOfRange(doc, shadow, at.from, at.to)!;
+    const anchor = { kind: 'words' as const, tab: 't', range, places: [] };
+    assert.equal(goneTarget(anchor, doc, shadow), null);
+    const after = applyOps(shadow, [{ op: 'delete', target: { kind: 'chars', range } }], session).doc;
+    assert.match(pmDocOf(after).textContent, /Review there/);
+    assert.equal(goneTarget(anchor, pmDocOf(after), after), TEXT_GONE);
+  });
+
+  it('keeps words that are left at another of their places', () => {
+    const shadow = docOf('One two');
+    const doc = pmDocOf(shadow);
+    const one = find(doc, 'One');
+    const two = find(doc, 'two');
+    const first = idsOfRange(doc, shadow, one.from, one.to)!;
+    const second = idsOfRange(doc, shadow, two.from, two.to)!;
+    const anchor = { kind: 'words' as const, tab: 't', range: first, places: [{ id: 'p1', range: second }] };
+    const after = applyOps(shadow, [{ op: 'delete', target: { kind: 'chars', range: first } }], session).doc;
+    assert.equal(goneTarget(anchor, pmDocOf(after), after), null);
+  });
+
+  it('says when the paragraph, the cell or every cell went; a comment on the doc always goes', () => {
+    const shadow = docOf('Above\n\n| A | B |\n|---|---|\n| C | D |');
+    const doc = pmDocOf(shadow);
+    const [para, table] = shadow.blocks;
+    const rows = table!.children!;
+    const cells = rows.flatMap(row => row.children!.map(cell => cell.id));
+    assert.equal(goneTarget({ kind: 'block', tab: 't', block: para!.id }, doc, shadow), null);
+    assert.equal(goneTarget({ kind: 'block', tab: 't', block: para!.id }, pmDocOf(del(shadow, [para!.id])), del(shadow, [para!.id])), PARAGRAPH_GONE);
+    // A cell's id named as a paragraph is not one.
+    assert.equal(goneTarget({ kind: 'block', tab: 't', block: cells[0]! }, doc, shadow), PARAGRAPH_GONE);
+    assert.equal(goneTarget({ kind: 'cell', tab: 't', cell: cells[3]! }, doc, shadow), null);
+    const lastRowGone = del(shadow, [rows[1]!.id]);
+    assert.equal(goneTarget({ kind: 'cell', tab: 't', cell: cells[3]! }, pmDocOf(lastRowGone), lastRowGone), CELL_GONE);
+    // Several cells: posted while any of them is left, as their marks are drawn.
+    const anchor = { kind: 'cells' as const, tab: 't', table: table!.id, cells };
+    assert.equal(goneTarget(anchor, pmDocOf(lastRowGone), lastRowGone), null);
+    const tableGone = del(shadow, [table!.id]);
+    assert.equal(goneTarget(anchor, pmDocOf(tableGone), tableGone), CELLS_GONE);
+    assert.equal(goneTarget({ kind: 'doc', tab: null }, pmDocOf(tableGone), tableGone), null);
   });
 });

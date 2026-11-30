@@ -160,6 +160,113 @@ describe(TYPE, { skip: skip() }, () => {
     }
   });
 
+  describe('a new comment on the selection', () => {
+    const WORDS = `(document.querySelector('iframe[name="open-artifact-shell"]')?.contentDocument)`;
+    const marked = `[...(${WORDS}?.querySelectorAll('[data-comment="__new"]') ?? [])].map(el => el.textContent).join('')`;
+    const composerBox = `${WORDS}?.querySelector('[data-comment-composer] textarea')`;
+
+    /** Double-clicks `word` in the doc (selects it). */
+    async function pickWord(page, word) {
+      let point;
+      assert.ok(await until(async () => (point = await page.evaluate(`(() => {
+        const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+        const doc = frame.contentDocument;
+        const walk = doc.createTreeWalker(doc.querySelector('.doc-text'), NodeFilter.SHOW_TEXT);
+        for (let node; (node = walk.nextNode());) {
+          const at = node.data.indexOf(${JSON.stringify(word)});
+          if (at < 0) continue;
+          const range = doc.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + ${word.length});
+          const rect = range.getBoundingClientRect(), outer = frame.getBoundingClientRect();
+          return [outer.x + rect.x + rect.width / 2, outer.y + rect.y + rect.height / 2];
+        }
+        return null;
+      })()`))), `no "${word}" in the doc`);
+      await page.clickTimes(...point, 2);
+      assert.ok(await page.waitFor(`String(${WORDS}?.getSelection()) === ${JSON.stringify(word)}`, 3000), `"${word}" is not selected`);
+      // The editor takes the selection a moment after the page shows it.
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+
+    async function openDoc(name) {
+      const root = path.join(tmpDir('docs-pick'), name);
+      const source = path.join(tmpDir('docs-pick-src'), `${name}.md`);
+      fs.writeFileSync(source, '# Dates\n\nDelivery date and review date are both open\n');
+      const created = await ctx.cli.json(['create', root, '--markdown', source, '--name', name]);
+      const { url } = await ctx.cli.json(['open', root, '--json']);
+      const browser = await launch();
+      const page = await browser.load(url, { ready: textIn('review date'), ignore: [/\/favicon\.ico$/] });
+      assert.ok(await page.waitFor(`${WORDS}?.querySelector('.doc-text')?.innerText.includes('review date')`, 10000), 'the doc is not shown');
+      return { root, tab: created.lids.f, browser, page };
+    }
+
+    // 2026-11-30: the composer waited for the page's writes to land before it read the selection, so a click
+    // elsewhere meanwhile (a slow or unreachable server) put the comment on other words.
+    it('takes the words selected when Comment is pressed, while the page’s writes have not landed', { ...T, skip: chromeSkip() }, async () => {
+      const { root, tab, browser, page } = await openDoc('Held');
+      try {
+        // The page's writes wait until let go: a server that is slow to answer.
+        await page.evaluateAll(`(() => {
+          if (window.__held) return;
+          window.__held = [];
+          window.__hold = true;
+          const send = window.fetch;
+          window.fetch = function (input, init) {
+            const where = typeof input === 'string' ? input : input?.url ?? String(input);
+            if (window.__hold && where.includes('_api/doc/call')) return new Promise(go => window.__held.push(go)).then(() => send.call(this, input, init));
+            return send.call(this, input, init);
+          };
+        })()`);
+        await pickWord(page, 'open');
+        await page.press('End');
+        await page.type('!');
+        assert.ok(await until(async () => (await page.evaluateAll('window.__held?.length ?? 0')).some(n => n > 0), 5000), 'no write is waiting');
+        await pickWord(page, 'Delivery');
+        await page.press('m', { ...(process.platform === 'darwin' ? { meta: true } : { ctrl: true }), alt: true });
+        assert.ok(await page.waitFor(`!!${composerBox}`, 3000), 'the comment did not open while a write was waiting');
+        assert.equal(await page.evaluate(marked), 'Delivery');
+        await pickWord(page, 'review');
+        assert.equal(await page.evaluate(marked), 'Delivery', 'the new comment moved with the selection');
+        await page.evaluateAll(`(() => { window.__hold = false; (window.__held ?? []).splice(0).forEach(go => go()); })()`);
+        await clickInEditor(page, `document.querySelector('[data-comment-composer] textarea')`);
+        await page.type('Is this the final date?');
+        await page.press('Enter');
+        assert.ok(await until(async () => (await ctx.cli.json(['comments', root, '--json'])).threads.length === 1, 8000), 'the comment was not posted');
+        const [thread] = (await ctx.cli.json(['comments', root, '--json'])).threads;
+        assert.equal(thread.where, 'Delivery');
+        assert.match((await ctx.cli.run(['read', root, tab, '--markdown'])).stdout, /both open!/);
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await browser.close();
+      }
+    });
+
+    it('does not post a comment whose words were deleted while it was written, and keeps the words typed', { ...T, skip: chromeSkip() }, async () => {
+      const { root, tab, browser, page } = await openDoc('Gone');
+      try {
+        await pickWord(page, 'review');
+        assert.ok(await page.waitFor(`document.querySelector('[role="toolbar"][aria-label="Formatting"]') && ${buttonNamed('Comment')}`, 5000), 'no selection toolbar');
+        await clickInEditor(page, buttonNamed('Comment'));
+        assert.ok(await page.waitFor(`!!${composerBox}`, 3000), 'no new comment');
+        await clickInEditor(page, `document.querySelector('[data-comment-composer] textarea')`);
+        await page.type('Who reviews it?');
+        // Meanwhile the agent takes the line out.
+        const line = (await ctx.cli.run(['read', root, tab])).stdout.match(/<paragraph id='([^']+)'[^>]*>Delivery/)?.[1];
+        assert.ok(line, 'no id for the line');
+        await call('update', root, { tab, ops: [{ op: 'delete', target: { kind: 'blocks', ids: [line] }, force: true }] });
+        assert.ok(await page.waitFor(`!${WORDS}?.querySelector('.doc-text')?.innerText.includes('review date')`, 8000), 'the line is still shown');
+        await page.press('Enter');
+        assert.ok(await page.waitFor(`(${WORDS}?.body?.innerText || '').includes('The text you were commenting on was deleted.')`, 8000), 'no word that the text went');
+        assert.ok(await page.waitFor(`${composerBox}?.value === 'Who reviews it?'`, 2000), 'the words typed were lost');
+        assert.deepEqual((await ctx.cli.json(['comments', root, '--json'])).threads, []);
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await browser.close();
+      }
+    });
+  });
+
   it('exports from the shell and duplicates the live document under an independent identity', { ...T, skip: chromeSkip() }, async () => {
     const { putDocBlob } = await import('../packages/type-server/src/docs/blobs.ts');
     const picture = png();

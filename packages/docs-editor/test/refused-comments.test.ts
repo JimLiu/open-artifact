@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { ArtifactError } from '@open-artifact/runtime';
 import { copyRefused, dismissRefused, refusalAdvice, refusalReason, showRefused, suggestionReplyAdvice, useRefused } from '../src/comments/refused.ts';
+import { TEXT_GONE, TargetGone } from '../src/comments/target.ts';
 import { keepReplyDraft, takeReplyDraft } from '../src/suggest/reply.ts';
 
 const draftOf = (id: number) => useRefused.getState().drafts.find(draft => draft.id === id);
@@ -18,6 +19,7 @@ describe('a comment the server refused', () => {
     assert.equal(refusalReason(new ArtifactError('conflict', 'Busy.')), 'other');
     assert.equal(refusalReason(new Error('odd')), 'other');
     assert.equal(refusalReason(null), 'other');
+    assert.equal(refusalReason(new TargetGone(TEXT_GONE)), 'target_gone');
   });
 
   it('says what to do for each reason', () => {
@@ -25,6 +27,14 @@ describe('a comment the server refused', () => {
     assert.match(refusalAdvice('no_access', 'comment'), /no longer comment.*Copy your comment.*ask the owner/);
     assert.match(refusalAdvice('invalid', 'reply'), /Copy your reply.*naming fewer people/);
     assert.match(refusalAdvice('other', 'reply'), /Copy your reply/);
+    assert.equal(refusalAdvice('target_gone', 'comment'), 'To keep your comment, copy it and post it on other text.');
+  });
+
+  it('says a waiting comment whose words were deleted was not posted, and keeps its words', () => {
+    const shown = showRefused('A comment that waited to be sent could not be saved', 'Is nine right?', 'comment', new TargetGone(TEXT_GONE));
+    assert.equal(draftOf(shown.id)?.detail, 'The text you were commenting on was deleted.');
+    assert.equal(draftOf(shown.id)?.advice, refusalAdvice('target_gone', 'comment'));
+    assert.equal(draftOf(shown.id)?.text, 'Is nine right?');
   });
 
   it('keeps the whole draft, the server’s words and the advice until it is closed', () => {
