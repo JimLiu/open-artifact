@@ -415,7 +415,12 @@ editorSuite({
                   assert.deepEqual(exported.problems, []);
                 } finally { await exported.close(); }
               }
-            } finally { await new Promise(resolve => server.close(resolve)); }
+            } finally {
+              const closed = new Promise(resolve => server.close(resolve));
+              // Chrome can leave a preconnected socket after its tab closes.
+              server.closeAllConnections();
+              await closed;
+            }
             await shellExport(shell, 'HTML · All artboards on this page for Figma');
             const figma = path.join(dir, 'Smoke canvas.figma.html');
             assert.ok(await until(() => fs.existsSync(figma), 30000));
@@ -615,7 +620,12 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
           await page.evaluate('document.querySelector("a[href]").click()');
           assert.ok(await page.waitFor("location.pathname === '/site/End.dc.html' && document.querySelector('h1')?.textContent === 'End screen'"));
         } finally { await page.close(); }
-      } finally { await new Promise(resolve => server.close(resolve)); }
+      } finally {
+        const closed = new Promise(resolve => server.close(resolve));
+        // Chrome can leave a preconnected socket after its tab closes.
+        server.closeAllConnections();
+        await closed;
+      }
     });
 
     it('PNG and Figma exports preserve SVG use colours, CSS masks and label positions', T, async () => {
