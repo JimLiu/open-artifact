@@ -425,6 +425,11 @@ export interface LiveSession {
   may?: SessionMay;
   /** The session's role in the harness's policy (`policy.roles`), as `session.attach` said. */
   role?: string;
+  /**
+   * The artifacts this turn works on ({@link HarnessHub.touch}): their pages show the agent at work while the session
+   * runs. Emptied when the turn ends.
+   */
+  touched?: Set<string>;
 }
 
 /** Remembered session data in `sessions.json`. */
@@ -438,6 +443,15 @@ export interface PollParams extends AttachParams {
   harness?: string;
   agentName?: string;
   timeoutMs?: number;
+}
+
+/**
+ * Sets a session's status; a turn's end forgets the artifacts it worked on (not a repeated idle: a wake that came while
+ * the session was idle waits for the turn it starts).
+ */
+function setStatus(session: LiveSession, status: SessionStatus): void {
+  if (status !== 'running' && session.status === 'running') session.touched = undefined;
+  session.status = status;
 }
 
 /** Adapters, attached sessions, and routing to them. Emits `changed` when any of it changes. */
@@ -493,7 +507,7 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
       const key = [...conn.sessions.keys()][0];
       for (const item of conn.queue.splice(0)) if (key) this.options.inbox.append(key, item);
     }
-    for (const [key, session] of this.sessions) if (session.conn === conn) this.sessions.set(key, { ...session, conn: null, status: 'detached' });
+    for (const [key, session] of this.sessions) if (session.conn === conn) this.sessions.set(key, { ...session, conn: null, status: 'detached', touched: undefined });
     this.emit('changed');
     this.options.log(`adapter ${conn.harness ?? '?'} disconnected`);
   }
@@ -518,7 +532,8 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
     conn.sessions.set(key, ref);
     const may = sessionMayOf(params.may);
     const role = typeof params.role === 'string' && params.role ? params.role.slice(0, 64) : undefined;
-    this.sessions.set(key, { ref, conn, status: params.status === 'running' ? 'running' : 'idle', attachedAt: new Date().toISOString(), ...(may ? { may } : {}), ...(role ? { role } : {}) });
+    const status = params.status === 'running' ? 'running' : 'idle';
+    this.sessions.set(key, { ref, conn, status, attachedAt: new Date().toISOString(), ...(may ? { may } : {}), ...(role ? { role } : {}), ...this.touchedKept(key, status) });
     if (params.pid) this.registerPid(params.pid, ref);
     this.emit('changed');
     return { key, inbox: this.options.inbox.take(key) };
@@ -545,7 +560,7 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
   pollStatus(params: PollParams): { ok: true } {
     const { key } = this.pollOf(params);
     const session = this.sessions.get(key);
-    if (session) session.status = params.status === 'running' ? 'running' : 'idle';
+    if (session) setStatus(session, params.status === 'running' ? 'running' : 'idle');
     this.emit('changed');
     return { ok: true };
   }
@@ -657,6 +672,32 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
     if (!harness) return true;
     for (const conn of this.connections) if (conn.authed && conn.harness === harness && conn.caps.wake) return true;
     return harnessProfile(harness).wakesIdle !== false;
+  }
+
+  /**
+   * The session works on artifact `artifactId` in this turn: an artifact tool named or made it, it wrote the
+   * artifact's files, it opened it, or a wake for it reached the session. Tool calls and writes count while the session
+   * runs; a wake counts at any time, since it starts the turn that answers it. The turn's end forgets them.
+   */
+  touch(ref: SessionRef | string | null | undefined, artifactId: string, how: 'call' | 'wake' = 'call'): void {
+    const key = typeof ref === 'string' ? ref : sessionKeyOf(ref);
+    const session = key ? this.sessions.get(key) : undefined;
+    if (!session?.conn || (how === 'call' && session.status !== 'running')) return;
+    if (session.touched?.has(artifactId)) return;
+    (session.touched ??= new Set()).add(artifactId);
+    if (session.status === 'running') this.emit('changed');
+  }
+
+  /** The session runs a turn that works on artifact `artifactId` ({@link touch}): its pages show the agent at work. */
+  workingOn(ref: SessionRef | null | undefined, artifactId: string): boolean {
+    const session = ref ? this.sessions.get(sessionKeyOf(ref) ?? '') : undefined;
+    return !!session?.conn && session.status === 'running' && !!session.touched?.has(artifactId);
+  }
+
+  /** On a fresh attach: what the session's turn worked on, kept while it still runs (an adapter that reconnected mid-turn). */
+  private touchedKept(key: string, status: SessionStatus): { touched?: Set<string> } {
+    const before = this.sessions.get(key);
+    return status === 'running' && before?.status === 'running' && before.touched ? { touched: before.touched } : {};
   }
 
   /** Live state of a session. */
@@ -932,7 +973,8 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
         if (!key) throw new OpenArtifactError('invalid_argument', 'session.attach needs session or workspace.');
         const may = sessionMayOf(params.may);
         const role = typeof params.role === 'string' && params.role ? params.role.slice(0, 64) : undefined;
-        this.sessions.set(key, { ref, conn, status: params.status ?? 'idle', attachedAt: new Date().toISOString(), ...(may ? { may } : {}), ...(role ? { role } : {}) });
+        const status = params.status === 'running' ? 'running' : 'idle';
+        this.sessions.set(key, { ref, conn, status, attachedAt: new Date().toISOString(), ...(may ? { may } : {}), ...(role ? { role } : {}), ...this.touchedKept(key, status) });
         conn.sessions.set(key, ref);
         if (params.pid) this.registerPid(params.pid, ref);
         this.emit('changed');
@@ -942,7 +984,7 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
       case 'session.status': {
         const params = raw as unknown as SessionParams & { status: SessionStatus };
         const session = this.sessions.get(sessionKeyOf({ harness, session: params.session ?? null, workspace: params.workspace ?? null }) ?? '');
-        if (session) session.status = params.status === 'running' ? 'running' : 'idle';
+        if (session) setStatus(session, params.status === 'running' ? 'running' : 'idle');
         this.emit('changed');
         return { ok: true };
       }

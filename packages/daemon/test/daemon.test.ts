@@ -531,6 +531,48 @@ test('Type API: presence says when an idle agent is not woken (Cursor), so the p
   assert.equal((await presenceOf(await createDesign('Codex deck', 'codex-1', 'codex'))).wakesIdle, true);
 });
 
+test('Type API: presence is busy only for the artifacts the running turn works on', async () => {
+  const presenceOf = async (id: string) =>
+    (await (await fetch(`${state.url}/api/open-artifact.type.presence?id=${id}`, { headers: { Authorization: `Bearer ${daemon.typeToken('design')}` } })).json()) as { busy: boolean };
+  const workingOn = (id: string) => daemon.artifactView(daemon.store.require(id)).owner?.working;
+  const ref = { harness: 'dsh', session: 'turn-scope-1', workspace };
+  await api(state, 'session.attach', { ...ref, status: 'idle' });
+  try {
+    // Made in an earlier turn (calls while the session is idle do not count).
+    const asked = await createDesign('Asked about', ref.session);
+    const read = await createDesign('Read', ref.session);
+    const other = await createDesign('Not this turn', ref.session);
+
+    await api(state, 'session.status', { ...ref, status: 'running' });
+    for (const id of [asked, read, other]) {
+      assert.equal((await presenceOf(id)).busy, false, 'a turn about something else');
+      assert.equal(workingOn(id), false);
+    }
+
+    // The turn reads one artifact, and a request from another one's page reaches it.
+    const result = await api<ToolCallResult>(state, 'tools.call', { name: 'Artifact', arguments: { action: 'read', url: `open-artifact://artifact/${read}` }, caller: ref });
+    assert.equal(result.error, undefined, JSON.stringify(result.error));
+    assert.equal((await api<{ via: string }>(state, LIBRARY_ROUTES.ask, { id: asked, text: 'Make it blue' })).via, 'live');
+    assert.equal((await presenceOf(read)).busy, true);
+    assert.equal(workingOn(read), true);
+    assert.equal((await presenceOf(asked)).busy, true);
+    assert.equal((await presenceOf(other)).busy, false);
+    assert.equal(workingOn(other), false);
+
+    // The turn ends: nothing is busy, and the next turn starts with none of them.
+    await api(state, 'session.status', { ...ref, status: 'idle' });
+    for (const id of [asked, read, other]) assert.equal((await presenceOf(id)).busy, false);
+    await api(state, 'session.status', { ...ref, status: 'running' });
+    for (const id of [asked, read, other]) assert.equal((await presenceOf(id)).busy, false);
+
+    // A turn that makes an artifact is at work on it at once.
+    const made = await createDesign('Made this turn', ref.session);
+    assert.equal((await presenceOf(made)).busy, true);
+  } finally {
+    await api(state, 'session.detach', ref);
+  }
+});
+
 test('Library API: a duplicate leaves out _agent/ (the agent channel: snapshots)', async () => {
   const id = await createDesign('Copy me', 'dup-1');
   const root = daemon.store.require(id).root;

@@ -5,14 +5,21 @@
 // kept asking the person to add an artboard or ask their agent until the agent's first write: pages heard the agent
 // was busy only for a few seconds after it changed a file.
 //
-//  (a) The owner session starts a turn: the empty canvas says the agent is working, as the top bar does, before
-//      anything is written.
+//  (a) The owner session runs a turn that works on the canvas: the empty canvas says the agent is working, as the
+//      top bar does, before anything is written.
 //  (b) The turn ends: the canvas asks for an artboard again.
 //
-// A Page heard whether the agent was at work only after it asked, and asks that overlapped a read each left a polling
-// loop of their own behind.
+// Then every artifact the owner session had made showed the agent at work for the whole of any turn it ran, about
+// them or not (a Data dashboard locked its hand editing meanwhile).
 //
-//  (c) A Page opened during a turn hears that the agent is working without asking, and that it stopped once it ends.
+//  (e) A turn about something else leaves the canvas and the top bar as they were; the canvas shows the agent at work
+//      from the moment the turn reads it.
+//
+// Asks that overlapped a read each left a polling loop of their own behind; then every Page read the agent's activity
+// every ten seconds from the moment it opened, whether it ever asked or not.
+//
+//  (c) A Page that does not ask makes no reads; once it asks, it hears that the agent is working, and that it stopped
+//      once the turn ends.
 //  (d) Eight asks at once leave one read every ten seconds.
 //
 import assert from 'node:assert/strict';
@@ -133,7 +140,7 @@ describe('an empty Design canvas while the owner session runs a turn', { skip: s
     removeTmp();
   });
 
-  it('(a) says the agent is working from the start of the turn, (b) and asks for an artboard once it ends', T, async () => {
+  it('(e) a turn about something else leaves the canvas be, (a) one that reads it shows the agent at work, (b) and the canvas asks for an artboard once it ends', T, async () => {
     const made = await call({ action: 'publish', type_url: 'open-artifact://type/design', title: 'Turn canvas', open: 'never' });
     const opened = await call({ action: 'open', url: made.url });
     const page = await ctx.browser.load(opened.view_url, { ready: "document.querySelector('iframe')" });
@@ -142,6 +149,12 @@ describe('an empty Design canvas while the owner session runs a turn', { skip: s
       assert.ok(await until(async () => (await canvasLine(page)) === 'idle', 30000), `the empty canvas did not ask for an artboard: ${await canvasLine(page)}`);
 
       await ctx.host.status(caller(), 'running');
+      // Two reads of the agent status (3 s apart) and the Shell's refresh: the canvas would have heard by then.
+      await sleep(7000);
+      assert.equal(await canvasLine(page), 'idle', 'a turn that has not touched the canvas');
+      assert.equal(await topBarWorking(page), false, 'the top bar says the agent is working on a turn about something else');
+
+      await call({ action: 'read', url: made.url });
       assert.ok(await until(() => topBarWorking(page), 10000), 'the top bar did not say the agent is working');
       assert.ok(await until(async () => (await canvasLine(page)) === 'working', 10000), `the canvas still says ${await canvasLine(page)} while the session runs`);
       assert.deepEqual(fs.readdirSync(path.join(made.root, 'project')).filter(f => f.endsWith('.dc.html')), [], 'nothing written by the agent');
@@ -155,16 +168,20 @@ describe('an empty Design canvas while the owner session runs a turn', { skip: s
     }
   });
 
-  it('(c) a Page hears the agent at work on open without asking, (d) and eight asks at once leave one read every ten seconds', T, async () => {
+  it('(c) a Page reads the agent status only once it asks, (d) and eight asks at once leave one read every ten seconds', T, async () => {
     await ctx.host.status(caller(), 'running');
     const made = await call({ action: 'publish', type_url: 'open-artifact://type/page', title: 'Activity page', open: 'never' });
     await call({ action: 'publish', url: made.url, files: { 'index.html': ACTIVITY_PAGE } });
     const opened = await call({ action: 'open', url: made.url });
     const page = await ctx.browser.load(opened.view_url, { ready: "document.querySelector('iframe')" });
     try {
-      assert.ok(await until(async () => (await heard(page))?.at(-1) === true, 15000), `the page heard ${JSON.stringify(await heard(page))} without asking`);
+      assert.ok(await until(async () => (await activityReads(page)) !== undefined && (await heard(page)) !== undefined, 15000), 'the page did not load');
+      await sleep(4000);
+      assert.equal(await activityReads(page), 0, 'a page that did not ask read the agent status');
+      assert.deepEqual(await heard(page), []);
 
       assert.equal(await framed(page, 'window.askMany ? (askMany(8), true) : undefined'), true);
+      assert.ok(await until(async () => (await heard(page))?.at(-1) === true, 15000), `the page heard ${JSON.stringify(await heard(page))} after it asked`);
       await sleep(1500);
       const before = await activityReads(page);
       await sleep(21000);

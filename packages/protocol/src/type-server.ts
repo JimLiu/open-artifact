@@ -336,7 +336,10 @@ export interface TypeApiPresence {
   presence: 'online' | 'offline' | 'none';
   canSend: boolean;
   canSendSession: boolean;
-  /** The owner session is connected and runs a turn. Pages hear it as the agent status's `busy`. */
+  /**
+   * The owner session is connected and runs a turn that works on this artifact (an artifact tool named or made it, the
+   * agent opened or wrote it, or the session took a wake for it). Pages hear it as the agent status's `busy`.
+   */
   busy: boolean;
   agentName: string;
   /** false: an idle owner session is not woken; what is sent waits for its next turn. Left out: it is woken. */

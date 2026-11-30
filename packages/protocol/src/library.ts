@@ -161,9 +161,11 @@ export interface ArtifactView {
   /**
    * The owner session and its live state. `wakeMode: 'draft'`: its harness puts what is sent into the conversation for
    * the person to send there, instead of giving it to the agent. `harnessTitle`: the harness's display name from its
-   * profile (shipped, the person's, or reported in `hello`), left out when the profile has none.
+   * profile (shipped, the person's, or reported in `hello`), left out when the profile has none. `working`: the
+   * session's current turn works on this artifact (it named, made, opened or wrote it, or took a wake for it), so its
+   * pages show the agent at work; a turn about something else leaves it `false`. Left out by older daemons.
    */
-  owner: (SessionRef & { live: boolean; status: OwnerStatus; wakeMode?: 'draft'; harnessTitle?: string }) | null;
+  owner: (SessionRef & { live: boolean; status: OwnerStatus; wakeMode?: 'draft'; harnessTitle?: string; working?: boolean }) | null;
   pinned: boolean;
   createdAt: string;
   updatedAt: string;

@@ -96,11 +96,11 @@ export function defaultCreatable(types: readonly TypeView[]): TypeView | null {
   return types.find((type) => type.id === 'design' && isCreatable(type)) ?? types.find(isCreatable) ?? null;
 }
 
-/** The badge state of an artifact's owner session. */
+/** The badge state of an artifact's owner session: working while its turn works on this artifact. */
 export function ownerBadge(owner: ArtifactView['owner']): BadgeState {
   if (!owner) return 'none';
   if (!owner.live) return 'offline';
-  return owner.status === 'running' ? 'working' : 'idle';
+  return owner.status === 'running' && owner.working !== false ? 'working' : 'idle';
 }
 
 /** Replaces one artifact in a list (after rename or pin), keeping the order. */

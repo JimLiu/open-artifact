@@ -12,6 +12,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ARTIFACT_PANELS,
+  artifactIdOf,
   ARTIFACTS_LOCATIONS,
   COMMENT_HEADER,
   DATA_ACTIONS,
@@ -419,6 +420,11 @@ export interface ToolsOptions {
    * session's inbox, so this call's result carries it (`WakeRouter.handOff`).
    */
   handOff?: (id: string, owner: SessionRef, how: 'adopt') => void;
+  /**
+   * The caller worked on artifact `id`: a tool call named or made it, or the agent wrote its files (`HarnessHub.touch`,
+   * so its pages show the agent at work for the rest of the turn).
+   */
+  touched?: (caller: SessionRef, id: string) => void;
 }
 
 /** One file in a listing. */
@@ -593,6 +599,8 @@ export class Tools {
       result = { error: body, ...(current !== undefined ? { current } : {}) };
     }
     if (this.o.ownership) result = this.o.ownership.afterTool(name, input, who, result);
+    const worked = artifactIdOf(String(result.url ?? input.url ?? ''));
+    if (worked && this.o.touched && this.o.store.get(worked)) this.o.touched(who, worked);
     // What waited for this session goes along, except to a wait, which returns it itself.
     if (!(name === 'ArtifactComments' && input.action === 'wait')) {
       const key = sessionKeyOf(who);
@@ -1886,6 +1894,7 @@ export class Tools {
         this.o.store.update(record.id, { agentSeenAt: now() });
         if (record.remote || record.autoPublish === 'pending') this.o.link?.wrote(record);
         this.o.ownership?.wrote(record.id, caller, true);
+        this.o.touched?.(caller, record.id);
       }
     }
     return { artifacts: [...touched].map(artifactUrl) };
