@@ -284,8 +284,9 @@ export interface AgentStatus {
   /** An agent can receive requests (it waits, or a harness can wake it). */
   available: boolean;
   /**
-   * The agent is at work: the artifact's owner session runs a turn (from its start, before anything is written), or
-   * the agent changed this artifact a moment ago.
+   * The agent is at work: the artifact's owner session runs a turn that works on this artifact (from the moment it
+   * reads, makes or opens it, or takes a comment on it, before anything is written), or the agent changed this artifact
+   * a moment ago. A turn about something else leaves it `false`.
    */
   busy: boolean;
   /** Display name, e.g. `Agent`. */

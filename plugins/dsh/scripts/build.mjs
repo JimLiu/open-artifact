@@ -110,26 +110,25 @@ function buildVendor() {
   const vendor = join(root, 'vendor');
   mkdirSync(vendor, { recursive: true });
   const entry = join(repo, 'packages', 'daemon', 'src', 'bin', 'open-artifact.ts');
-  if (!existsSync(entry)) warn('the daemon: packages/daemon/src/bin/open-artifact.ts is not there; vendor/open-artifact.mjs skipped.');
-  else {
-    try {
-      buildSync({
-        entryPoints: [entry],
-        outfile: join(vendor, 'open-artifact.mjs'),
-        bundle: true,
-        platform: 'node',
-        format: 'esm',
-        target: 'node22',
-        charset: 'utf8',
-        legalComments: 'none',
-        logLevel: 'silent',
-        // Bundled ESM still meets CommonJS dependencies that call require().
-        banner: { js: "import { createRequire as __openArtifactCreateRequire } from 'node:module'; const require = __openArtifactCreateRequire(import.meta.url);" },
-      });
-    } catch (error) {
-      rmSync(join(vendor, 'open-artifact.mjs'), { force: true });
-      warn(`the daemon did not bundle; vendor/open-artifact.mjs skipped: ${error.message.split('\n')[0]}`);
-    }
+  if (!existsSync(entry)) throw new Error(`dsh-open-artifact build: the daemon (${relative(repo, entry)}) is missing.`);
+  // The plugin starts this file: without it the plugin has no daemon of its own, so a failed bundle fails the build.
+  try {
+    buildSync({
+      entryPoints: [entry],
+      outfile: join(vendor, 'open-artifact.mjs'),
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      target: 'node22',
+      charset: 'utf8',
+      legalComments: 'none',
+      logLevel: 'silent',
+      // Bundled ESM still meets CommonJS dependencies that call require().
+      banner: { js: "import { createRequire as __openArtifactCreateRequire } from 'node:module'; const require = __openArtifactCreateRequire(import.meta.url);" },
+    });
+  } catch (error) {
+    rmSync(join(vendor, 'open-artifact.mjs'), { force: true });
+    throw new Error(`dsh-open-artifact build: the daemon did not bundle into vendor/open-artifact.mjs: ${error.message.split('\n')[0]}`, { cause: error });
   }
   vendorCopy(join(repo, 'dist', 'daemon', 'shell'), join(vendor, 'shell'), 'the Shell');
   vendorCopy(join(repo, 'dist', 'daemon', 'home'), join(vendor, 'home'), 'the home page');

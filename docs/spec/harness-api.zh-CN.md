@@ -109,7 +109,7 @@
 | `runtime.update` | `version?` | `{ installed, pending, message }` |
 | `view.open` | `url`（`open-artifact://artifact/<id>`，或这个 daemon 的 `http://<host>:<port>/a/<id>`） | `{ url, view_url, title?, view?, embed_url?, remote? }`：即 `host.open` 带的内容，没有 `session` |
 
-`session.status`（以及 `session.attach` 的 `status`）就是人看到的状态：会话处于 `running` 时，Shell 顶栏和它拥有的作品页面从这一轮开始就显示 Agent 正在工作。这一轮结束时（包括失败或被停止）把它设回 `idle`，否则这些页面会一直这样显示。
+`session.status`（以及 `session.attach` 的 `status`）就是人看到的状态：会话处于 `running` 时，这一轮正在处理的作品页面会显示 Agent 正在工作（Shell 顶栏、作品库的标记和页面本身）。这一轮对某个作品调用了作品工具或创建了它、打开了它、写了它的文件（`agent.wrote`），或者收下了它的唤醒，就算在处理它；唤醒在会话空闲时到达的，算在它引起的那一轮里。它拥有的其他作品页面保持原样，这一轮结束时全部清空。这一轮结束时（包括失败或被停止）把它设回 `idle`，否则这些页面会一直这样显示。
 
 `skill.get` 的 `opens` 决定 skill 里“展示给人”那一步怎么写：`host`（你的应用自己显示页面）、`agent-browser`（Agent 在它自己的浏览器面板里打开 `view_url`）、`system`（电脑的浏览器）、`link`（Agent 把 `view_url` 给人）。不传时，你的 caps（来自 `hello` 或 profile）有 `open` 就用 `host`，否则用一段兼顾内置浏览器和电脑浏览器的通用说明。
 
@@ -246,7 +246,7 @@ WebSocket 和 stdio 桥用同一套数字回答（`@open-artifact/protocol` 里�
 | `conflict` | 东西在你手下变了，或已经存在 |
 | `duplicate` | 评论回复和上一条完全相同 |
 | `too_large` | 请求体或文件超过上限 |
-| `bad_path` | 路径离开作品文件夹，或指向它的记账文件 |
+| `bad_path` | 路径离开作品文件夹、指向它的记账文件，或含引号、控制字符 |
 | `rate_limited` | 调用太多；稍后再试 |
 | `unsupported` | 守护进程或类型不做这件事（例如它没列出的功能） |
 | `unknown_action`、`unknown_tool` | 类型没有这个动作；没有这个工具 |

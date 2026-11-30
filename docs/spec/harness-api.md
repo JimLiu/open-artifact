@@ -119,9 +119,12 @@ no place that lists artifacts; there is no separate value for that.
 | `runtime.update` | `version?` | `{ installed, pending, message }` |
 | `view.open` | `url` (`open-artifact://artifact/<id>`, or this daemon's `http://<host>:<port>/a/<id>`) | `{ url, view_url, title?, view?, embed_url?, remote? }`: what `host.open` carries, without `session` |
 
-`session.status` (and `session.attach`'s `status`) is what the person sees: while a session is `running`, the
-Shell's top bar and the pages of the artifacts it owns say its agent is working, from the start of the turn. Set it
-back to `idle` when the turn ends, also when it fails or is stopped, or those pages keep saying so.
+`session.status` (and `session.attach`'s `status`) is what the person sees: while a session is `running`, the pages of
+the artifacts its turn works on say its agent is working (the Shell's top bar, the library's badge, and the page
+itself). A turn works on an artifact once it calls an artifact tool on it or makes it, opens it, writes its files
+(`agent.wrote`), or takes a wake for it; a wake that reaches an idle session counts for the turn it starts. The pages of
+its other artifacts stay as they are, and the turn's end forgets them all. Set it back to `idle` when the turn ends,
+also when it fails or is stopped, or those pages keep saying so.
 
 `skill.get` `opens` picks the skill's "show it" step: `host` (your app shows the page by itself), `agent-browser` (the
 agent opens `view_url` in its own browser panel), `system` (the computer's browser), `link` (the agent gives the person
@@ -292,7 +295,7 @@ polling answers with an HTTP status and the same `{ code, message, fix? }` body.
 | `conflict` | the thing changed under you, or already exists |
 | `duplicate` | a comment reply identical to the last one |
 | `too_large` | the body or file is over the limit |
-| `bad_path` | a path leaves the artifact folder or names its bookkeeping |
+| `bad_path` | a path leaves the artifact folder, names its bookkeeping, or has quotes or control characters |
 | `rate_limited` | too many calls; try later |
 | `unsupported` | the daemon or type does not do this (for example a feature it does not list) |
 | `unknown_action`, `unknown_tool` | the type has no such action; no such tool |

@@ -12,6 +12,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ARTIFACT_PANELS,
+  artifactIdOf,
   ARTIFACTS_LOCATIONS,
   COMMENT_HEADER,
   DATA_ACTIONS,
@@ -80,6 +81,8 @@ const MAX_PATHS = 50;
 const MAX_LIST = 400;
 /** Largest file a listing gives the sha256 of. */
 const MAX_LIST_HASH = 1024 * 1024;
+/** Characters rejected in artifact file paths (ASCII control characters and literal quotes). */
+const BAD_PATH_CHARS = /[\x00-\x1f\x7f"]/;
 /** Artifacts a list returns by default, and at most. */
 const LIST_LIMIT = 50;
 const LIST_MAX = 200;
@@ -252,6 +255,14 @@ function argsShape(schema: Record<string, unknown> | undefined): string {
 /** A path under an artifact root as the agent gives it: forward slashes, no leading slash. */
 const cleanPath = (rel: unknown): string => String(rel).replace(/\\/g, '/').replace(/^\/+/, '');
 
+/** Normalizes an artifact write path and rejects empty, quoted, or control-character paths. */
+function checkedPath(rel: unknown): string {
+  const clean = cleanPath(rel);
+  if (!clean) throw new OpenArtifactError('bad_path', `${JSON.stringify(rel)} is not a valid artifact path.`);
+  if (BAD_PATH_CHARS.test(clean)) throw new OpenArtifactError('bad_path', `${JSON.stringify(rel)} is not a valid artifact path: quotes and control characters are not allowed.`);
+  return clean;
+}
+
 /**
  * The first string in an action's arguments that names a file or folder on this computer, with where it is
  * (`args.file`): an absolute path (or `file:` URL) under the home folder or the artifact's folder, or one that exists.
@@ -421,6 +432,11 @@ export interface ToolsOptions {
    * session's inbox, so this call's result carries it (`WakeRouter.handOff`).
    */
   handOff?: (id: string, owner: SessionRef, how: 'adopt') => void;
+  /**
+   * The caller worked on artifact `id`: a tool call named or made it, or the agent wrote its files (`HarnessHub.touch`,
+   * so its pages show the agent at work for the rest of the turn).
+   */
+  touched?: (caller: SessionRef, id: string) => void;
 }
 
 /** One file in a listing. */
@@ -595,6 +611,8 @@ export class Tools {
       result = { error: body, ...(current !== undefined ? { current } : {}) };
     }
     if (this.o.ownership) result = this.o.ownership.afterTool(name, input, who, result);
+    const worked = artifactIdOf(String(result.url ?? input.url ?? ''));
+    if (worked && this.o.touched && this.o.store.get(worked)) this.o.touched(who, worked);
     // What waited for this session goes along, except to a wait, which returns it itself.
     if (!(name === 'ArtifactComments' && input.action === 'wait')) {
       const key = sessionKeyOf(who);
@@ -1204,7 +1222,8 @@ export class Tools {
     // A page's capabilities may change alone, with no files.
     const given = (args.files === undefined && capabilities !== undefined ? {} : args.files) as unknown;
     if (!given || typeof given !== 'object') {
-      throw new OpenArtifactError('invalid_argument', 'publish with url needs files: {"rel/path": "text" | {content, encoding} | null}.');
+      const got = given === undefined ? '' : ` (got ${given === null ? 'null' : typeof given})`;
+      throw new OpenArtifactError('invalid_argument', `publish with url needs files: {"rel/path": "text" | {content, encoding} | null}${got}.`);
     }
     let entries: Array<[string, PublishFile]>;
     if (Array.isArray(given)) {
@@ -1214,7 +1233,7 @@ export class Tools {
     } else entries = Object.entries(given as Record<string, PublishFile>);
     // Everything is checked before anything is written.
     const plan = entries.map(([rel, value]) => {
-      const clean = cleanPath(rel);
+      const clean = checkedPath(rel);
       if (/(^|\/)(\.artifact[^/]*|\.sharing\.json|_blobs)(\/|$)/.test(clean)) throw new OpenArtifactError('bad_path', `${rel} is the artifact's own bookkeeping.`);
       const requested = inside(record.root, clean);
       const file = directory?.resolve(requested, value !== null) ?? requested;
@@ -1234,7 +1253,7 @@ export class Tools {
         if (expected !== null && (typeof expected !== 'string' || !/^[0-9a-f]{64}$/i.test(expected))) {
           throw new OpenArtifactError('invalid_argument', `if_match ${rel}: the sha256 read returned, null (the file must not exist) or "*".`);
         }
-        const clean = cleanPath(rel);
+        const clean = checkedPath(rel);
         const requested = inside(record.root, clean);
         const current = this.hashOf(directory?.resolve(requested) ?? requested);
         if (expected === null ? current !== null : current !== expected.toLowerCase()) conflicts.push(clean);
@@ -1891,6 +1910,7 @@ export class Tools {
         this.o.store.update(record.id, { agentSeenAt: now() });
         if (record.remote || record.autoPublish === 'pending') this.o.link?.wrote(record);
         this.o.ownership?.wrote(record.id, caller, true);
+        this.o.touched?.(caller, record.id);
       }
     }
     return { artifacts: [...touched].map(artifactUrl) };

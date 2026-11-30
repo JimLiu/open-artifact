@@ -130,6 +130,9 @@ describe('shell model', () => {
 
   it('is working when the owner runs, or with no owner when the page says busy', () => {
     assert.equal(isWorking(owner({ status: 'running' }), {}), true);
+    // The session runs a turn about another artifact: this one's page does not show it at work.
+    assert.equal(isWorking(owner({ status: 'running', working: false }), {}), false);
+    assert.equal(isWorking(owner({ status: 'running', working: true }), {}), true);
     assert.equal(isWorking(owner({ status: 'running', live: false }), {}), false);
     assert.equal(isWorking(null, { agent: { available: true, listening: true, busy: true } }), true);
     // A page still saying busy after its type server stopped mid-turn: the owner's idle wins.
@@ -298,6 +301,7 @@ describe('home model', () => {
     assert.equal(ownerBadge(null), 'none');
     assert.equal(ownerBadge(owner({ live: false })), 'offline');
     assert.equal(ownerBadge(owner({ status: 'running' })), 'working');
+    assert.equal(ownerBadge(owner({ status: 'running', working: false })), 'idle');
     assert.equal(ownerBadge(owner()), 'idle');
   });
 });

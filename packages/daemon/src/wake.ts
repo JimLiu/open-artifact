@@ -93,6 +93,8 @@ export interface WakeRouterOptions {
   nudge?: (target: SessionRef, payload: WakePayload) => void;
   /** Merge window, ms. Default `$OPEN_ARTIFACT_WAKE_MERGE_MS`, else the protocol's. */
   mergeMs?: number;
+  /** A session's adapter took a message about artifact `artifactId` live (the session that took it). */
+  delivered?: (session: SessionRef, artifactId: string) => void;
 }
 
 /** One queued item. */
@@ -208,6 +210,7 @@ export class WakeRouter {
     const session = answer.session && answer.session !== target.session ? answer.session : undefined;
     log(`wake ${id} -> ${sessionKeyOf(target)} (${status}${session ? `, taken by ${session}` : ''})`);
     emit?.({ type: 'wake/state', artifactId: id, via: 'live', status });
+    if (id) this.options.delivered?.(session ? { ...target, session } : target, id);
     return { via: 'live', status, ...(session ? { session } : {}) };
   }
 

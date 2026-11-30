@@ -169,12 +169,13 @@ export function agentNameOf(host: HostInfo | null, boot: Pick<ShellBoot, 'agentN
 }
 
 /**
- * The agent is at work: the owner session runs; with no owner known, the page says its agent is busy. The page's word
- * is the daemon's presence as its type server last passed it on, so it can be stale (a type server stopped mid-turn
- * never says idle); the owner, which the Shell refreshes on every harness change, decides when there is one.
+ * The agent is at work: the owner session runs a turn that works on this artifact (`working`; a daemon that does not
+ * say counts every turn); with no owner known, the page says its agent is busy. The page's word is the daemon's
+ * presence as its type server last passed it on, so it can be stale (a type server stopped mid-turn never says idle);
+ * the owner, which the Shell refreshes on every harness change, decides when there is one.
  */
 export function isWorking(owner: Owner | null | undefined, report: ChromeReport): boolean {
-  if (owner) return owner.live && owner.status === 'running';
+  if (owner) return owner.live && owner.status === 'running' && owner.working !== false;
   return !!report.agent?.busy;
 }
 

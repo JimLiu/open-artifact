@@ -631,6 +631,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       log,
       emit: (event) => this.broadcast(event),
       nudge: (target, payload) => void nudgeSession(target, payload.artifact, { log }),
+      delivered: (session, artifactId) => this.harnesses?.touch(session, artifactId, 'wake'),
     });
     this.servers = new TypeServers({ daemonUrl: () => this.origin, tokenFor: (typeId) => this.typeToken(typeId), log, changed: () => this.harnesses?.embed.originsChanged() });
     const browse = options.browse === undefined ? systemBrowse : options.browse;
@@ -706,6 +707,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
           if (seen) this.wake.deliverWaiting(id, owner).catch((error: unknown) => log(`wake ${id}: delivering what waited failed: ${(error as Error)?.message ?? error}`));
         },
       }),
+      touched: (caller, id) => this.harnesses?.touch(caller, id),
       handOff: (id, owner, how) => this.wake.handOff(id, owner, how),
     });
     this.guardToolCalls();
@@ -1195,6 +1197,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
    */
   private wakesMoved(key: string, messages: InboxMessage[], via: 'taken' | 'inbox'): void {
     const ids = new Set(messages.filter((m) => m.kind === 'wake' && m.artifactId).map((m) => m.artifactId!));
+    // The session took them: its turn answers them.
+    if (via === 'taken') for (const artifactId of ids) this.harnesses?.touch(key, artifactId, 'wake');
     for (const artifactId of ids) {
       if (sessionKeyOf(this.store.get(artifactId)?.owner) !== key) continue;
       this.broadcast({ type: 'wake/state', artifactId, via });
@@ -1736,7 +1740,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       project: record.project ?? null,
       view_url: this.viewUrl(record.id),
       page_url: this.pages.get(record.id)?.page_url ?? this.viewUrl(record.id),
-      owner: record.owner ? { harness: record.owner.harness, session: record.owner.session, workspace: record.owner.workspace, ...live } : null,
+      owner: record.owner
+        ? { harness: record.owner.harness, session: record.owner.session, workspace: record.owner.workspace, ...live, working: this.harnesses.workingOn(record.owner, record.id) }
+        : null,
       pinned: !!record.pinnedAt,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
@@ -2270,7 +2276,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       presence: live.live ? 'online' : record.owner ? 'offline' : 'none',
       canSend: true,
       canSendSession: !!record.owner,
-      busy: live.live && live.status === 'running',
+      busy: this.harnesses.workingOn(record.owner, record.id),
       agentName: this.agentNameOf(record),
       wakesIdle: this.harnesses.wakesIdle(record.owner?.harness),
     };

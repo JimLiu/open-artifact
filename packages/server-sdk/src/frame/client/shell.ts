@@ -263,7 +263,7 @@ type Any = any;
       pageWin = f.contentWindow;
       chrome.answered = 0;
       chrome.sent = 0;
-      // Every document the frame loads hears what is known of the agent, without asking.
+      // Once a page asked, every document the frame loads after it hears what is known of the agent, without asking.
       if (activity.known) toPage({ __frame_agent_activity: true, working: activity.working });
     });
     // pageWin stays null until the page loads or speaks: before that the frame holds the initial about:blank, which
@@ -1230,8 +1230,9 @@ type Any = any;
   // ---- the Open Artifact Shell (outer) ------------------------------------------------------------------------------
 
   /**
-   * Whether the owner's agent is at work, read every ten seconds once the session is known. `read` numbers the reads:
-   * only the latest one answers and arms the next, so reads that overlap (an ask while one is out) leave one loop.
+   * Whether the owner's agent is at work: read once a page asks (`__frame_agent_activity_ask`), then every ten seconds
+   * while the agent is available; a page that never asks costs no reads. `read` numbers the reads: only the latest one
+   * answers and arms the next, so reads that overlap (an ask while one is out) leave one loop.
    */
   const activity = { asked: false, asks: 0, working: false, known: false, read: 0, timer: null as ReturnType<typeof setTimeout> | null };
 
@@ -1712,7 +1713,6 @@ type Any = any;
     // No outer Shell: the views (and their launcher) are there from the start.
     if (!outer && session.comments?.available) ui();
     sendReport();
-    if (session.agent?.available) void pollActivity();
     for (const m of early) fromOuter(m as ShellToPage);
   })();
 })();
