@@ -24,6 +24,7 @@ import { FOOTER_NOTE_CLASS, QUERY_TEST_SHORTCUT } from './QueryEditorDialog.tsx'
 import { describeTableResult, formatResultFileSize } from './result.ts';
 import { QueryTestResult } from './ResultView.tsx';
 import { getQuerySaveError, saveDataFile } from './save.ts';
+import { submitFileSave } from './file-save.ts';
 import {
   CHOOSE_DATA_FILE_MESSAGE,
   EDIT_FILE_TITLE,
@@ -95,6 +96,10 @@ export function FileEditorDialog({ ds, onClose }: FileEditorDialogProps): ReactE
   const picker = useRef<HTMLInputElement | null>(null);
   const fieldId = useId();
   const generation = useRef(0);
+  const saveOwner = useRef<symbol | null>(null);
+  useEffect(() => () => {
+    saveOwner.current = null;
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -130,7 +135,7 @@ export function FileEditorDialog({ ds, onClose }: FileEditorDialogProps): ReactE
   };
 
   const test = (): void => {
-    if (!canTest) return;
+    if (!canTest || saveOwner.current !== null) return;
     const run = ++generation.current;
     setTesting(true);
     resetChecks();
@@ -141,36 +146,41 @@ export function FileEditorDialog({ ds, onClose }: FileEditorDialogProps): ReactE
     });
   };
 
-  const save = async (): Promise<void> => {
+  const save = async (owns: () => boolean): Promise<void> => {
     if (base === null || locked || !changed) return;
     const warned = typeof phase === 'object' && 'warn' in phase;
+    generation.current++;
+    setTesting(false);
+    setPhase('saving');
     let table: Table | null = null;
-    if (editable) {
-      const rows = await readEditedRows(text, { format }, ds);
-      if ('problem' in rows) {
-        setProblem(rows.problem);
-        return;
-      }
-      table = rows.table;
-      if (!warned && !hasLoader && storedFile !== null) {
-        const lost = findLostColumns({ text: storedFile.text, format: source.format }, table);
-        if (lost.length > 0) {
-          setPhase({ warn: lost });
+    try {
+      if (editable) {
+        const rows = await readEditedRows(text, { format }, ds);
+        if (!owns()) return;
+        if ('problem' in rows) {
+          setProblem(rows.problem);
+          setPhase('idle');
           return;
         }
+        table = rows.table;
+        if (!warned && !hasLoader && storedFile !== null) {
+          const lost = findLostColumns({ text: storedFile.text, format: source.format }, table);
+          if (lost.length > 0) {
+            setPhase({ warn: lost });
+            return;
+          }
+        }
       }
-    }
-    setPhase('saving');
-    try {
       await saveDataFile(ds, source.url, {
         body: editable ? text : (replacement?.file ?? text),
         name: base.name,
         format: base.format,
       });
     } catch (error) {
-      setPhase({ error: getQuerySaveError(error) });
+      if (owns()) setPhase({ error: getQuerySaveError(error) });
       return;
     }
+    if (!owns()) return;
     announce(table === null || table.columns.length === 0 ? SAVED_LABEL : savedRowsMessage(describeTableResult(table)));
     onClose();
   };
@@ -178,13 +188,15 @@ export function FileEditorDialog({ ds, onClose }: FileEditorDialogProps): ReactE
   const pick = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (file === undefined) return;
+    if (file === undefined || saveOwner.current !== null) return;
     const picked = keepsFormat ? source.format : inferDataFileFormat(file.name);
     if (picked === null) {
       setProblem(CHOOSE_DATA_FILE_MESSAGE);
       return;
     }
+    const before = generation.current;
     const read = await readDataFileText(file);
+    if (generation.current !== before || saveOwner.current !== null) return;
     if ('problem' in read) {
       setProblem(read.problem === 'notUtf8' ? FILE_NOT_UTF8_MESSAGE : FILE_UNREAD_MESSAGE);
       return;
@@ -200,7 +212,7 @@ export function FileEditorDialog({ ds, onClose }: FileEditorDialogProps): ReactE
 
   const onSubmit = (event: FormEvent): void => {
     event.preventDefault();
-    void save();
+    void submitFileSave(saveOwner, save);
   };
 
   const notice = getPhaseNotice(phase, testing);
