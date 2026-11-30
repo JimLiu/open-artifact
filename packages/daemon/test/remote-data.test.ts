@@ -199,10 +199,15 @@ test('with the daemon stopped the request waits, and is honoured once when it is
   const waiting = (await host.catalog.listOutbox(ada.id)).filter((row) => row.kind === 'data-refresh' && row.ackedAt === null);
   assert.equal(waiting.length, 1);
 
+  const earlier = onHost('db/data/live.json')!.at;
   await bootDaemon();
   await waitFor(() => host.link.presence.online(ada.id));
   await waitFor(() => hostRevenue() === 5000);
-  const at = onHost('db/data/live.json')!.at;
+  // The status is written after the answers and can reach the host a moment later: wait for the refresh's own time.
+  const at = (await waitFor(() => {
+    const now = onHost('db/data/live.json');
+    return now && now.at !== earlier ? now : null;
+  })).at;
   // Acknowledged, and not run again.
   await waitFor(async () => (await host.catalog.listOutbox(ada.id)).every((row) => row.kind !== 'data-refresh' || row.ackedAt !== null));
   writeFileSync(bonusFile, '7000');
