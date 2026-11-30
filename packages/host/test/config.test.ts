@@ -69,6 +69,18 @@ test('the content origin needs {id} once, as the first label', () => {
   fails({ OA_CONTENT_ORIGIN: 'https://{id}.example.net/path' }, 'OA_CONTENT_ORIGIN');
 });
 
+test('the content origin may give {id} a fixed suffix in its label: a dash, letters and digits, up to 8 characters', () => {
+  const content = (origin: string) => parseConfig({ OA_SIGNING_KEYS: KEY, OA_APP_ORIGIN: 'https://oa.example.net', OA_CONTENT_ORIGIN: origin }).contentOrigin;
+  assert.equal(content('https://{id}-oa.example.com'), 'https://{id}-oa.example.com');
+  assert.equal(content('https://{id}-OA.Example.com/'), 'https://{id}-oa.example.com');
+  assert.equal(content('https://{id}-art-2.example.com'), 'https://{id}-art-2.example.com');
+  assert.equal(content('https://{id}-1234567.example.com'), 'https://{id}-1234567.example.com', '8 characters');
+  fails({ OA_CONTENT_ORIGIN: 'https://{id}-12345678.example.com' }, 'OA_CONTENT_ORIGIN', /at most 8 characters/);
+  for (const origin of ['https://{id}oa.example.com', 'https://{id}--oa.example.com', 'https://{id}-oa-.example.com', 'https://{id}-.example.com', 'https://{id}_oa.example.com']) {
+    fails({ OA_CONTENT_ORIGIN: origin }, 'OA_CONTENT_ORIGIN', /first label/);
+  }
+});
+
 test('app and content origins must be different sites', () => {
   fails({ OA_APP_ORIGIN: 'https://artifacts.example.com', OA_CONTENT_ORIGIN: 'https://{id}.content.example.com' }, 'OA_CONTENT_ORIGIN', /different site/);
   fails({ OA_APP_ORIGIN: 'https://a.example.co.uk', OA_CONTENT_ORIGIN: 'https://{id}.b.example.co.uk' }, 'OA_CONTENT_ORIGIN', /different site/);

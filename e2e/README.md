@@ -652,6 +652,11 @@ suite becomes a source and the first dialog has none.
 - With a `Host` header: the page host answers no API, a page host made up for the other artifact is refused, and the page cannot reach the shell's API.
 - Shared by link as viewer, then commenter, then editor: each role can do what it may and no more, on the same page host while it keeps access. Once the guest is removed, their page host is refused and the owner's still answers.
 
+**A content origin with a label suffix** (`host-content-suffix.test.mjs`, Chrome only)
+
+- A Node host started from source with `OA_CONTENT_ORIGIN=http://{id}-oa.content.localhost:<port>` (no daemon): its start says pages are on, on `<id>--<opaque>-oa.content.localhost` hosts.
+- The owner signs in with the printed link and uploads the synthetic poll `page` (`fixtures/page-site`, with a `.artifact.json`) from the home page: the inner shell runs on `art-<id>-oa.content.localhost`, the page on its page host `art-<id>--<opaque>-oa.content.localhost` and its logo loads, with no problem in the console. The inner shell's `frame-src` is `http://*.content.localhost:<port>`: a source with the suffix in it (`*-oa.…`) is invalid, and Chrome blocks the page.
+
 **A page asks a model on a site, with the viewer's own key** (`host-sample.test.mjs`, Chrome only)
 
 - A Node host started from source (`packages/host/src/node/main.ts serve`, no daemon) with a page declaring `sample` (`fixtures/page-sample/index.html`) and `test-artifacts/sheets/sales` imported into it, the owner signed in with the printed sign-in link, and the model gateway's fake model server, which answers CORS preflights. The start says `models: viewer key (any https endpoint)`.

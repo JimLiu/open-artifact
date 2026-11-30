@@ -33,6 +33,7 @@
 
 import { isPrivateNetworkHostName, PRIVATE_NETWORK_HTTP_RULE, TYPES_PUBLISH_POLICIES, type TypesPublishPolicy } from '@open-artifact/protocol';
 import type { AuthConfig, HostConfig, ShareRole, SignupPolicy, SiteSampleSetting } from './types.ts';
+import { MAX_LABEL_SUFFIX } from './page-host.ts';
 
 export const DEFAULT_APP_ORIGIN = 'http://localhost:4900';
 export const DEFAULT_CONTENT_ORIGIN = 'http://{id}.content.localhost:4900';
@@ -118,11 +119,12 @@ export function parseConfig(env: Record<string, string | undefined>): HostConfig
  */
 function contentHostProblem(appOrigin: string, contentOrigin: string): string | null {
   const app = new URL(appOrigin).hostname.toLowerCase();
+  // What follows `{id}`: `.example.com`, or `-oa.example.com` with a label suffix.
   const suffix = new URL(contentOrigin.replace('{id}', 'oa-id-placeholder')).hostname.toLowerCase().slice('oa-id-placeholder'.length);
   if (!app.endsWith(suffix)) return null;
   const label = app.slice(0, app.length - suffix.length).split('.').at(-1) ?? '';
   if (!label.startsWith('art-')) return null;
-  return `the app's host name (${app}) is, or is under, an artifact's content host (${label}${suffix}): an artifact page could set the app's cookies. Give the app a host name whose label next to ${suffix.slice(1)} does not start with art-.`;
+  return `the app's host name (${app}) is, or is under, an artifact's content host (${label}${suffix}): an artifact page could set the app's cookies. Give the app a host name that is not art-…${suffix} nor under one.`;
 }
 
 function isShareRole(value: string): value is ShareRole {
@@ -182,8 +184,20 @@ function parseContentOrigin(text: string, allowHttp = false): string {
   const variable = 'OA_CONTENT_ORIGIN';
   const count = text.split('{id}').length - 1;
   if (count !== 1) throw new ConfigError(variable, `must contain {id} exactly once, where the artifact's host label goes (${text}): ${ID_LABEL_HELP}`);
-  const match = /^(https?:\/\/)\{id\}\.([^/]+)\/?$/i.exec(text);
-  if (!match) throw new ConfigError(variable, `{id} must be the first label of the host name, e.g. https://{id}.content.example.net (${text}): ${ID_LABEL_HELP}`);
+  // `{id}` starts the first label; a fixed suffix may follow it there (`{id}-oa`), dash-separated letters and digits.
+  const match = /^(https?:\/\/)\{id\}((?:-[a-z0-9]+)*)\.([^/]+)\/?$/i.exec(text);
+  if (!match) {
+    throw new ConfigError(
+      variable,
+      `{id} must start the first label of the host name, e.g. https://{id}.content.example.net, or https://{id}-oa.example.com with a fixed suffix of letters and digits after a dash (${text}): ${ID_LABEL_HELP}`,
+    );
+  }
+  if (match[2]!.length > MAX_LABEL_SUFFIX) {
+    throw new ConfigError(
+      variable,
+      `the text after {id} in the first label (${match[2]}) may be at most ${MAX_LABEL_SUFFIX} characters: a page artifact's host name puts ${63 - MAX_LABEL_SUFFIX} characters before it in a label of at most 63 (${text}).`,
+    );
+  }
   const sample = parseOrigin(variable, text.replace('{id}', 'art-0000000000'), allowHttp);
   return sample.replace('art-0000000000', '{id}');
 }

@@ -50,7 +50,6 @@ import { dataDirOf, parseNodeEnv } from './env.ts';
 import { HOST_VERSION, importInto, openCatalog, startHost } from './host.ts';
 import { nodeSiteTypes } from './site-types.ts';
 import { uiDirOf } from './static.ts';
-import { pageHostSource } from '../core/page-host.ts';
 import { PAGE_TYPE, parsePageNetwork } from './frames.ts';
 import { parseInternalEnv, parsePageHostOnDemand, startTlsAsk } from './tls-ask.ts';
 import { PluginConfigError } from '../core/plugins/config.ts';
@@ -135,7 +134,7 @@ async function serve(env: Env): Promise<void> {
   log(`  ${sampleSummary(config.sample)}`);
   log(
     frames
-      ? `  pages:   on (each page on its own host, ${pageHostSource(config).replace('*', '<id>--<opaque>')}; network: ${parsePageNetwork(filled)})`
+      ? `  pages:   on (each page on its own host, ${new URL(config.contentOrigin.replace('{id}', 'oa-id-placeholder')).host.replace('oa-id-placeholder', '<id>--<opaque>')}; network: ${parsePageNetwork(filled)})`
       : '  pages:   off: page artifacts need an artifact domain of their own (OA_CONTENT_SAME_SITE puts both on one), so publishing one here is refused',
   );
   if (ask) {

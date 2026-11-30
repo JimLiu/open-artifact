@@ -462,7 +462,7 @@ export function createFrameEngine(options: FrameEngineOptions): FrameEngine {
       pending = (async () => {
         const type = types.typeOf(artifact.type);
         if (!type) throw new FrameError('not_frame_type', `${artifact.type} does not run on the frame engine.`, 404);
-        if (!pageHostFits(artifact.id)) throw new FrameError('unsupported', `The artifact id ${artifact.id} is too long for a page host name.`, 400);
+        if (!pageHostFits(artifact.id, config)) throw new FrameError('unsupported', `The artifact id ${artifact.id} is too long for a page host name.`, 400);
         const agentName = (await typeApi.presence(artifact.id).catch(() => null))?.agentName ?? 'Agent';
         const root = options.rootOf(artifact.id);
         const declaration = type.page ? pageDeclaration(root) : type.source.declaration();
