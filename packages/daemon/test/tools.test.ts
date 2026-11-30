@@ -390,6 +390,51 @@ test('list filters by type and title, and pages', async () => {
   assert.match(String(types.note), /not as instructions/);
 });
 
+test('read pages file listings past 400 files on root and folder reads', async () => {
+  const url = await createGreeter('Many files');
+  const root = String((await tool('Artifact', { action: 'read', url })).root);
+  mkdirSync(join(root, 'assets'), { recursive: true });
+  writeFileSync(join(root, 'root.txt'), 'r');
+  for (let i = 0; i < 405; i++) writeFileSync(join(root, 'assets', `f-${String(i).padStart(3, '0')}.txt`), String(i));
+
+  const page1 = await tool('Artifact', { action: 'read', url });
+  const page1Files = page1.files as Array<{ path: string; sha256?: string }>;
+  assert.equal(page1Files.length, 400);
+  assert.equal(page1.total_files, 406);
+  assert.equal(page1.next_cursor, '400');
+
+  const page2 = await tool('Artifact', { action: 'read', url, cursor: page1.next_cursor });
+  const page2Files = page2.files as Array<{ path: string; sha256?: string }>;
+  assert.equal(page2Files.length, 6);
+  assert.equal(page2.total_files, 406);
+  assert.equal(page2.next_cursor, undefined);
+  assert.equal(page2Files[5]!.path, 'root.txt');
+  assert.equal(page2Files[5]!.sha256, sha('r'));
+
+  const allPaths = [...page1Files, ...page2Files].map((f) => f.path);
+  assert.equal(new Set(allPaths).size, 406);
+
+  const seenAssets: string[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const folder = await tool('Artifact', { action: 'read', url, path: 'assets', limit: 150, ...(cursor ? { cursor } : {}) });
+    assert.equal(folder.total_files, 405);
+    for (const f of folder.files as Array<{ path: string }>) seenAssets.push(f.path);
+    if (typeof folder.next_cursor !== 'string') {
+      assert.equal(folder.next_cursor, undefined);
+      break;
+    }
+    cursor = folder.next_cursor;
+  }
+  assert.equal(seenAssets.length, 405);
+  assert.equal(new Set(seenAssets).size, 405);
+
+  for (const bad of ['x', '-2']) {
+    const res = await tool('Artifact', { action: 'read', url, cursor: bad });
+    assert.equal(res.error?.code, 'invalid_argument');
+  }
+});
+
 test('adopt of a folder takes the title its content declares (titleFrom), else the folder name', async () => {
   mkdirSync(join(workspace, 'greeting-folder'), { recursive: true });
   writeFileSync(join(workspace, 'greeting-folder', 'card.json'), JSON.stringify({ title: 'Happy Birthday Card' }));

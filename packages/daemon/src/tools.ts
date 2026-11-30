@@ -1298,10 +1298,21 @@ export class Tools {
     }
   }
 
-  private listFiles(root: string, hashes = false, directory: WorkspaceDirectory | null = null): FileEntry[] {
-    const out: FileEntry[] = [];
+  private readPage(args: Pick<ArtifactArgs, 'limit' | 'cursor'>): { offset: number; limit: number } {
+    const limit = Math.min(MAX_LIST, Math.max(1, Math.floor(Number(args.limit)) || MAX_LIST));
+    const offset = args.cursor === undefined || args.cursor === '' ? 0 : Number(args.cursor);
+    if (!Number.isInteger(offset) || offset < 0) throw new OpenArtifactError('invalid_argument', 'cursor: the next_cursor of the previous page.');
+    return { offset, limit };
+  }
+
+  private listFiles(
+    root: string,
+    hashes = false,
+    directory: WorkspaceDirectory | null = null,
+    page: { offset: number; limit: number } = { offset: 0, limit: MAX_LIST },
+  ): { files: FileEntry[]; total_files: number; next_cursor?: string } {
+    const found: Array<{ path: string; requested: string }> = [];
     const walk = (dir: string, rel: string): void => {
-      if (out.length >= MAX_LIST) return;
       let entries;
       try {
         entries = readdirSync(directory?.resolve(dir) ?? dir, { withFileTypes: true });
@@ -1311,30 +1322,42 @@ export class Tools {
       for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
         if (e.name.startsWith('.') || e.name === 'node_modules') continue;
         const r = rel ? `${rel}/${e.name}` : e.name;
-        if (e.isDirectory()) walk(join(dir, e.name), r);
-        else if (out.length < MAX_LIST) {
-          try {
-            const requested = join(dir, e.name);
-            const file = directory?.resolve(requested) ?? requested;
-            const bytes = statSync(file).size;
-            out.push({ path: r, bytes, ...(hashes && bytes <= MAX_LIST_HASH ? { sha256: sha256(readFileSync(file)) } : {}) });
-          } catch {
-            /* gone meanwhile */
-          }
-        }
+        const requested = join(dir, e.name);
+        if (e.isDirectory()) walk(requested, r);
+        else found.push({ path: r, requested });
       }
     };
     walk(root, '');
-    return out;
+    const files: FileEntry[] = [];
+    for (const entry of found.slice(page.offset, page.offset + page.limit)) {
+      try {
+        const file = directory?.resolve(entry.requested) ?? entry.requested;
+        const bytes = statSync(file).size;
+        files.push({ path: entry.path, bytes, ...(hashes && bytes <= MAX_LIST_HASH ? { sha256: sha256(readFileSync(file)) } : {}) });
+      } catch {
+        /* gone meanwhile */
+      }
+    }
+    return {
+      files,
+      total_files: found.length,
+      ...(page.offset + page.limit < found.length ? { next_cursor: String(page.offset + page.limit) } : {}),
+    };
   }
 
   /** One file (its content and sha256) or folder (its listing) under the root; text is cut at `budget` characters. */
-  private readOne(record: ArtifactRecord, path: string, budget: number, directory: WorkspaceDirectory | null): Record<string, unknown> {
+  private readOne(
+    record: ArtifactRecord,
+    path: string,
+    budget: number,
+    directory: WorkspaceDirectory | null,
+    page: { offset: number; limit: number } = { offset: 0, limit: MAX_LIST },
+  ): Record<string, unknown> {
     const requested = inside(record.root, path);
     const file = directory?.resolve(requested) ?? requested;
     if (!existsSync(file)) throw new OpenArtifactError('not_found', `No file ${path} in ${record.root}.`);
     const stat = statSync(file);
-    if (stat.isDirectory()) return { path, files: this.listFiles(file, true, directory) };
+    if (stat.isDirectory()) return { path, ...this.listFiles(file, true, directory, page) };
     const buffer = readFileSync(file);
     const hash = sha256(buffer);
     if (buffer.subarray(0, 8000).includes(0)) return { path, bytes: stat.size, sha256: hash, binary: true, note: 'A binary file: read it from disk if you need it.' };
@@ -1376,7 +1399,8 @@ export class Tools {
       });
       return { url: artifactUrl(record.id), files, ...seen, ...this.pageContentFields(record) };
     }
-    if (args.path) return { ...this.readOne(record, args.path, MAX_READ, directory), ...seen, ...this.pageContentFields(record) };
+    const page = this.readPage(args);
+    if (args.path) return { ...this.readOne(record, args.path, MAX_READ, directory, page), ...seen, ...this.pageContentFields(record) };
     const { owner, userEdits: _edits, remote, workspaceDirectory: _workspace, ...shown } = record;
     const type = this.o.types.get(record.type, owner?.workspace ?? undefined);
     const actions = type ? await this.knownActions(type, false) : null;
@@ -1391,7 +1415,7 @@ export class Tools {
       // notice: the type's, then the page content's, in the one field).
       ...(type ? { type_title: type.title, ...typeLocationFields(type), ...this.sourceFields(type) } : {}),
       ...(type && !type.trusted ? { third_party_notice: `${restrictedTypeNotice(type)} ${PAGE_CONTENT_NOTICE}` } : {}),
-      files: this.listFiles(record.root, true, directory),
+      ...this.listFiles(record.root, true, directory, page),
       ...(actions ? { actions } : {}),
       ...seen,
     };

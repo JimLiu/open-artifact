@@ -101,9 +101,9 @@ export interface ArtifactArgs {
   type?: string;
   /** list: only artifacts whose title contains it. quickstart: same as intent. */
   query?: string;
-  /** list: page size (default 50, at most 200). */
+  /** list: page size (default 50, at most 200). read (file list): page size (default and at most 400). */
   limit?: number;
-  /** list: `next_cursor` of the previous page. */
+  /** list / read (file list): `next_cursor` of the previous page. */
   cursor?: string;
   /** publish with url: per file, the sha256 it must still have, `null` (must not exist) or `"*"` (any). */
   if_match?: Record<string, string | null>;
@@ -329,8 +329,8 @@ const ARTIFACT_SCHEMA: ToolInputSchema = {
       description: 'list: only artifacts of this type (an id, or open-artifact://type/<id>). quickstart: the type already chosen (an id), to get its create call and steps without matching.',
     },
     query: { type: 'string', description: 'list: only artifacts whose title contains this text.' },
-    limit: { type: 'integer', description: 'list: how many to return (default 50, at most 200).' },
-    cursor: { type: 'string', description: 'list: the next_cursor of the previous page.' },
+    limit: { type: 'integer', description: 'list: how many to return (default 50, at most 200). read (file list): how many files (default and at most 400).' },
+    cursor: { type: 'string', description: 'list / read (file list): the next_cursor of the previous page.' },
     type_url: {
       type: 'string',
       description: 'publish without url: the type to create from (open-artifact://type/<id>, from quickstart). read without url: the type to describe.',
@@ -454,7 +454,7 @@ export const TOOL_DESCRIPTIONS: Record<ToolName, string> = {
     '- quickstart {intent, type?}: call first for a new artifact; recommends a type (or takes the one given) and returns the call that creates it, the steps for this app and similar artifacts that already exist.',
     '- list {scope: "mine" | "all" | "types", type?, query?}: find existing artifacts, or the installed types.',
     "- publish {type_url, title, folder?, open?}: create an artifact; the result carries its root folder and the type's instructions. publish {url, files, if_match?, check?}: write files when you have no file tools of your own. A page artifact also takes capabilities (on create or write): the runtime capabilities its page may use.",
-    "- read {url, path? | paths?}: the artifact's record, files and actions, or some of its files with their sha256. read {type_url}: a type's instructions, before creating.",
+    "- read {url, path? | paths?, limit?, cursor?}: the artifact's record, files and actions, or some of its files with their sha256 (file listings page with limit and cursor). read {type_url}: a type's instructions, before creating.",
     '- open {url, panel?}: show it to the person in the computer\'s browser (or the app, when it shows pages), once its content is written. When your app has a built-in browser, open view_url there instead. panel "share" or "export" opens its Share panel or Export tab for them.',
     "- call {url, name, args?}: run one of the type's actions (check, upload, ...). A long one answers {task, pending: true}; its result comes later as a message.",
     '- adopt {url | folder}: take over an artifact, or add an existing folder. Only when the person asks.',
