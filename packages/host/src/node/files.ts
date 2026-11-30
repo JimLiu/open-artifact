@@ -50,6 +50,7 @@ const within = (outer: string, inner: string): boolean => {
 export function linkWriteRefusal(path: string): string | null {
   if (!path || path.length > 1024) return 'is empty or too long';
   if (path.includes('\\') || path.includes('\0') || path.startsWith('/')) return 'is not a relative path with forward slashes';
+  if (/[\x00-\x1f\x7f"]/.test(path)) return 'contains quotes or control characters';
   const steps = path.split('/');
   if (steps.some((step) => step === '' || step === '.' || step === '..')) return 'climbs out of the folder or has empty steps';
   // Folded, for file systems that ignore case.

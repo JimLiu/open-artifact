@@ -179,7 +179,7 @@ export const PLAIN_GUARD: PathGuard = Object.freeze({
 
 /** A page-relative path, normalized, or null when it is not one. */
 export function cleanPath(p: unknown): string | null {
-  if (typeof p !== 'string' || !p || p.length > 1024 || p.includes('\\') || p.includes('\0')) return null;
+  if (typeof p !== 'string' || !p || p.length > 1024 || p.includes('\\') || /[\x00-\x1f\x7f"]/.test(p)) return null;
   const rel = p.replace(/^\/+/, '');
   if (!rel || rel.split('/').some((s) => s === '' || s === '.' || s === '..' || Buffer.byteLength(s) > SEGMENT_MAX_BYTES)) return null;
   return rel;

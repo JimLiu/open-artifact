@@ -10,7 +10,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { FileStore } from '../src/frame/files.ts';
+import { cleanPath, FileStore } from '../src/frame/files.ts';
 
 /** `node:fs` as a writable object: its typings mark the exports read-only. */
 const writableFs = fs as { statSync: typeof fs.statSync };
@@ -44,5 +44,14 @@ describe('FileStore on a coarse clock', () => {
     assert.notEqual(second.version, first.version);
     const third = store.publish({ 'a.txt': { data: Buffer.from('six'), ifMatch: second.shas['a.txt'] } });
     assert.equal(third.changed[0]?.sha256, sha('six'));
+  });
+});
+
+describe('cleanPath', () => {
+  it('rejects quotes and ASCII control characters while allowing ordinary punctuation', () => {
+    assert.equal(cleanPath('"project/a.html"'), null);
+    assert.equal(cleanPath('a\nb.txt'), null);
+    assert.equal(cleanPath('a\x7fb.txt'), null);
+    assert.equal(cleanPath("project/it's ok.html"), "project/it's ok.html");
   });
 });

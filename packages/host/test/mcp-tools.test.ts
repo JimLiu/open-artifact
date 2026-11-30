@@ -144,6 +144,29 @@ describe('MCP tools', () => {
     assert.equal((marker.error as { code: string }).code, 'bad_path');
   });
 
+  it('rejects quotes and control characters in publish paths, and reports the received type for invalid files', async () => {
+    const row = await host.artifact(ada, { 'index.html': 'one' });
+    const url = `open-artifact://artifact/${row.id}`;
+    for (const bad of ['"project/screen.dc.html"', 'project/a\nb.txt', 'project/a\x00b.txt']) {
+      const res = await host.tool(adaToken, 'Artifact', { action: 'publish', url, files: { [bad]: 'x' } });
+      assert.equal((res.error as { code: string }).code, 'bad_path', JSON.stringify(bad));
+    }
+    const manifest = await host.services.files.manifest(row.id);
+    assert.deepEqual(Object.keys(manifest), ['index.html']);
+
+    const nullFiles = await host.tool(adaToken, 'Artifact', { action: 'publish', url, files: null });
+    assert.equal((nullFiles.error as { code: string }).code, 'invalid_argument');
+    assert.match((nullFiles.error as { message: string }).message, /\(got null\)/);
+
+    const boolFiles = await host.tool(adaToken, 'Artifact', { action: 'publish', url, files: true });
+    assert.equal((boolFiles.error as { code: string }).code, 'invalid_argument');
+    assert.match((boolFiles.error as { message: string }).message, /\(got boolean\)/);
+
+    const omitted = await host.tool(adaToken, 'Artifact', { action: 'publish', url });
+    assert.equal((omitted.error as { code: string }).code, 'invalid_argument');
+    assert.ok(!(omitted.error as { message: string }).message.includes('got undefined'));
+  });
+
   it('lists own and shared artifacts with roles, and hides what the person cannot open', async () => {
     const mine = await host.artifact(bo, undefined, { title: 'Bo private' });
     const shared = await host.artifact(bo, undefined, { title: 'Bo shared' });

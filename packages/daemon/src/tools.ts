@@ -78,6 +78,8 @@ const MAX_PATHS = 50;
 const MAX_LIST = 400;
 /** Largest file a listing gives the sha256 of. */
 const MAX_LIST_HASH = 1024 * 1024;
+/** Characters rejected in artifact file paths (ASCII control characters and literal quotes). */
+const BAD_PATH_CHARS = /[\x00-\x1f\x7f"]/;
 /** Artifacts a list returns by default, and at most. */
 const LIST_LIMIT = 50;
 const LIST_MAX = 200;
@@ -1200,7 +1202,8 @@ export class Tools {
     // A page's capabilities may change alone, with no files.
     const given = (args.files === undefined && capabilities !== undefined ? {} : args.files) as unknown;
     if (!given || typeof given !== 'object') {
-      throw new OpenArtifactError('invalid_argument', 'publish with url needs files: {"rel/path": "text" | {content, encoding} | null}.');
+      const got = given === undefined ? '' : ` (got ${given === null ? 'null' : typeof given})`;
+      throw new OpenArtifactError('invalid_argument', `publish with url needs files: {"rel/path": "text" | {content, encoding} | null}${got}.`);
     }
     const entries: Array<[string, PublishFile]> = Array.isArray(given)
       ? (given as Array<{ path: string; content?: string; encoding?: 'utf8' | 'base64' }>).map((f) => [f.path, f.content === undefined ? null : { content: f.content, ...(f.encoding ? { encoding: f.encoding } : {}) }])
@@ -1208,6 +1211,8 @@ export class Tools {
     // Everything is checked before anything is written.
     const plan = entries.map(([rel, value]) => {
       const clean = cleanPath(rel);
+      if (!clean) throw new OpenArtifactError('bad_path', `${JSON.stringify(rel)} is not a valid artifact path.`);
+      if (BAD_PATH_CHARS.test(clean)) throw new OpenArtifactError('bad_path', `${JSON.stringify(rel)} is not a valid artifact path: quotes and control characters are not allowed.`);
       if (/(^|\/)(\.artifact[^/]*|\.sharing\.json|_blobs)(\/|$)/.test(clean)) throw new OpenArtifactError('bad_path', `${rel} is the artifact's own bookkeeping.`);
       const requested = inside(record.root, clean);
       const file = directory?.resolve(requested, value !== null) ?? requested;

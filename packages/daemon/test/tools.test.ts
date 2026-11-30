@@ -305,6 +305,22 @@ test('publish with if_match writes only what is unchanged; read gives sha256', a
   const bad = await tool('Artifact', { action: 'publish', url, files: { 'a.txt': 'two' }, if_match: { 'a.txt': 'abc' } });
   assert.equal(bad.error?.code, 'invalid_argument');
 
+  for (const invalidPath of ['"project/screen.dc.html"', 'project/a\nb.txt', 'project/a\x7fb.txt']) {
+    const res = await tool('Artifact', { action: 'publish', url, files: { [invalidPath]: 'x' } });
+    assert.equal(res.error?.code, 'bad_path', JSON.stringify(invalidPath));
+  }
+  assert.equal((await tool('Artifact', { action: 'read', url })).total_files, 2);
+
+  const nullFiles = await tool('Artifact', { action: 'publish', url, files: null });
+  assert.equal(nullFiles.error?.code, 'invalid_argument');
+  assert.match(String(nullFiles.error?.message), /\(got null\)/);
+  const boolFiles = await tool('Artifact', { action: 'publish', url, files: true });
+  assert.equal(boolFiles.error?.code, 'invalid_argument');
+  assert.match(String(boolFiles.error?.message), /\(got boolean\)/);
+  const omitted = await tool('Artifact', { action: 'publish', url });
+  assert.equal(omitted.error?.code, 'invalid_argument');
+  assert.ok(!String(omitted.error?.message).includes('got undefined'));
+
   const checked = await tool('Artifact', { action: 'publish', url, files: { 'a.txt': 'two' }, if_match: { 'a.txt': sha('one') }, check: true });
   assert.equal(checked.error, undefined, JSON.stringify(checked.error));
   assert.deepEqual(checked.check, { problems: 0, findings: [] });
