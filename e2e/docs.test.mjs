@@ -1781,10 +1781,12 @@ describe(`${TYPE} in Chrome: tables of contents`, { skip: skip() || chromeSkip()
         // The link above scrolled it out of sight.
         await page.evaluateAll(`${below}?.scrollIntoView({ block: 'center' })`);
         await twice(below);
-        return (await page.evaluateAll(`getSelection().anchorNode === ${below} || getSelection().anchorNode?.parentElement === ${below}`)).includes(true);
+        // selectionchange reaches the editor after the native caret moves. Let it catch up before the arrow.
+        await page.evaluateAll('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+        return (await page.evaluateAll(`getSelection().isCollapsed && document.activeElement?.matches('.doc-text') && (getSelection().anchorNode === ${below} || getSelection().anchorNode?.parentElement === ${below})`)).includes(true);
       }, 10000), 'the caret did not land under the table of contents');
       await page.press('ArrowUp');
-      assert.ok(await page.waitFor(selected, 5000), 'the arrow did not select the table of contents');
+      assert.ok(await page.waitFor(selected, 5000), `the arrow did not select the table of contents: ${JSON.stringify(await page.evaluateAll(`({ active: document.activeElement?.outerHTML.slice(0, 150), anchor: getSelection().anchorNode?.parentElement?.outerHTML.slice(0, 150), collapsed: getSelection().isCollapsed, below: ${below}?.outerHTML })`))}`);
       assert.ok(await until(() => said('Table of contents selected'), 5000), 'selecting it was not announced');
       await page.press('Enter');
       assert.ok(await until(async () => (await focused()) === 'Setup', 5000), 'Enter did not reach the first link');
