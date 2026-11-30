@@ -880,6 +880,12 @@ export class RuntimeManager {
     return runtimeStatus({ running: this.options.version, ...(this.options.own ? { own: this.options.own } : {}), pending: this.pendingSwitch()?.version ?? null });
   }
 
+  /** Runs a registry check now (ignoring the once-a-day interval) and returns the updated status. */
+  async check(): Promise<RuntimeStatus> {
+    await checkForUpdate(this.options.own ? { own: this.options.own } : {});
+    return this.status();
+  }
+
   /** `runtime.update` from a host: downloads now (unless off for the computer); the switch follows once idle. */
   async update(version?: string): Promise<RuntimeUpdateResult> {
     const result = await updateRuntime({ ...(version ? { version } : {}), ...(this.options.own ? { own: this.options.own } : {}), running: this.options.version });

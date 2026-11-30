@@ -650,6 +650,14 @@ export const LIBRARY_ROUTES = {
    */
   import: 'artifacts.import',
   /**
+   * Local runtime version and updates (`GET runtime.status` → {@link RuntimeStatus}, `POST runtime.check` →
+   * {@link RuntimeStatus}, `POST runtime.update` → {@link RuntimeUpdateResult}). Same-origin or CLI only;
+   * `runtime.update` is refused inside an agent's session.
+   */
+  runtimeStatus: 'runtime.status',
+  runtimeCheck: 'runtime.check',
+  runtimeUpdate: 'runtime.update',
+  /**
    * Model sources, the permissions to use them, and usage ({@link SAMPLE_LIBRARY_ROUTES}, bodies in sample.ts):
    * `models.list`, `models.set`, `models.remove`, `models.test`, `models.catalog`, `grants.list`, `grants.answer`,
    * `grants.revoke`, `usage.summary`. The person's: writes are refused from another origin and inside an agent's session, and no read

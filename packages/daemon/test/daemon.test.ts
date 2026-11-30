@@ -621,3 +621,22 @@ test('Library API: writes need the token or the same origin', async () => {
   });
   assert.equal(misdirected, 421);
 });
+
+test('Library API: runtime.status returns running version and runtime.update refuses agent sessions and foreign origins', async () => {
+  const status = await api<{ running: string | null; policy: { update: string } }>(state, LIBRARY_ROUTES.runtimeStatus);
+  assert.equal(typeof status.running, 'string');
+  assert.ok(status.running && status.running.length > 0);
+  assert.ok(['auto', 'prompt', 'bundled', 'off'].includes(status.policy.update));
+
+  const fromAgent = await fetch(`${state.url}/api/open-artifact.${LIBRARY_ROUTES.runtimeUpdate}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.token}`, 'X-Open-Artifact-Agent': 'antigravity' },
+    body: JSON.stringify({}),
+  });
+  assert.equal(fromAgent.status, 403);
+
+  const foreign = await fetch(`${state.url}/api/open-artifact.${LIBRARY_ROUTES.runtimeStatus}`, {
+    headers: { Origin: 'http://evil.example' },
+  });
+  assert.equal(foreign.status, 403);
+});

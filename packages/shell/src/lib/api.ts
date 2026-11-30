@@ -23,6 +23,8 @@ import {
   type ModelsTestRequest,
   type ModelsTestResult,
   type OpenArtifactErrorCode,
+  type RuntimeStatus,
+  type RuntimeUpdateResult,
   type ShareRequest,
   type ShareView,
   type ShellBoot,
@@ -184,6 +186,12 @@ export interface LibraryApi {
   grantsRevoke(request: GrantsRevokeRequest): Promise<unknown>;
   /** `GET usage.summary[?id=]`: model use of every artifact that used one, or of that one. */
   usageSummary(id?: string): Promise<UsageSummaryResponse>;
+  /** `GET runtime.status`: the running version, update policy and last registry check. */
+  runtimeStatus(): Promise<RuntimeStatus>;
+  /** `POST runtime.check`: checks the registry now and returns the updated runtime status. */
+  runtimeCheck(): Promise<RuntimeStatus>;
+  /** `POST runtime.update`: downloads and installs a newer runtime into the shared folder. */
+  runtimeUpdate(version?: string): Promise<RuntimeUpdateResult>;
   /** The URL of the event stream. */
   readonly eventsUrl: string;
   /** `GET artifact.archive?id=`: the artifact's folder as a .zip (`HEAD` checks it can be zipped). */
@@ -327,6 +335,9 @@ export function createLibraryApi(options: LibraryApiOptions = {}): LibraryApi {
     grantsRevoke: (request) => call<unknown>(SAMPLE_LIBRARY_ROUTES.grantsRevoke, { body: request }),
     usageSummary: (id) => call<UsageSummaryResponse>(SAMPLE_LIBRARY_ROUTES.usageSummary, id ? { query: { id } } : {}),
     eventsUrl: url(LIBRARY_ROUTES.events),
+    runtimeStatus: () => call<RuntimeStatus>(LIBRARY_ROUTES.runtimeStatus),
+    runtimeCheck: () => call<RuntimeStatus>(LIBRARY_ROUTES.runtimeCheck, { body: {} }),
+    runtimeUpdate: (version) => call<RuntimeUpdateResult>(LIBRARY_ROUTES.runtimeUpdate, { body: version ? { version } : {} }),
     archiveUrl: (id) => url(LIBRARY_ROUTES.archive, { id }),
     typeIconUrl: (id) => url('type.icon', { id }),
   };

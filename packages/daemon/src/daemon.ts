@@ -3140,6 +3140,28 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         this.log(`audit: unpublished ${next.id} from ${from}, asked by ${this.askedBy(req, name)}`);
         return sendJson(res, 200, { url: artifactUrl(next.id), id: next.id, view_url: this.viewUrl(next.id) });
       }
+      case R.runtimeStatus: {
+        if (!get) throw new OpenArtifactError('invalid_argument', `${R.runtimeStatus} is a read (GET).`);
+        const refusal = this.originRefusal(req, name);
+        if (refusal) throw new OpenArtifactError('not_granted', refusal);
+        return sendJson(res, 200, this.runtime.status());
+      }
+      case R.runtimeCheck: {
+        if (get) throw new OpenArtifactError('invalid_argument', `${R.runtimeCheck} is a write (POST).`);
+        const refusal = this.originRefusal(req, name);
+        if (refusal) throw new OpenArtifactError('not_granted', refusal);
+        return sendJson(res, 200, await this.runtime.check());
+      }
+      case R.runtimeUpdate: {
+        if (get) throw new OpenArtifactError('invalid_argument', `${R.runtimeUpdate} is a write (POST).`);
+        const refusal = this.originRefusal(req, name);
+        if (refusal) throw new OpenArtifactError('not_granted', refusal);
+        if (req.headers['x-open-artifact-agent']) {
+          throw new OpenArtifactError('not_granted', 'Updating the Open Artifact runtime is for the person to decide: use the home page or run `open-artifact runtime update` in your own terminal.');
+        }
+        const body = await readJsonBody<{ version?: string }>(req);
+        return sendJson(res, 200, await this.runtime.call('runtime.update', body));
+      }
       case 'session.attach':
         return sendJson(res, 200, this.harnesses.pollAttach(await this.pollBody(req)));
       case 'session.wait': {

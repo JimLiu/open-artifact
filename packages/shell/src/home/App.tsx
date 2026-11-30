@@ -12,6 +12,7 @@ import { InstallTypeDialog } from './components/InstallTypeDialog.tsx';
 import { NewTypeDialog } from './components/NewTypeDialog.tsx';
 import { TypeList } from './components/TypeList.tsx';
 import { ModelSettings } from './components/ModelSettings.tsx';
+import { loadRuntimeStatus, RuntimeUpdatePanel, RuntimeVersionSection } from './components/RuntimeUpdate.tsx';
 import { TypePage } from './components/SiteTypes.tsx';
 import { Account } from '../components/Account.tsx';
 import { SiteBrand, SiteHomeLinks } from '../components/SiteBrand.tsx';
@@ -50,7 +51,10 @@ export function App() {
   }, [brandName]);
   useEffect(() => {
     void loadArtifacts();
-    if (!cloud) void loadTypes();
+    if (!cloud) {
+      void loadTypes();
+      void loadRuntimeStatus();
+    }
     const stopHost = startHost();
     const stopEvents = startEvents();
     return () => {
@@ -76,6 +80,7 @@ export function App() {
             <NewButton />
           )}
         </div>
+        {cloud ? null : <RuntimeUpdatePanel />}
         {error ? (
           <p role="alert" className="mb-3 flex items-center gap-1.5 text-xs text-danger">
             <TriangleAlert className="size-3.5" />
@@ -95,7 +100,16 @@ export function App() {
             items={[
               { value: 'artifacts', label: t('artifacts'), content: <ArtifactList /> },
               { value: 'types', label: t('types'), content: <TypeList /> },
-              { value: 'settings', label: t('settings'), content: <ModelSettings /> },
+              {
+                value: 'settings',
+                label: t('settings'),
+                content: (
+                  <>
+                    <ModelSettings />
+                    <RuntimeVersionSection />
+                  </>
+                ),
+              },
             ]}
           />
         )}
