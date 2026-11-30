@@ -246,7 +246,7 @@ WebSocket 和 stdio 桥用同一套数字回答（`@open-artifact/protocol` 里�
 | `conflict` | 东西在你手下变了，或已经存在 |
 | `duplicate` | 评论回复和上一条完全相同 |
 | `too_large` | 请求体或文件超过上限 |
-| `bad_path` | 路径离开作品文件夹，或指向它的记账文件 |
+| `bad_path` | 路径离开作品文件夹、指向它的记账文件，或含引号、控制字符 |
 | `rate_limited` | 调用太多；稍后再试 |
 | `unsupported` | 守护进程或类型不做这件事（例如它没列出的功能） |
 | `unknown_action`、`unknown_tool` | 类型没有这个动作；没有这个工具 |
