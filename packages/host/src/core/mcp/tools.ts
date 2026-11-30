@@ -295,6 +295,28 @@ export interface HostToolsOptions {
 
 type Access = CachedAccess & { artifact: ArtifactRow };
 
+/** Parses `limit` and `cursor` for an `Artifact.read` file listing. */
+function readPage(args: Pick<ArtifactArgs, 'limit' | 'cursor'>): { offset: number; limit: number } {
+  const limit = Math.min(MAX_LIST_FILES, Math.max(1, Math.floor(Number(args.limit)) || MAX_LIST_FILES));
+  const offset = args.cursor === undefined || args.cursor === '' ? 0 : Number(args.cursor);
+  if (!Number.isInteger(offset) || offset < 0) throw invalid('cursor: the next_cursor of the previous page.');
+  return { offset, limit };
+}
+
+/** Sorts manifest entries deterministically and returns one page with `total_files` and optional `next_cursor`. */
+function pagedFiles(
+  entries: Array<[string, { etag: string; size: number }]>,
+  page: { offset: number; limit: number },
+): { files: Array<{ path: string; bytes: number; sha256: string }>; total_files: number; next_cursor?: string } {
+  const sorted = [...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const slice = sorted.slice(page.offset, page.offset + page.limit);
+  return {
+    files: slice.map(([path, f]) => ({ path, bytes: f.size, sha256: f.etag })),
+    total_files: sorted.length,
+    ...(page.offset + page.limit < sorted.length ? { next_cursor: String(page.offset + page.limit) } : {}),
+  };
+}
+
 /** The tools for one agent token (see the module comment). */
 export class HostTools {
   readonly #ctx: BaseCtx;
@@ -847,7 +869,13 @@ export class HostTools {
   }
 
   /** One file (its content and sha256) or folder (its listing); text is cut at `budget` characters. */
-  async #readOne(id: string, path: string, budget: number, manifest?: Record<string, { etag: string; size: number }>): Promise<Record<string, unknown>> {
+  async #readOne(
+    id: string,
+    path: string,
+    budget: number,
+    manifest?: Record<string, { etag: string; size: number }>,
+    page: { offset: number; limit: number } = { offset: 0, limit: MAX_LIST_FILES },
+  ): Promise<Record<string, unknown>> {
     const clean = cleanPath(path).replace(/\/+$/, '');
     const file = clean ? await this.#s.files.read(id, clean) : null;
     if (!file) {
@@ -855,7 +883,7 @@ export class HostTools {
       const prefix = clean ? `${clean}/` : '';
       const inside = Object.entries(all).filter(([p]) => p.startsWith(prefix));
       if (!inside.length) throw httpError('not_found', `No file ${path} in this artifact.`, { fix: 'Artifact {action: "read", url} lists its files.' });
-      return { path: clean, files: inside.slice(0, MAX_LIST_FILES).map(([p, f]) => ({ path: p, bytes: f.size, sha256: f.etag })) };
+      return { path: clean, ...pagedFiles(inside, page) };
     }
     const { bytes, etag } = file;
     if (bytes.subarray(0, 8000).includes(0)) return { path: clean, bytes: bytes.byteLength, sha256: etag, binary: true, note: 'A binary file: its content is not shown here.' };
@@ -897,7 +925,8 @@ export class HostTools {
       }
       return { url: artifactUrl(id), files, ...seen };
     }
-    if (args.path) return { ...(await this.#readOne(id, args.path, MAX_READ, manifest)), ...seen };
+    const page = readPage(args);
+    if (args.path) return { ...(await this.#readOne(id, args.path, MAX_READ, manifest, page)), ...seen };
     const type = this.#s.types.get(artifact.type);
     return {
       url: artifactUrl(id),
@@ -910,9 +939,7 @@ export class HostTools {
       view_url: this.#viewUrl(id),
       createdAt: artifact.createdAt,
       updatedAt: artifact.updatedAt,
-      files: Object.entries(manifest)
-        .slice(0, MAX_LIST_FILES)
-        .map(([path, f]) => ({ path, bytes: f.size, sha256: f.etag })),
+      ...pagedFiles(Object.entries(manifest), page),
       ...(type ? { actions: this.#actions(type) } : {}),
       ...seen,
     };

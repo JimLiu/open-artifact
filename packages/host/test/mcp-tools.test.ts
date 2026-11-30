@@ -77,6 +77,48 @@ describe('MCP tools', () => {
     assert.deepEqual(after.changed_files, ['index.html']);
   });
 
+  it('pages file listings past 400 files on root and folder reads', async () => {
+    const files: Record<string, string> = { 'root.txt': 'r' };
+    for (let i = 0; i < 405; i++) files[`assets/f-${String(i).padStart(3, '0')}.txt`] = String(i);
+    const row = await host.artifact(ada, files);
+    const url = `open-artifact://artifact/${row.id}`;
+
+    const page1 = await host.tool(adaToken, 'Artifact', { action: 'read', url });
+    const page1Files = page1.files as Array<{ path: string }>;
+    assert.equal(page1Files.length, 400);
+    assert.equal(page1.total_files, 406);
+    assert.equal(page1.next_cursor, '400');
+
+    const page2 = await host.tool(adaToken, 'Artifact', { action: 'read', url, cursor: page1.next_cursor });
+    const page2Files = page2.files as Array<{ path: string }>;
+    assert.equal(page2Files.length, 6);
+    assert.equal(page2.total_files, 406);
+    assert.equal(page2.next_cursor, undefined);
+
+    const expected = Object.keys(files).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    assert.deepEqual([...page1Files, ...page2Files].map((f) => f.path), expected);
+
+    // Subdirectory listing pages cleanly with custom limit.
+    const seenAssets: string[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const folder = await host.tool(adaToken, 'Artifact', { action: 'read', url, path: 'assets', limit: 150, ...(cursor ? { cursor } : {}) });
+      assert.equal(folder.total_files, 405);
+      for (const f of folder.files as Array<{ path: string }>) seenAssets.push(f.path);
+      if (typeof folder.next_cursor !== 'string') {
+        assert.equal(folder.next_cursor, undefined);
+        break;
+      }
+      cursor = folder.next_cursor;
+    }
+    assert.deepEqual(seenAssets, expected.filter((p) => p.startsWith('assets/')));
+
+    for (const bad of ['bad', '-1']) {
+      const res = await host.tool(adaToken, 'Artifact', { action: 'read', url, cursor: bad });
+      assert.equal((res.error as { code: string }).code, 'invalid_argument');
+    }
+  });
+
   it('refuses a stale if_match with the current version, and accepts a fresh one', async () => {
     const row = await host.artifact(ada, { 'index.html': 'one' });
     const url = `open-artifact://artifact/${row.id}`;
