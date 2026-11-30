@@ -667,10 +667,17 @@ export class PageMcpService {
         queue.push(go);
         signal.addEventListener('abort', onAbort, { once: true });
       });
-      // What the answer to the one before said may settle this one.
-      cooling();
-      if (this.#grantNow(artifact.id, server, lender)?.tools[tool] === 'always') return;
-      if (!this.#grantNow(artifact.id, server, lender)) throw fail('not_granted', `The page's permission for ${server} was taken back.`);
+      // What the answer to the one before said may settle this one; one settled so, with no dialog of its own to close,
+      // lets the next waiting one go.
+      let settled = true;
+      try {
+        cooling();
+        if (this.#grantNow(artifact.id, server, lender)?.tools[tool] === 'always') return;
+        if (!this.#grantNow(artifact.id, server, lender)) throw fail('not_granted', `The page's permission for ${server} was taken back.`);
+        settled = false;
+      } finally {
+        if (settled) this.#nextConfirm(artifact.id);
+      }
     }
     await this.#ask(artifact, view, server, declared, confirm, signal, write, lender);
   }
@@ -795,6 +802,15 @@ export class PageMcpService {
     return { allowed: false, artifactId, server, what };
   }
 
+  /** Lets the first confirmation waiting behind the artifact's open one go, when none is open any more. */
+  #nextConfirm(artifactId: string): void {
+    if (this.#confirmOpen.has(artifactId)) return;
+    const queue = this.#confirmQueue.get(artifactId);
+    const next = queue?.shift();
+    if (!queue?.length) this.#confirmQueue.delete(artifactId);
+    next?.();
+  }
+
   #close(id: string, allowed: boolean): void {
     const ask = this.#asks.get(id);
     if (!ask) return;
@@ -804,9 +820,7 @@ export class PageMcpService {
     if (this.#confirmOpen.get(ask.event.artifactId) === id) {
       // The next confirmation of the artifact may show now.
       this.#confirmOpen.delete(ask.event.artifactId);
-      const next = this.#confirmQueue.get(ask.event.artifactId)?.shift();
-      if (!this.#confirmQueue.get(ask.event.artifactId)?.length) this.#confirmQueue.delete(ask.event.artifactId);
-      next?.();
+      this.#nextConfirm(ask.event.artifactId);
     }
     this.#closed.push(id);
     if (this.#closed.length > CLOSED_KEPT) this.#closed.shift();

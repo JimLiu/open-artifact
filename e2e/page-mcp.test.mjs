@@ -384,6 +384,24 @@ describe('a page uses connectors (mcp)', { skip: skip() }, () => {
     assert.ok(await noDialog(page));
   });
 
+  it('calls waiting behind a confirmation all run once it is answered "Always allow this tool"', T, async () => {
+    const page = ctx.page;
+    await page.cdp('Page.bringToFront', {});
+    const before = ctx.asks.length;
+    const lent = ctx.lent.length;
+    const calls = [];
+    for (const n of [1, 2, 3]) calls.push(await go(page, `burst${n}`, `() => window.mcp.callTool('host:notes', 'add_note', { text: 'Burst ${n}' })`));
+    assert.ok(await askShown(page, 'confirm'), 'the first confirmation opens');
+    await sleep(500);
+    assert.equal(ctx.asks.length, before + 1, 'the others wait behind it');
+    await tap(page, q('[data-mcp-remember=tool]'), 'Always allow this tool');
+    // Each one waiting is settled by that answer: none asks, and every one after it still goes (not 15 minutes later).
+    for (const n of calls) assert.equal((await ended(page, n, 10000)).error, undefined, `call ${n}`);
+    assert.equal(ctx.asks.length, before + 1, 'no other confirmation');
+    assert.deepEqual(ctx.lent.slice(lent).map(l => l.arguments.text).sort(), ['Burst 1', 'Burst 2', 'Burst 3']);
+    assert.ok(await noDialog(page));
+  });
+
   it('the Connectors section counts calls; Stop allowing makes the page ask again', T, async () => {
     const page = ctx.page;
     await page.cdp('Page.bringToFront', {});

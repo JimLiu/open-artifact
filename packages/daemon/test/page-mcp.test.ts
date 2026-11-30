@@ -188,10 +188,35 @@ describe('PageMcpService', () => {
     assert.deepEqual(ask2.confirm?.input, { text: 'two' });
     service.answer({ ask: ask2.ask, allow: true });
     await two.done;
+    // Calls waiting behind one that the answer settles (always allowed, refused, the permission taken back) each
+    // leave without a dialog of their own, and every one after them still goes.
+    for (const answer of ['always', 'revoked', 'refused'] as const) {
+      const shown = asks().length;
+      const calls = [1, 2, 3, 4].map((n) => call('notes', 'add_note', { text: `${answer}${n}` }));
+      const first = await nextAsk(shown + 1);
+      await new Promise((done) => setTimeout(done, 50));
+      assert.equal(asks().length, shown + 1, `${answer}: the others wait`);
+      if (answer === 'revoked') service.revoke({ scope: 'artifact', artifactId: 'a1', server: 'notes' });
+      if (answer === 'always') service.answer({ ask: first.ask, allow: true, remember: 'tool' });
+      else if (answer === 'revoked') service.answer({ ask: first.ask, allow: false, dismissed: true });
+      else service.answer({ ask: first.ask, allow: false });
+      const settled = await Promise.race([
+        Promise.allSettled(calls.map((c) => c.done)),
+        new Promise<null>((done) => setTimeout(() => done(null), 3000)),
+      ]);
+      assert.ok(settled, `${answer}: every waiting call settled`);
+      const kinds = settled.map((s) => s.status);
+      if (answer === 'always') assert.deepEqual(kinds, ['fulfilled', 'fulfilled', 'fulfilled', 'fulfilled']);
+      else assert.deepEqual(kinds.slice(1), ['rejected', 'rejected', 'rejected'], `${answer}: ${JSON.stringify(settled)}`);
+      assert.equal(asks().length, shown + 1, `${answer}: no other dialog`);
+      if (answer === 'always') service.revoke({ scope: 'artifact', artifactId: 'a1', server: 'notes', tool: 'add_note' });
+      if (answer === 'revoked') grants.setMcp('a1', 'notes', { tools: {}, at: new Date().toISOString() });
+    }
     // Larger than the dialog shows: refused, and nobody is asked.
     const big = { text: 'x'.repeat(MCP_CONFIRM_INPUT_MAX_BYTES) };
+    const before = asks().length;
     await assert.rejects(call('notes', 'add_note', big).done, codeOf('bad_request'));
-    assert.equal(asks().length, 2);
+    assert.equal(asks().length, before);
     // What the dialog shows: control and format characters are escaped, so none hides or reorders the text.
     assert.equal(mcpConfirmArgumentsText({ a: 'x\u202Ey\u200Bz\u007F' }), '{\n  "a": "x\\u202ey\\u200bz\\u007f"\n}');
   });

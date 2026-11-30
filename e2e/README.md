@@ -624,6 +624,9 @@ suite becomes a source and the first dialog has none.
 - Two writes to `host:notes` at once: one confirmation is open at a time (the second asks only after the first is
   answered). The first's text holds a bell and a right-to-left override: the dialog shows them as `\u0007` and
   `\u202e`, never the characters, under a line with the size and "1 top-level key"; the tool gets the text as sent.
+- Three writes to `host:notes` at once, the first answered "Always allow this tool": the two waiting behind it run
+  without a question of their own, all three within seconds (a waiting call that the answer settled used to leave the
+  ones after it waiting for the page's 15-minute limit).
 - The title menu's entry and the panel are then called "AI models and connectors"; the panel lists both connectors in its Connectors section with their calls and failures;
   Stop allowing `notes` makes the next call ask again.
 - `OA_E2E_SHOTS=<folder>` saves `01-page.png` … `10-asked-again.png`, with `08b-confirm-escaped.png` (1280×800, light theme). The watch case waits
