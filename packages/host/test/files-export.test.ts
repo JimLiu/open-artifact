@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createArtifactFiles } from '@open-artifact/host/files';
+import { linkWriteRefusal } from '../src/node/files.ts';
 import { ROOM_IDLE_CLOSE_MS } from '../src/node/rooms.ts';
 
 test('`@open-artifact/host/files` reads and writes an artifact folder by archive path', async () => {
@@ -31,4 +32,11 @@ test('`@open-artifact/host/files` reads and writes an artifact folder by archive
 
 test('the Node rooms close an idle artifact by default', () => {
   assert.ok(ROOM_IDLE_CLOSE_MS >= 60_000);
+});
+
+test('linkWriteRefusal rejects quotes and ASCII control characters', () => {
+  assert.ok(linkWriteRefusal('"project/a.html"'));
+  assert.ok(linkWriteRefusal('project/a\nb.txt'));
+  assert.ok(linkWriteRefusal('project/a\x7fb.txt'));
+  assert.equal(linkWriteRefusal("project/it's ok.html"), null);
 });
