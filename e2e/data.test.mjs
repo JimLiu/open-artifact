@@ -7,8 +7,9 @@
 // own tokens in light, dark and under a look.
 // The sources: their count on the Sources button, a linked source's Open in its host, the CSV download's byte order
 // mark and the failure notice's link to what didn’t load. Restoring an earlier version from History. The card of a
-// page link that leads away, the Corners field read out at its bound, and the pencil only with a page to edit. Sharing
-// a connector's access from Sources, so a viewer's page loads the query.
+// page link that leads away, the Corners field read out at its bound, and the pencil only with a page to edit. Edit
+// file locked from the press of Save while a slow loader reads the text. Sharing a connector's access from Sources, so
+// a viewer's page loads the query.
 // The shared draft: Publish, Discard draft and its Restore in History, a viewer's See draft, and hand edits kept in
 // the draft as they are made, with Undo and Redo on their own.
 //
@@ -1426,6 +1427,64 @@ dash.draw('no-filter', el => { const d = dash.data('signups_count'); el.textCont
     } finally {
       await page?.close();
       await pageless.run(['stop']).catch(() => {});
+    }
+  });
+
+  it('locks Edit file from the moment Save is pressed, while a slow loader reads the new text', T, async () => {
+    const { dir } = install(typePath(TYPE), 'data-slow-loader-type');
+    const slow = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmpDir('data-slow-loader-state'), 'state'), OPEN_ARTIFACT_USER: 'E2E' });
+    const root = path.join(tmpDir('data-slow-loader'), 'dashboard');
+    let page;
+    try {
+      const src = path.join(tmpDir('data-slow-loader-src'), 'notes.txt');
+      fs.writeFileSync(src, 'first\nsecond\n');
+      const up = await slow.run(['upload', root, src, '--name', 'notes.txt']);
+      assert.equal(up.code, 0, up.stderr);
+      const url = up.stdout.trim().split('\t')[0];
+      writeDoc(root, 'dash/meta', { title: 'Slow loader', lang: 'en' });
+      writeDoc(root, 'datasets/notes', { title: 'Notes', source: { kind: 'file', url, name: 'notes.txt', format: 'text' }, updated: { at: '2026-11-01T00:00:00Z', by: 'e2e' } });
+      writeDoc(root, 'files/index.html', { text: '<main><h1>Notes</h1><p data-draw="n" data-source="notes">—</p></main>\n<script src="app.js"></script>\n' });
+      writeDoc(root, 'files/app.js', {
+        text: "dash.loader('notes', { description: 'One row per line, after 2 s.', fn: async ({ answer }) => { await new Promise(r => setTimeout(r, 2000)); return String(answer).split('\\n').filter(Boolean).map(line => ({ line })); } });\ndash.draw('n', el => { const d = dash.data('notes'); el.textContent = d.status === 'ok' ? d.data.length + ' lines' : d.status; });\n",
+      });
+      const opened = await slow.json(['open', root, '--json']);
+      page = await browser.load(opened.url, { ready: "document.querySelector('[data-dash-sources] button')", timeout: 60000, settle: 500, ignore: [/\/favicon\.ico$/] });
+      const button = label => `[...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent.trim()) === ${JSON.stringify(label)})`;
+
+      // Sources, the notes row, its File section and the pencil.
+      await page.evaluate(`document.querySelector('[data-dash-sources] button').click()`);
+      assert.ok(await page.waitFor(`document.querySelector('[data-source-row]')`, 10000), 'the Sources list shows no notes');
+      await page.evaluate(`document.querySelector('[data-source-row]').click()`);
+      assert.ok(await page.waitFor(button('File'), 10000), 'the source has no File section');
+      await page.evaluate(`${button('File')}.click()`);
+      assert.ok(await page.waitFor(`document.querySelector('[data-edit-file="notes"]')`, 10000), 'the file offers no pencil');
+      await page.evaluate(`document.querySelector('[data-edit-file="notes"]').click()`);
+      const field = `document.querySelector('[role="dialog"] textarea')`;
+      assert.ok(await page.waitFor(`${field}?.value.includes('second')`, 10000), 'Edit file shows no text');
+      await page.evaluate(`${field}.focus(); ${field}.setSelectionRange(${field}.value.length, ${field}.value.length)`);
+      await page.type('third');
+
+      // Save: while the loader reads the new text, Save, Test and the text are locked and the dialog says Saving….
+      const save = `[...document.querySelectorAll('[role="dialog"] button[type="submit"]')].find(b => b.textContent.trim() === 'Save')`;
+      await page.evaluate(`${save}.click()`);
+      const locked = await page.evaluate(
+        `JSON.stringify({ save: ${save}?.disabled, test: ${button('Test')}?.disabled, text: ${field}?.readOnly, status: document.querySelector('[role="dialog"] [role="status"]')?.textContent })`,
+      );
+      assert.deepEqual(JSON.parse(locked), { save: true, test: true, text: true, status: 'Saving…' }, 'Edit file is not locked while the loader runs');
+      await page.evaluate(`${field}.focus()`);
+      await page.type('fourth');
+      assert.equal(await page.evaluate(`${field}.value`), 'first\nsecond\nthird', 'text typed while saving went into the field');
+
+      // The dialog closes on the text Save was pressed with, written once.
+      assert.ok(await page.waitFor(`!document.querySelector('[role="dialog"] textarea')`, 15000), 'Edit file did not close after saving');
+      assert.ok(await until(() => readDoc(root, 'datasets/notes').source.url !== url, 10000), 'the file was not saved');
+      const saved = readDoc(root, 'datasets/notes').source.url;
+      const blob = fs.readdirSync(path.join(root, '_blobs')).find(name => name.startsWith(saved.split('/').at(-1)));
+      assert.equal(fs.readFileSync(path.join(root, '_blobs', blob), 'utf8'), 'first\nsecond\nthird');
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page?.close();
+      await slow.run(['stop']).catch(() => {});
     }
   });
 
