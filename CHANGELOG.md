@@ -6,6 +6,18 @@ Every release of Open Artifact: the `@open-artifact/*` libraries, `@open-artifac
 Each entry is written from the commits since the previous tag (`node scripts/changelog.mjs` lists them); see
 [Releasing](README.md#releasing).
 
+## [0.19.1] - 2026-11-30
+
+Show the shared library in Antigravity and restore artifact thumbnails on the daemon home page.
+
+### Changed
+
+- Antigravity's sidebar and side pane show the same library page as the DSH plugin and Open Artifact Desktop, with type tiles, artifact cards, thumbnails, search, filters and runtime updates. Cards open artifacts in the same view with a Library button to return; type tiles create and open an untitled artifact.
+
+### Fixed
+
+- The daemon home page displays saved artifact thumbnails using their Library API URLs and refreshes them when their content changes.
+
 ## [0.19.0] - 2026-11-30
 
 Let pages and Sheets use AI models, call connectors with permission, and show when an agent is working on each artifact.
@@ -807,6 +819,7 @@ One version for every package, with Docs and Sheets in every plugin.
 - Plugins for Claude Code, Codex, Cursor, Copilot, ChatGPT and DeepSeek Harness.
 - English and Chinese READMEs, under Apache-2.0.
 
+[0.19.1]: https://github.com/JimLiu/open-artifact/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/JimLiu/open-artifact/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/JimLiu/open-artifact/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/JimLiu/open-artifact/compare/v0.16.3...v0.17.0
