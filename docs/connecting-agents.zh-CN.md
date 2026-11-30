@@ -459,7 +459,8 @@ HTTP 的 MCP）。它以批准它的那个人的身份、带着那个人的角�
 
    元数据里写明了授权服务器（`/oauth/authorize`、`/oauth/token`、`/oauth/register`、`/oauth/revoke`；OAuth 2.1 加 PKCE）。
    客户端可以自己注册，可以用 Client ID Metadata Document（一个 https 的 client id），也可以由站点管理员写进
-   `OA_OAUTH_CLIENTS`。
+   `OA_OAUTH_CLIENTS`。客户端要回到的地址必须是它登记过的。客户端本机上的 `http` 地址（`127.0.0.1`、`[::1]` 或
+   `localhost`）可以换端口，因为这类客户端每次登录都开一个新端口；主机、路径和查询仍要一致。
 2. 人在需要时登录站点，然后看到授权页面（英文界面，大意如下）：
 
    > **Connect an app**：Test MCP client 请求以你的身份在这个站点上使用 Open Artifact。它运行在 127.0.0.1:9，授权后会把
