@@ -29,7 +29,7 @@ import { guards, guardSentence } from '../plugins/hooks.ts';
 import { assertSameOrigin, httpError, json, readBody, readJson, type BaseCtx, type Router } from '../http.ts';
 import type { UserPrincipal } from '../types.ts';
 import { CIMD_TTL_MS, cleanName, fetchClientMetadata, isMetadataClientId, type CimdDeps } from './cimd.ts';
-import { redirectUriProblem, type McpConfig } from './config.ts';
+import { isLoopbackHost, redirectUriProblem, type McpConfig } from './config.ts';
 import { MCP_ACCESS_TTL_MS, MCP_CODE_TTL_MS, MCP_REFRESH_TTL_MS, MCP_SCOPES, OAUTH_PATHS, type McpScope } from './metadata.ts';
 import { McpStore, type McpClientRecord } from './store.ts';
 
@@ -140,6 +140,34 @@ function withParams(uri: string, params: Record<string, string | null>): string 
   return url.href;
 }
 
+/**
+ * Whether `requested` matches a client's `registered` redirect URI. Exact equality applies everywhere; per RFC 8252
+ * §7.3, loopback `http:` URIs also match across ports when host, userinfo, path, and query match and neither carries
+ * a fragment.
+ */
+export function redirectUriMatches(registered: string, requested: string): boolean {
+  if (registered === requested) return true;
+  if (registered.includes('#') || requested.includes('#')) return false;
+  let reg: URL;
+  let req: URL;
+  try {
+    reg = new URL(registered);
+    req = new URL(requested);
+  } catch {
+    return false;
+  }
+  return (
+    reg.protocol === 'http:' &&
+    req.protocol === 'http:' &&
+    isLoopbackHost(reg.hostname) &&
+    reg.hostname === req.hostname &&
+    reg.username === req.username &&
+    reg.password === req.password &&
+    reg.pathname === req.pathname &&
+    reg.search === req.search
+  );
+}
+
 /** Checks an authorization request's parameters (the GET's query or the POST's form). */
 async function checkAuthorize(params: URLSearchParams, ctx: BaseCtx, store: McpStore, deps: McpOAuthDeps, w: Words): Promise<Checked> {
   const clientId = params.get('client_id') ?? '';
@@ -152,7 +180,7 @@ async function checkAuthorize(params: URLSearchParams, ctx: BaseCtx, store: McpS
   }
   if (!client) return { page: w.badClient, status: 400 };
   // Never send anyone to an address the client did not register: the mistake is shown here instead.
-  if (!redirectUri || redirectUriProblem(redirectUri) || !client.redirectUris.includes(redirectUri)) return { page: w.badRedirect, status: 400 };
+  if (!redirectUri || redirectUriProblem(redirectUri) || !client.redirectUris.some((uri) => redirectUriMatches(uri, redirectUri))) return { page: w.badRedirect, status: 400 };
   const state = params.get('state');
   const back = (error: string, description: string): Checked => ({ back: true, redirectUri, state, error, description });
   if (params.get('response_type') !== 'code') return back('unsupported_response_type', 'response_type must be "code".');
