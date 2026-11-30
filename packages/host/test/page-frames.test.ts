@@ -24,8 +24,8 @@ import { Catalog } from '../src/core/catalog/catalog.ts';
 import { parseConfig } from '../src/core/config.ts';
 import { HostEvents, type HostEventMap } from '../src/core/events.ts';
 import { LINK_AUTHOR } from '../src/core/link/outbox.ts';
-import { PAGE_HOST_OPAQUE_LENGTH, pageHostFits, pageHostLabel, pageHostMatches, pageHostOf, pageHostOpaque, pageHostSource, pageOriginOf } from '../src/core/page-host.ts';
-import { artifactOfContentHost, hostKindOf, snapshotTokenClaims, signPageToken } from '../src/core/page-token.ts';
+import { contentLabelSuffix, MAX_LABEL_SUFFIX, PAGE_HOST_OPAQUE_LENGTH, pageHostFits, pageHostLabel, pageHostMatches, pageHostOf, pageHostOpaque, pageHostSource, pageOriginOf } from '../src/core/page-host.ts';
+import { artifactOfContentHost, contentOriginOf, hostKindOf, snapshotTokenClaims, signPageToken } from '../src/core/page-token.ts';
 import type { ArtifactRole, ArtifactRow, HostConfig, Principal, UserRecord } from '../src/core/types.ts';
 import { dispatchByHost } from '../src/node/content.ts';
 import { createLinkPresence, nodeLinkServices, removeArtifactFolder } from '../src/node/link.ts';
@@ -132,9 +132,44 @@ describe('page host names', () => {
   });
 
   it('leave no room for an id longer than 33 characters after art_: refused, not cut', () => {
-    assert.equal(pageHostFits('art_' + 'a'.repeat(33)), true);
-    assert.equal(pageHostFits('art_' + 'a'.repeat(34)), false);
+    assert.equal(pageHostFits('art_' + 'a'.repeat(33), CONFIG), true);
+    assert.equal(pageHostFits('art_' + 'a'.repeat(34), CONFIG), false);
     assert.throws(() => pageHostLabel('art_' + 'a'.repeat(34), 'a'.repeat(24)), /too long/);
+  });
+
+  describe('under a content origin with a label suffix (https://{id}-oa.example.com)', () => {
+    const SUFFIXED = { contentOrigin: 'https://{id}-oa.example.com' };
+
+    it('end their first label with the suffix and read back to the artifact; a content host stays a content host', async () => {
+      const opaque = await pageHostOpaque(KEYS, id, ada, 1);
+      const origin = pageOriginOf(SUFFIXED, id, opaque);
+      assert.equal(origin, `https://art-0123456789abcdefghijklmno--${opaque}-oa.example.com`);
+      assert.ok(new URL(origin).hostname.split('.')[0]!.length <= 63);
+      assert.deepEqual(pageHostOf(SUFFIXED, new URL(origin).host), { id, opaque });
+      assert.equal(artifactOfContentHost(SUFFIXED, new URL(origin).host), null);
+      assert.equal(contentOriginOf(SUFFIXED, id), 'https://art-0123456789abcdefghijklmno-oa.example.com');
+      assert.equal(artifactOfContentHost(SUFFIXED, 'art-0123456789abcdefghijklmno-oa.example.com'), id);
+      assert.equal(pageHostOf(SUFFIXED, 'art-0123456789abcdefghijklmno-oa.example.com'), null);
+      assert.equal(artifactOfContentHost(SUFFIXED, 'art-0123456789abcdefghijklmno.example.com'), null, 'no suffix: another name');
+      assert.equal(artifactOfContentHost(SUFFIXED, 'blog-oa.example.com'), null);
+      const app = { appOrigin: 'https://app.example', ...SUFFIXED };
+      assert.deepEqual(hostKindOf(app, new URL(origin).host), { kind: 'page', id, opaque });
+    });
+
+    it('are covered by a frame-src of whole labels, since a CSP * cannot share a label', () => {
+      assert.equal(contentLabelSuffix(SUFFIXED), '-oa');
+      assert.equal(contentLabelSuffix(CONFIG), '');
+      assert.equal(pageHostSource(SUFFIXED), 'https://*.example.com');
+      assert.equal(pageHostSource({ contentOrigin: 'http://{id}-oa.localhost:4900' }), 'http://*.localhost:4900');
+    });
+
+    it('leave the suffix\'s characters less room for the id', () => {
+      const room = 33 - '-oa'.length;
+      assert.equal(pageHostFits('art_' + 'a'.repeat(room), SUFFIXED), true);
+      assert.equal(pageHostFits('art_' + 'a'.repeat(room + 1), SUFFIXED), false);
+      assert.throws(() => pageOriginOf(SUFFIXED, 'art_' + 'a'.repeat(room + 1), 'a'.repeat(24)), /too long/);
+      assert.equal(MAX_LABEL_SUFFIX, 8, 'an id of 25 characters leaves 8');
+    });
   });
 });
 
