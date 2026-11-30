@@ -12,6 +12,8 @@ export type RefusalReason =
   | 'no_access'
   /** The server took the message as malformed (say, too many people named); its words say what. */
   | 'invalid'
+  /** What a new thread was on was deleted before it went out; its words say what. */
+  | 'target_gone'
   | 'other';
 
 export type RefusedKind = 'comment' | 'reply';
@@ -21,6 +23,7 @@ export function refusalReason(error: unknown): RefusalReason {
   if (code === 'not_found') return 'thread_gone';
   if (code === 'not_writer' || code === 'not_granted') return 'no_access';
   if (code === 'invalid') return 'invalid';
+  if (code === 'target_gone') return 'target_gone';
   return 'other';
 }
 
@@ -33,6 +36,8 @@ export function refusalAdvice(reason: RefusalReason, kind: RefusedKind): string 
       return `You can no longer comment on this doc. Copy your ${kind}, ask the owner for access, then send it again.`;
     case 'invalid':
       return `The server didn’t accept it as written. Copy your ${kind}, change what the message above points to (such as naming fewer people), then send it again.`;
+    case 'target_gone':
+      return `To keep your ${kind}, copy it and post it on other text.`;
     case 'other':
       return `Copy your ${kind} so it isn’t lost, then try sending it again.`;
   }

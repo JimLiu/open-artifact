@@ -9,7 +9,7 @@ import { toast } from '@open-artifact/ui';
 import type { EditorState } from 'prosemirror-state';
 import { CellSelection } from 'prosemirror-tables';
 import type { EditorView } from 'prosemirror-view';
-import { docClient } from '../app/doc-client.ts';
+import { docClient, maybeDocClient } from '../app/doc-client.ts';
 import { maybeSession } from '../app/session.ts';
 import { showTab } from '../app/start.ts';
 import { getDocs, setDocs, useDocs } from '../app/store.ts';
@@ -17,7 +17,7 @@ import { currentView, useEditor } from '../editor/format.ts';
 import { rangesOf as suggestionRanges } from '../suggest/positions.ts';
 import { type SuggestionReplyTarget, keepReplyDraft, takeReplyDraft } from '../suggest/reply.ts';
 import { commentCells, mixesCellsAndText } from '../tables/comment-cells.ts';
-import { type DocAnchor, anchorLocation, cellsDetail, cellsLabel, quoteDetail, quoteLabel, withoutPlace } from './anchor.ts';
+import { type DocAnchor, anchorLocation, cellsDetail, cellsLabel, parseAnchor, quoteDetail, quoteLabel, withoutPlace } from './anchor.ts';
 import { blockIdAt, idsOfRange, textUnits, unitRange } from './anchor-map.ts';
 import { assignText, assigneeOf, assignedLabel } from './assign.ts';
 import { judgeComment, replyWakes } from './judge.ts';
@@ -26,6 +26,7 @@ import { CommentOutbox, type OutboxEntry, type OutboxItem, indexedDbOutboxStore,
 import { rangesOf } from './plugin.ts';
 import { type SuggestionReplyPlace, refusalReason, showRefused, suggestionReplyAdvice } from './refused.ts';
 import { docsSelectionSnapshot, sendParts, tabWhere } from './send-parts.ts';
+import { TargetGone, goneTarget } from './target.ts';
 import {
   type Composer,
   NEW_THREAD,
@@ -217,14 +218,14 @@ function openComposer(composer: Picked): boolean {
   return true;
 }
 
-/** Waits until what was typed is in the model, so its words have ids; then the editor of `tab`, if still shown. */
-async function settledView(): Promise<{ view: EditorView; tab: string } | null> {
+/**
+ * The editor shown now and its tab. A thread takes the selection as it is when the person asks for it: what they
+ * typed is in the model already (each edit goes in as it is made), so its words have ids before they reach the server.
+ */
+function shownView(): { view: EditorView; tab: string } | null {
   const tab = useEditor.getState().tab;
-  if (!tab) return null;
-  await docClient().settled();
   const view = currentView();
-  if (!view || useEditor.getState().tab !== tab) return null;
-  return { view, tab };
+  return tab && view ? { view, tab } : null;
 }
 
 /** Whether the selection can take a comment: words, a cell. */
@@ -235,9 +236,9 @@ export function selectionCommentable(state: EditorState | null): boolean {
 }
 
 /** A composer for the selection: its words, its cells, or the paragraph of the caret. */
-async function selectionComposer(): Promise<Picked | undefined> {
+function selectionComposer(): Picked | undefined {
   if (!canComment()) return undefined;
-  const found = await settledView();
+  const found = shownView();
   if (!found) return undefined;
   const { view, tab } = found;
   const { selection } = view.state;
@@ -249,14 +250,14 @@ async function selectionComposer(): Promise<Picked | undefined> {
 
 /** Starts a thread on the selection. */
 export async function commentOnSelection(): Promise<boolean> {
-  const composer = await selectionComposer();
+  const composer = selectionComposer();
   return composer === undefined ? false : openComposer(composer);
 }
 
 /** Starts a thread on a suggestion's words: a reply on its card. */
 export async function commentOnSuggestion(target: SuggestionReplyTarget): Promise<boolean> {
   if (!canComment()) return false;
-  const found = await settledView();
+  const found = shownView();
   if (!found || found.tab !== target.tab) return false;
   const { view, tab } = found;
   const ranges = suggestionRanges(view.state.doc, target.suggestId);
@@ -311,6 +312,8 @@ async function sendKept(entry: OutboxEntry): Promise<void> {
   const comments = capability();
   if (!comments) throw new TypeError('comments are not connected yet');
   if (entry.kind === 'create') {
+    const gone = await goneOnPosting(parseAnchor(entry.input.anchor));
+    if (gone) throw new TargetGone(gone);
     const thread = await comments.create(entry.input);
     putThread(thread);
     await handOver(thread, entry.input.to ?? [], false, false, entry.parts).catch(() => undefined);
@@ -320,6 +323,19 @@ async function sendKept(entry: OutboxEntry): Promise<void> {
   if (thread.status === 'resolved') thread = await comments.setResolved(entry.threadId, false);
   putThread(thread);
   await handOver(thread, entry.to ?? [], false, entry.quiet === true, entry.parts).catch(() => undefined);
+}
+
+/**
+ * Whether what a new thread is on went while its comment was written: why not to post it, or `null`. This page's
+ * writes go first (a little while at most), so typed words are on the server before a thread names them. A tab this
+ * page doesn't have open (or none yet) is not looked into: posted as it is.
+ */
+async function goneOnPosting(anchor: DocAnchor): Promise<string | null> {
+  const client = maybeDocClient();
+  if (!client) return null;
+  await client.settledWithin();
+  const open = anchor.tab ? client.openTabOf(anchor.tab) : null;
+  return open ? goneTarget(anchor, open.binding.doc, open.binding.shadow) : null;
 }
 
 const outboxHandlers = {
@@ -367,6 +383,12 @@ export async function createThread(text: string, composer: Composer | null = use
   if (!comments || !composer || !typed) return false;
   const body = send && canAskAgent() ? toAgent(typed) : typed;
   if (refusedAsTooLong(body)) return false;
+  // The words stay in the box: the person can copy them, and comment on other text.
+  const gone = await goneOnPosting(composer.anchor);
+  if (gone) {
+    toast.add({ title: 'Couldn’t post comment', description: gone });
+    return false;
+  }
   const to = addressees(body);
   const parts = newThreadParts(typed, composer);
   const input = {
@@ -410,7 +432,7 @@ function refusedSuggestionReply(composer: Composer & { suggestion: string }, tex
 
 /** Reacts to the selection: a thread whose only message is the emoji. */
 export async function reactOnSelection(emoji: string): Promise<boolean> {
-  const composer = await selectionComposer();
+  const composer = selectionComposer();
   if (!composer || typeof composer === 'string') {
     if (composer !== undefined) openComposer(composer);
     return false;

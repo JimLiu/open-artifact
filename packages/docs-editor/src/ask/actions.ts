@@ -13,9 +13,6 @@ import { type AskEntry, agentChip, askOnChip, chipInsertion, chipThread, emptyDo
 import { askSpotOf, setAskSpot } from './spot.ts';
 import { getAsk, setAsk, setDraft } from './store.ts';
 
-/** How long a send waits for the chip to reach the server before posting the comment anyway. */
-const SETTLE_MS = 3_000;
-
 export const canAskInText = (): boolean =>
   offersAsk({ agentListening: canAskAgent(), mayComment: canComment(), writable: getDocs().writable, suggesting: suggestingNow() });
 
@@ -80,10 +77,8 @@ function takeChip({ tab, chip }: Placed): void {
   }
 }
 
-async function postOn(placed: Placed, text: string): Promise<boolean> {
-  await Promise.race([docClient().settled(), new Promise(done => setTimeout(done, SETTLE_MS))]);
-  return createThread(text, placed.composer, true);
-}
+/** Posts the chip's comment: it waits a little for the chip to reach the server first (createThread). */
+const postOn = (placed: Placed, text: string): Promise<boolean> => createThread(text, placed.composer, true);
 
 export async function sendAsk(entry: AskEntry): Promise<void> {
   const text = getAsk().drafts[entry].trim();
