@@ -12,8 +12,9 @@
  *
  * `<opaque>` is 24 base32 characters (a-z, 2-7: 120 bits) of an HMAC under the site's signing key over the artifact,
  * the principal (kind and id) and the site epoch ({@link pageHostOpaque}). It is
- * - one DNS label with the id label: `art-<25 chars>--<24 chars>` is 55 characters (at most 63; ids of up to 33
- *   characters after `art_` fit, both id makers write 25, {@link pageHostFits});
+ * - one DNS label with the id label: `art-<25 chars>--<24 chars>` is 55 characters, plus the content origin's label
+ *   suffix (`-oa` in `https://{id}-oa.example.com`, {@link contentLabelSuffix}); at most 63, so with no suffix ids of
+ *   up to 33 characters after `art_` fit, and both id makers write 25 ({@link pageHostFits});
  * - unguessable and valid for this artifact only (the artifact id is in the HMAC, and the host is checked to name it);
  * - never a page token (a page token is `v1.<payload>.<mac>`, dots included, and is never read from a host name);
  * - stable while access lasts (no grants version, no time in it: the page keeps its origin, and its storage, across
@@ -42,14 +43,36 @@ export interface PageHostPrincipal {
   id: string;
 }
 
-/** Whether an artifact id leaves room for a page host label (`art-` + id + `--` + 24 characters in 63). */
-export function pageHostFits(artifactId: string): boolean {
+/** Where `{id}` stands while a content origin template is read as a URL. */
+const PLACEHOLDER = 'oa-id-placeholder';
+
+/**
+ * The fixed text after `{id}` in the content origin's first label: `-oa` for `https://{id}-oa.example.com`, `''` for
+ * `https://{id}.example.com`. It ends every content host's and page host's first label.
+ */
+export function contentLabelSuffix(config: Pick<HostConfig, 'contentOrigin'>): string {
+  const host = new URL(config.contentOrigin.replace('{id}', PLACEHOLDER)).hostname;
+  return host.slice(PLACEHOLDER.length, host.indexOf('.'));
+}
+
+function labelFits(artifactId: string, suffixLength: number): boolean {
   try {
-    return contentHostLabel(artifactId).length + PAGE_HOST_SEPARATOR.length + PAGE_HOST_OPAQUE_LENGTH <= MAX_LABEL;
+    return contentHostLabel(artifactId).length + PAGE_HOST_SEPARATOR.length + PAGE_HOST_OPAQUE_LENGTH + suffixLength <= MAX_LABEL;
   } catch {
     return false;
   }
 }
+
+/**
+ * Whether an artifact id leaves room for its page host label under this content origin (`art-` + id + `--` + 24
+ * characters + the label suffix, in 63).
+ */
+export function pageHostFits(artifactId: string, config: Pick<HostConfig, 'contentOrigin'>): boolean {
+  return labelFits(artifactId, contentLabelSuffix(config).length);
+}
+
+/** How long a content origin's label suffix may be: what an id of the length both id makers write leaves of 63. */
+export const MAX_LABEL_SUFFIX = MAX_LABEL - (`art-${'0'.repeat(25)}`.length + PAGE_HOST_SEPARATOR.length + PAGE_HOST_OPAQUE_LENGTH);
 
 function base32(bytes: Uint8Array, length: number): string {
   let out = '';
@@ -96,25 +119,31 @@ export async function pageHostMatches(keys: readonly string[], opaque: string, a
   return ok;
 }
 
-/** A page host's DNS label. Throws when the id leaves no room ({@link pageHostFits}) or `opaque` is not one. */
+/**
+ * A page host's `{id}` label (`art-<id>--<opaque>`, without the content origin's label suffix). Throws when the id
+ * leaves no room or `opaque` is not one.
+ */
 export function pageHostLabel(artifactId: string, opaque: string): string {
   if (!OPAQUE.test(opaque)) throw new TypeError('Not a page host opaque part.');
-  if (!pageHostFits(artifactId)) throw new TypeError(`The artifact id ${artifactId} is too long for a page host name.`);
+  if (!labelFits(artifactId, 0)) throw new TypeError(`The artifact id ${artifactId} is too long for a page host name.`);
   return `${contentHostLabel(artifactId)}${PAGE_HOST_SEPARATOR}${opaque}`;
 }
 
-/** A page host's origin: the content origin template with the page host label for `{id}`. */
+/** A page host's origin: the content origin template with the page host label for `{id}`. Throws as {@link pageHostFits}. */
 export function pageOriginOf(config: Pick<HostConfig, 'contentOrigin'>, artifactId: string, opaque: string): string {
+  if (!pageHostFits(artifactId, config)) throw new TypeError(`The artifact id ${artifactId} is too long for a page host name.`);
   return config.contentOrigin.replace('{id}', pageHostLabel(artifactId, opaque));
 }
 
 /**
  * The CSP source that covers every page host of this deployment (`https://*.content.example`): the inner shell's
  * `frame-src`. A host source cannot spell one artifact's hosts alone, and the inner shell is this site's own code.
+ * A `*` may only stand for whole leading labels, so with a label suffix (`https://{id}-oa.example.com`) it is the
+ * whole first label: `https://*.example.com`.
  */
 export function pageHostSource(config: Pick<HostConfig, 'contentOrigin'>): string {
-  const template = new URL(config.contentOrigin.replace('{id}', 'oa-id-placeholder'));
-  return `${template.protocol}//*${template.host.slice('oa-id-placeholder'.length)}`;
+  const template = new URL(config.contentOrigin.replace('{id}', PLACEHOLDER));
+  return `${template.protocol}//*${template.host.slice(template.host.indexOf('.'))}`;
 }
 
 /**
@@ -124,9 +153,9 @@ export function pageHostSource(config: Pick<HostConfig, 'contentOrigin'>): strin
  */
 export function pageHostOf(config: Pick<HostConfig, 'contentOrigin'>, host: string | null | undefined): { id: string; opaque: string } | null {
   if (!host) return null;
-  const template = new URL(config.contentOrigin.replace('{id}', 'oa-id-placeholder'));
+  const template = new URL(config.contentOrigin.replace('{id}', PLACEHOLDER));
   const defaultPort = template.protocol === 'https:' ? '443' : '80';
-  const [prefix, suffix] = template.host.split('oa-id-placeholder') as [string, string];
+  const [prefix, suffix] = template.host.split(PLACEHOLDER) as [string, string];
   let given = host.trim().toLowerCase();
   if (!template.port && given.endsWith(`:${defaultPort}`)) given = given.slice(0, -defaultPort.length - 1);
   if (!given.startsWith(prefix) || !given.endsWith(suffix) || given.length <= prefix.length + suffix.length) return null;

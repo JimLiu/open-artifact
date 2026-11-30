@@ -308,7 +308,7 @@ export function createProductRoomHost(options: ProductRoomHostOptions): ProductR
         // A snapshot token: no snapshot of a page here (as on Node).
         if (!claims || claims.s === 1) return null;
         if (!checkPageToken(claims, { artifact: id, grantsVersion: claims.gv, epoch: claims.ep, now: now(), use }).ok) return null;
-        if (!pageHostFits(id)) throw Object.assign(new Error(`The artifact id ${id} is too long for a page host name.`), { code: 'unsupported', status: 400 });
+        if (!pageHostFits(id, config)) throw Object.assign(new Error(`The artifact id ${id} is too long for a page host name.`), { code: 'unsupported', status: 400 });
         const ref: PrincipalRef = { kind: claims.k, id: claims.p };
         const found = await accessOf(id, ref);
         if (!found || found.epoch !== claims.ep) return null;

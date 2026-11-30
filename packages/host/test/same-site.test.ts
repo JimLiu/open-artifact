@@ -69,8 +69,17 @@ describe('OA_CONTENT_SAME_SITE', () => {
       for (const app of ['https://art-abc.example.com', 'https://www.art-abc.example.com']) {
         fails({ OA_APP_ORIGIN: app, OA_CONTENT_ORIGIN: 'https://{id}.example.com', OA_CONTENT_SAME_SITE: sameSite }, 'OA_CONTENT_ORIGIN', /is, or is under, an artifact's content host/);
       }
+      for (const app of ['https://art-abc-oa.example.com', 'https://www.art-abc-oa.example.com']) {
+        fails({ OA_APP_ORIGIN: app, OA_CONTENT_ORIGIN: 'https://{id}-oa.example.com', OA_CONTENT_SAME_SITE: sameSite }, 'OA_CONTENT_ORIGIN', /is, or is under, an artifact's content host \(art-abc-oa\.example\.com\)/);
+      }
       // Ports do not separate cookies: a content host on another port is the same name.
       fails({ OA_APP_ORIGIN: 'http://art-abc.oa.localhost:5000', OA_CONTENT_ORIGIN: 'http://{id}.oa.localhost:4900', OA_CONTENT_SAME_SITE: sameSite }, 'OA_CONTENT_ORIGIN', /is, or is under/);
+    }
+  });
+
+  it('lets the app sit beside content hosts with a label suffix: names without it are not content hosts', () => {
+    for (const app of ['https://app.example.com', 'https://art-abc.example.com', 'https://blog-oa.example.com']) {
+      assert.equal(parseConfig({ OA_SIGNING_KEYS: KEY, OA_APP_ORIGIN: app, OA_CONTENT_ORIGIN: 'https://{id}-oa.example.com', OA_CONTENT_SAME_SITE: 'true' }).appOrigin, app);
     }
   });
 
