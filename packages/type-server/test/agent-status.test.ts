@@ -27,6 +27,18 @@ test("agent status: the daemon's name for the agent, and whether an idle one is 
   assert.deepEqual(await agentStatus(root, null, false), { available: false, busy: false, name: 'Agent' });
 });
 
+test('agent status: busy while the owner session runs a turn, before it writes anything', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oa-agent-running-'));
+  const presence = (busy: boolean) => ({ presence: busy ? 'online' : 'offline', canSend: true, canSendSession: true, busy, agentName: 'Codex' });
+  const daemon = { presence: async (id: string) => presence(id === 'art_running') } as unknown as TypeApi;
+  assert.deepEqual(await agentStatus(root, daemon, false, 'art_running'), { available: true, busy: true, name: 'Codex' });
+  assert.deepEqual(await agentStatus(root, daemon, false, 'art_resting'), { available: true, busy: false, name: 'Codex' });
+  assert.deepEqual(await agentStatus(root, daemon, true, 'art_resting'), { available: true, busy: true, name: 'Codex' }, 'a change a moment ago still counts');
+  // No owner session (no daemon, or no id to ask about): only a change makes it busy.
+  assert.equal((await agentStatus(root, daemon, false)).busy, false);
+  assert.equal((await agentStatus(root, null, true)).busy, true);
+});
+
 test('agent status: an agent that asked waits on the person until it changes something, or for 30 minutes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oa-agent-asking-'));
   assert.deepEqual(await agentStatus(root, null, false), { available: false, busy: false, name: 'Agent' });

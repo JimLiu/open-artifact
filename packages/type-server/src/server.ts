@@ -900,9 +900,10 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
   };
 
   /**
-   * `watch: 'events'`: the agent status changes with time at two moments only, when `busy` ends (`BUSY_MS` after the
-   * last outside change) and when an unanswered question expires (`ASKING_MAX_MS`). One timer for the nearer of the
-   * two, while a page listens; nothing when neither is pending. The host's word changes come by `agentChanged`.
+   * `watch: 'events'`: the agent status changes with time at two moments only, when the last outside change stops
+   * making it busy (`BUSY_MS` after it) and when an unanswered question expires (`ASKING_MAX_MS`). One timer for the
+   * nearer of the two, while a page listens; nothing when neither is pending. The host's word changes (the owner
+   * session starts or ends a turn) come by `agentChanged`.
    */
   const scheduleStatusDeadline = async (artifact: OpenArtifact, status: AgentStatus): Promise<void> => {
     if (artifact.deadline) clearTimeout(artifact.deadline);
@@ -910,7 +911,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     if (artifact.clients.size === 0 || byId.get(artifact.id) !== artifact) return;
     const now = Date.now();
     let at = Infinity;
-    if (status.busy) at = artifact.externalAt + BUSY_MS;
+    // Busy because the session runs is not a deadline: its end comes by `agentChanged`.
+    if (now - artifact.externalAt < BUSY_MS) at = artifact.externalAt + BUSY_MS;
     if (status.waitingForPerson) {
       const asked = await askedAt(artifact.root);
       if (asked !== null) at = Math.min(at, asked + ASKING_MAX_MS);
