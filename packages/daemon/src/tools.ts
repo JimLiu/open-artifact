@@ -252,6 +252,14 @@ function argsShape(schema: Record<string, unknown> | undefined): string {
 /** A path under an artifact root as the agent gives it: forward slashes, no leading slash. */
 const cleanPath = (rel: unknown): string => String(rel).replace(/\\/g, '/').replace(/^\/+/, '');
 
+/** Normalizes an artifact write path and rejects empty, quoted, or control-character paths. */
+function checkedPath(rel: unknown): string {
+  const clean = cleanPath(rel);
+  if (!clean) throw new OpenArtifactError('bad_path', `${JSON.stringify(rel)} is not a valid artifact path.`);
+  if (BAD_PATH_CHARS.test(clean)) throw new OpenArtifactError('bad_path', `${JSON.stringify(rel)} is not a valid artifact path: quotes and control characters are not allowed.`);
+  return clean;
+}
+
 /**
  * The first string in an action's arguments that names a file or folder on this computer, with where it is
  * (`args.file`): an absolute path (or `file:` URL) under the home folder or the artifact's folder, or one that exists.
@@ -1210,9 +1218,7 @@ export class Tools {
       : Object.entries(given as Record<string, PublishFile>);
     // Everything is checked before anything is written.
     const plan = entries.map(([rel, value]) => {
-      const clean = cleanPath(rel);
-      if (!clean) throw new OpenArtifactError('bad_path', `${JSON.stringify(rel)} is not a valid artifact path.`);
-      if (BAD_PATH_CHARS.test(clean)) throw new OpenArtifactError('bad_path', `${JSON.stringify(rel)} is not a valid artifact path: quotes and control characters are not allowed.`);
+      const clean = checkedPath(rel);
       if (/(^|\/)(\.artifact[^/]*|\.sharing\.json|_blobs)(\/|$)/.test(clean)) throw new OpenArtifactError('bad_path', `${rel} is the artifact's own bookkeeping.`);
       const requested = inside(record.root, clean);
       const file = directory?.resolve(requested, value !== null) ?? requested;
@@ -1232,7 +1238,7 @@ export class Tools {
         if (expected !== null && (typeof expected !== 'string' || !/^[0-9a-f]{64}$/i.test(expected))) {
           throw new OpenArtifactError('invalid_argument', `if_match ${rel}: the sha256 read returned, null (the file must not exist) or "*".`);
         }
-        const clean = cleanPath(rel);
+        const clean = checkedPath(rel);
         const requested = inside(record.root, clean);
         const current = this.hashOf(directory?.resolve(requested) ?? requested);
         if (expected === null ? current !== null : current !== expected.toLowerCase()) conflicts.push(clean);

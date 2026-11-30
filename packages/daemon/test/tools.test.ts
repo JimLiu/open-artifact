@@ -321,6 +321,14 @@ test('publish with if_match writes only what is unchanged; read gives sha256', a
   assert.equal(omitted.error?.code, 'invalid_argument');
   assert.ok(!String(omitted.error?.message).includes('got undefined'));
 
+  const badIfMatch = await tool('Artifact', {
+    action: 'publish',
+    url,
+    files: { 'a.txt': 'two' },
+    if_match: { '"a.txt"': sha('one') },
+  });
+  assert.equal(badIfMatch.error?.code, 'bad_path');
+
   const checked = await tool('Artifact', { action: 'publish', url, files: { 'a.txt': 'two' }, if_match: { 'a.txt': sha('one') }, check: true });
   assert.equal(checked.error, undefined, JSON.stringify(checked.error));
   assert.deepEqual(checked.check, { problems: 0, findings: [] });

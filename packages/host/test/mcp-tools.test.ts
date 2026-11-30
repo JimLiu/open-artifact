@@ -165,6 +165,14 @@ describe('MCP tools', () => {
     const omitted = await host.tool(adaToken, 'Artifact', { action: 'publish', url });
     assert.equal((omitted.error as { code: string }).code, 'invalid_argument');
     assert.ok(!(omitted.error as { message: string }).message.includes('got undefined'));
+
+    const badIfMatch = await host.tool(adaToken, 'Artifact', {
+      action: 'publish',
+      url,
+      files: { 'index.html': 'two' },
+      if_match: { '"index.html"': sha('one') },
+    });
+    assert.equal((badIfMatch.error as { code: string }).code, 'bad_path');
   });
 
   it('lists own and shared artifacts with roles, and hides what the person cannot open', async () => {
