@@ -114,9 +114,21 @@ test('MCP Apps: a client that shows them gets ShowArtifact and the view of the l
   assert.ok(agInit.result.instructions.indexOf('built-in Browser pane') < agInit.result.instructions.indexOf('<open_artifact>'));
 
   const ui = { 'X-Open-Artifact-UI': '1', 'X-Open-Artifact-Harness': 'dsh', 'X-Open-Artifact-Session': 'apps-1' };
-  const tools = (await rpc('tools/list', {}, ui)).result.tools as Array<{ name: string; _meta?: { ui?: { resourceUri?: string } } }>;
+  const tools = (await rpc('tools/list', {}, ui)).result.tools as Array<{
+    name: string;
+    inputSchema?: { required?: string[] };
+    _meta?: {
+      ui?: { resourceUri?: string };
+      'com.google.antigravity/ui'?: { entrypoints?: Array<{ type: string; title?: string }> };
+    };
+  }>;
   const show = tools.find((t) => t.name === 'ShowArtifact');
   assert.equal(show?._meta?.ui?.resourceUri, 'ui://open-artifact/view.html');
+  assert.equal(show?.inputSchema?.required, undefined, 'url is optional so sidebar/pane entrypoints can launch with {}');
+  assert.deepEqual(show?._meta?.['com.google.antigravity/ui']?.entrypoints, [
+    { type: 'aux_pane', title: 'Open Artifact' },
+    { type: 'global', title: 'Open Artifact' },
+  ]);
 
   const listed = (await rpc('resources/list', {}, ui)).result.resources as Array<{ uri: string; mimeType: string }>;
   assert.deepEqual(listed.map((r) => [r.uri, r.mimeType]), [['ui://open-artifact/view.html', 'text/html;profile=mcp-app']]);
@@ -132,6 +144,12 @@ test('MCP Apps: a client that shows them gets ShowArtifact and the view of the l
   assert.match(view.text, /ui\/notifications\/tool-result/);
   assert.doesNotMatch(view.text, /__OPEN_ARTIFACT_VERSION__/);
   assert.match((await mcp({ jsonrpc: '2.0', id: 2, method: 'resources/read', params: { uri: 'ui://nope' } }, ui).then((r) => r.json()) as Rpc).error?.message ?? '', /No resource/);
+
+  const library = (await rpc('tools/call', { name: 'ShowArtifact', arguments: {} }, ui)).result;
+  assert.equal(library.isError, false);
+  assert.equal(library.structuredContent.kind, 'library');
+  assert.equal(library.structuredContent.title, 'Open Artifact');
+  assert.equal(library.structuredContent.view_url, `${state.url}/`);
 
   const id = await createDesign('Shown inline', 'apps-1');
   const called = (await rpc('tools/call', { name: 'ShowArtifact', arguments: { url: `open-artifact://artifact/${id}` } }, ui)).result;

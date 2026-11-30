@@ -681,6 +681,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       settings: () => this.settings,
       workspaceFoldersOnly: options.workspaceFoldersOnly === true,
       viewUrl: (id) => this.viewUrl(id),
+      homeUrl: () => `${this.origin}/`,
       openPage: (record) => this.openPage(record),
       reopenPage: (record) => this.reopenPage(record),
       reach: (type) => this.servers.reach(type),

@@ -44,17 +44,29 @@ export const MCP_APP_NOTE = [
 /** The `ShowArtifact` tool. */
 export const SHOW_TOOL = {
   name: 'ShowArtifact',
-  title: 'Show artifact',
+  title: 'Open Artifact',
   description:
-    "Show an Open Artifact as an inline card in the conversation, where the person can look, edit and comment without leaving the chat, with buttons to go full screen, open it in a browser and send their comments back to you. If your app has a built-in browser (browser panel, tab, or browser subagent), open view_url there by default instead of relying on ShowArtifact alone — ShowArtifact does not open a browser tab and an inline card can collapse or scroll out of view in multi-step builds. Always include view_url in your final reply too (and call Artifact {action: \"open\", url} if you have no built-in browser and no preview opened visibly).",
+    "Show an Open Artifact (or the Open Artifact library when `url` is omitted) as an MCP App view, where the person can look, edit and comment without leaving the app, with buttons to go full screen, open it in a browser and send their comments back to you. If your app has a built-in browser (browser panel, tab, or browser subagent), open view_url there by default instead of relying on ShowArtifact alone — ShowArtifact does not open a browser tab and an inline card can collapse or scroll out of view in multi-step builds. Always include view_url in your final reply too (and call Artifact {action: \"open\", url} if you have no built-in browser and no preview opened visibly).",
   inputSchema: {
     type: 'object',
-    properties: { url: { type: 'string', description: 'The artifact: open-artifact://artifact/<id>.' } },
-    required: ['url'],
+    properties: {
+      url: {
+        type: 'string',
+        description: 'The artifact: open-artifact://artifact/<id>. Omit to open the Open Artifact library.',
+      },
+    },
     additionalProperties: false,
   },
-  annotations: { title: 'Show artifact', readOnlyHint: true, openWorldHint: false },
-  _meta: { ui: { resourceUri: VIEW_URI } },
+  annotations: { title: 'Open Artifact', readOnlyHint: true, openWorldHint: false },
+  _meta: {
+    ui: { resourceUri: VIEW_URI },
+    'com.google.antigravity/ui': {
+      entrypoints: [
+        { type: 'aux_pane', title: 'Open Artifact' },
+        { type: 'global', title: 'Open Artifact' },
+      ],
+    },
+  },
 } as const;
 
 /**
@@ -84,7 +96,7 @@ export function networkPermission(origin: string): 'loopbackNetwork' | 'localNet
 function viewMeta(origin: string): Record<string, unknown> {
   const permission = networkPermission(origin);
   return {
-    ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [], frameDomains: [origin] } },
+    ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [], frameDomains: [origin] } },
     ...(permission ? { 'openai/ui': { permissions: { [permission]: {} } } } : {}),
   };
 }
@@ -114,9 +126,10 @@ export const VIEW_HTML = `<!doctype html>
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1f1f22;--fg:#f2f2f4;--muted:#a0a0a8;--line:#36363b;--accent:#7f9fe6;--accent-fg:#111;color-scheme:dark}}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-body{display:flex;flex-direction:column}
-body.full{height:100vh}
+body{display:flex;flex-direction:column;min-height:100vh}
+body.full,body.library{height:100vh}
 .bar{display:flex;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+body.library .bar{display:none}
 .icon{width:28px;height:28px;flex:none}
 .text{flex:1;min-width:140px}
 .title{font-weight:600;overflow-wrap:anywhere}
@@ -126,8 +139,8 @@ button{font:inherit;font-size:13px;font-weight:550;border-radius:7px;padding:5px
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
 button:disabled{opacity:.55;cursor:default}
 button[hidden]{display:none}
-.stage{position:relative;height:560px;flex:none}
-body.full .stage{flex:1;height:auto;min-height:0}
+.stage{position:relative;flex:1;min-height:560px}
+body.full .stage,body.library .stage{min-height:0}
 .stage>p{position:absolute;inset:0;margin:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--muted)}
 iframe{position:relative;display:block;border:0;width:100%;height:100%;background:transparent}
 iframe:not([src]){display:none}
@@ -157,16 +170,19 @@ iframe:not([src]){display:none}
   var VERSION=__OPEN_ARTIFACT_VERSION__;
   /* How long the page has to greet the view once its frame loaded, to load at all, and the host to open a link. */
   var HELLO_MS=4000,LOAD_MS=15000,LINK_MS=3000;
-  var data=null,nextId=1,pending={},mode='inline',modes=[],told=0,caps=null;
+  var data=null,nextId=1,pending={},mode='inline',modes=[],told=0,caps=null,library=false;
   var shown=false,stuck=false,blocked=false,linkOff=false,timer=0;
   var root=document.documentElement,$=function(id){return document.getElementById(id);};
   function post(m){window.parent.postMessage(m,'*');}
   function rpc(method,params){var id=nextId++;post({jsonrpc:'2.0',id:id,method:method,params:params||{}});return new Promise(function(ok,fail){pending[id]={ok:ok,fail:fail};});}
   function notify(method,params){post({jsonrpc:'2.0',method:method,params:params||{}});}
   function size(){
-    if(mode!=='inline')return;
+    if(mode!=='inline'||library)return;
     var h=Math.ceil(document.body.getBoundingClientRect().height);
     if(h!==told){told=h;notify('ui/notifications/size-changed',{height:h});}
+  }
+  function syncSend(){
+    $('send').hidden=!(data&&data.url)||(!!caps&&!caps.message);
   }
   function setMode(m){mode=m||'inline';told=0;document.body.classList.toggle('full',mode==='fullscreen');$('full').textContent=mode==='fullscreen'?'Exit full screen':'Full screen';size();}
   function context(c){
@@ -218,12 +234,15 @@ iframe:not([src]){display:none}
     blocked=true;clearTimeout(timer);fail();
   });
   function show(d){
-    if(!d||!d.url)return;
+    if(!d||(!d.url&&!d.view_url))return;
     data=d;
-    $('title').textContent=d.title||'Untitled artifact';
+    library=!d.url;
+    document.body.classList.toggle('library',library);
+    $('title').textContent=d.title||(library?'Open Artifact':'Untitled artifact');
     $('meta').textContent=(d.type?d.type+' · ':'')+(d.view_url||d.url);
     $('open').disabled=!d.view_url;
-    $('send').disabled=false;
+    $('send').disabled=library;
+    syncSend();
     if(d.view_url&&$('page').getAttribute('src')!==d.view_url)frame(d.view_url);
     size();
   }
@@ -251,7 +270,7 @@ iframe:not([src]){display:none}
     else if(m.method==='ui/notifications/host-context-changed')context(m.params);
   });
   rpc('ui/initialize',{appInfo:{name:'open-artifact',version:VERSION},appCapabilities:{availableDisplayModes:['inline','fullscreen']},protocolVersion:'${APP_PROTOCOL}'})
-    .then(function(r){caps=(r&&r.hostCapabilities)||null;context(r&&r.hostContext);notify('ui/notifications/initialized');size();},function(){});
+    .then(function(r){caps=(r&&r.hostCapabilities)||null;syncSend();context(r&&r.hostContext);notify('ui/notifications/initialized');size();},function(){});
   $('full').onclick=function(){
     rpc('ui/request-display-mode',{mode:mode==='fullscreen'?'inline':'fullscreen'}).then(function(r){if(r&&r.mode)setMode(r.mode);},function(){});
   };

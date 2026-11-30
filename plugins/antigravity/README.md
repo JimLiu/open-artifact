@@ -34,8 +34,9 @@ working folder was not measured; when it does not, the agent sends the files thr
 
 ## What it adds
 
-- `mcp_config.json`: the `Artifact`, `ArtifactData` and `ArtifactComments` tools (stdio, through the local daemon),
+- `mcp_config.json`: the `Artifact`, `ArtifactData`, `ArtifactComments` and `ShowArtifact` tools (stdio, through the local daemon),
   namespaced by Antigravity as `open-artifact_open-artifact`;
+  - `ShowArtifact` declares Antigravity MCP App entrypoints (`global` and `aux_pane`), so **Open Artifact** appears in Antigravity's left sidebar (full page) and side pane `+` menu, opening the Open Artifact library when launched directly;
 - `skills/open-artifact/`: the skill, carrying the daemon;
 - `hooks.json`: `SessionStart`, `PreInvocation` and `Stop`.
 

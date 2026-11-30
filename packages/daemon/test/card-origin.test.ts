@@ -21,10 +21,14 @@ function boot(html: string) {
   const posted: Posted[] = [];
   const listeners: ((event: { source: unknown; origin: string; data: unknown }) => void)[] = [];
   const frame = { name: 'frame' };
+  const classes = new Map<string, boolean>();
   const elements = new Map<string, Record<string, unknown>>();
+  const attrs = new Map<string, Map<string, string>>();
   const element = (id: string) => {
     let node = elements.get(id);
     if (!node) {
+      const nodeAttrs = new Map<string, string>();
+      attrs.set(id, nodeAttrs);
       node = {
         id,
         hidden: false,
@@ -37,6 +41,20 @@ function boot(html: string) {
         style: {},
         select() {},
         focus() {},
+        getAttribute(name: string) {
+          return nodeAttrs.get(name) ?? null;
+        },
+        setAttribute(name: string, val: string) {
+          nodeAttrs.set(name, val);
+        },
+        removeAttribute(name: string) {
+          nodeAttrs.delete(name);
+        },
+        addEventListener() {},
+        cloneNode() {
+          return node;
+        },
+        parentNode: { replaceChild() {} },
       };
       elements.set(id, node);
     }
@@ -57,7 +75,14 @@ function boot(html: string) {
     navigator: {},
     document: {
       documentElement: { setAttribute() {} },
-      body: { classList: { toggle() {} }, getBoundingClientRect: () => ({ height: 40 }) },
+      body: {
+        classList: {
+          toggle(name: string, force?: boolean) {
+            classes.set(name, force === undefined ? !classes.get(name) : !!force);
+          },
+        },
+        getBoundingClientRect: () => ({ height: 40 }),
+      },
       getElementById: element,
       addEventListener() {},
     },
@@ -72,7 +97,7 @@ function boot(html: string) {
   const emit = (source: unknown, origin: string, data: unknown) => {
     for (const listener of listeners) listener({ source, origin, data });
   };
-  return { posted, emit, parent, elements };
+  return { posted, emit, parent, elements, classes, attrs };
 }
 
 const ARTIFACT = { url: 'open-artifact://artifact/art_1', title: 'Notes', view_url: 'http://127.0.0.1:7000/a/art_1', type: 'docs' };
@@ -96,5 +121,17 @@ describe('the ChatGPT card and the MCP App view', () => {
     view.emit(view.parent, 'null', { jsonrpc: '2.0', id: 7, method: 'ping' });
     assert.equal(view.posted.length, before + 1);
     assert.equal(view.posted.at(-1)!.message.id, 7);
+  });
+
+  it('the view frames the library page full-bleed when ShowArtifact returns no artifact url', () => {
+    const view = boot(VIEW_HTML.replaceAll('__OPEN_ARTIFACT_VERSION__', JSON.stringify('0.0.0-test')));
+    view.emit(view.parent, 'null', {
+      jsonrpc: '2.0',
+      method: 'ui/notifications/tool-result',
+      params: { structuredContent: { kind: 'library', title: 'Open Artifact', view_url: 'http://127.0.0.1:7000/' } },
+    });
+    assert.equal(view.classes.get('library'), true);
+    assert.equal(view.elements.get('send')?.hidden, true);
+    assert.equal(view.attrs.get('page')?.get('src'), 'http://127.0.0.1:7000/');
   });
 });

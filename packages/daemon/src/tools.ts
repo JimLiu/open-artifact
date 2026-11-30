@@ -375,6 +375,8 @@ export interface ToolsOptions {
   workspaceFoldersOnly?: boolean;
   /** The Shell address of an artifact. */
   viewUrl: (id: string) => string;
+  /** The daemon's library (home) page address, shown when `ShowArtifact` is launched with no `url` (e.g. sidebar entrypoint). */
+  homeUrl?: () => string;
   /** Opens (resolves) the artifact's page, starting its type server when needed. */
   openPage: (record: ArtifactRecord) => Promise<unknown>;
   /** Closes the artifact in its type server and opens it again, so it reads its folder anew. */
@@ -1459,10 +1461,20 @@ export class Tools {
   }
 
   /**
-   * `ShowArtifact` (MCP Apps clients): what the view shows. It starts the page, so the frame opens at once, and opens
-   * nothing else: the page shows in the conversation.
+   * `ShowArtifact` (MCP Apps clients): what the view shows. With a `url`, it starts the artifact's page so the frame
+   * opens at once. Without a `url` (e.g. launched from Antigravity's sidebar or side-pane entrypoint), it opens the
+   * Open Artifact library page.
    */
   private async show(args: ArtifactArgs): Promise<ToolCallResult> {
+    if (!args.url || !String(args.url).trim()) {
+      const home = this.o.homeUrl?.();
+      if (!home) throw new OpenArtifactError('invalid_argument', 'url is required.');
+      return {
+        kind: 'library',
+        title: 'Open Artifact',
+        view_url: home,
+      };
+    }
     const record = this.o.store.require(args.url);
     try {
       await this.o.openPage(record);
