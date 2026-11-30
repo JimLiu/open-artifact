@@ -107,6 +107,52 @@ test('events: a message never sent behind the cursor is sent when the stream ope
   await a.reader.cancel();
 });
 
+test('events: a message whose row lands after a later id was sent still goes on the open stream', async (t) => {
+  const host = await makeLinkHost();
+  t.after(() => host.close());
+  const { user: ada } = await host.person('Ada');
+  const token = await host.token(ada);
+  const art = await host.artifact(ada);
+  const a = await open(host, token.access);
+  // Two messages queued at once: the first takes its id, the second takes the next one and is written first.
+  const [taken] = await host.catalog.driver.all<{ value: string }>(
+    "INSERT INTO site (key, value) VALUES ('outbox.seq', '1') ON CONFLICT (key) DO UPDATE SET value = CAST(CAST(site.value AS INTEGER) + 1 AS TEXT) RETURNING value",
+  );
+  const early = Number(taken!.value);
+  const later = await wake(host, art.id, ada.id, 'later');
+  assert.equal(later, early + 1);
+  assert.equal((await a.reader.next()).id, String(later));
+  await host.catalog.driver.run("INSERT INTO outbox (id, artifact_id, to_user, kind, payload_json, created_at) VALUES (?, ?, ?, 'wake', ?, ?)", [
+    early,
+    art.id,
+    ada.id,
+    JSON.stringify({ threads: [{ id: 'early', text: 'early' }] }),
+    new Date().toISOString(),
+  ]);
+  host.events.emit('outbox', { userId: ada.id });
+  assert.deepEqual(await a.reader.next(), { id: String(early), type: 'wake', artifact: art.id, threads: [{ id: 'early', text: 'early' }] });
+  await a.reader.none();
+  await a.reader.cancel();
+});
+
+test('events: new messages under a cursor a Link kept from before `outbox.seq` go on the open stream', async (t) => {
+  const host = await makeLinkHost();
+  t.after(() => host.close());
+  const { user: ada } = await host.person('Ada');
+  const token = await host.token(ada);
+  const art = await host.artifact(ada);
+  // The Link's cursor is past ids the site hands out next (the rows behind it were deleted with their artifact).
+  const a = await open(host, token.access, '100');
+  await a.reader.none();
+  const first = await wake(host, art.id, ada.id, 'one');
+  const second = await wake(host, art.id, ada.id, 'two');
+  assert.ok(second < 100);
+  assert.equal((await a.reader.next()).id, String(first));
+  assert.equal((await a.reader.next()).id, String(second));
+  await a.reader.none();
+  await a.reader.cancel();
+});
+
 test('events: a person\'s edit is sent, the Link\'s own push is not; renames and trash', async (t) => {
   const host = await makeLinkHost();
   t.after(() => host.close());

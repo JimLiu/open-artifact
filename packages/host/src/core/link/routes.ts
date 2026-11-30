@@ -20,7 +20,7 @@
 import { ARCHIVE_CONTENT_TYPE, ARTIFACT_ID, LINK_API_PREFIX, LINK_ROUTES, shellPath, type LinkArtifact, type LinkArtifactSummary, type LinkArtifactsResult, type LinkFile, type LinkHello, type LinkFilesResult, type LinkManifest, type LinkWrite } from '@open-artifact/protocol';
 import { invalidBearer, authenticate } from '../auth/session.ts';
 import { httpError, json, readBody, readJson, type BaseCtx, type Router } from '../http.ts';
-import type { AgentPrincipal, ArtifactRow } from '../types.ts';
+import type { AgentPrincipal, ArtifactRow, OutboxRecord } from '../types.ts';
 import { emitEvent, eventBase, guards } from '../plugins/hooks.ts';
 import { linkDeviceRoutes, linkUserOf, type DeviceRateLimit } from './device.ts';
 import { LINK_AUTHOR, linkEventOf } from './outbox.ts';
@@ -363,24 +363,33 @@ export function linkApiRoutes<C extends BaseCtx>(router: Router<C>, services: Li
               return false;
             }
           };
-          /** Sends every row after the cursor, a page at a time. */
+          /** Sends rows in order; the cursor moves past them only when `advance`. */
+          const deliver = async (rows: readonly OutboxRecord[], advance: boolean): Promise<void> => {
+            const sent: number[] = [];
+            for (const row of rows) {
+              if (closed) break;
+              if (advance) cursor = row.id;
+              const event = linkEventOf(row);
+              if (!event) continue;
+              // A wake goes to a Link or to an MCP call, never both: take it first (the same atomic claim).
+              if (row.kind === 'wake' && !(await ctx.catalog.claimOutbox(row.id, userId, 'link'))) continue;
+              if (send(`id: ${event.id}\ndata: ${JSON.stringify(event)}\n\n`)) sent.push(row.id);
+            }
+            await ctx.catalog.markOutboxDelivered(sent);
+          };
+          /**
+           * Sends every row after the cursor, a page at a time, and first any row behind it that was never sent: two
+           * messages queued at once can be written in the other order than their ids, so a stream that already sent
+           * the later one has its cursor past the earlier one when that row arrives.
+           */
           const pump = (): void => {
             queue = queue
               .then(async () => {
+                if (cursor > 0 && !closed) await deliver(await ctx.catalog.listUnsentOutbox(userId, cursor, 100), false);
                 for (;;) {
                   if (closed) return;
                   const rows = await ctx.catalog.listOutbox(userId, cursor, 100);
-                  const sent: number[] = [];
-                  for (const row of rows) {
-                    if (closed) return;
-                    cursor = row.id;
-                    const event = linkEventOf(row);
-                    if (!event) continue;
-                    // A wake goes to a Link or to an MCP call, never both: take it first (the same atomic claim).
-                    if (row.kind === 'wake' && !(await ctx.catalog.claimOutbox(row.id, userId, 'link'))) continue;
-                    if (send(`id: ${event.id}\ndata: ${JSON.stringify(event)}\n\n`)) sent.push(row.id);
-                  }
-                  await ctx.catalog.markOutboxDelivered(sent);
+                  await deliver(rows, true);
                   if (rows.length < 100) return;
                 }
               })

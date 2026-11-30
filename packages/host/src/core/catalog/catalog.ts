@@ -1266,6 +1266,17 @@ export class Catalog {
     return row?.n == null ? undefined : Number(row.n);
   }
 
+  /**
+   * A user's messages at or below `upTo` that were never sent nor acknowledged, oldest first. One lands behind a
+   * stream's cursor when a later id's row was written first (two messages queued at once), or when its id was handed
+   * out again before ids came from `outbox.seq`.
+   */
+  async listUnsentOutbox(toUser: string, upTo: number, limit = 100): Promise<OutboxRecord[]> {
+    return (
+      await this.driver.all<OutboxRow>('SELECT * FROM outbox WHERE to_user = ? AND id <= ? AND delivered_at IS NULL AND acked_at IS NULL ORDER BY id LIMIT ?', [toUser, upTo, limit])
+    ).map(toOutbox);
+  }
+
   /** A user's messages not yet acknowledged, after the cursor `after` (an id), oldest first. */
   async listOutbox(toUser: string, after = 0, limit = 100): Promise<OutboxRecord[]> {
     return (await this.driver.all<OutboxRow>('SELECT * FROM outbox WHERE to_user = ? AND acked_at IS NULL AND id > ? ORDER BY id LIMIT ?', [toUser, after, limit])).map(toOutbox);
