@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import type { Viewer } from '@open-artifact/runtime/capabilities';
-import { createTypeServer, type HostedSocket, type TypeServer, type TypeServerHosting } from '../src/index.ts';
+import { createTypeServer, type HostedSocket, type TypeApiLike, type TypeServer, type TypeServerHosting } from '../src/index.ts';
 import type { TypeName } from '../src/types.ts';
 
 // --- Live timers made by the product's code (not node:test's), with where each was made. ---------------------------
@@ -23,6 +23,8 @@ interface Live {
   site: string;
 }
 const live = new Map<unknown, Live>();
+/** How many one-shots the product's code has made so far. */
+let timeoutsMade = 0;
 const keyOf = (handle: unknown): unknown =>
   typeof handle === 'object' && handle !== null && Symbol.toPrimitive in handle ? (handle as { [Symbol.toPrimitive](): unknown })[Symbol.toPrimitive]() : handle;
 /** The first stack frame in a package's source (not a test), or null for anyone else's timer. */
@@ -41,7 +43,10 @@ const productSite = (): string | null =>
       ms,
       ...rest,
     );
-    if (site) live.set(keyOf(handle), { kind: 'timeout', ms: Number(ms ?? 0), site });
+    if (site) {
+      live.set(keyOf(handle), { kind: 'timeout', ms: Number(ms ?? 0), site });
+      timeoutsMade++;
+    }
     return handle;
   };
   g.setInterval = (fn: (...args: unknown[]) => void, ms?: number, ...rest: unknown[]) => {
@@ -163,7 +168,7 @@ const OWNER: Viewer = { id: 'user:ada', name: 'Ada', role: 'owner' };
 const VIEWER: Viewer = { id: 'user:vic', name: 'Vic', role: 'viewer' };
 const hostOf = (id: string): string => `${id.replace('_', '-')}.content.test`;
 
-async function startHost(extra: Partial<TypeServerHosting> = {}): Promise<Host> {
+async function startHost(extra: Partial<TypeServerHosting> = {}, daemon: TypeApiLike | null = null): Promise<Host> {
   const dir = await mkdtemp(join(tmpdir(), 'open-artifact-seams-'));
   const assets = join(dir, 'assets');
   for (const type of ['whiteboard', 'design', 'docs']) {
@@ -190,7 +195,7 @@ async function startHost(extra: Partial<TypeServerHosting> = {}): Promise<Host> 
     ...extra,
   };
   // Never `listen()`ed: everything goes through the host's own listener.
-  const server = createTypeServer({ assetsDir: assets, secret: 'unused-secret', idleMs: 0, viewerName: 'Local', downloadsDir: join(dir, 'downloads'), lanAddresses: () => [], hosting });
+  const server = createTypeServer({ assetsDir: assets, secret: 'unused-secret', idleMs: 0, viewerName: 'Local', downloadsDir: join(dir, 'downloads'), lanAddresses: () => [], hosting, daemon });
   const front: Server = createServer((req, res) => (req.headers['x-test-internal'] ? server.internal(req, res) : server.handle(req, res)));
   await new Promise<void>((done) => front.listen(0, '127.0.0.1', done));
   const address = front.address();
@@ -373,6 +378,32 @@ describe("watch: 'events' (one writer: no timer only to notice changes)", () => 
       host.server.agentChanged();
       await sleep(100);
       assert.deepEqual(intervals(), []);
+    } finally {
+      await host.close();
+    }
+  });
+
+  // 2026-11-30: an empty canvas said "ask your agent" while the owner session already ran its turn (#70).
+  it('says the agent is busy while its session runs, and hears the turn end from the host', async () => {
+    let running = true;
+    const daemon = {
+      presence: async () => ({ presence: 'online', canSend: true, canSendSession: true, busy: running, agentName: 'Codex' }),
+    } as unknown as TypeApiLike;
+    const host = await startHost({ watch: 'events' }, daemon);
+    try {
+      await host.internal('POST', '/__open-artifact/open', openBody('art_a', 'whiteboard', host.root('art_a')));
+      const page = await host.connect('art_a', 'v1.owner-art_a', 'p1');
+      const first = await page.socket.next((event) => event === 'agent', 0);
+      assert.deepEqual(first.data, { available: true, busy: true, name: 'Codex' }, 'busy before anything is written');
+      // A session's turn has no deadline: no timer keeps firing to look again while it runs.
+      const made = timeoutsMade;
+      await sleep(400);
+      assert.ok(timeoutsMade - made < 3, `${timeoutsMade - made} one-shots in 400 ms while the session ran`);
+      running = false;
+      const from = page.socket.sent.length;
+      host.server.agentChanged('art_a');
+      const ended = await page.socket.next((event) => event === 'agent', from);
+      assert.equal((ended.data as { busy: boolean }).busy, false);
     } finally {
       await host.close();
     }

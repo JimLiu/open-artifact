@@ -283,7 +283,10 @@ export interface AgentSendResult {
 export interface AgentStatus {
   /** An agent can receive requests (it waits, or a harness can wake it). */
   available: boolean;
-  /** The agent is currently changing this artifact. */
+  /**
+   * The agent is at work: the artifact's owner session runs a turn (from its start, before anything is written), or
+   * the agent changed this artifact a moment ago.
+   */
   busy: boolean;
   /** Display name, e.g. `Agent`. */
   name: string;

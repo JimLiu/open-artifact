@@ -172,8 +172,10 @@ await oa.attach({ ...callerOf(agent), title: agent.title, status: 'running' });
 await oa.status(callerOf(agent), 'idle');
 ```
 
-`session` is your id for it and `workspace` the project folder it works in. The kit attaches every session again after a
-reconnect. What waited in a session's inbox while it was away goes to your `wake` callback on attach.
+`session` is your id for it and `workspace` the project folder it works in. While a session is `running`, the Shell's
+top bar and the pages of the artifacts it owns say its agent is working, from the start of the turn (an empty canvas
+says so instead of asking for content); set it back to `idle` when the turn ends. The kit attaches every session again
+after a reconnect. What waited in a session's inbox while it was away goes to your `wake` callback on attach.
 
 ### Register the tools
 

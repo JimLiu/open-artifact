@@ -263,23 +263,31 @@ export async function sendToAgent(options: {
   return { status: (await isWaiterPresent(root)) ? 'delivered' : 'queued' };
 }
 
-/** How long the daemon's word on an artifact's agent (its name, whether it is woken) is kept, ms. */
-const PRESENCE_MS = 5_000;
+/**
+ * How long the daemon's word on an artifact's agent (its name, whether it is woken, whether its session runs) is kept,
+ * ms: under the 3 s status poll, so each poll hears a turn start or end.
+ */
+const PRESENCE_MS = 2_500;
 /** Above this many kept answers of one daemon, stale ones are dropped (a cloud host serves many artifacts). */
 const PRESENCES_KEPT = 256;
-type Presence = { at: number; value: Promise<{ name?: string; wakesIdle?: boolean }> };
+type Said = { name?: string; wakesIdle?: boolean; running?: boolean };
+type Presence = { at: number; value: Promise<Said> };
 /** Kept answers per daemon, then per artifact id: two daemons in one process never see each other's word. */
 const presences = new WeakMap<TypeApiLike, Map<string, Presence>>();
 
-/** The daemon's word on the agent of artifact `id`: its name, and whether an idle session is woken. */
-function presenceOf(daemon: TypeApiLike, id: string, now = Date.now()): Promise<{ name?: string; wakesIdle?: boolean }> {
+/** The daemon's word on the agent of artifact `id`: its name, whether an idle session is woken, and whether it runs. */
+function presenceOf(daemon: TypeApiLike, id: string, now = Date.now()): Promise<Said> {
   let kept = presences.get(daemon);
   if (!kept) presences.set(daemon, (kept = new Map()));
   const known = kept.get(id);
   if (known && now - known.at < PRESENCE_MS) return known.value;
   if (kept.size >= PRESENCES_KEPT) for (const [key, entry] of kept) if (now - entry.at >= PRESENCE_MS) kept.delete(key);
   const value = daemon.presence(id).then(
-    (p) => ({ ...(p.agentName ? { name: p.agentName } : {}), ...(typeof p.wakesIdle === 'boolean' ? { wakesIdle: p.wakesIdle } : {}) }),
+    (p) => ({
+      ...(p.agentName ? { name: p.agentName } : {}),
+      ...(typeof p.wakesIdle === 'boolean' ? { wakesIdle: p.wakesIdle } : {}),
+      ...(p.busy === true ? { running: true } : {}),
+    }),
     () => ({}),
   );
   kept.set(id, { at: now, value });
@@ -294,15 +302,17 @@ export function forgetPresence(daemon: TypeApiLike, id?: string): void {
 
 /**
  * The agent status the page shows; with the daemon and the artifact's id, the agent's own name and whether it is
- * woken. `changedAt`: when the agent last changed the artifact (ms), which ends a wait on the person.
+ * woken. `changed`: the agent changed the artifact a moment ago. It is busy then, and for as long as the owner session
+ * runs (the turn has started, though nothing is written yet). `changedAt`: when the agent last changed the artifact
+ * (ms), which ends a wait on the person.
  */
-export async function agentStatus(root: string, daemon: TypeApiLike | null, busy: boolean, id?: string, changedAt = 0): Promise<AgentStatus> {
+export async function agentStatus(root: string, daemon: TypeApiLike | null, changed: boolean, id?: string, changedAt = 0): Promise<AgentStatus> {
   const said = daemon && id ? await presenceOf(daemon, id) : {};
   // An agent that asked is in the middle of its work, so it counts as there even without a `wait` running.
   const asking = await isAsking(root, changedAt);
   return {
     available: asking || Boolean(daemon) || (await isWaiterPresent(root)),
-    busy,
+    busy: changed || said.running === true,
     name: said.name || 'Agent',
     ...(said.wakesIdle === false ? { wakesIdle: false } : {}),
     ...(asking ? { waitingForPerson: true } : {}),
