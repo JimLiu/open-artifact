@@ -57,6 +57,7 @@ type Any = any;
   let session: FrameSession | null = null;
   let frame: HTMLIFrameElement | null = null;
   let pageWin: Window | null = null;
+  let pageLoaded = false;
   let contentOrigin = '';
   let ver = '';
   /** The broker generation: a call stamped with another is refused. */
@@ -257,8 +258,13 @@ type Any = any;
     f.src = pageUrl(ver);
     f.addEventListener('load', () => {
       pageWin = f.contentWindow;
+      pageLoaded = true;
       chrome.answered = 0;
       chrome.sent = 0;
+      // The first poll may have answered before the page could receive it.
+      if (!session?.snapshot && activity.working !== null) {
+        toPage({ __frame_agent_activity: true, working: activity.working });
+      }
     });
     // pageWin stays null until the page loads or speaks: before that the frame holds the initial about:blank, which
     // has this shell's origin, and anything sent there is lost.
@@ -285,6 +291,7 @@ type Any = any;
     chrome.snapshot = null;
     lastSnapshotText = '';
     chrome.pendingExport = null;
+    pageLoaded = false;
     frame.src = pageUrl(nextVer);
     armReadyTimer();
     sendReport();
@@ -785,7 +792,13 @@ type Any = any;
 
   // ---- the Open Artifact Shell (outer) ------------------------------------------------------------------------------
 
-  const activity = { asked: false, asks: 0, working: false, timer: null as ReturnType<typeof setTimeout> | null };
+  const activity = {
+    asked: false,
+    asks: 0,
+    working: null as boolean | null,
+    request: 0,
+    timer: null as ReturnType<typeof setTimeout> | null,
+  };
 
   function toOuter(msg: PageToShell): void {
     if (!outer || !outerOrigin) return;
@@ -802,7 +815,9 @@ type Any = any;
     const count = session?.comments?.available ? comments.count : (snap?.unresolved ?? 0);
     const report: ChromeReport = {
       comments: { available: !!session?.comments?.available, on: comments.on, open: comments.listOpen, count, pageButton: comments.pageButton },
-      agent: { available: !!session?.agent?.available, listening: false, busy: activity.working },
+      ...(activity.working !== null || session?.snapshot ? {
+        agent: { available: !!session?.agent?.available, listening: false, busy: activity.working ?? false },
+      } : {}),
       history: false,
       share: false,
       shareOn: false,
@@ -838,13 +853,19 @@ type Any = any;
   }
 
   async function pollActivity(): Promise<void> {
-    if (activity.timer) clearTimeout(activity.timer);
+    const request = ++activity.request;
+    if (activity.timer) {
+      clearTimeout(activity.timer);
+      activity.timer = null;
+    }
     const out = await post('activity', {}).catch(() => null);
-    const working = !!out?.working;
-    if (working !== activity.working || activity.asked) {
+    if (request !== activity.request) return;
+    // A failed read leaves the last confirmed state in place, including unknown on the first read.
+    const working = out?.working;
+    if (!out?.error && typeof working === 'boolean' && (working !== activity.working || activity.asked)) {
+      if (pageLoaded || activity.asked) toPage({ __frame_agent_activity: true, working });
       activity.asked = false;
       activity.working = working;
-      toPage({ __frame_agent_activity: true, working });
       sendReport();
     }
     if (session?.agent?.available) activity.timer = setTimeout(pollActivity, 10_000);
@@ -1255,6 +1276,7 @@ type Any = any;
     // No outer Shell: the views (and their launcher) are there from the start.
     if (!outer && session.comments?.available) ui();
     sendReport();
+    if (session.page && !session.snapshot) void pollActivity();
     for (const m of early) fromOuter(m as ShellToPage);
   })();
 })();

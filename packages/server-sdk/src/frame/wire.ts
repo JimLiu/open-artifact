@@ -43,6 +43,8 @@ export interface FrameSession {
   id: string;
   title: string;
   key: string | null;
+  /** The host mounted the artifact in Page mode. */
+  page?: boolean;
   /** The artifact files' manifest version (the `/_f/<ver>/` segment). */
   ver: string;
   contract: Contract;

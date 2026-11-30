@@ -19,7 +19,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { FRAME_BACKED_CAPABILITIES, FRAME_STUBBED_CAPABILITIES, RESTRICTED_FRAME_SANDBOX, declaredCapabilities, titleInHtml } from '@open-artifact/protocol';
+import { FRAME_BACKED_CAPABILITIES, FRAME_STUBBED_CAPABILITIES, RESTRICTED_FRAME_SANDBOX, declaredCapabilities, titleInHtml, type TypeApiPresence } from '@open-artifact/protocol';
 import type { ArtifactRef, ServerAction } from '../serve.ts';
 import { AGENT_AUTHOR, COMMENTS_FILE, CommentStore, agentView, type Author, type Thread } from './comments.ts';
 import { compileDbRules, dbAllows, meets, topicLevel, uploadLevel, userScopes, type DbRules } from './access.ts';
@@ -181,7 +181,7 @@ export class FrameCore {
   private touchTimer: ReturnType<typeof setTimeout> | null = null;
   /** Paths the page wrote, by the author the daemon records them under. */
   private readonly touchPaths = new Map<string, Set<string>>();
-  private presenceCache: { at: number; value: unknown } | null = null;
+  private presenceCache: { at: number; value: TypeApiPresence } | null = null;
   private watcher: { close(): void } | null = null;
   private watchTimer: ReturnType<typeof setTimeout> | null = null;
   private typeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -611,6 +611,7 @@ export class FrameCore {
       id: this.id,
       title: this.title,
       key: this.declaration.key,
+      ...(this.pageMode ? { page: true } : {}),
       ver: this.ver,
       contract: CONTRACT,
       contentOrigin: this.pageOriginFor(viewer),
@@ -1066,23 +1067,18 @@ export class FrameCore {
     };
   }
 
-  private async presence(): Promise<{ canSend?: boolean; busy?: boolean } | null> {
+  private async presence(): Promise<TypeApiPresence | null> {
     const daemon = this.env.daemon;
     if (!daemon?.available) return null;
-    if (this.presenceCache && Date.now() - this.presenceCache.at < 3000) return this.presenceCache.value as { canSend?: boolean } | null;
-    let value: unknown = null;
-    try {
-      value = await daemon.presence(this.id);
-    } catch {
-      value = null;
-    }
+    if (this.presenceCache && Date.now() - this.presenceCache.at < 3000) return this.presenceCache.value;
+    const value = await daemon.presence(this.id);
     this.presenceCache = { at: Date.now(), value };
-    return value as { canSend?: boolean; busy?: boolean } | null;
+    return value;
   }
 
   private async canSendToAgent(): Promise<'available' | 'no_session' | 'off'> {
     if (!this.env.daemon?.available) return 'off';
-    const p = await this.presence();
+    const p = await this.presence().catch(() => null);
     if (!p) return 'no_session';
     return p.canSend === false ? 'no_session' : 'available';
   }
