@@ -263,6 +263,8 @@ type Any = any;
       pageWin = f.contentWindow;
       chrome.answered = 0;
       chrome.sent = 0;
+      // Every document the frame loads hears what is known of the agent, without asking.
+      if (activity.known) toPage({ __frame_agent_activity: true, working: activity.working });
     });
     // pageWin stays null until the page loads or speaks: before that the frame holds the initial about:blank, which
     // has this shell's origin, and anything sent there is lost.
@@ -1227,7 +1229,11 @@ type Any = any;
 
   // ---- the Open Artifact Shell (outer) ------------------------------------------------------------------------------
 
-  const activity = { asked: false, asks: 0, working: false, timer: null as ReturnType<typeof setTimeout> | null };
+  /**
+   * Whether the owner's agent is at work, read every ten seconds once the session is known. `read` numbers the reads:
+   * only the latest one answers and arms the next, so reads that overlap (an ask while one is out) leave one loop.
+   */
+  const activity = { asked: false, asks: 0, working: false, known: false, read: 0, timer: null as ReturnType<typeof setTimeout> | null };
 
   function toOuter(msg: PageToShell): void {
     if (!outer || !outerOrigin) return;
@@ -1285,11 +1291,15 @@ type Any = any;
   }
 
   async function pollActivity(): Promise<void> {
+    const read = ++activity.read;
     if (activity.timer) clearTimeout(activity.timer);
+    activity.timer = null;
     const out = await post('activity', {}).catch(() => null);
+    if (read !== activity.read) return;
     const working = !!out?.working;
-    if (working !== activity.working || activity.asked) {
+    if (!activity.known || working !== activity.working || activity.asked) {
       activity.asked = false;
+      activity.known = true;
       activity.working = working;
       toPage({ __frame_agent_activity: true, working });
       sendReport();
@@ -1702,6 +1712,7 @@ type Any = any;
     // No outer Shell: the views (and their launcher) are there from the start.
     if (!outer && session.comments?.available) ui();
     sendReport();
+    if (session.agent?.available) void pollActivity();
     for (const m of early) fromOuter(m as ShellToPage);
   })();
 })();
