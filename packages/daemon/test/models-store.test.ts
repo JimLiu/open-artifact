@@ -127,6 +127,22 @@ test('usage: one line per call, summaries by period, and the hourly counts start
   assert.equal(counter.count('art_u', now - 3_600_000), 2);
 });
 
+// 2026-11-30: the newest calls followed the file, where a refusal is written once its minute is over, so a refusal
+// came before a call made after it (CI failed the test above whenever the two records were a millisecond apart).
+test('usage: the newest calls go by when they were made, a refusal written later included', () => {
+  const file = join(tempDir(), 'usage', 'models.jsonl');
+  const now = Date.parse('2026-11-30T12:00:05Z');
+  const log = new UsageLog({ file, now: () => now });
+  log.append(record({ at: new Date(now).toISOString(), code: 'rate_limited', tokens: 'unreported', input: undefined, output: undefined, rounds: 0 }));
+  log.append(record({ at: new Date(now + 2).toISOString(), cached: true, tokens: 'unreported', input: undefined, output: undefined }));
+  log.append(record({ at: new Date(now + 5).toISOString() }));
+  log.close();
+  const order = (book: UsageLog): string[] => book.summary(() => ({ calls: 0, limit: 60 }), 'art_u')[0]!.recent.map((r) => r.at);
+  const expected = [now + 5, now + 2, now].map((t) => new Date(t).toISOString());
+  assert.deepEqual(order(new UsageLog({ file, now: () => now })), expected, 'read back from the file');
+  assert.deepEqual(order(log), expected, 'in the book that wrote them');
+});
+
 test('usage: refusals are one record per artifact, code and minute with a count, written when the minute is over', () => {
   const file = join(tempDir(), 'usage', 'models.jsonl');
   let now = Date.parse('2026-11-28T12:00:05Z');

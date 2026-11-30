@@ -45,6 +45,8 @@ function add(totals: SampleUsageTotals, record: SampleUsageRecord): void {
 
 const DAY_MS = 86_400_000;
 const minuteOf = (at: string): number => Math.floor(Date.parse(at) / 60_000);
+/** The records oldest first by `at` (those of the same moment keep their order). */
+const byTime = (records: SampleUsageRecord[]): SampleUsageRecord[] => [...records].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
 /**
  * The records with the old ones folded into sums: those older than `keptDays` days into one record per artifact and
@@ -260,7 +262,8 @@ export class UsageBook {
 
   /**
    * Summaries per artifact (or only `artifactId`'s): today, this month and all time, the newest calls, and the hour's
-   * count with its limit (from `hour`). Artifacts with the newest calls come first.
+   * count with its limit (from `hour`). Artifacts with the newest calls come first. The newest calls go by when they
+   * were made, not by when they were written: a minute's refusals are written once the minute is over.
    */
   summary(hour: (artifactId: string) => { calls: number; limit: number }, artifactId?: string): ArtifactUsageSummary[] {
     const now = this.now();
@@ -286,7 +289,7 @@ export class UsageBook {
     }
     return [...by.values()]
       .sort((a, b) => b.last - a.last)
-      .map(({ last: _last, ...entry }) => ({ ...entry, hour: hour(entry.artifactId), recent: entry.recent.slice(-RECENT).reverse() }));
+      .map(({ last: _last, ...entry }) => ({ ...entry, hour: hour(entry.artifactId), recent: byTime(entry.recent).slice(-RECENT).reverse() }));
   }
 
   /**
