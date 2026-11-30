@@ -14,9 +14,11 @@
  * Clients are known three ways: a Client ID Metadata Document (the client id is its https URL; `cimd.ts`), a client
  * listed in `OA_OAUTH_CLIENTS`, or one that registered itself. Every grant is for one resource, this host's `/mcp`
  * (RFC 8707), and its tokens are agent tokens with the MCP scopes (never `link`), recorded in `oauth_grants` so only
- * they work on `/mcp`. Access tokens last {@link MCP_ACCESS_TTL_MS}; a refresh rotates both tokens, and a refresh
- * token used a second time revokes the whole grant, and so does an authorization code presented a second time (the
- * tokens issued from it are revoked, even when the replay races the first exchange). Grants, refreshes, revocations and denials go to the audit log.
+ * they work on `/mcp`. Access tokens last {@link MCP_ACCESS_TTL_MS}; a refresh rotates both tokens. For a minute
+ * (`AGENT_REFRESH_REPLAY_MS`) the refresh token it replaced gives the same new tokens again (two refreshes at once, a
+ * retry after a lost answer); used later, or once those were refreshed again, it revokes the whole grant, and so does
+ * an authorization code presented a second time (the tokens issued from it are revoked, even when the replay races
+ * the first exchange). Grants, refreshes, revocations and denials go to the audit log.
  */
 
 import { redirect } from '../auth/flow.ts';
@@ -24,6 +26,7 @@ import { pkceChallenge } from '../auth/flow.ts';
 import { escapeHtml, htmlPage, pageLanguage, type PageLanguage } from '../auth/pages.ts';
 import { SIGN_IN_PATH } from '../auth/routes.ts';
 import { authenticate } from '../auth/session.ts';
+import { accessSecondsLeft } from '../catalog/catalog.ts';
 import { randomId } from '../crypto.ts';
 import { guards, guardSentence } from '../plugins/hooks.ts';
 import { assertSameOrigin, httpError, json, readBody, readJson, type BaseCtx, type Router } from '../http.ts';
@@ -371,9 +374,9 @@ export function mcpOAuthRoutes<C extends BaseCtx>(router: Router<C>, deps: McpOA
     const body = await oauthBody(request);
     const { catalog } = ctx;
     const store = new McpStore(catalog, ctx.now);
-    const answer = (issued: { accessToken: string; refreshToken: string; token: { scopes: string[] } }): Response =>
+    const answer = (issued: { accessToken: string; refreshToken: string; token: { scopes: string[] } }, expiresIn = Math.round(MCP_ACCESS_TTL_MS / 1000)): Response =>
       json(
-        { access_token: issued.accessToken, token_type: 'Bearer', expires_in: Math.round(MCP_ACCESS_TTL_MS / 1000), refresh_token: issued.refreshToken, scope: issued.token.scopes.join(' ') },
+        { access_token: issued.accessToken, token_type: 'Bearer', expires_in: expiresIn, refresh_token: issued.refreshToken, scope: issued.token.scopes.join(' ') },
         { headers: { pragma: 'no-cache' } },
       );
 
@@ -428,7 +431,11 @@ export function mcpOAuthRoutes<C extends BaseCtx>(router: Router<C>, deps: McpOA
     if (body.grant_type === 'refresh_token') {
       const refresh = str(body.refresh_token);
       if (!refresh) return oauthError('invalid_request', 'refresh_token is required.');
-      const current = await catalog.findAgentTokenByRefresh(refresh);
+      // The refresh token a refresh just replaced gives the same new tokens for a short while (two refreshes at once,
+      // a retry after a lost answer); after that, or once those were refreshed again, it is a spent one.
+      const found = await catalog.findAgentTokenByRefresh(refresh);
+      let replayed = found ? undefined : await catalog.replayAgentTokenRotation(refresh);
+      const current = found ?? replayed?.token;
       if (!current) {
         const reused = await catalog.findAgentTokenByReusedRefresh(refresh);
         if (reused && reused.revokedAt === null && (await store.grantOf(reused.id)) && (await catalog.revokeAgentToken(reused.id))) {
@@ -444,7 +451,13 @@ export function mcpOAuthRoutes<C extends BaseCtx>(router: Router<C>, deps: McpOA
       if (resource && resource !== grant.resource) return oauthError('invalid_target', `The only resource here is ${deps.config.resource}.`);
       const user = await catalog.getUser(current.userId);
       if (!user || user.disabledAt) return oauthError('invalid_grant', 'The account is disabled.');
-      const rotated = await catalog.rotateAgentToken(refresh, MCP_ACCESS_TTL_MS, { refreshTtlMs: MCP_REFRESH_TTL_MS });
+      const rotated = replayed ? undefined : await catalog.rotateAgentToken(refresh, MCP_ACCESS_TTL_MS, { refreshTtlMs: MCP_REFRESH_TTL_MS });
+      // Another request refreshed with the same token in the meantime: give what it got.
+      if (!replayed && !rotated) replayed = await catalog.replayAgentTokenRotation(refresh);
+      if (replayed) {
+        await catalog.appendAudit({ actorKind: 'agent', actorId: replayed.token.id, action: 'mcp.token_refresh_replayed', detail: { token: replayed.token.id, user: user.id } });
+        return answer(replayed, accessSecondsLeft(replayed.token.accessExpiresAt, ctx.now()));
+      }
       if (!rotated) return oauthError('invalid_grant', 'The refresh token is no longer good: authorize again.');
       await catalog.appendAudit({ actorKind: 'agent', actorId: rotated.token.id, action: 'mcp.token_refreshed', detail: { token: rotated.token.id, user: user.id } });
       return answer(rotated);

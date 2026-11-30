@@ -9,9 +9,10 @@
  * | `POST /link/device` | `user_code` + `decision=approve\|deny` (same origin only) |
  *
  * Access tokens last {@link LINK_ACCESS_TTL_MS}, refresh tokens {@link LINK_REFRESH_TTL_MS} from their last use; a
- * refresh rotates both and the old refresh token stops working. A refresh token used a second time (it was stolen,
- * or a client replayed it) revokes the whole token, as OAuth's security practice asks. Approvals, denials, issued,
- * refreshed and revoked tokens go to the audit log.
+ * refresh rotates both and the old refresh token stops working, except that for a minute (`AGENT_REFRESH_REPLAY_MS`)
+ * it gives the same new tokens again (two refreshes at once, a retry after a lost answer). A refresh token used a
+ * second time after that (it was stolen, or a client replayed it) revokes the whole token, as OAuth's security
+ * practice asks. Approvals, denials, issued, refreshed and revoked tokens go to the audit log.
  */
 
 import { LINK_API_PREFIX, LINK_ROUTES, type LinkDeviceStart, type LinkToken, type LinkTokenError, type LinkUser } from '@open-artifact/protocol';
@@ -19,7 +20,7 @@ import { redirect } from '../auth/flow.ts';
 import { escapeHtml, htmlPage, pageLanguage, type PageLanguage } from '../auth/pages.ts';
 import { SIGN_IN_PATH } from '../auth/routes.ts';
 import { authenticate } from '../auth/session.ts';
-import { normalizeUserCode } from '../catalog/catalog.ts';
+import { accessSecondsLeft, normalizeUserCode } from '../catalog/catalog.ts';
 import { guards, guardSentence } from '../plugins/hooks.ts';
 import { assertSameOrigin, httpError, json, readBody, readJson, type BaseCtx, type Router } from '../http.ts';
 import type { DeviceClient, DeviceCodeRecord, UserPrincipal, UserRecord } from '../types.ts';
@@ -265,7 +266,9 @@ export function linkDeviceRoutes<C extends BaseCtx>(router: Router<C>, options: 
 
     if (body.grant_type === 'refresh_token') {
       if (typeof body.refresh_token !== 'string' || !body.refresh_token) throw httpError('invalid_argument', 'refresh_token is required.');
-      const current = await catalog.findAgentTokenByRefresh(body.refresh_token);
+      const found = await catalog.findAgentTokenByRefresh(body.refresh_token);
+      let replayed = found ? undefined : await catalog.replayAgentTokenRotation(body.refresh_token);
+      const current = found ?? replayed?.token;
       if (!current) {
         const reused = await catalog.findAgentTokenByReusedRefresh(body.refresh_token);
         if (reused && reused.revokedAt === null && (await catalog.revokeAgentToken(reused.id))) {
@@ -276,7 +279,13 @@ export function linkDeviceRoutes<C extends BaseCtx>(router: Router<C>, options: 
       if (!current.scopes.includes(LINK_SCOPE)) return tokenError('expired_token', 'This refresh token is not a Link token.');
       const user = await catalog.getUser(current.userId);
       if (!user || user.disabledAt) return tokenError('access_denied', 'The account is disabled.');
-      const rotated = await catalog.rotateAgentToken(body.refresh_token, LINK_ACCESS_TTL_MS, { refreshTtlMs: LINK_REFRESH_TTL_MS });
+      const rotated = replayed ? undefined : await catalog.rotateAgentToken(body.refresh_token, LINK_ACCESS_TTL_MS, { refreshTtlMs: LINK_REFRESH_TTL_MS });
+      if (!replayed && !rotated) replayed = await catalog.replayAgentTokenRotation(body.refresh_token);
+      if (replayed) {
+        await catalog.appendAudit({ actorKind: 'agent', actorId: replayed.token.id, action: 'link.token_refresh_replayed', detail: { token: replayed.token.id, user: user.id } });
+        const again: LinkToken = { access_token: replayed.accessToken, refresh_token: replayed.refreshToken, expires_in: accessSecondsLeft(replayed.token.accessExpiresAt, ctx.now()), user: linkUserOf(user) };
+        return json(again);
+      }
       if (!rotated) return tokenError('expired_token', 'The refresh token is no longer good: sign in again.');
       await catalog.appendAudit({ actorKind: 'agent', actorId: rotated.token.id, action: 'link.token_refreshed', detail: { token: rotated.token.id, user: user.id } });
       const answer: LinkToken = { access_token: rotated.accessToken, refresh_token: rotated.refreshToken, expires_in: Math.round(LINK_ACCESS_TTL_MS / 1000), user: linkUserOf(user) };

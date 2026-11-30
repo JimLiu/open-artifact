@@ -309,6 +309,14 @@ export const MIGRATIONS: readonly Migration[] = [
     // at the largest id still there (`Catalog.appendOutbox`).
     statements: ["INSERT INTO site (key, value) SELECT 'outbox.seq', CAST(COALESCE(MAX(id), 0) AS TEXT) FROM outbox"],
   },
+  {
+    version: 12,
+    name: 'refresh-replay',
+    // When an agent token was last refreshed: for a short while after, the refresh token it replaced gives the same
+    // new tokens again (`Catalog.replayAgentTokenRotation`), so two refreshes at once or a retry after a lost answer
+    // no longer revoke the token. Tokens refreshed before this have none and are not replayed.
+    statements: ['ALTER TABLE agent_tokens ADD COLUMN rotated_at TEXT'],
+  },
 ];
 
 /** Applies the migrations not yet applied; returns the versions it applied. */

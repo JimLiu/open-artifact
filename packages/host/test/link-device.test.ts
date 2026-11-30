@@ -170,7 +170,8 @@ test('refresh rotates both tokens; the old refresh stops; reusing it revokes the
   assert.equal(response.status, 200);
   const third = (await response.json()) as LinkToken;
 
-  // The spent refresh token is replayed: the whole token is revoked.
+  // The spent refresh token is replayed after the minute it still answers: the whole token is revoked.
+  host.advance(60_000);
   response = await refresh(second.refresh_token);
   assert.equal(((await response.json()) as LinkTokenError).error, 'expired_token');
   assert.equal((await host.fetch(`${LINK_API_PREFIX}hello`, { token: third.access_token })).status, 401);
@@ -179,6 +180,26 @@ test('refresh rotates both tokens; the old refresh stops; reusing it revokes the
   const actions = (await host.catalog.listAudit()).map((row) => row.action);
   assert.ok(actions.includes('link.token_refreshed'));
   assert.ok(actions.includes('link.token_revoked'));
+});
+
+// 2026-11-30: a retry with the refresh token just replaced (its answer was lost) revoked the token: sign in again.
+test('a retry with the refresh token just replaced gets the same tokens', async (t) => {
+  const host = await makeLinkHost();
+  t.after(() => host.close());
+  const { user } = await host.person('Ada');
+  const first = await host.token(user);
+  const refresh = (token: string): Promise<Response> => host.fetch(`${LINK_API_PREFIX}token`, { body: { grant_type: 'refresh_token', refresh_token: token } });
+  const second = (await (await refresh(first.refresh)).json()) as LinkToken;
+  host.advance(5000);
+  const response = await refresh(first.refresh);
+  assert.equal(response.status, 200);
+  const again = (await response.json()) as LinkToken;
+  assert.equal(again.refresh_token, second.refresh_token);
+  assert.equal(again.access_token, second.access_token);
+  assert.equal(again.expires_in, second.expires_in - 5);
+  assert.equal((await host.fetch(`${LINK_API_PREFIX}hello`, { token: second.access_token })).status, 200);
+  assert.equal((await refresh(second.refresh_token)).status, 200, 'the tokens given twice still rotate');
+  assert.ok((await host.catalog.listAudit()).some((row) => row.action === 'link.token_refresh_replayed'));
 });
 
 test('a refresh token runs out 90 days after its last use', async (t) => {

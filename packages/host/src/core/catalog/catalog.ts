@@ -14,7 +14,7 @@
  */
 
 import { ARTIFACT_ID } from '@open-artifact/protocol';
-import { decryptString, encryptString, randomBytes, randomId, randomToken, sha256Hex } from '../crypto.ts';
+import { decryptString, encryptString, hmacSign, randomBytes, randomId, randomToken, sha256Hex } from '../crypto.ts';
 import { httpError } from '../http.ts';
 import type {
   AgentTokenRecord,
@@ -45,6 +45,17 @@ import { migrate } from './schema.ts';
 
 /** The AES-GCM purpose label link tokens are encrypted under. */
 const LINK_TOKEN_PURPOSE = 'link-token';
+
+/**
+ * How long after a refresh the refresh token it replaced still answers, with the same new tokens: two requests that
+ * refresh at once, or a retry after the answer was lost, then both get the tokens instead of revoking them.
+ */
+export const AGENT_REFRESH_REPLAY_MS = 60_000;
+
+/** Whole seconds an access token still works (at least 1), for the `expires_in` of tokens given again. */
+export function accessSecondsLeft(accessExpiresAt: string, now: Date): number {
+  return Math.max(1, Math.round((Date.parse(accessExpiresAt) - now.getTime()) / 1000));
+}
 /** Settings a new artifact starts with. */
 export const DEFAULT_ARTIFACT_SETTINGS: ArtifactSettings = { viewersCanExport: true, editorsCanAskAgent: false };
 /** The `site` key of the site epoch. */
@@ -150,6 +161,9 @@ interface AgentTokenRow {
   access_expires_at: string;
   used_at: string | null;
   revoked_at: string | null;
+  token_hash?: string;
+  refresh_hash?: string;
+  rotated_at?: string | null;
 }
 interface DeviceCodeRow {
   device_code_hash: string;
@@ -1035,19 +1049,23 @@ export class Catalog {
    * reuse). `refreshTtlMs` restarts the refresh token's lifetime (rolling);
    * without it the lifetime is kept. Undefined when the refresh token is not
    * the current one, has run out, or the token is revoked.
+   *
+   * The new tokens are derived from the old refresh token with the site's
+   * signing key, so {@link replayAgentTokenRotation} can give the same ones
+   * again for a short while without storing them.
    */
   async rotateAgentToken(refreshToken: string, accessTtlMs: number, options: { refreshTtlMs?: number } = {}): Promise<{ token: AgentTokenRecord; accessToken: string; refreshToken: string } | undefined> {
-    const accessToken = `oa_at_${randomToken(32)}`;
-    const nextRefresh = `oa_rt_${randomToken(32)}`;
+    const { accessToken, refreshToken: nextRefresh } = await this.#rotatedTokens(refreshToken);
     const oldHash = await sha256Hex(refreshToken);
     const now = this.#iso();
     const refreshExpiry = options.refreshTtlMs === undefined ? 'refresh_expires_at' : '?';
     const { changes } = await this.driver.run(
-      `UPDATE agent_tokens SET token_hash = ?, refresh_hash = ?, prev_refresh_hash = ?, access_expires_at = ?, refresh_expires_at = ${refreshExpiry} WHERE refresh_hash = ? AND revoked_at IS NULL AND (refresh_expires_at IS NULL OR refresh_expires_at > ?)`,
+      `UPDATE agent_tokens SET token_hash = ?, refresh_hash = ?, prev_refresh_hash = ?, rotated_at = ?, access_expires_at = ?, refresh_expires_at = ${refreshExpiry} WHERE refresh_hash = ? AND revoked_at IS NULL AND (refresh_expires_at IS NULL OR refresh_expires_at > ?)`,
       [
         await sha256Hex(accessToken),
         await sha256Hex(nextRefresh),
         oldHash,
+        now,
         this.#iso(accessTtlMs),
         ...(options.refreshTtlMs === undefined ? [] : [this.#iso(options.refreshTtlMs)]),
         oldHash,
@@ -1057,6 +1075,34 @@ export class Catalog {
     if (changes !== 1) return undefined;
     const token = await this.findAgentTokenByRefresh(nextRefresh);
     return token && { token, accessToken, refreshToken: nextRefresh };
+  }
+
+  /**
+   * The tokens the last rotation gave, asked for again with the refresh token it replaced: within
+   * {@link AGENT_REFRESH_REPLAY_MS} of that rotation, and only while those tokens are still the current ones (not
+   * refreshed again since) and the token is not revoked. Undefined otherwise: then the refresh token is a spent one.
+   * Nothing is written.
+   */
+  async replayAgentTokenRotation(refreshToken: string): Promise<{ token: AgentTokenRecord; accessToken: string; refreshToken: string } | undefined> {
+    const row = await this.driver.get<AgentTokenRow>('SELECT * FROM agent_tokens WHERE prev_refresh_hash = ? AND revoked_at IS NULL AND (refresh_expires_at IS NULL OR refresh_expires_at > ?)', [
+      await sha256Hex(refreshToken),
+      this.#iso(),
+    ]);
+    if (!row?.rotated_at || Date.parse(row.rotated_at) + AGENT_REFRESH_REPLAY_MS <= this.#now().getTime()) return undefined;
+    // The rotation may have used a key that is no longer the first one (the keys changed within the minute).
+    for (const key of this.#keys) {
+      const tokens = await this.#rotatedTokens(refreshToken, [key]);
+      if (row.refresh_hash === (await sha256Hex(tokens.refreshToken)) && row.token_hash === (await sha256Hex(tokens.accessToken))) return { token: toAgentToken(row), ...tokens };
+    }
+    return undefined;
+  }
+
+  /** The tokens a rotation from `refreshToken` gives: always the same ones for the same refresh token and signing key. */
+  async #rotatedTokens(refreshToken: string, keys: readonly string[] = this.#keys): Promise<{ accessToken: string; refreshToken: string }> {
+    return {
+      accessToken: `oa_at_${await hmacSign(`agent-token.access\n${refreshToken}`, keys)}`,
+      refreshToken: `oa_rt_${await hmacSign(`agent-token.refresh\n${refreshToken}`, keys)}`,
+    };
   }
 
   async markAgentTokenUsed(id: string): Promise<void> {

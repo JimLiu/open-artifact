@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { OpenArtifactError } from '@open-artifact/protocol';
-import { Catalog, newArtifactId, normalizeUserCode } from '../src/core/catalog/catalog.ts';
+import { AGENT_REFRESH_REPLAY_MS, Catalog, newArtifactId, normalizeUserCode } from '../src/core/catalog/catalog.ts';
 import { MIGRATIONS, migrate } from '../src/core/catalog/schema.ts';
 import { sha256Hex } from '../src/core/crypto.ts';
 import { openSqlite, type SqliteDriver } from '../src/node/sqlite.ts';
@@ -283,6 +283,36 @@ test('agent tokens: issue, find, expire, rotate once, revoke, list', async () =>
   assert.ok(list[0]!.revokedAt);
 });
 
+test('agent tokens: the refresh token just replaced gives the same tokens for a minute', async () => {
+  const me = await owner('Replay');
+  const issued = await catalog.issueAgentToken({ userId: me, label: 'laptop', harness: null, scopes: ['link'], accessTtlMs: HOUR });
+  assert.equal(await catalog.replayAgentTokenRotation(issued.refreshToken), undefined, 'nothing to give before a rotation');
+  const rotated = await catalog.rotateAgentToken(issued.refreshToken, HOUR);
+  assert.ok(rotated);
+  advance(AGENT_REFRESH_REPLAY_MS - 1);
+  const again = await catalog.replayAgentTokenRotation(issued.refreshToken);
+  assert.equal(again?.refreshToken, rotated.refreshToken);
+  assert.equal(again?.accessToken, rotated.accessToken);
+  assert.equal(again?.token.id, issued.token.id);
+  assert.equal(await catalog.replayAgentTokenRotation(rotated.refreshToken), undefined, 'only the replaced one');
+  advance(1);
+  assert.equal(await catalog.replayAgentTokenRotation(issued.refreshToken), undefined, 'the minute is over');
+
+  // Refreshed again: the token before is spent even inside the minute.
+  const next = await catalog.rotateAgentToken(rotated.refreshToken, HOUR);
+  assert.ok(next);
+  assert.equal(await catalog.replayAgentTokenRotation(issued.refreshToken), undefined);
+  assert.equal((await catalog.replayAgentTokenRotation(rotated.refreshToken))?.refreshToken, next.refreshToken);
+  // A new first key keeps the old one after it: the rotation made with the old one is still given.
+  const newKey = await Catalog.open(driver, { signingKeys: ['n'.repeat(40), ...KEYS], now: () => clock });
+  assert.equal((await newKey.replayAgentTokenRotation(rotated.refreshToken))?.refreshToken, next.refreshToken);
+  // Without the key it was made with, nothing is given.
+  const otherKeys = await Catalog.open(driver, { signingKeys: ['n'.repeat(40)], now: () => clock });
+  assert.equal(await otherKeys.replayAgentTokenRotation(rotated.refreshToken), undefined);
+  await catalog.revokeAgentToken(issued.token.id);
+  assert.equal(await catalog.replayAgentTokenRotation(rotated.refreshToken), undefined, 'revoked');
+});
+
 test('device codes: create, find, poll, approve, consume once, deny, expire', async () => {
   const me = await owner('Device');
   const started = await catalog.createDeviceCode({ client: { name: 'open-artifact', version: '0.12.3' }, ttlMs: 10 * 60_000, interval: 5 });
@@ -384,7 +414,7 @@ test('migration 11 starts outbox ids after the largest one there', async () => {
   try {
     await migrate(old, MIGRATIONS.filter((m) => m.version < 11));
     for (const id of [3, 7]) await old.run("INSERT INTO outbox (id, artifact_id, to_user, kind, payload_json, created_at) VALUES (?, 'art_x', 'usr_x', 'files', 'null', '2026-01-01T00:00:00.000Z')", [id]);
-    assert.deepEqual(await migrate(old), [11]);
+    assert.deepEqual(await migrate(old), [11, 12]);
     const next = await new Catalog(old, { signingKeys: KEYS }).appendOutbox({ artifactId: 'art_x', toUser: 'usr_x', kind: 'files', payload: null });
     assert.equal(next.id, 8);
   } finally {
