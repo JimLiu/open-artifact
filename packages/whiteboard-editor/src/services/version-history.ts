@@ -16,11 +16,11 @@
 
 import { toast } from '@open-artifact/ui';
 import { boardFromHistoryFiles, boardHistoryPaths, restoreElementsFrom, type Board, type ElementId } from '@open-artifact/whiteboard-core';
-import type { HistoryCapability } from '@open-artifact/runtime';
+import type { HistoryCapability, HistoryVersion } from '@open-artifact/runtime';
 import { create } from 'zustand';
 import { changeBoard } from '../state/board.ts';
 import { maybeSession } from './session.ts';
-import { readVersionFiles, wireVersionHistory } from '@open-artifact/editor-kit';
+import { readVersionFiles, watchAgentVersion, wireVersionHistory } from '@open-artifact/editor-kit';
 import { onShellCommand, setShellReport } from './shell.ts';
 
 /** A version loaded for preview. */
@@ -32,6 +32,7 @@ export interface VersionPreview {
 interface VersionHistoryState {
   /** The host keeps a history of this board. */
   available: boolean;
+  agentVersion?: HistoryVersion;
   /** The panel is open. */
   open: boolean;
   /** The version previewed (`null`: the current board). */
@@ -164,8 +165,10 @@ export function startVersionHistory(): () => void {
     toggle: () => toggleVersionHistory(),
     setCanRestore: (canRestore) => useVersionHistory.setState({ canRestore }),
   });
+  const stopAgentVersion = watchAgentVersion(history, (agentVersion) => useVersionHistory.setState({ agentVersion }));
   return () => {
     stop();
-    useVersionHistory.setState({ available: false, open: false, previewing: null, preview: null, picked: [] });
+    stopAgentVersion();
+    useVersionHistory.setState({ available: false, agentVersion: undefined, open: false, previewing: null, preview: null, picked: [] });
   };
 }

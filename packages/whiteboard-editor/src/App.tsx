@@ -15,10 +15,12 @@
  */
 
 import { useEffect, useState } from 'react';
+import { AgentChangeCard } from '@open-artifact/editor-kit/react';
 import { EmptyState } from '@open-artifact/ui';
 import { LoaderCircle, TriangleAlert } from 'lucide-react';
 import { BoardSurface } from './canvas/BoardSurface.tsx';
 import { CollabBoardLayer, CollabChrome, CollabOverlay, UploadPlaceholders } from './collab/index.ts';
+import { useAgent } from './services/agent.ts';
 import { ElementsLayer } from './elements/ElementsLayer.tsx';
 import { FindBar } from './find/FindBar.tsx';
 import { NextItemOffer } from './selection/NextItemOffer.tsx';
@@ -26,6 +28,7 @@ import { SelectionOverlay } from './selection/SelectionOverlay.tsx';
 import { useBoardRecovery, showBoardMedia } from './services/load-recovery.ts';
 import { startBoard } from './services/boot.ts';
 import { waitForViewportReady } from './services/reveal.ts';
+import { toggleVersionHistory, useVersionHistory } from './services/version-history.ts';
 import { setBoardRevealed, useBoard } from './state/board.ts';
 import { BoardPill } from './ui/BoardPill.tsx';
 import { GestureNotice } from './ui/GestureNotice.tsx';
@@ -70,6 +73,16 @@ function releaseBoard(): void {
       () => {},
     );
   }, 0);
+}
+
+function BoardAgentChanges() {
+  const status = useAgent();
+  const version = useVersionHistory((state) => state.agentVersion);
+  return (
+    <div className="wb-agent-changes">
+      <AgentChangeCard status={status} version={version} onOpenHistory={() => toggleVersionHistory(true)} />
+    </div>
+  );
 }
 
 /** The editor root. */
@@ -140,6 +153,7 @@ export function App() {
             <CollabChrome />
             <FindBar />
             <GestureNotice />
+            <BoardAgentChanges />
             <VersionHistory />
           </>
         )}

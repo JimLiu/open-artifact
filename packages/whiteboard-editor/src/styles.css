@@ -844,7 +844,15 @@ html[data-frame-capture] :is(.wb-foot, .wb-pill, .wb-grid, .wb-timer-glow) {
   }
 }
 
-html[data-frame-capture] :is(.wb-history-panel, .wb-history-preview) {
+.wb-agent-changes {
+  position: absolute;
+  z-index: 30;
+  top: calc(60px + env(safe-area-inset-top, 0px));
+  left: 12px;
+  width: min(320px, calc(100% - 24px));
+}
+
+html[data-frame-capture] :is(.wb-history-panel, .wb-history-preview, .wb-agent-changes) {
   display: none;
 }
 

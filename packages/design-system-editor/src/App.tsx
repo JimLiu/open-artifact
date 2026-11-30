@@ -6,15 +6,16 @@
 import { Loader2, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { EmptyState, toast } from '@open-artifact/ui';
-import { COMMENT_CURSOR } from '@open-artifact/editor-kit/react';
+import { latestAgentVersion } from '@open-artifact/editor-kit';
+import { AgentChangeCard, COMMENT_CURSOR } from '@open-artifact/editor-kit/react';
 import { useFiles } from './state/files.ts';
 import { useModel } from './state/model.ts';
 import { useView, type SectionId } from './state/view.ts';
 import { startSession } from './services/session.ts';
 import { loadSystem } from './services/sync.ts';
-import { startPresence } from './services/agent.ts';
+import { startPresence, useAgent } from './services/agent.ts';
 import { startShellBridge } from './services/shell.ts';
-import { collabAside, startCollab } from './services/collab.ts';
+import { collabAside, startCollab, toggleHistoryPanel } from './services/collab.ts';
 import { openComments, parseAnchor, useComments } from './services/comments.ts';
 import { useHistory } from './services/history.ts';
 import { syncHostedFonts } from './services/fonts.ts';
@@ -71,6 +72,16 @@ function Section({ id }: { id: SectionId }) {
     default:
       return id.startsWith('family:') ? <Scale key={id} family={id.slice('family:'.length)} /> : <Overview />;
   }
+}
+
+function SystemAgentChanges() {
+  const status = useAgent((state) => state.status);
+  const version = useHistory((state) => latestAgentVersion(state.versions));
+  return (
+    <div className="shrink-0 px-3">
+      <AgentChangeCard status={status} version={version} onOpenHistory={() => toggleHistoryPanel(true)} />
+    </div>
+  );
 }
 
 export function App() {
@@ -152,6 +163,7 @@ export function App() {
       <PipelineBanner />
       <NoticesBar />
       <ConflictBar />
+      <SystemAgentChanges />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <Nav />
         <main
