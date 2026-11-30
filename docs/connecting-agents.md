@@ -495,7 +495,9 @@ An agent that cannot run Open Artifact on its computer (a hosted agent, a phone 
 
    and the metadata names the authorization server (`/oauth/authorize`, `/oauth/token`, `/oauth/register`,
    `/oauth/revoke`; OAuth 2.1 with PKCE). Clients register themselves, use a Client ID Metadata Document (an https
-   client id), or are listed by the site's admin in `OA_OAUTH_CLIENTS`.
+   client id), or are listed by the site's admin in `OA_OAUTH_CLIENTS`. The address a client comes back to must be
+   one it registered. For an `http` address on the client's own computer (`127.0.0.1`, `[::1]` or `localhost`) the
+   port may differ, since such clients open a new port at each sign-in; the host, path and query must still match.
 2. The person signs in to the site if needed and sees the consent page:
 
    > **Connect an app** — Test MCP client asks to use Open Artifact on this site as you. It runs at 127.0.0.1:9, and

@@ -474,6 +474,9 @@ streamable HTTP.
   - by a Client ID Metadata Document (a client id that is an https URL);
   - by being listed in `OA_OAUTH_CLIENTS`;
   - by dynamic registration.
+- **Redirect addresses** must be ones the client registered. An `http` address on the client's own computer
+  (`127.0.0.1`, `[::1]` or `localhost`) matches on any port, as native clients open a new one at each sign-in; the
+  host, path and query must still match, and the token request must repeat the exact address it was sent back to.
 - A browser-based client must call from the app origin or from one listed in `OA_MCP_ORIGINS`.
 
 Without a token, `/mcp` answers 401 with a pointer to the resource metadata. The OAuth flow and the tools were

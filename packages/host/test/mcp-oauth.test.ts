@@ -266,6 +266,75 @@ describe('MCP OAuth', () => {
     assert.ok(tokens.access_token);
   });
 
+  it('allows dynamic ports on http loopback redirect URIs per RFC 8252, while keeping token exchange exact', async () => {
+    const cimdLoopback = 'https://cli.example/oauth/client.json';
+    host.documents.set(cimdLoopback, {
+      body: JSON.stringify({
+        client_id: cimdLoopback,
+        client_name: 'Loopback CLI',
+        redirect_uris: ['http://127.0.0.1/callback', 'http://[::1]/callback', 'http://localhost/callback', 'http://127.0.0.1:8080/fixed'],
+      }),
+    });
+
+    // Consent page names the requested host:port and allows its exact origin in CSP form-action.
+    const dynamicV4 = 'http://127.0.0.1:54321/callback';
+    const consent = await host.fetch(`/oauth/authorize?${new URLSearchParams(base(pkce().challenge, { client_id: cimdLoopback, redirect_uri: dynamicV4 }))}`, { cookie });
+    assert.equal(consent.status, 200);
+    assert.match(await consent.text(), /127\.0\.0\.1:54321/);
+    assert.match(consent.headers.get('content-security-policy') ?? '', /form-action 'self' http:\/\/127\.0\.0\.1:54321/);
+
+    for (const redirectUri of [dynamicV4, 'http://[::1]:54322/callback', 'http://localhost:54323/callback', 'http://127.0.0.1:54324/fixed']) {
+      const tokens = await host.connect(cookie, { clientId: cimdLoopback, redirectUri });
+      assert.ok(tokens.access_token, redirectUri);
+    }
+    const configured = await host.connect(cookie, { clientId: CONFIG_CLIENT, redirectUri: 'http://127.0.0.1:54325/callback' });
+    assert.ok(configured.access_token);
+
+    // Token exchange still requires exact redirect_uri equality (RFC 6749 §4.1.3).
+    const { verifier, challenge } = pkce();
+    const code = (await codeFor(base(challenge, { client_id: cimdLoopback, redirect_uri: dynamicV4 }))).searchParams.get('code')!;
+    const wrongPort = await host.fetch('/oauth/token', {
+      form: { grant_type: 'authorization_code', client_id: cimdLoopback, redirect_uri: 'http://127.0.0.1:54329/callback', code, code_verifier: verifier },
+    });
+    assert.equal(wrongPort.status, 400);
+    assert.equal(((await wrongPort.json()) as { error: string }).error, 'invalid_grant');
+
+    const { verifier: v2, challenge: c2 } = pkce();
+    const code2 = (await codeFor(base(c2, { client_id: cimdLoopback, redirect_uri: dynamicV4 }))).searchParams.get('code')!;
+    const missingPort = await host.fetch('/oauth/token', {
+      form: { grant_type: 'authorization_code', client_id: cimdLoopback, redirect_uri: 'http://127.0.0.1/callback', code: code2, code_verifier: v2 },
+    });
+    assert.equal(missingPort.status, 400);
+    assert.equal(((await missingPort.json()) as { error: string }).error, 'invalid_grant');
+
+    // Negative cases on /oauth/authorize: path, trailing slash, query, userinfo, cross-host, and non-http ports are refused.
+    const ipv4Only = 'https://ipv4-only.example/oauth/client.json';
+    host.documents.set(ipv4Only, {
+      body: JSON.stringify({ client_id: ipv4Only, client_name: 'IPv4 Only', redirect_uris: ['http://127.0.0.1/callback'] }),
+    });
+    const httpsLoopback = 'https://https-loopback.example/oauth/client.json';
+    host.documents.set(httpsLoopback, {
+      body: JSON.stringify({ client_id: httpsLoopback, client_name: 'HTTPS Loopback', redirect_uris: ['https://127.0.0.1/callback'] }),
+    });
+
+    const rejected: Array<[string, string]> = [
+      [cimdLoopback, 'http://127.0.0.1:54321/other'],
+      [cimdLoopback, 'http://127.0.0.1:54321/callback/'],
+      [cimdLoopback, 'http://127.0.0.1:54321/callback?extra=1'],
+      [cimdLoopback, 'http://user@127.0.0.1:54321/callback'],
+      [ipv4Only, 'http://localhost:54321/callback'],
+      [ipv4Only, 'http://[::1]:54321/callback'],
+      [ipv4Only, 'http://127.0.0.2:54321/callback'],
+      [CIMD_ID, 'https://client.example:8443/callback'],
+      [httpsLoopback, 'https://127.0.0.1:8443/callback'],
+    ];
+    for (const [clientId, redirectUri] of rejected) {
+      const res = await host.fetch(`/oauth/authorize?${new URLSearchParams(base(pkce().challenge, { client_id: clientId, redirect_uri: redirectUri }))}`, { cookie });
+      assert.equal(res.status, 400, `${clientId} -> ${redirectUri}`);
+      assert.equal(res.headers.get('location'), null, `${clientId} -> ${redirectUri}`);
+    }
+  });
+
   it('rotates refresh tokens, revokes the grant when a spent one comes back, and revokes on request', async () => {
     const first = await host.connect(cookie);
     const refresh = (token: string): Promise<Response> => host.fetch('/oauth/token', { form: { grant_type: 'refresh_token', refresh_token: token, client_id: CIMD_ID } });
