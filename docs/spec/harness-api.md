@@ -292,7 +292,7 @@ polling answers with an HTTP status and the same `{ code, message, fix? }` body.
 | `conflict` | the thing changed under you, or already exists |
 | `duplicate` | a comment reply identical to the last one |
 | `too_large` | the body or file is over the limit |
-| `bad_path` | a path leaves the artifact folder or names its bookkeeping |
+| `bad_path` | a path leaves the artifact folder, names its bookkeeping, or has quotes or control characters |
 | `rate_limited` | too many calls; try later |
 | `unsupported` | the daemon or type does not do this (for example a feature it does not list) |
 | `unknown_action`, `unknown_tool` | the type has no such action; no such tool |
