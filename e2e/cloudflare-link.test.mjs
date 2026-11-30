@@ -345,9 +345,14 @@ describe('cloudflare: Link and remote MCP on the product Worker under wrangler d
     assert.ok(await until(() => catalogRow(id)?.title === 'Published by itself', 30000, 500), `not published by itself\n${auto.log().slice(-1500)}`);
     const ada = d1(ctx.state, "SELECT id FROM users WHERE email = 'ada@example.com'")[0].id;
     assert.equal(catalogRow(id).owner_user, ada);
-    // The minted token was used once (it rotates): it signs nobody in again.
+    // The minted token was used once (it rotates). For a minute after, it gives the tokens the daemon got again, and
+    // signs nobody else in: still one token for this computer, and what comes back is its current refresh token.
     const reused = await fetch(`${ctx.app}${LINK}token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: minted.body.token }) });
-    assert.equal(reused.status, 400);
+    assert.equal(reused.status, 200);
+    const again = await reused.json();
+    const rows = d1(ctx.state, "SELECT refresh_hash FROM agent_tokens WHERE label = 'e2e laptop'");
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].refresh_hash, createHash('sha256').update(again.refresh_token).digest('hex'));
     await auto.stop();
   });
 

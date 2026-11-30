@@ -455,7 +455,8 @@ OPEN_ARTIFACT_PUBLISH=auto      # optional: publish new artifacts by themselves
 ```
 
 At start the daemon adds the remote as the default and signs in with the token once. The token rotates on that first
-use, so it cannot be used again. Without a token, the daemon still adds the remote and shows an approval link in
+use; for a minute it still gives the same new tokens (a retry after a lost answer), and after that it cannot be used
+again. Without a token, the daemon still adds the remote and shows an approval link in
 `open-artifact remote status`, in the Share panel and once to the agent. `link-token --revoke <id>` signs that
 computer out.
 
@@ -477,6 +478,9 @@ streamable HTTP.
 - **Redirect addresses** must be ones the client registered. An `http` address on the client's own computer
   (`127.0.0.1`, `[::1]` or `localhost`) matches on any port, as native clients open a new one at each sign-in; the
   host, path and query must still match, and the token request must repeat the exact address it was sent back to.
+- **Tokens:** an access token lasts an hour; a refresh gives new access and refresh tokens. For a minute the refresh
+  token it replaced gives the same new tokens again, so two refreshes at once or a retry after a lost answer keep the
+  client connected. Used later, it revokes the client's access, as a stolen refresh token would be.
 - A browser-based client must call from the app origin or from one listed in `OA_MCP_ORIGINS`.
 
 Without a token, `/mcp` answers 401 with a pointer to the resource metadata. The OAuth flow and the tools were

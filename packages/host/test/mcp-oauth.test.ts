@@ -7,6 +7,7 @@
 
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
+import { AGENT_REFRESH_REPLAY_MS } from '../src/core/catalog/catalog.ts';
 import { fetchClientMetadata } from '../src/core/mcp/cimd.ts';
 import { APP, CIMD_ID, CIMD_REDIRECT, CONFIG_CLIENT, CONFIG_REDIRECT, makeMcpHost, pkce, type McpHost } from './mcp-fixture.ts';
 
@@ -343,6 +344,7 @@ describe('MCP OAuth', () => {
     const second = (await rotated.json()) as { access_token: string; refresh_token: string };
     assert.notEqual(second.refresh_token, first.refresh_token);
     assert.equal((await host.rpc(second.access_token, 'ping')).status, 200);
+    host.advance(AGENT_REFRESH_REPLAY_MS);
     const replay = await refresh(first.refresh_token);
     assert.equal(((await replay.json()) as { error: string }).error, 'invalid_grant');
     assert.equal((await host.rpc(second.access_token, 'ping')).status, 401, 'the reuse revoked the grant');
@@ -353,6 +355,52 @@ describe('MCP OAuth', () => {
     assert.equal(revoked.status, 200);
     assert.equal((await host.rpc(other.access_token, 'ping')).status, 401);
     assert.equal((await host.fetch('/oauth/revoke', { form: { token: 'unknown' } })).status, 200);
+  });
+
+  // 2026-11-30: a second refresh with the same refresh token (two at once, or a retry after a lost answer) revoked
+  // the grant, the tokens the first one had just given included, and the client had to authorize again.
+  it('gives the same tokens again to a refresh with the token just replaced, for a minute', async () => {
+    const first = await host.connect(cookie);
+    const refresh = async (token: string): Promise<{ status: number; body: Record<string, unknown> }> => {
+      const response = await host.fetch('/oauth/token', { form: { grant_type: 'refresh_token', refresh_token: token, client_id: CIMD_ID } });
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+    };
+
+    // Two refreshes at once: both get the same new tokens, and they work.
+    const [a, b] = await Promise.all([refresh(first.refresh_token), refresh(first.refresh_token)]);
+    assert.deepEqual([a.status, b.status], [200, 200]);
+    assert.equal(a.body.refresh_token, b.body.refresh_token);
+    assert.equal(a.body.access_token, b.body.access_token);
+    assert.notEqual(a.body.refresh_token, first.refresh_token);
+    const second = a.body as { access_token: string; refresh_token: string };
+    assert.equal((await host.rpc(second.access_token, 'ping')).status, 200);
+
+    // A retry after a lost answer, 30 s later: the same tokens again, with what is left of their hour.
+    host.advance(30_000);
+    const retry = await refresh(first.refresh_token);
+    assert.equal(retry.status, 200);
+    assert.equal(retry.body.refresh_token, second.refresh_token);
+    assert.equal(retry.body.expires_in, 3570);
+    assert.equal((await host.rpc(second.access_token, 'ping')).status, 200);
+
+    // Once those were refreshed, the older refresh token gives nothing.
+    const third = await refresh(second.refresh_token);
+    assert.equal(third.status, 200);
+    assert.equal((await refresh(first.refresh_token)).body.error, 'invalid_grant');
+    assert.equal((await host.rpc(third.body.access_token as string, 'ping')).status, 200);
+    const actions = (await host.catalog.listAudit()).map((row) => row.action);
+    assert.ok(actions.includes('mcp.token_refresh_replayed'));
+  });
+
+  it('revokes the grant when the replaced refresh token comes back after the minute', async () => {
+    const first = await host.connect(cookie);
+    const refresh = (token: string): Promise<Response> => host.fetch('/oauth/token', { form: { grant_type: 'refresh_token', refresh_token: token, client_id: CIMD_ID } });
+    const second = (await (await refresh(first.refresh_token)).json()) as { access_token: string };
+    host.advance(AGENT_REFRESH_REPLAY_MS - 1);
+    assert.equal((await refresh(first.refresh_token)).status, 200, 'still inside the minute');
+    host.advance(1);
+    assert.equal(((await (await refresh(first.refresh_token)).json()) as { error: string }).error, 'invalid_grant');
+    assert.equal((await host.rpc(second.access_token, 'ping')).status, 401);
   });
 
   it('lists and disconnects connected apps for the signed-in person', async () => {
