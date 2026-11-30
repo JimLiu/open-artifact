@@ -317,6 +317,12 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`) 
 - Following the link inside the page, with the real mouse, both ways: the new page shows and the Shell never covers it (a static page never reports, so nothing would lift a cover before `FRAME_READY_FALLBACK_MS`).
 - Refresh in the artifact options covers the page, and the cover goes on the page's `load`, well before the 1.5 s fallback.
 
+**The agent at work, from the start of its turn** (`shell-agent-turn.test.mjs`, Chrome only)
+
+- A real daemon from source in a temporary home, the built Design type, and a session attached with `harness-kit` that owns an empty canvas.
+- The session starts a turn: the empty canvas says the agent is working, as the Shell's top bar does, before anything is written. The turn ends: the canvas asks for an artboard again.
+- A Page opened during a turn hears that the agent is working without asking, and that it stopped once the turn ends; eight asks at once leave one read every ten seconds.
+
 **Making an artifact without an agent** (`home-new.test.mjs`, Chrome only)
 
 - A real daemon, started in the test's own process from source in a temporary home, and no agent session.

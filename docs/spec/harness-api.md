@@ -119,6 +119,10 @@ no place that lists artifacts; there is no separate value for that.
 | `runtime.update` | `version?` | `{ installed, pending, message }` |
 | `view.open` | `url` (`open-artifact://artifact/<id>`, or this daemon's `http://<host>:<port>/a/<id>`) | `{ url, view_url, title?, view?, embed_url?, remote? }`: what `host.open` carries, without `session` |
 
+`session.status` (and `session.attach`'s `status`) is what the person sees: while a session is `running`, the
+Shell's top bar and the pages of the artifacts it owns say its agent is working, from the start of the turn. Set it
+back to `idle` when the turn ends, also when it fails or is stopped, or those pages keep saying so.
+
 `skill.get` `opens` picks the skill's "show it" step: `host` (your app shows the page by itself), `agent-browser` (the
 agent opens `view_url` in its own browser panel), `system` (the computer's browser), `link` (the agent gives the person
 `view_url`). Left out, the daemon uses `host` when your caps (from `hello` or the profile) have `open`, else a general
