@@ -80,6 +80,16 @@ export function pageConfig(page: DaemonPage): UserConfig {
       sourcemap: false,
       chunkSizeWarningLimit: 2000,
       rollupOptions: {
+        // The home build has a second page: the library (`library/index.html`, the shared library page), which an
+        // agent app that shows MCP Apps frames in its sidebar or side pane.
+        ...(page === 'home'
+          ? {
+              input: {
+                main: fileURLToPath(new URL('./src/home/index.html', import.meta.url)),
+                library: fileURLToPath(new URL('./src/home/library/index.html', import.meta.url)),
+              },
+            }
+          : {}),
         onwarn(warning, warn) {
           // Base UI marks its modules "use client"; meaningless in a client bundle.
           if (warning.code === 'MODULE_LEVEL_DIRECTIVE') return;

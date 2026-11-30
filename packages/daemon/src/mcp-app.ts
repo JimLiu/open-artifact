@@ -114,8 +114,11 @@ export function viewContents(origin: string, version: string): Record<string, un
 /**
  * The view. It speaks the MCP Apps messages: `ui/initialize` (theme and display modes from the host context),
  * `ui/notifications/tool-result` (the artifact to show), `ui/request-display-mode`, `ui/open-link`, `ui/message`
- * and `ui/notifications/size-changed`. From its frame it hears only the Shell's greeting (`shell_hello`), which says
- * the page showed; a `securitypolicyviolation` for the frame says the host refused it.
+ * and `ui/notifications/size-changed`. From its frame it hears a greeting (the Shell's `shell_hello`, the library
+ * page's `home_hello`), which says the page showed; a `securitypolicyviolation` for the frame says the host refused it.
+ * With no artifact (`ShowArtifact` from an app's sidebar or side pane) it frames the library page without the bar,
+ * answers its `home_hello` with `host_hello` (`caps.artifacts`, the view's theme), and shows the artifact a card or a
+ * type tile asks for (`open_artifact`) in the same frame, under the bar with a Library button back.
  */
 export const VIEW_HTML = `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -154,6 +157,7 @@ iframe:not([src]){display:none}
 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)" aria-hidden="true"><path d="M15 9V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h3"/><rect x="9" y="9" width="12" height="12" rx="3"/><circle cx="15" cy="15" r="2" fill="currentColor" stroke="none"/></svg>
 <div class="text"><div class="title" id="title">Open Artifact</div><div class="meta" id="meta">Loading…</div></div>
 <div class="actions">
+<button id="back" hidden title="Back to the Open Artifact library">Library</button>
 <button id="full" hidden>Full screen</button>
 <button id="open" disabled title="Open the page in your browser">Open in browser</button>
 <button id="send" class="primary" disabled title="Ask the agent to read the comments you left on the page">Send comments</button>
@@ -170,7 +174,7 @@ iframe:not([src]){display:none}
   var VERSION=__OPEN_ARTIFACT_VERSION__;
   /* How long the page has to greet the view once its frame loaded, to load at all, and the host to open a link. */
   var HELLO_MS=4000,LOAD_MS=15000,LINK_MS=3000;
-  var data=null,nextId=1,pending={},mode='inline',modes=[],told=0,caps=null,library=false;
+  var data=null,home=null,libOrigin='',nextId=1,pending={},mode='inline',modes=[],told=0,caps=null,library=false;
   var shown=false,stuck=false,blocked=false,linkOff=false,timer=0;
   var root=document.documentElement,$=function(id){return document.getElementById(id);};
   function post(m){window.parent.postMessage(m,'*');}
@@ -185,9 +189,19 @@ iframe:not([src]){display:none}
     $('send').hidden=!(data&&data.url)||(!!caps&&!caps.message);
   }
   function setMode(m){mode=m||'inline';told=0;document.body.classList.toggle('full',mode==='fullscreen');$('full').textContent=mode==='fullscreen'?'Exit full screen':'Full screen';size();}
+  function scheme(){
+    var th=root.getAttribute('data-theme');
+    if(th==='light'||th==='dark')return th;
+    return window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+  }
+  /* The library page's host_hello: it shows artifacts here (open_artifact), in this view's theme. */
+  function helloLibrary(){
+    var f=$('page').contentWindow;
+    if(f&&libOrigin)f.postMessage({openArtifact:'host_hello',caps:{artifacts:true},protocol:1,theme:{scheme:scheme()}},libOrigin);
+  }
   function context(c){
     if(!c)return;
-    if(c.theme==='light'||c.theme==='dark')root.setAttribute('data-theme',c.theme);
+    if(c.theme==='light'||c.theme==='dark'){root.setAttribute('data-theme',c.theme);if(library)helloLibrary();}
     if(Array.isArray(c.availableDisplayModes))modes=c.availableDisplayModes;
     $('full').hidden=modes.indexOf('fullscreen')<0;
     if(c.displayMode)setMode(c.displayMode);
@@ -237,6 +251,8 @@ iframe:not([src]){display:none}
     if(!d||(!d.url&&!d.view_url))return;
     data=d;
     library=!d.url;
+    if(library){home=d;libOrigin='';}
+    $('back').hidden=library||!home;
     document.body.classList.toggle('library',library);
     $('title').textContent=d.title||(library?'Open Artifact':'Untitled artifact');
     $('meta').textContent=(d.type?d.type+' · ':'')+(d.view_url||d.url);
@@ -257,7 +273,17 @@ iframe:not([src]){display:none}
   }
   window.addEventListener('message',function(e){
     var m=e.data;
-    if(e.source&&e.source===$('page').contentWindow){if(m&&typeof m.openArtifact==='string')landed();return;}
+    if(e.source&&e.source===$('page').contentWindow){
+      if(!m||typeof m.openArtifact!=='string')return;
+      landed();
+      if(!library||!data||!data.view_url||e.origin!==new URL(data.view_url,location.href).origin)return;
+      /* The library page: it says hello, then asks for the artifacts a card or a tile opens. */
+      if(m.openArtifact==='home_hello'){libOrigin=e.origin;helloLibrary();}
+      else if(m.openArtifact==='open_artifact'&&typeof m.id==='string'&&/^art_[0-9a-z]+$/.test(m.id)){
+        show({url:'open-artifact://artifact/'+m.id,view_url:new URL('/a/'+m.id,data.view_url).href,title:typeof m.title==='string'?m.title:'',type:typeof m.type==='string'?m.type:''});
+      }
+      return;
+    }
     if(e.source!==window.parent)return;
     if(!m||m.jsonrpc!=='2.0')return;
     if(m.method===undefined){var p=pending[m.id];if(p){delete pending[m.id];if(m.error)p.fail(m.error);else p.ok(m.result);}return;}
@@ -274,6 +300,7 @@ iframe:not([src]){display:none}
   $('full').onclick=function(){
     rpc('ui/request-display-mode',{mode:mode==='fullscreen'?'inline':'fullscreen'}).then(function(r){if(r&&r.mode)setMode(r.mode);},function(){});
   };
+  $('back').onclick=function(){if(home)show(home);};
   $('open').onclick=openPage;
   $('open2').onclick=openPage;
   $('retry').onclick=function(){if(data&&data.view_url)frame(data.view_url);};

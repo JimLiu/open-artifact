@@ -30,6 +30,10 @@ const FEATURES = { loopbackNetwork: 'loopback-network', localNetwork: 'local-net
 const IN_VIEW = "location.pathname === '/view.html'";
 /** In the static page, inside the Shell, inside the view: the page shows. */
 const IN_PAGE = "location.hostname.endsWith('.frame.localhost') && !!document.querySelector('h1')";
+/** In the library page (ShowArtifact with no url), once it lists the artifact. */
+const IN_LIBRARY = "location.pathname === '/_open-artifact/home/library/' && !!document.querySelector('.oa-card[data-type=linked]')";
+/** The library page is built (with the home page). */
+const LIBRARY_BUILT = fs.existsSync(path.join(repoRoot, 'dist', 'daemon', 'home', 'library', 'index.html'));
 /** Chrome's own lines about the blocked frame. */
 const BLOCKED = [/LOCAL_NETWORK/, /favicon\.ico/];
 /** Chrome's lines about a frame the CSP refused. */
@@ -147,9 +151,18 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
     for (const feature of ctx.features) await ctx.blank.cdp('Browser.setPermission', { permission: { name: feature }, setting, origin: ctx.hostOrigin });
   }
 
-  /** Opens the host page; `ready` is when it is up. `csp`: `codex` for the CSP of a Codex card. */
-  function openHost(links, ready, ignore = [], csp = '') {
-    return ctx.browser.load(`${ctx.hostOrigin}/host?links=${links}${csp ? `&csp=${csp}` : ''}`, { ready, ignore: [/favicon\.ico/, ...ignore], settle: 200 });
+  /**
+   * Opens the host page; `ready` is when it is up. `csp`: `codex` for the CSP of a Codex card. `show`: `library` for
+   * ShowArtifact's result with no url (an app's sidebar or side pane).
+   */
+  function openHost(links, ready, ignore = [], csp = '', show = '') {
+    return ctx.browser.load(`${ctx.hostOrigin}/host?links=${links}${csp ? `&csp=${csp}` : ''}${show ? `&show=${show}` : ''}`, { ready, ignore: [/favicon\.ico/, ...ignore], settle: 200 });
+  }
+
+  /** The view's bar: whether it shows, its title, and whether its Library button shows. */
+  async function viewBar(page) {
+    const expression = `${IN_VIEW} ? { bar: getComputedStyle(document.querySelector('.bar')).display !== 'none', title: document.getElementById('title').textContent, back: !document.getElementById('back').hidden } : undefined`;
+    return (await page.evaluateAll(expression)).find(v => v !== undefined) ?? null;
   }
 
   before(async () => {
@@ -182,6 +195,10 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
     assert.equal(shown.isError, false);
     ctx.result = shown.structuredContent;
     assert.equal(ctx.result.view_url, `${ctx.daemon.origin}/a/${id}`);
+    // Launched from an app's sidebar or side pane: no url, the library.
+    const library = await rpc('tools/call', { name: 'ShowArtifact', arguments: {} });
+    assert.equal(library.isError, false);
+    ctx.library = library.structuredContent;
     const declared = Object.keys(ctx.view._meta?.['openai/ui']?.permissions ?? {});
     ctx.features = declared.map(name => FEATURES[name]).filter(Boolean);
 
@@ -197,7 +214,7 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
       const url = new URL(req.url, 'http://host');
       if (url.pathname === '/blank') return res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>blank</title>');
       if (url.pathname !== '/host') return res.writeHead(404).end();
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(hostPage(ctx.viewOrigin, ctx.result, url.searchParams.get('links') ?? 'ok', url.searchParams.get('csp') ?? ''));
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(hostPage(ctx.viewOrigin, url.searchParams.get('show') === 'library' ? ctx.library : ctx.result, url.searchParams.get('links') ?? 'ok', url.searchParams.get('csp') ?? ''));
     });
     ctx.hostOrigin = `http://127.0.0.1:${hostServer.address().port}`;
     ctx.servers = [viewServer, hostServer];
@@ -302,6 +319,41 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
       await sleep(HELLO_MS + 500);
       state = await viewState(page);
       assert.deepEqual([state.notice, state.blocked, state.retry], [true, true, false], 'the notice changed after the timeout');
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+  it('shows the library page from a sidebar, opens an artifact in the view, goes back, and makes one from a type tile', { ...T, skip: LIBRARY_BUILT ? false : 'the library page is not built (npm run build)' }, async () => {
+    assert.equal(ctx.library.view_url, `${ctx.daemon.origin}/_open-artifact/home/library/`);
+    await permit('granted');
+    const page = await openHost('ok', IN_LIBRARY, [], '', 'library');
+    try {
+      let bar = await viewBar(page);
+      assert.equal(bar.bar, false, 'the view draws its bar over the library');
+      // The page took the view's host_hello: the host's light theme.
+      assert.ok(await page.waitFor(`${IN_LIBRARY} && document.documentElement.dataset.theme === 'light'`, 5000), 'the library page did not take the view theme');
+      await sleep(HELLO_MS + 500);
+      assert.equal((await viewState(page)).notice, false, 'the view says the library did not show');
+
+      // A card opens its artifact in the view, under the bar, with a way back.
+      await page.evaluateAll(`${IN_LIBRARY} ? (document.querySelector('.oa-card[data-type=linked]').click(), true) : undefined`);
+      assert.ok(await page.waitFor(IN_PAGE, 20000), `the artifact did not show in the view: ${page.problems.join('; ')}`);
+      bar = await viewBar(page);
+      assert.deepEqual([bar.bar, bar.title, bar.back], [true, 'Shown in the chat', true]);
+
+      await page.evaluateAll(`${IN_VIEW} ? (document.getElementById('back').click(), true) : undefined`);
+      assert.ok(await page.waitFor(IN_LIBRARY, 20000), 'Library did not go back to the library page');
+      bar = await viewBar(page);
+      assert.deepEqual([bar.bar, bar.back], [false, false]);
+
+      // A type tile makes an artifact of that type here and shows it in the view.
+      const before = ctx.daemon.store.list().length;
+      await page.evaluateAll(`${IN_LIBRARY} ? (document.querySelector('.oa-tile[data-type=linked]').click(), true) : undefined`);
+      assert.ok(await page.waitFor(`${IN_VIEW} && !document.getElementById('back').hidden`, 20000), 'the new artifact did not show in the view');
+      assert.equal(ctx.daemon.store.list().length, before + 1);
+      bar = await viewBar(page);
+      assert.match(bar.title, /^(Untitled|未命名)/);
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();

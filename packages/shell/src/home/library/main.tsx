@@ -1,0 +1,151 @@
+/**
+ * Mounts the library page (page.ts says what it is): the shared `ArtifactsPage` on the daemon's Library API, its look
+ * (light or dark, from the app that frames it or the system), its words (Chinese or English, from the browser), and
+ * the runtime's update offer (the home page's, RuntimeUpdate.tsx).
+ */
+import {
+  ArtifactsPage,
+  createPageStore,
+  EMPTY_SESSIONS,
+  en,
+  EnvProvider,
+  injectStyles,
+  PAGE_CSS,
+  StoreProvider,
+  translator,
+  UPDATE_CSS,
+  zh,
+  type PageEnv,
+} from '@open-artifact/library-page';
+import type { HomeToHost } from '@open-artifact/protocol';
+import { StrictMode, useSyncExternalStore } from 'react';
+import { createRoot } from 'react-dom/client';
+import { hostsForHellos } from '../../lib/host-origins.ts';
+import { locale, t as homeWords, type MessageKey } from '../../lib/i18n.ts';
+import {
+  closeRuntimeUpdate,
+  laterRuntimeUpdate,
+  loadRuntimeStatus,
+  reopenRuntimeUpdate,
+  startRuntimeUpdate,
+  useRuntimeUpdate,
+} from '../components/RuntimeUpdate.tsx';
+import { appOf, daemonApi, libraryHost, runtimeUpdates, type LibraryHostApp } from './page.ts';
+import { TOKEN_CSS } from './tokens.ts';
+
+const chinese = locale === 'zh-CN';
+const words = chinese ? zh : en;
+const t = translator((key, params) => {
+  const text = (words as Record<string, string | undefined>)[key];
+  return text === undefined ? key : text.replace(/\{(\w+)\}/g, (whole, name: string) => params?.[name] ?? whole);
+});
+document.documentElement.lang = chinese ? 'zh-CN' : 'en';
+
+/** The app that frames the page, and the listeners of its changes (the theme it says). */
+let app: LibraryHostApp | null = null;
+const appListeners = new Set<() => void>();
+const setApp = (next: LibraryHostApp | null) => {
+  app = next;
+  for (const listener of appListeners) listener();
+};
+
+let storage: Storage | null = null;
+try {
+  storage = typeof localStorage === 'undefined' ? null : localStorage;
+} catch {
+  // Storage blocked: the layout choice lasts the visit.
+}
+
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(area);
+    area.select();
+    const done = document.execCommand('copy');
+    area.remove();
+    if (!done) throw new Error('the clipboard refused it');
+  }
+}
+
+const api = daemonApi();
+const store = createPageStore({
+  api,
+  t,
+  host: libraryHost({
+    app: () => app,
+    toApp: (message: HomeToHost, origin: string) => window.parent.postMessage(message, origin),
+    navigate: (url) => location.assign(url),
+    failed: (message) => store.getState().showToast(message, 'error'),
+    copy: copyText,
+    visible: () => document.visibilityState === 'visible',
+    storage,
+    untitled: (type) => {
+      const name = type.replace(/\s*[(（].*[)）]\s*$/, '') || type;
+      return chinese ? `未命名${name}` : `Untitled ${name}`;
+    },
+    typeOf: (id) => store.getState().artifacts.find((a) => a.id === id)?.typeTitle ?? '',
+  }),
+});
+
+const updates = runtimeUpdates({
+  get: () => useRuntimeUpdate.getState(),
+  subscribe: (listener) => useRuntimeUpdate.subscribe(listener),
+  start: () => void startRuntimeUpdate(),
+  later: laterRuntimeUpdate,
+  close: closeRuntimeUpdate,
+  reopen: reopenRuntimeUpdate,
+  words: (key, params) => homeWords(key as MessageKey, params),
+});
+
+const env: PageEnv = { t, api, sessions: EMPTY_SESSIONS, updates };
+
+// The host protocol: hello to whoever frames the page; the answer counts from an origin a connected adapter declared,
+// or from any while none declared one (as the home page takes it).
+const framed = window.parent !== window;
+const helloHosts = hostsForHellos();
+window.addEventListener('message', (event) => {
+  if (!framed || event.source !== window.parent) return;
+  const next = appOf(event.data, event.origin);
+  if (!next) return;
+  void helloHosts().then(({ hosts, latest }) => {
+    if (!latest || (hosts?.length && !hosts.includes(event.origin))) return;
+    setApp(next);
+    window.parent.postMessage({ openArtifact: 'home_ready' } satisfies HomeToHost, event.origin);
+  });
+});
+if (framed) window.parent.postMessage({ openArtifact: 'home_hello' } satisfies HomeToHost, '*');
+
+const dark = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+function subscribeTheme(listener: () => void): () => void {
+  appListeners.add(listener);
+  dark?.addEventListener('change', listener);
+  return () => {
+    appListeners.delete(listener);
+    dark?.removeEventListener('change', listener);
+  };
+}
+const readTheme = (): 'light' | 'dark' => app?.theme ?? (dark?.matches ? 'dark' : 'light');
+
+function Page() {
+  const theme = useSyncExternalStore(subscribeTheme, readTheme, readTheme);
+  document.documentElement.dataset.theme = theme;
+  return (
+    <EnvProvider env={env}>
+      <StoreProvider store={store}>
+        <ArtifactsPage canCreate theme={theme} createButton={false} />
+      </StoreProvider>
+    </EnvProvider>
+  );
+}
+
+injectStyles('open-artifact-library/page.css', TOKEN_CSS + PAGE_CSS + UPDATE_CSS);
+void loadRuntimeStatus();
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <Page />
+  </StrictMode>,
+);

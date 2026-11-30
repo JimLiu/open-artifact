@@ -12,6 +12,7 @@
     "dev:home": "vite -c vite.home.config.ts"
   },
   "dependencies": {
+    "@open-artifact/library-page": "0.19.0",
     "@open-artifact/model-gateway": "0.19.0",
     "@open-artifact/protocol": "0.19.0",
     "@open-artifact/runtime": "0.19.0",

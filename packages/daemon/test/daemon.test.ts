@@ -1,7 +1,7 @@
 import { TEST_HOME, tempDir, until } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -20,7 +20,7 @@ import {
 } from '@open-artifact/protocol';
 import { WorkspaceDirectory } from '@open-artifact/protocol/workspace-files';
 import { HarnessClient, api, readDaemon } from '../src/client.ts';
-import { BOOT_PLACEHOLDER, startDaemon, type Daemon } from '../src/daemon.ts';
+import { BOOT_PLACEHOLDER, LIBRARY_PATH, startDaemon, type Daemon } from '../src/daemon.ts';
 import { harnessProfile } from '../src/harness.ts';
 import { networkPermission } from '../src/mcp-app.ts';
 import { files } from '../src/paths.ts';
@@ -149,7 +149,20 @@ test('MCP Apps: a client that shows them gets ShowArtifact and the view of the l
   assert.equal(library.isError, false);
   assert.equal(library.structuredContent.kind, 'library');
   assert.equal(library.structuredContent.title, 'Open Artifact');
-  assert.equal(library.structuredContent.view_url, `${state.url}/`);
+  assert.equal(library.structuredContent.view_url, `${state.url}/`, 'the home page while this build has no library page');
+  // With the library page built, the view shows it: the page the DSH plugin and Desktop show, cards and type tiles.
+  const libraryDir = join(shellDir, 'no-home', 'library');
+  mkdirSync(libraryDir, { recursive: true });
+  writeFileSync(join(libraryDir, 'index.html'), '<!doctype html><title>library</title>');
+  try {
+    const built = (await rpc('tools/call', { name: 'ShowArtifact', arguments: {} }, ui)).result;
+    assert.equal(built.structuredContent.view_url, `${state.url}${LIBRARY_PATH}`);
+    assert.equal(LIBRARY_PATH, '/_open-artifact/home/library/');
+  } finally {
+    rmSync(join(shellDir, 'no-home'), { recursive: true, force: true });
+  }
+  assert.match(view.text, /home_hello/, 'the view answers the library page with host_hello');
+  assert.match(view.text, /id="back"/, 'the view has a way back to the library');
 
   const id = await createDesign('Shown inline', 'apps-1');
   const called = (await rpc('tools/call', { name: 'ShowArtifact', arguments: { url: `open-artifact://artifact/${id}` } }, ui)).result;

@@ -173,6 +173,12 @@ export const BOOT_PLACEHOLDER = '/*__OPEN_ARTIFACT_BOOT__*/null';
 /** Base paths of the built apps (their Vite `base`). */
 export const UI_PATHS = { shell: '/_open-artifact/shell/', home: '/_open-artifact/home/' } as const;
 
+/**
+ * The library page (the shared `@open-artifact/library-page`, built with the home page into its `library/` folder):
+ * what `ShowArtifact` with no `url` shows, in an agent app's sidebar or side pane.
+ */
+export const LIBRARY_PATH = `${UI_PATHS.home}library/`;
+
 const PAGE_IDLE_MS = Number(process.env.OPEN_ARTIFACT_PAGE_IDLE_MS ?? 15 * 60_000);
 /** How long a long action may run before its end is no longer delivered. */
 const TASK_TTL_MS = 24 * 60 * 60_000;
@@ -682,7 +688,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       settings: () => this.settings,
       workspaceFoldersOnly: options.workspaceFoldersOnly === true,
       viewUrl: (id) => this.viewUrl(id),
-      homeUrl: () => `${this.origin}/`,
+      // The library page, or the home page when this build has none.
+      homeUrl: () => `${this.origin}${existsSync(join(this.homeDir, 'library', 'index.html')) ? LIBRARY_PATH : '/'}`,
       openPage: (record) => this.openPage(record),
       reopenPage: (record) => this.reopenPage(record),
       reach: (type) => this.servers.reach(type),
