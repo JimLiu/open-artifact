@@ -45,7 +45,7 @@ export function NewThreadCard({ cardRef }: { cardRef?: Ref<HTMLDivElement> }): R
         assignBox={assignBox?.spec}
         onSubmit={text => {
           setBusy(true);
-          void createThread(text, useCommentUi.getState().composer, sendBox?.checked ?? false, assignBox?.spec.checked ? assignBox.spec.who : null).finally(() => setBusy(false));
+          void createThread(text, composer, sendBox?.checked ?? false, assignBox?.spec.checked ? assignBox.spec.who : null).finally(() => setBusy(false));
         }}
         onCancel={() => (composer.text.trim() ? setDiscard(true) : cancelComposer())}
       />

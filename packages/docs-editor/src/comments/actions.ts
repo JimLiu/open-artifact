@@ -4,26 +4,28 @@
  * the thread.
  */
 import type { CommentReplyOptions, CommentThread } from '@open-artifact/runtime';
+import { docFromDisk, type DiskDoc } from '@open-artifact/docs-core';
+import { pmDocOf } from '../editor/binding.ts';
 import { COMMENT_TEXT_BYTES, COMMENT_TOO_LONG, announce, commentTextBytes } from '@open-artifact/editor-kit';
 import { toast } from '@open-artifact/ui';
 import type { EditorState } from 'prosemirror-state';
 import { CellSelection } from 'prosemirror-tables';
-import type { EditorView } from 'prosemirror-view';
 import { docClient } from '../app/doc-client.ts';
-import { maybeSession } from '../app/session.ts';
+import { maybeSession, session } from '../app/session.ts';
 import { showTab } from '../app/start.ts';
 import { getDocs, setDocs, useDocs } from '../app/store.ts';
 import { currentView, useEditor } from '../editor/format.ts';
 import { rangesOf as suggestionRanges } from '../suggest/positions.ts';
 import { type SuggestionReplyTarget, keepReplyDraft, takeReplyDraft } from '../suggest/reply.ts';
 import { commentCells, mixesCellsAndText } from '../tables/comment-cells.ts';
-import { type DocAnchor, anchorLocation, cellsDetail, cellsLabel, quoteDetail, quoteLabel, withoutPlace } from './anchor.ts';
+import { type DocAnchor, anchorLocation, cellsDetail, cellsLabel, parseAnchor, quoteDetail, quoteLabel, withoutPlace } from './anchor.ts';
 import { blockIdAt, idsOfRange, textUnits, unitRange } from './anchor-map.ts';
 import { assignText, assigneeOf, assignedLabel } from './assign.ts';
 import { judgeComment, replyWakes } from './judge.ts';
 import { AGENT_KEY, mentionsIn } from './mentions.ts';
 import { CommentOutbox, type OutboxEntry, type OutboxItem, indexedDbOutboxStore, isNetworkError, outboxText } from './outbox.ts';
 import { rangesOf } from './plugin.ts';
+import { hasCommentTarget, RESELECT_TARGET, settledSelection, type CommentSelection } from './selection.ts';
 import { type SuggestionReplyPlace, refusalReason, showRefused, suggestionReplyAdvice } from './refused.ts';
 import { docsSelectionSnapshot, sendParts, tabWhere } from './send-parts.ts';
 import {
@@ -138,20 +140,18 @@ function clampedEnd(state: EditorState, from: number, to: number): number | null
 }
 
 /** A composer for the words between two positions of the open tab (`null` when they have no words). */
-function wordsComposer(view: EditorView, tab: string, from: number, until: number): Composer | null {
-  const open = docClient().openTabOf(tab);
-  if (!open) return null;
-  const cut = clampedEnd(view.state, from, until);
+function wordsComposer({ state, tab, shadow }: CommentSelection, from: number, until: number): Composer | null {
+  const cut = clampedEnd(state, from, until);
   const to = cut ?? until;
-  const range = idsOfRange(view.state.doc, open.binding.shadow, from, to);
+  const range = idsOfRange(state.doc, shadow, from, to);
   if (!range) return null;
-  const words = view.state.doc.textBetween(from, to, '\n', ' ');
+  const words = state.doc.textBetween(from, to, '\n', ' ');
   const anchor: DocAnchor = { kind: 'words', tab, range, places: [] };
   return {
     anchor,
     label: quoteLabel(words),
-    detail: quoteDetail(words, aroundText(view.state, from, to)),
-    location: anchorLocation(anchor, blockIdAt(view.state.doc, from)),
+    detail: quoteDetail(words, aroundText(state, from, to)),
+    location: anchorLocation(anchor, blockIdAt(state.doc, from)),
     text: '',
     quote: words,
     ...(cut !== null ? { clamped: true } : {}),
@@ -159,16 +159,16 @@ function wordsComposer(view: EditorView, tab: string, from: number, until: numbe
 }
 
 /** A composer for the text block holding a position: on its words, or on the block itself while it has none. */
-function blockComposer(view: EditorView, tab: string, pos: number): Composer | null {
-  const $pos = view.state.doc.resolve(pos);
+function blockComposer(picked: CommentSelection, pos: number): Composer | null {
+  const $pos = picked.state.doc.resolve(pos);
   const block = $pos.parent;
   if (!block.isTextblock) return null;
   const start = $pos.start();
   const end = $pos.end();
-  if (block.content.size > 0) return wordsComposer(view, tab, start, end);
+  if (block.content.size > 0) return wordsComposer(picked, start, end);
   const bid = block.attrs.bid as string | null;
   if (!bid) return null;
-  const anchor: DocAnchor = { kind: 'block', tab, block: bid };
+  const anchor: DocAnchor = { kind: 'block', tab: picked.tab, block: bid };
   return { anchor, label: 'Empty paragraph', location: anchorLocation(anchor, bid), text: '' };
 }
 
@@ -217,14 +217,22 @@ function openComposer(composer: Picked): boolean {
   return true;
 }
 
-/** Waits until what was typed is in the model, so its words have ids; then the editor of `tab`, if still shown. */
-async function settledView(): Promise<{ view: EditorView; tab: string } | null> {
-  const tab = useEditor.getState().tab;
-  if (!tab) return null;
-  await docClient().settled();
-  const view = currentView();
-  if (!view || useEditor.getState().tab !== tab) return null;
-  return { view, tab };
+function currentSelection(): CommentSelection | null {
+  const { tab, view } = useEditor.getState();
+  if (!tab || !view) return null;
+  const open = docClient().openTabOf(tab);
+  return open && open.binding.doc === view.state.doc ? { state: view.state, tab, shadow: open.binding.shadow } : null;
+}
+
+function canPostAt(anchor: DocAnchor): boolean {
+  if (!anchor.tab) return true;
+  const open = docClient().openTabOf(anchor.tab);
+  if (!open) return false;
+  const { view, tab } = useEditor.getState();
+  if (view && tab === anchor.tab && view.state.doc !== open.binding.doc) return false;
+  const shadow = open.sync.shadow;
+  const doc = open.binding.shadow === shadow ? open.binding.doc : pmDocOf(shadow);
+  return hasCommentTarget(anchor, doc, shadow);
 }
 
 /** Whether the selection can take a comment: words, a cell. */
@@ -237,14 +245,13 @@ export function selectionCommentable(state: EditorState | null): boolean {
 /** A composer for the selection: its words, its cells, or the paragraph of the caret. */
 async function selectionComposer(): Promise<Picked | undefined> {
   if (!canComment()) return undefined;
-  const found = await settledView();
-  if (!found) return undefined;
-  const { view, tab } = found;
-  const { selection } = view.state;
-  if (selection instanceof CellSelection) return cellComposer(tab, selection);
-  if (selection.empty) return blockComposer(view, tab, selection.from);
-  if (mixesCellsAndText(view.state.doc, selection.from, selection.to)) return CELLS_AND_TEXT;
-  return wordsComposer(view, tab, selection.from, selection.to);
+  const picked = await settledSelection(currentSelection, docClient().settled());
+  if (!picked) return RESELECT_TARGET;
+  const { selection, doc } = picked.state;
+  if (selection instanceof CellSelection) return cellComposer(picked.tab, selection);
+  if (selection.empty) return blockComposer(picked, selection.from);
+  if (mixesCellsAndText(doc, selection.from, selection.to)) return CELLS_AND_TEXT;
+  return wordsComposer(picked, selection.from, selection.to);
 }
 
 /** Starts a thread on the selection. */
@@ -256,16 +263,16 @@ export async function commentOnSelection(): Promise<boolean> {
 /** Starts a thread on a suggestion's words: a reply on its card. */
 export async function commentOnSuggestion(target: SuggestionReplyTarget): Promise<boolean> {
   if (!canComment()) return false;
-  const found = await settledView();
-  if (!found || found.tab !== target.tab) return false;
-  const { view, tab } = found;
-  const ranges = suggestionRanges(view.state.doc, target.suggestId);
+  const picked = await settledSelection(currentSelection, docClient().settled());
+  if (!picked || picked.tab !== target.tab) return openComposer(RESELECT_TARGET);
+  const { tab } = picked;
+  const ranges = suggestionRanges(picked.state.doc, target.suggestId);
   const first = ranges[0];
   const last = ranges.at(-1);
   if (!first || !last) return openComposer(null);
   const from = first.block ? first.from + 1 : first.from;
   const to = last.block ? last.to - 1 : last.to;
-  const composer = wordsComposer(view, tab, from, to) ?? blockComposer(view, tab, from);
+  const composer = wordsComposer(picked, from, to) ?? blockComposer(picked, from);
   if (!composer) return openComposer(null);
   return openComposer({ ...composer, suggestion: target.suggestId, text: takeReplyDraft(tab, target.suggestId) ?? '' });
 }
@@ -311,6 +318,13 @@ async function sendKept(entry: OutboxEntry): Promise<void> {
   const comments = capability();
   if (!comments) throw new TypeError('comments are not connected yet');
   if (entry.kind === 'create') {
+    const anchor = parseAnchor(entry.input.anchor);
+    if (anchor.tab) {
+      if (!getDocs().project?.files.some(file => file.id === anchor.tab)) throw new Error(RESELECT_TARGET);
+      const read = await session().doc.read(anchor.tab);
+      const shadow = docFromDisk(read.doc as unknown as DiskDoc);
+      if (!hasCommentTarget(anchor, pmDocOf(shadow), shadow)) throw new Error(RESELECT_TARGET);
+    }
     const thread = await comments.create(entry.input);
     putThread(thread);
     await handOver(thread, entry.input.to ?? []).catch(() => undefined);
@@ -367,6 +381,10 @@ export async function createThread(text: string, composer: Composer | null = use
   if (!comments || !composer || !typed) return false;
   const body = send && canAskAgent() ? toAgent(typed) : typed;
   if (refusedAsTooLong(body)) return false;
+  if (!canPostAt(composer.anchor)) {
+    toast.add({ title: 'Couldn’t post this comment', description: RESELECT_TARGET });
+    return false;
+  }
   const to = addressees(body);
   const input = {
     anchor: docComments.adapter.serialize(composer.anchor),
@@ -380,8 +398,8 @@ export async function createThread(text: string, composer: Composer | null = use
   try {
     const thread = await comments.create(input);
     putThread(thread);
-    if (useCommentUi.getState().composer === composer) setCommentUi({ composer: null });
-    setActive(thread.id);
+    const current = useCommentUi.getState().composer;
+    if (!current || current === composer) setActive(thread.id);
     await handOver(thread, to, false, false, newThreadParts(typed, composer));
     if (assign) announce(assignedLabel(assign, myName()));
     return true;

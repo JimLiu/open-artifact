@@ -8,6 +8,8 @@ import { stackCards } from '../src/margin/stack.ts';
 import { insertMention, matchCandidates, mentionQuery, mentionsIn, splitMentions, type MentionCandidate } from '../src/comments/mentions.ts';
 import { canDeleteThread, commentInLink, commentLink, isEmoji, isReactionThread, reactionCount } from '../src/comments/threads.ts';
 import { pmDocOf } from '../src/editor/binding.ts';
+import { EditorState, TextSelection } from 'prosemirror-state';
+import { hasCommentTarget, settledSelection } from '../src/comments/selection.ts';
 
 const session = { sess: 's1', next: 1 };
 
@@ -30,6 +32,20 @@ function find(doc: ReturnType<typeof pmDocOf>, words: string): { from: number; t
 }
 
 describe('comment anchors in the doc model', () => {
+  it('uses the initiating selection when the caret moves before synchronization finishes', async () => {
+    const shadow = docOf('Delivery date and review date');
+    const doc = pmDocOf(shadow);
+    const first = find(doc, 'Delivery date');
+    const other = find(doc, 'review date');
+    let state = EditorState.create({ doc, selection: TextSelection.create(doc, first.from, first.to) });
+    const pending = settledSelection(() => ({ tab: 'notes', state, shadow }), Promise.resolve());
+    state = state.apply(state.tr.setSelection(TextSelection.create(doc, other.from, other.to)));
+    const picked = await pending;
+    assert.ok(picked);
+    const { from, to } = picked.state.selection;
+    assert.equal(picked.state.doc.textBetween(from, to), 'Delivery date');
+  });
+
   it('keeps a range of words as the ids of its first and last character, and finds it again', () => {
     const shadow = docOf('Hello brave new world\n\nSecond line here');
     const doc = pmDocOf(shadow);
@@ -68,6 +84,30 @@ describe('comment anchors in the doc model', () => {
     const ids = idsOfRange(doc, shadow, words.from, words.to)!;
     const after = applyOps(shadow, [{ op: 'delete', target: { kind: 'chars', range: [ids[1], ids[1]] } }], session).doc;
     assert.equal(rangeOfIds(pmDocOf(after), after, ids), null);
+  });
+
+  it('refuses a draft on deleted text even when the same words remain elsewhere', () => {
+    const shadow = docOf('Review here. Review here.');
+    const doc = pmDocOf(shadow);
+    const words = find(doc, 'Review');
+    const range = idsOfRange(doc, shadow, words.from, words.to)!;
+    const anchor = { kind: 'words' as const, tab: 'notes', range, places: [] };
+    assert.equal(hasCommentTarget(anchor, doc, shadow), true);
+    const after = applyOps(shadow, [{ op: 'delete', target: { kind: 'chars', range } }], session).doc;
+    const updated = pmDocOf(after);
+    assert.match(updated.textContent, /Review/);
+    assert.equal(hasCommentTarget(anchor, updated, after), false);
+  });
+
+  it('refuses a multi-cell draft when one of the captured rows disappears', () => {
+    const shadow = docOf('| A |\n|---|\n| B |');
+    const table = shadow.blocks[0]!;
+    const rows = table.children!;
+    const cells = rows.map(row => row.children![0]!.id);
+    const anchor = { kind: 'cells' as const, tab: 'notes', table: table.id, cells };
+    assert.equal(hasCommentTarget(anchor, pmDocOf(shadow), shadow), true);
+    const after = applyOps(shadow, [{ op: 'delete', target: { kind: 'blocks', ids: [rows[1]!.id] } }], session).doc;
+    assert.equal(hasCommentTarget(anchor, pmDocOf(after), after), false);
   });
 
   it('finds a table cell by its block id', () => {
