@@ -144,11 +144,15 @@ export function FileEditorDialog({ ds, onClose }: FileEditorDialogProps): ReactE
   const save = async (): Promise<void> => {
     if (base === null || locked || !changed) return;
     const warned = typeof phase === 'object' && 'warn' in phase;
+    // Saving starts before the rows are read (a loader may take a while): the text, Save and the other actions lock
+    // at once, so a second press or more typing can't slip in before the save.
+    setPhase('saving');
     let table: Table | null = null;
     if (editable) {
       const rows = await readEditedRows(text, { format }, ds);
       if ('problem' in rows) {
         setProblem(rows.problem);
+        setPhase('idle');
         return;
       }
       table = rows.table;
@@ -160,7 +164,6 @@ export function FileEditorDialog({ ds, onClose }: FileEditorDialogProps): ReactE
         }
       }
     }
-    setPhase('saving');
     try {
       await saveDataFile(ds, source.url, {
         body: editable ? text : (replacement?.file ?? text),
