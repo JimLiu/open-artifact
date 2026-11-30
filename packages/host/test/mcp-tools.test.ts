@@ -119,6 +119,24 @@ describe('MCP tools', () => {
     }
   });
 
+  // 2026-11-30: files given as a list with a misnamed content key reported success and deleted the file.
+  it('reads files given as a list only when every item is whole; a guessed shape deletes nothing', async () => {
+    const row = await host.artifact(ada, { 'index.html': 'one', 'notes.txt': 'keep' });
+    const url = `open-artifact://artifact/${row.id}`;
+    const file = (rel: string) => readFile(join(host.dataDir, 'artifacts', row.id, rel), 'utf8').catch(() => null);
+    for (const files of [[{ path: 'notes.txt', text: 'new' }], [{ path: 'notes.txt' }], [{ content: 'x' }], ['notes.txt'], [{ path: 'notes.txt', content: 'x', encoding: 'hex' }]]) {
+      const res = await host.tool(adaToken, 'Artifact', { action: 'publish', url, files });
+      assert.equal((res.error as { code: string }).code, 'invalid_argument', JSON.stringify(files));
+      assert.match(String((res.error as { fix: string }).fix), /"<rel\/path>"/);
+    }
+    assert.equal(await file('notes.txt'), 'keep');
+    assert.equal(await file('undefined'), null);
+    const ok = await host.tool(adaToken, 'Artifact', { action: 'publish', url, files: [{ path: 'index.html', content: 'two' }, { path: 'notes.txt', content: null }] });
+    assert.ok(!ok.error, JSON.stringify(ok.error));
+    assert.equal(await file('index.html'), 'two');
+    assert.equal(await file('notes.txt'), null);
+  });
+
   it('refuses a stale if_match with the current version, and accepts a fresh one', async () => {
     const row = await host.artifact(ada, { 'index.html': 'one' });
     const url = `open-artifact://artifact/${row.id}`;

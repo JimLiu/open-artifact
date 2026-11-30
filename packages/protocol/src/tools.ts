@@ -78,6 +78,36 @@ export type CommentsAction = (typeof COMMENTS_ACTIONS)[number];
 /** A file to write with `publish`: text, or base64 bytes; `null` deletes. */
 export type PublishFile = string | { content: string; encoding?: 'utf8' | 'base64' } | null;
 
+/** How to give `files` when a list of them was not readable. */
+export const PUBLISH_FILES_FIX = 'files: {"<rel/path>": "<text>"}, {"<rel/path>": {"content": "<base64>", "encoding": "base64"}}, or null to delete it.';
+
+const LIST_FILE_KEYS = new Set(['path', 'content', 'encoding']);
+
+/**
+ * `files` given as a list, `[{path, content, encoding}]`, as `[path, file]` pairs (the documented form is
+ * `{"rel/path": …}`). Each item is checked whole, so a guessed shape is refused instead of read as something else: a
+ * misnamed or missing `content` would otherwise delete the file. Deleting takes `content: null`.
+ */
+export function publishFilesOfList(list: readonly unknown[]): { entries: Array<[string, PublishFile]> } | { problem: string } {
+  const entries: Array<[string, PublishFile]> = [];
+  for (const [index, item] of list.entries()) {
+    const at = `files[${index}]`;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return { problem: `${at}: give {path, content}.` };
+    const extra = Object.keys(item).filter((key) => !LIST_FILE_KEYS.has(key));
+    if (extra.length) return { problem: `${at}: unknown ${extra.length === 1 ? 'key' : 'keys'} ${extra.join(', ')}; an item has path, content and encoding.` };
+    const { path, content, encoding } = item as { path?: unknown; content?: unknown; encoding?: unknown };
+    if (typeof path !== 'string' || !path.trim()) return { problem: `${at}: path is the file's path under the artifact root.` };
+    if (content === null) {
+      entries.push([path, null]);
+      continue;
+    }
+    if (typeof content !== 'string') return { problem: `${at} (${path}): content is the file's text, or null to delete it.` };
+    if (encoding !== undefined && encoding !== 'utf8' && encoding !== 'base64') return { problem: `${at} (${path}): encoding is utf8 or base64.` };
+    entries.push([path, encoding ? { content, encoding } : content]);
+  }
+  return { entries };
+}
+
 /** `Artifact` arguments. */
 export interface ArtifactArgs {
   action?: ArtifactAction;

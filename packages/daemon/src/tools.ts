@@ -52,6 +52,8 @@ import {
   type TypeSummary,
   RESERVED_TYPE_IDS,
   PAGE_CONTENT_NOTICE,
+  PUBLISH_FILES_FIX,
+  publishFilesOfList,
   restrictedTypeNotice,
 } from '@open-artifact/protocol';
 import { WorkspaceDirectory } from '@open-artifact/protocol/workspace-files';
@@ -1223,9 +1225,12 @@ export class Tools {
       const got = given === undefined ? '' : ` (got ${given === null ? 'null' : typeof given})`;
       throw new OpenArtifactError('invalid_argument', `publish with url needs files: {"rel/path": "text" | {content, encoding} | null}${got}.`);
     }
-    const entries: Array<[string, PublishFile]> = Array.isArray(given)
-      ? (given as Array<{ path: string; content?: string; encoding?: 'utf8' | 'base64' }>).map((f) => [f.path, f.content === undefined ? null : { content: f.content, ...(f.encoding ? { encoding: f.encoding } : {}) }])
-      : Object.entries(given as Record<string, PublishFile>);
+    let entries: Array<[string, PublishFile]>;
+    if (Array.isArray(given)) {
+      const listed = publishFilesOfList(given);
+      if ('problem' in listed) throw new OpenArtifactError('invalid_argument', listed.problem, { fix: PUBLISH_FILES_FIX });
+      entries = listed.entries;
+    } else entries = Object.entries(given as Record<string, PublishFile>);
     // Everything is checked before anything is written.
     const plan = entries.map(([rel, value]) => {
       const clean = checkedPath(rel);

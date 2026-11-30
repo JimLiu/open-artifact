@@ -35,6 +35,8 @@ import {
   DATA_ACTIONS,
   errorBody,
   PAGE_CONTENT_NOTICE,
+  PUBLISH_FILES_FIX,
+  publishFilesOfList,
   requestBlock,
   RESERVED_ACTIONS,
   shellPath,
@@ -781,9 +783,12 @@ export class HostTools {
       const got = given === undefined ? '' : ` (got ${given === null ? 'null' : typeof given})`;
       throw invalid(`publish with url needs files: {"rel/path": "text" | {content, encoding} | null}${got}.`);
     }
-    const entries: Array<[string, unknown]> = Array.isArray(given)
-      ? (given as Array<{ path?: unknown; content?: unknown; encoding?: unknown }>).map((f) => [String(f?.path ?? ''), f?.content === undefined ? null : { content: f.content, encoding: f.encoding }])
-      : Object.entries(given as Record<string, unknown>);
+    let entries: Array<[string, unknown]>;
+    if (Array.isArray(given)) {
+      const listed = publishFilesOfList(given);
+      if ('problem' in listed) throw invalid(listed.problem, PUBLISH_FILES_FIX);
+      entries = listed.entries;
+    } else entries = Object.entries(given as Record<string, unknown>);
     if (!entries.length) throw invalid('files is empty.');
     const plan = entries.map(([rel, value]) => {
       const clean = checkedPath(rel);
