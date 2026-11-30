@@ -132,7 +132,19 @@ export async function snapshotPage(chrome: string, request: SnapshotRequest): Pr
   closeSync(fd);
   let ws: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const cleanup = (): void => {
+  const exited = new Promise<void>((done) => {
+    if (child.exitCode !== null || child.signalCode !== null) done();
+    else child.once('exit', () => done());
+  });
+  const removeProfile = (): boolean => {
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const cleanup = async (): Promise<void> => {
     clearTimeout(timer);
     try {
       ws?.close();
@@ -140,7 +152,10 @@ export async function snapshotPage(chrome: string, request: SnapshotRequest): Pr
       /* already closed */
     }
     child.kill('SIGKILL');
-    rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+    // Chrome's helper processes can still be writing into the profile just after the browser is killed: wait for it
+    // to exit before removing the folder, and never fail a picture already taken over a temporary folder.
+    await Promise.race([exited, sleep(3000)]);
+    if (!removeProfile()) setTimeout(removeProfile, 2000).unref();
   };
   const work = async (): Promise<Buffer> => {
     const endpoint = await new Promise<string>((resolveEndpoint, reject) => {
@@ -230,6 +245,6 @@ export async function snapshotPage(chrome: string, request: SnapshotRequest): Pr
       }),
     ]);
   } finally {
-    cleanup();
+    await cleanup();
   }
 }

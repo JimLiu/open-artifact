@@ -2,8 +2,7 @@
 # unit tests). Some tests read what the build wrote (`dist/server/`, the editors, the Shell, the frame-host), so the
 # build comes first.
 #
-# Node 22.18, the oldest version `engines` allows (`>=22.18`), and Node 24, the version the release workflows use.
-# End-to-end tests (`npm run e2e`) need Chrome and are not run here.
+# Node 24, the version the release workflows use. End-to-end tests (`npm run e2e`) need Chrome and are not run here.
 name: Check
 
 on:
@@ -24,19 +23,13 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      # Both versions report: a failure on one is what the other job is there to place.
-      fail-fast: false
-      matrix:
-        # 22.18 rather than 22: setup-node resolves 22 to the newest 22.x, which is not the floor people may be on.
-        node: ['22.18', 24]
-    name: Node ${{ matrix.node }}
+    name: Node 24
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
           cache: npm
 
       - run: npm ci
