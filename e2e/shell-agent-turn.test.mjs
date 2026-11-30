@@ -9,6 +9,12 @@
 //      anything is written.
 //  (b) The turn ends: the canvas asks for an artboard again.
 //
+// A Page heard whether the agent was at work only after it asked, and asks that overlapped a read each left a polling
+// loop of their own behind.
+//
+//  (c) A Page opened during a turn hears that the agent is working without asking, and that it stopped once it ends.
+//  (d) Eight asks at once leave one read every ten seconds.
+//
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -27,11 +33,19 @@ const AGENT = 'Turner';
 const IDLE_PROMPT = 'Press B and drag to add an artboard';
 const WORKING = `${AGENT} is working`;
 
+/** A Page that keeps what the frame tells it of the agent, and can ask. */
+const ACTIVITY_PAGE = `<!doctype html><title>Activity page</title><p>activity</p><script>
+window.heard = [];
+addEventListener('message', (e) => { if (e.data && e.data.__frame_agent_activity === true) heard.push(e.data.working); });
+window.askMany = (n) => { for (let i = 0; i < n; i++) parent.postMessage({ __frame_agent_activity_ask: true }, '*'); };
+</script>`;
+
 function skip() {
   if (browserOff || !findChrome()) return 'no browser (E2E_BROWSER=0 or no Chrome)';
   const missing = skipFor('design');
   if (missing) return missing;
-  return fs.existsSync(path.join(repoRoot, 'dist', 'daemon', 'shell', 'index.html')) ? false : 'the Shell is not built (npm run build)';
+  const built = ['dist/daemon/shell/index.html', 'dist/daemon/frame-host/client/shell.html'];
+  return built.every(f => fs.existsSync(path.join(repoRoot, f))) ? false : 'the Shell or the frame host is not built (npm run build)';
 }
 
 function freePort() {
@@ -56,6 +70,13 @@ const canvasLine = page =>
   framed(page, `(() => { if (!location.pathname.startsWith('/design/')) return undefined; const t = document.body?.innerText ?? ''; return t.includes(${JSON.stringify(IDLE_PROMPT)}) ? 'idle' : t.includes(${JSON.stringify(WORKING)}) ? 'working' : 'none'; })()`);
 
 /** What the Shell's top bar says of the agent. */
+/** What the Page has heard of the agent, oldest first. */
+const heard = page => framed(page, 'window.heard ? [...window.heard] : undefined');
+
+/** How many activity reads the inner shell (the frame with the stage) has made. */
+const activityReads = page =>
+  framed(page, `document.getElementById('stage') ? performance.getEntriesByType('resource').filter(e => new URL(e.name).pathname.endsWith('/api/frame/activity')).length : undefined`);
+
 const topBarWorking = page => page.evaluate(`(document.querySelector('header')?.innerText ?? '').includes(${JSON.stringify(WORKING)})`);
 
 describe('an empty Design canvas while the owner session runs a turn', { skip: skip() }, () => {
@@ -74,7 +95,7 @@ describe('an empty Design canvas while the owner session runs a turn', { skip: s
     const builtin = path.join(root, 'builtin');
     const user = path.join(root, 'user');
     for (const dir of [builtin, ctx.workspace, user]) fs.mkdirSync(dir, { recursive: true });
-    fs.cpSync(typePath('design'), path.join(builtin, 'design'), { recursive: true });
+    for (const type of ['design', 'page']) fs.cpSync(typePath(type), path.join(builtin, type), { recursive: true });
     const env = {
       ...process.env,
       OPEN_ARTIFACT_HOME: ctx.home,
@@ -131,6 +152,31 @@ describe('an empty Design canvas while the owner session runs a turn', { skip: s
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
+    }
+  });
+
+  it('(c) a Page hears the agent at work on open without asking, (d) and eight asks at once leave one read every ten seconds', T, async () => {
+    await ctx.host.status(caller(), 'running');
+    const made = await call({ action: 'publish', type_url: 'open-artifact://type/page', title: 'Activity page', open: 'never' });
+    await call({ action: 'publish', url: made.url, files: { 'index.html': ACTIVITY_PAGE } });
+    const opened = await call({ action: 'open', url: made.url });
+    const page = await ctx.browser.load(opened.view_url, { ready: "document.querySelector('iframe')" });
+    try {
+      assert.ok(await until(async () => (await heard(page))?.at(-1) === true, 15000), `the page heard ${JSON.stringify(await heard(page))} without asking`);
+
+      assert.equal(await framed(page, 'window.askMany ? (askMany(8), true) : undefined'), true);
+      await sleep(1500);
+      const before = await activityReads(page);
+      await sleep(21000);
+      const reads = (await activityReads(page)) - before;
+      assert.ok(reads >= 2 && reads <= 3, `${reads} activity reads in 21 s`);
+
+      await ctx.host.status(caller(), 'idle');
+      assert.ok(await until(async () => (await heard(page))?.at(-1) === false, 15000), `the page heard ${JSON.stringify(await heard(page))} after the turn`);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+      await ctx.host.status(caller(), 'idle');
     }
   });
 });
