@@ -189,7 +189,11 @@ export function createCliProvider(profileName: string, generate: HarnessGenerate
       if (generate.input === 'arg' && Buffer.byteLength(prompt) > argLimit(process.platform)) {
         throw new SampleFailure('prompt_too_large', `${label}: the prompt is too long for its command line.`);
       }
-      const program = cliProgram(generate, options.home ? { home: options.home } : {});
+      const home = options.home ?? options.env?.HOME;
+      const program = cliProgram(generate, {
+        ...(home ? { home } : {}),
+        ...(options.env?.PATH !== undefined ? { path: options.env.PATH } : {}),
+      });
       if (!program) throw new SampleFailure('upstream_error', `${label}: its command line was not found on this computer.`);
       const dir = realpathSync(mkdtempSync(join(options.tmpRoot ?? tmpdir(), 'open-artifact-cli-')));
       try {

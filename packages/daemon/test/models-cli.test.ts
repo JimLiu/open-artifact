@@ -16,7 +16,7 @@ import { test } from 'node:test';
 import { runRounds, SampleFailure, type RoundRequest } from '@open-artifact/model-gateway';
 import type { HarnessGenerate, HarnessProfile } from '@open-artifact/protocol';
 import { addUserProfile, generateOf, harnessProfile, saveAdapterProfile, sanitizeAdapterProfile, shippedProfilesDir, validGenerate } from '../src/harness-profiles.ts';
-import { CLI_FAILURE_MESSAGES, childEnv, cliAvailable, cliNote, cliNoteCode, cliSources, createCliProvider } from '../src/models/cli/index.ts';
+import { CLI_FAILURE_MESSAGES, childEnv, cliAvailable, cliNote, cliNoteCode, cliSources, createCliProvider, runCli } from '../src/models/cli/index.ts';
 
 const FAKE = join(import.meta.dirname, 'fixtures', 'fake-cli.mjs');
 
@@ -363,4 +363,40 @@ test('cliSources: one per profile with a valid generate, with the note, isolatio
   for (const name of ['claude-code', 'codex', 'copilot', 'cursor']) assert.ok(shipped.some((s) => s.harness === name), name);
   for (const name of ['antigravity', 'chatgpt', 'dsh']) assert.ok(!shipped.some((s) => s.harness === name), name);
   assert.deepEqual(shipped.find((s) => s.harness === 'claude-code')?.models, { default: 'sonnet', quick: 'haiku', complex: 'opus' });
+});
+
+test('runCli does not spawn when the signal is already aborted', async () => {
+  const marker = join(tempDir('open-artifact-cli-aborted-'), 'spawned.txt');
+  const controller = new AbortController();
+  controller.abort();
+  const outcome = await runCli({
+    command: process.execPath,
+    args: ['-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`],
+    cwd: tempDir('open-artifact-cli-cwd-'),
+    env: process.env,
+    signal: controller.signal,
+    timeoutMs: 5000,
+    maxStdoutBytes: 1024 * 1024,
+    maxStderrBytes: 64 * 1024,
+    killGraceMs: 200,
+    onStdout: () => undefined,
+  });
+  assert.equal(outcome.reason, 'aborted');
+  assert.equal(outcome.code, null);
+  assert.equal(existsSync(marker), false);
+});
+
+test('createCliProvider resolves commands using options.env.PATH', async () => {
+  if (process.platform === 'win32') return;
+  const binDir = tempDir('open-artifact-cli-custom-path-');
+  const wrapper = join(binDir, 'custom-open-artifact-cli');
+  writeFileSync(wrapper, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE)} "$@"\n`);
+  chmodSync(wrapper, 0o755);
+  const { generate } = fake({ FAKE_LINES: JSON.stringify([resultLine('from custom path')]) }, { command: ['custom-open-artifact-cli'] });
+  const provider = createCliProvider('fake', generate, {
+    label: 'Fake Custom Path',
+    env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ''}` },
+  });
+  const result = await provider.round(request(), () => undefined, new AbortController().signal);
+  assert.equal(result.text, 'from custom path');
 });

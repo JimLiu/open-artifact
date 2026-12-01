@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildArgs, parseOutput, renderPrompt, stderrTail, takesSystem, type CliEvent } from '../src/models/cli/index.ts';
+import { MAX_LINE_CHARS } from '../src/models/cli/parsers/common.ts';
 import { cliError } from '../src/models/cli/parsers/index.ts';
 
 const FIXTURES = join(import.meta.dirname, 'fixtures', 'cli-output');
@@ -198,6 +199,22 @@ test('text: every byte is the answer, split characters joined; JSON readers skip
   assert.equal(got.usage, undefined);
   const noise = sum(parseOutput('claude-stream-json', [bytes('Warning: something\n[1,2]\n{broken\n'), bytes(lines({ type: 'result', result: 'fine' }).trimEnd())]));
   assert.equal(noise.final, 'fine');
+});
+
+test('jsonLines: drops lines longer than MAX_LINE_CHARS even when a newline arrives in the same chunk', () => {
+  const huge = `{"type":"result","result":"${'x'.repeat(MAX_LINE_CHARS)}"}\n`;
+  const after = lines({ type: 'result', result: 'kept' });
+  const sameChunk = sum(parseOutput('claude-stream-json', [bytes(huge + after)]));
+  assert.equal(sameChunk.final, 'kept');
+
+  const split = sum(
+    parseOutput('claude-stream-json', [
+      bytes(`{"type":"result","result":"${'a'.repeat(MAX_LINE_CHARS + 16)}`),
+      bytes('b'.repeat(64)),
+      bytes(`"}\n${after}`),
+    ]),
+  );
+  assert.equal(split.final, 'kept');
 });
 
 // ---- arguments and prompt ------------------------------------------------------------------------------------------

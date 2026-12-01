@@ -49,13 +49,19 @@ export function jsonLines(onLine: (value: Record<string, unknown>) => CliEvent[]
   };
   const lines = (text: string): CliEvent[] => {
     const out: CliEvent[] = [];
-    buffer += text;
+    let rest = text;
+    if (skipping) {
+      const nl = rest.indexOf('\n');
+      if (nl < 0) return out;
+      skipping = false;
+      rest = rest.slice(nl + 1);
+    }
+    buffer += rest;
     let at: number;
     while ((at = buffer.indexOf('\n')) >= 0) {
       const line = buffer.slice(0, at);
       buffer = buffer.slice(at + 1);
-      if (skipping) skipping = false;
-      else out.push(...take(line));
+      if (line.length <= MAX_LINE_CHARS) out.push(...take(line));
     }
     if (buffer.length > MAX_LINE_CHARS) {
       buffer = '';
@@ -67,7 +73,7 @@ export function jsonLines(onLine: (value: Record<string, unknown>) => CliEvent[]
     push: (chunk) => lines(decoder.decode(chunk, { stream: true })),
     end: () => {
       const out = lines(decoder.decode());
-      if (buffer && !skipping) out.push(...take(buffer));
+      if (buffer && !skipping && buffer.length <= MAX_LINE_CHARS) out.push(...take(buffer));
       buffer = '';
       return [...out, ...onEnd()];
     },
