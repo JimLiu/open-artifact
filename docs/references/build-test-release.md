@@ -69,7 +69,7 @@ release workflows' version) for every pull request and every push to
 time. Run the same six locally with one command:
 
 ```bash
-npm run e2e -- --only agent-upload,custom-types,page,sheets-sample,host-page,shell-save --concurrency 2
+npm run e2e -- --only agent-upload,custom-types,page,shell-frame,host-page,shell-save --concurrency 2
 ```
 
 | Suite | What only it catches | Chrome |
@@ -77,21 +77,26 @@ npm run e2e -- --only agent-upload,custom-types,page,sheets-sample,host-page,she
 | `agent-upload` | A picture uploaded into a whiteboard through the `Artifact` tools, and the file the daemon records | no |
 | `custom-types` | `types new` from the home page, then a page-template and a data-template type made from it | yes |
 | `page` | The page type end to end: the Shell, capabilities, and a message from the page to a session | yes |
-| `sheets-sample` | The Sheets editor's Suggest tools: the Shell's consent dialog for a built editor, the type server's `sample` stream, and the fake model endpoint | yes |
+| `shell-frame` | The Shell's cover over a static page: a link followed inside the page, Refresh, and the fallback timer | yes |
 | `host-page` | A page artifact on a Node host: its own page host, and view, commenter and editor by share link | yes |
 | `shell-save` | The Shell's save state over a slides and a whiteboard editor, in threads and in child processes | yes |
 
 Those six are the suites a stock runner can carry and that finish in under a minute each: each one is self-contained (a
-fake model endpoint or a fake app inside the repository, no network), starts its own daemon in a temporary home, and
-brings no WebGL, ffmpeg, `unzip` or second Chrome. The other forty-nine stay local, for one of five reasons:
+fixture or a fake app inside the repository, no network), starts its own daemon in a temporary home, and
+brings no WebGL, ffmpeg, `unzip` or second Chrome. The other forty-nine stay local, for one of these reasons:
 
 - **The runner does not have what they serve.** The eight `cloudflare*` suites run `deploy/cloudflare` with
   `wrangler dev`, and that folder has dependencies no `npm ci` at the root installs (they skip, and say so, without
   them); `pi` runs the real `pi` command; `motion`'s video group and `host-exports` need ffmpeg and an H.264 decoder.
 - **They are too heavy for every pull request.** `design` (in three parts) is the longest suite in the tree;
-  `page-sample`, `page-sample-usage`, `page-sample-harness`, `sheets-sample` and `page-mcp` take one and a half to two
-  minutes each; `host-exports` runs up to four Chromes at once. A full run took about 23 minutes two at a time on 18
-  cores, against 1.5 for this subset on 14.
+  `page-sample` takes over two minutes on its own, `page-mcp` 44 seconds, and `host-exports` runs up to four Chromes at
+  once. A full run took about 23 minutes two at a time on 18 cores, against 1.5 for this subset on 14.
+- **They assert the window's focus, which a runner has none of.** `sheets-sample` and `page-sample` wait for
+  `document.hasFocus()` in the artifact's frame after the Shell's consent dialog closes. That held on a desktop; on
+  `ubuntu-latest` the first run of this workflow failed `sheets-sample` there ("the menu's field has the focus again"),
+  and a suite that is red on the runner leaves the subset rather than being edited — so the model and connector suites
+  (`page-sample`, `page-sample-usage`, `page-sample-harness`, `sheets-sample`, `page-mcp`, `host-sample`) stay local,
+  with the model gateway's own unit tests in `npm run check`.
 - **They are tied to the machine or the Chrome of the day.** `browser-lib` holds the case for a Chrome 157 worker
   `CHECKS`, so a Chrome update could turn it red with no change here; `design`'s WebGL and pixel cases need a GPU and
   the same rasteriser; `slides` and `sheets` are large suites with pixel comparisons of their own, and shell out to
