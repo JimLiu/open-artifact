@@ -91,7 +91,7 @@ import { boundsOf } from '../lib/paste-layers.ts';
 import { NodeEditor } from './NodeEditor.tsx';
 import { announce } from '../services/announce.ts';
 import { endsMode } from '../lib/mode-keys.ts';
-import { installRightDragPan, isTextField } from '@open-artifact/editor-kit';
+import { installRightDragPan, isTextField, wheelZooms } from '@open-artifact/editor-kit';
 import { elementsIn, selectedBoardsOf, selectedNotesOf, withBoardElements, withObjects, type Selection } from '../lib/selection.ts';
 import { isFragmentBoard, shiftBoard, shiftElement, shiftNotes } from '../services/selecting.ts';
 
@@ -599,7 +599,8 @@ export function Canvas() {
     return () => observer.disconnect();
   }, []);
 
-  // Wheel: pan, or zoom around the pointer with Ctrl/⌘ (and pinch, which browsers report as Ctrl+wheel).
+  // Wheel: pan, or zoom around the pointer with Ctrl/⌘ (and pinch, which browsers report as Ctrl+wheel),
+  // or without a key when "Scroll to zoom" is on.
   // The engine takes the wheel on its canvas, and is handed it over labels and note text.
   useEffect(() => {
     const element = root.current;
@@ -639,7 +640,7 @@ export function Canvas() {
           meta: event.metaKey,
           shift: event.shiftKey,
         });
-      } else if (event.ctrlKey || event.metaKey) {
+      } else if (event.ctrlKey || event.metaKey || wheelZooms()) {
         const factor = Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : 0.0025));
         view.setCamera(zoomAt(view.camera, view.camera.zoom * factor, event.clientX - bounds.left, event.clientY - bounds.top));
       } else {

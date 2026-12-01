@@ -1660,6 +1660,54 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
       } finally { await p.close(); }
     });
 
+    // 2026-12-01: "Scroll to zoom" (issue #83) makes a plain wheel zoom at the pointer; turned off, the wheel pans again.
+    it('with Scroll to zoom on, a plain wheel zooms the board; off, it pans', async () => {
+      const p = await fresh();
+      const camera = () => p.evaluate('window.__openArtifactWhiteboard.state().camera');
+      const item = `[...document.querySelectorAll('[role^=menuitem]')].find(e => e.textContent.trim().startsWith('Scroll to zoom'))`;
+      const toggle = async () => {
+        await clickOn(p, "document.querySelector('button[aria-label^=\"Zoom \"]')", 'the zoom readout');
+        assert.ok(await p.waitFor(item, 3000), 'the zoom menu has no Scroll to zoom');
+        await clickOn(p, item, 'Scroll to zoom');
+        await p.press('Escape');
+      };
+      try {
+        // A spot on the open board: not on the embed (its frame takes its own wheel) or on the chrome.
+        const spot = await p.evaluate(`(() => {
+          const surface = document.querySelector('[data-testid="board-surface"]'), r = surface.getBoundingClientRect();
+          for (let fy = 0.2; fy < 0.9; fy += 0.1) for (let fx = 0.2; fx < 0.9; fx += 0.1) {
+            const at = [r.x + r.width * fx, r.y + r.height * fy], hit = document.elementFromPoint(...at);
+            if (hit && surface.contains(hit) && !hit.closest('iframe, [data-wb-id], [data-wb-chrome]')) return at;
+          }
+          return null;
+        })()`);
+        assert.ok(spot, 'no open spot on the board');
+        const [x, y] = spot;
+        const wheel = deltaY => p.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
+        const pans = async () => {
+          const before = await camera();
+          await wheel(100);
+          assert.ok(await p.waitFor(`(c => Math.abs(c.y - ${before.y}) > 1 && c.zoom === ${before.zoom})(window.__openArtifactWhiteboard.state().camera)`, 5000),
+            `the wheel did not pan: ${JSON.stringify(before)} to ${JSON.stringify(await camera())}`);
+        };
+        await pans();
+        await toggle();
+        assert.equal(await p.evaluate(`localStorage.getItem('open-artifact-canvas-wheel-zoom')`), '1');
+        // A new stream: the last one decided to pan.
+        await new Promise(resolve => setTimeout(resolve, 300));
+        const before = await camera();
+        await wheel(-100);
+        assert.ok(await p.waitFor(`window.__openArtifactWhiteboard.state().camera.zoom > ${before.zoom} + 0.01`, 5000), `the wheel did not zoom in: ${JSON.stringify(await camera())}`);
+        await toggle();
+        await new Promise(resolve => setTimeout(resolve, 300));
+        await pans();
+        assert.deepEqual(p.problems, []);
+      } finally {
+        await p.evaluate(`localStorage.removeItem('open-artifact-canvas-wheel-zoom')`).catch(() => {});
+        await p.close();
+      }
+    });
+
     it('clips a shape too small for its words and shows them all on a card while it is selected', async () => {
       const p = await fresh();
       try {

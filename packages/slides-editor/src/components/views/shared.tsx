@@ -40,10 +40,13 @@ export interface SlideTileProps {
   width?: number;
 }
 
-/** One slide in the grid or on the canvas. */
 /** The Canvas view's zoom readout tooltip: how to zoom and pan with the pointer. */
-export const CANVAS_NAV_TIP = `${MOD}scroll or pinch zooms at the pointer. Scroll, or drag with the right or middle button, to pan`;
+export const canvasNavTip = (wheelZooms: boolean): string =>
+  wheelZooms
+    ? 'Scroll or pinch zooms at the pointer. Drag with the right or middle button to pan'
+    : `${MOD}scroll or pinch zooms at the pointer. Scroll, or drag with the right or middle button, to pan`;
 
+/** One slide in the grid or on the canvas. */
 export const SlideTile = memo(function SlideTile({ id, index, comments, peers, dragging, dropBefore, dropAfter, onPointerDown, onOpen, width }: SlideTileProps): ReactNode {
   const entry = useDeck((s) => s.slides[id]);
   const current = useView((s) => s.current === id);

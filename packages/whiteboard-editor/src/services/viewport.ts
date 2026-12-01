@@ -1,6 +1,6 @@
 /**
  * Viewport gestures and camera moves: wheel and trackpad (pan; zoom with
- * ⌘/Ctrl or a pinch), two-finger touch pinch, zoom steps, fitting the board
+ * ⌘/Ctrl or a pinch, or without a key when "Scroll to zoom" is on), two-finger touch pinch, zoom steps, fitting the board
  * or a selection, and remembering this tab's camera.
  */
 
@@ -8,6 +8,7 @@ import { CAMERA_GLIDE_MS, centerOn, fitRect, glideCameraAt, nextZoomStep, panBy,
 import { useCamera, zoomRange } from '../state/camera.ts';
 import { isTouchScreenPen } from '../tools/pen-input.ts';
 import { penOrPalmDown } from './palm-rejection.ts';
+import { wheelZooms } from '@open-artifact/editor-kit';
 
 /** Wheel zoom factor of one wheel delta (pixels), clamped per event. */
 export function wheelZoomFactor(deltaY: number): number {
@@ -21,15 +22,18 @@ const POINTER_STALE_TIMEOUT_MS = 1500;
 
 /**
  * Decides what each wheel event of a stream does. The first event of a
- * stream decides between scrolling a scrollable child natively and panning;
+ * stream decides between scrolling a scrollable child natively and moving
+ * the view (panning, or zooming when `plainZooms`: "Scroll to zoom");
  * the rest of the stream follows. ⌘/Ctrl (and trackpad pinches, which
  * browsers report with Ctrl) always zoom.
  */
-export function createWheelGestureDecision(gapMs = WHEEL_STREAM_GAP_MS): { decide(time: number, zoom: boolean, moves: boolean, native: () => boolean): 'zoom' | 'pan' | 'native' | 'consume' } {
-  let decided: 'native' | 'pan' | undefined;
+export function createWheelGestureDecision(gapMs = WHEEL_STREAM_GAP_MS): {
+  decide(time: number, zoom: boolean, moves: boolean, native: () => boolean, plainZooms?: boolean): 'zoom' | 'pan' | 'native' | 'consume';
+} {
+  let decided: 'native' | 'pan' | 'zoom' | undefined;
   let last = -Infinity;
   return {
-    decide(time, zoom, moves, native) {
+    decide(time, zoom, moves, native, plainZooms = false) {
       if (zoom) {
         decided = undefined;
         last = time;
@@ -39,7 +43,7 @@ export function createWheelGestureDecision(gapMs = WHEEL_STREAM_GAP_MS): { decid
       last = time;
       if (decided === undefined) {
         if (!moves) return 'consume';
-        decided = native() ? 'native' : 'pan';
+        decided = native() ? 'native' : plainZooms ? 'zoom' : 'pan';
       }
       return decided;
     },
@@ -195,7 +199,7 @@ export function attachViewportGestures(options: ViewportGestureOptions): () => v
   };
 
   const onWheel = (event: WheelEvent): void => {
-    const decision = wheel.decide(event.timeStamp, event.ctrlKey || event.metaKey, event.deltaX !== 0 || event.deltaY !== 0, () => scrollsNatively(event.target, element));
+    const decision = wheel.decide(event.timeStamp, event.ctrlKey || event.metaKey, event.deltaX !== 0 || event.deltaY !== 0, () => scrollsNatively(event.target, element), wheelZooms());
     if (decision === 'native') return;
     event.preventDefault();
     if (decision === 'consume') return;

@@ -23,13 +23,13 @@ import { useCommentCounts, usePeersBySlide } from '../../state/outline.ts';
 import { useView } from '../../state/view.ts';
 import { canChange, targetSlides } from '../../services/commands.ts';
 import type { PeerView } from '../../services/agent.ts';
-import { Card, ChromeButton, ChromeDivider, Tip } from '@open-artifact/editor-kit/react';
+import { Card, ChromeButton, ChromeDivider, Tip, useWheelZooms } from '@open-artifact/editor-kit/react';
 import { ContextMenu } from '../ContextMenu.tsx';
 import { PeerDots } from '../Rail.tsx';
 import { SlideMenuItems } from '../SlideMenu.tsx';
 import { SlideThumb } from '../SlideThumb.tsx';
 import { useSectionDrag } from './sectionDrag.ts';
-import { CANVAS_NAV_TIP, GapAdd, SectionLabel } from './shared.tsx';
+import { canvasNavTip, GapAdd, SectionLabel } from './shared.tsx';
 import { CAPTION_H, dropLineBoxes, GAP_X, GAP_Y, grow, LABEL_W, TILE_W, tilesIn, type TileBox } from './canvasLayout.ts';
 import { EngineBoard } from './engineBoard.ts';
 
@@ -257,6 +257,7 @@ function HoverAdd({ board }: { board: EngineBoard }): ReactNode {
 
 function Controls({ board }: { board: EngineBoard }): ReactNode {
   const readout = useRef<HTMLSpanElement>(null);
+  const wheelZooms = useWheelZooms();
   useLayoutEffect(() => board.attachZoomReadout(readout.current!), [board]);
   return (
     <Card data-canvas-controls className="absolute bottom-3 right-3 h-9 px-1 py-px" onPointerDown={(event) => event.stopPropagation()}>
@@ -265,7 +266,7 @@ function Controls({ board }: { board: EngineBoard }): ReactNode {
           <Minus className="size-4" strokeWidth={1.5} />
         </ChromeButton>
       </Tip>
-      <Tip label={CANVAS_NAV_TIP}>
+      <Tip label={canvasNavTip(wheelZooms)}>
         <span ref={readout} className="min-w-11 text-center text-[13px] tabular-nums text-chrome-secondary" />
       </Tip>
       <Tip label="Zoom in">
