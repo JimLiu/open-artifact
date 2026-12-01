@@ -702,6 +702,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     ...(options.isLocal ? { isLocal: options.isLocal } : {}),
   });
 
+  const isAnonymousViewer = (who: Pick<Viewer, 'id' | 'kind'>): boolean => who.kind === 'anonymous' || who.id === 'anonymous';
   const peerList = (artifact: OpenArtifact): Peer[] => [...artifact.peers.values()];
   /** `<artifact id>\0<client>` → the viewer whose page set that peer: no one else speaks for it. */
   const peerViewers = new Map<string, string>();
@@ -1549,6 +1550,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         // A page speaks for its own connection only, under its viewer's name.
         const holder = artifact.clients.get(body.client)?.viewer.id ?? peerViewers.get(`${artifact.id}\0${body.client}`);
         if (holder && holder !== who.id) throw new HttpError(403, 'not_granted', 'That client is someone else.');
+        // Anonymous visitors share viewer.id === 'anonymous'; do not let one anonymous connection record or overwrite another's presence.
+        if (isAnonymousViewer(who)) return sendJson(res, 200, { ok: true });
         peerViewers.set(`${artifact.id}\0${body.client}`, who.id);
         if (artifact.clients.has(body.client)) artifact.usedAt.set(body.client, Date.now());
         const peer = { ...(artifact.peers.get(body.client) ?? { id: body.client, kind: 'person' as const, state: {} }), name: who.name };
