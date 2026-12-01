@@ -8,16 +8,17 @@
 #   packages/<p>/{src,generated,fonts}   the packages the host imports, run as .ts source (tests left out)
 #   dist/server/{editors,shell,support.js}
 #                                        the editors, the type server's Shell and the board runtime
-#   dist/daemon/{shell,home}             the app origin's Shell and home page
-#   artifact-types/<type>/{artifact-type.json,SKILL.md}
-#                                        the installed types' metadata (remote MCP)
+#   dist/daemon/{shell,home,frame-host/client}
+#                                        the app origin's Shell, home page and frame client (`page` artifacts)
+#   artifact-types/<type>/{artifact-type.json,SKILL.md,artifact-type/}
+#                                        the installed types' metadata and bundled page reference/runtime assets
 #
 # Usage (from the checkout, after `npm ci && npm run build`): sh deploy/docker/stage.sh <out>
 # The Dockerfile runs it; it is also how the file set was checked without Docker.
 set -eu
 
 out=${1:?usage: stage.sh <out>}
-if [ ! -f dist/server/support.js ] || [ ! -f dist/daemon/shell/index.html ]; then echo "stage.sh: run npm run build first" >&2; exit 1; fi
+if [ ! -f dist/server/support.js ] || [ ! -f dist/daemon/shell/index.html ] || [ ! -f dist/daemon/frame-host/client/shell.html ]; then echo "stage.sh: run npm run build first" >&2; exit 1; fi
 
 # The workspace packages the host imports, directly or through another package (packages/host's imports, followed;
 # packages/host/test/docker-stage.test.ts checks this list against them). host-plugin is also the copy a site's
@@ -39,10 +40,11 @@ for p in $PACKAGES; do
 done
 find "$out/packages" \( -name '*.test.ts' -o -name '*.test.tsx' \) -type f -exec rm -f {} +
 
-mkdir -p "$out/dist/server" "$out/dist/daemon"
+mkdir -p "$out/dist/server" "$out/dist/daemon/frame-host"
 cp -R dist/server/editors dist/server/shell "$out/dist/server/"
 cp dist/server/support.js "$out/dist/server/"
 cp -R dist/daemon/shell dist/daemon/home "$out/dist/daemon/"
+cp -R dist/daemon/frame-host/client "$out/dist/daemon/frame-host/"
 
 for dir in artifact-types/*/; do
   type=$(basename "$dir")
@@ -50,5 +52,6 @@ for dir in artifact-types/*/; do
   mkdir -p "$out/artifact-types/$type"
   cp "$dir/artifact-type.json" "$out/artifact-types/$type/"
   if [ -f "$dir/SKILL.md" ]; then cp "$dir/SKILL.md" "$out/artifact-types/$type/"; fi
+  if [ -d "$dir/artifact-type" ]; then cp -R "$dir/artifact-type" "$out/artifact-types/$type/"; fi
 done
 echo "staged the host into $out"
