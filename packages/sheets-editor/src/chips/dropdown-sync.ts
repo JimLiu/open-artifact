@@ -1,5 +1,5 @@
 import { dropdownEditorOfPane } from '../state/queries.ts';
-import { EMPTY_TYPED_OPTION, readySetKeyOf, DROPDOWN_SCROLL_SLOP } from './dropdown-pane-edits.ts';
+import { EMPTY_TYPED_OPTION, readySetKeyOf, DROPDOWN_SCROLL_SLOP, stretchAtIndex } from './dropdown-pane-edits.ts';
 import { withDropdownPane, dropdownAtActiveCell, dropdownCard, closeSidePane, closeDropdownList, openDropdownList } from './dropdowns.ts';
 import { activeAnchorCell, mergedAreaOrCellOf, isSameSelection, isSameCell } from '../selection/model.ts';
 import { colorOfOptionIn } from './dropdown-editor.ts';
@@ -69,8 +69,8 @@ export function dropdownEditorForEntryCell(
     previousEditor !== null &&
     cellsOfDropdown.stretches.length === 1 &&
     previousEditor.dropdownId === dropdown.dropdownId &&
-    previousEditor.stretches[previousEditor.indexOfOwnStretch]?.range ===
-      cellsOfDropdown.stretches[cellsOfDropdown.indexOfTheStretchWithTheCell]?.range
+    stretchAtIndex(previousEditor.stretches, previousEditor.indexOfOwnStretch)?.range ===
+      stretchAtIndex(cellsOfDropdown.stretches, cellsOfDropdown.indexOfTheStretchWithTheCell)?.range
       ? {
           ...(previousEditor.cellsTyped !== undefined && {
             cellsTyped: previousEditor.cellsTyped,

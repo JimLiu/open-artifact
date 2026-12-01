@@ -4,6 +4,7 @@ import { entryGridlineOverlap, cellEntryBoxStyle } from '../grid/grid-drawing.ts
 import { entryFontStyle } from '../grid/cell-drawing.tsx';
 import { afterNextFrameOrTimeout } from '../utils/next-frame.ts';
 import { isSameCell } from '../selection/model.ts';
+import { isTextInputOrEntryEditor } from '../dom/entry-editor.ts';
 import { useSuggestionLabel, suggestionGoneText, suggestionHeardAs, tabKeyLabel } from '../i18n/menu-labels.ts';
 import { OFFER_ANNOUNCE_DELAY_MS } from '../formulas/from-words/offer-list.tsx';
 import { LiveAnnouncer } from '../ui/live-announcer.tsx';
@@ -216,16 +217,18 @@ export function useCellEntryFieldEvents(store: Pick<SheetController, 'dispatch'>
   let isComposingRef = React.useRef(false);
   return React.useMemo(
     () => ({
-      onKeyDown: ({ nativeEvent, keyCode }: React.KeyboardEvent<EntryTextField>) => {
+      onKeyDown: ({ nativeEvent, keyCode }: React.KeyboardEvent<EntryTextField> | React.KeyboardEvent<HTMLDivElement>) => {
         isComposingRef.current = nativeEvent.isComposing || keyCode === 229;
       },
-      onSelect: ({ currentTarget }: React.SyntheticEvent<EntryTextField>) => {
-        if (!isCaretAtEndOfField(currentTarget))
+      onSelect: ({ currentTarget }: React.SyntheticEvent<EntryTextField> | React.SyntheticEvent<HTMLDivElement>) => {
+        if (isTextInputOrEntryEditor(currentTarget) && !isCaretAtEndOfField(currentTarget))
           store.dispatch({
             kind: 'wordsOfferedWithdrawn',
           });
       },
-      onInput: ({ currentTarget, nativeEvent }: React.FormEvent<EntryTextField>) => {
+      // The rich entry editor's div is dressed as a text area, so the same handler takes what it types.
+      onInput: ({ currentTarget, nativeEvent }: React.FormEvent<EntryTextField> | React.InputEvent<HTMLDivElement>) => {
+        if (!isTextInputOrEntryEditor(currentTarget)) return;
         let isComposing = isComposingRef.current || ('isComposing' in nativeEvent && nativeEvent.isComposing === true);
         let typedEvent: CellEntryTyped = {
           kind: 'cellEntryTyped',

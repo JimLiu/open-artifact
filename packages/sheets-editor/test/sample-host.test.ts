@@ -11,6 +11,9 @@ import { createSampleFunction, type SampleCapability, type SampleEndEvent, type 
 import { samplePermissions } from '../src/host/sample-permissions.ts';
 import { createAgentSampler, READ_DATA_TOOL_NAME } from '../src/agent/sampling.ts';
 
+/** The options a transport's `start` is given, as `@open-artifact/runtime` does not pass the protocol's name on. */
+type SampleWireOptions = Parameters<SampleTransport['start']>[3];
+
 type Stub = Pick<SampleCapability, 'state'>;
 const stub = (state: 'granted' | 'denied' | 'none' | Error): Stub => ({ state: () => (state instanceof Error ? Promise.reject(state) : Promise.resolve(state)) });
 
@@ -39,7 +42,7 @@ test('permissions.request asks the person through sample.request; state never do
 
 /** A sample function over a transport that answers each call with what `reply` says, running its tools first. */
 function fakeSample(reply: (input: string, tools: { name: string }[]) => Promise<SampleEndEvent> | SampleEndEvent, state: 'granted' | 'none' = 'granted') {
-  const asked: { input: string; modelTier: string; options: Record<string, unknown> }[] = [];
+  const asked: { input: string; modelTier: string; options: SampleWireOptions }[] = [];
   let listener: ((m: { call: string; event: { t: 'tool'; round: number; calls: { id: string; name: string; input: unknown }[] } }) => void) | null = null;
   const results: unknown[] = [];
   let resume: (() => void) | null = null;

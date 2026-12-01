@@ -55,6 +55,7 @@ import {
   commitTypedOption,
   chosenOptionSetKey,
   optionsFromReadySet,
+  stretchAtIndex,
 } from './dropdown-pane-edits.ts';
 import { queueEdit, IF_QUEUED_DEFAULTS, queueEdits, withIfQueued } from '../model/edit-effects.ts';
 import {
@@ -617,8 +618,8 @@ export function commitDropdownOptions(
       },
     );
   }
-  let ownStretch = editor.stretches[editor.indexOfOwnStretch];
-  let isEveryStretch = editor.reach === 'everyCell' || ownStretch === undefined || editor.stretches.length === 1;
+  let ownStretch = stretchAtIndex(editor.stretches, editor.indexOfOwnStretch);
+  const isEveryStretch = editor.reach === 'everyCell' || ownStretch === undefined || editor.stretches.length === 1;
   let stretchesTouched = isEveryStretch ? editor.stretches : [ownStretch];
   let rowsOfOwnStretch = isEveryStretch
     ? null
@@ -720,7 +721,7 @@ export function ownStretchArea(
   reads: WorkbookReads,
   { stretches, indexOfOwnStretch }: Pick<DropdownEditTarget, 'stretches' | 'indexOfOwnStretch'>,
 ): CellArea | null {
-  let ownStretch = stretches[indexOfOwnStretch];
+  let ownStretch = stretchAtIndex(stretches, indexOfOwnStretch);
   return ownStretch === undefined ? null : stretchArea(state, reads, ownStretch);
 }
 export function stretchArea(state: PageState, reads: WorkbookReads, stretch: Pick<StretchOfADropdown, 'top' | 'bottom'>): CellArea | null {

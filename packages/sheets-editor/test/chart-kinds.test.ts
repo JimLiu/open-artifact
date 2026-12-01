@@ -7,7 +7,7 @@ import { chartThumbnailPaths } from '../src/charts/chart-thumbnail-paths.ts';
 import type { ChartCell } from '../src/chart-frame/messages.ts';
 import type { ChartOfView } from '../src/charts/placed-views.ts';
 
-const cell = (value: unknown): ChartCell => ({ value: typeof value === 'number' ? value : undefined, text: String(value) });
+const cell = (value: unknown): ChartCell => ({ value: typeof value === 'number' ? value : null, text: String(value) });
 const table = (...rows: unknown[][]) => rows.map((row) => row.map(cell));
 
 /** Months of two positive series: the shape of the chart in the screenshot this change came from. */

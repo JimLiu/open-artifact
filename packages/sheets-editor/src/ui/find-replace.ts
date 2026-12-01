@@ -176,8 +176,8 @@ export function countLeftAfterReplaceAll(
   { undoOffer, ofReplaceAll }: IfQueuedOfReplace,
   state: PageState,
   { reads, areFormulasLeft }: PageContext,
-): UndoOffer | null | undefined {
-  if (undoOffer?.kind !== 'replacedInCells' || ofReplaceAll === undefined || areFormulasLeft) return undoOffer;
+): UndoOffer | null {
+  if (undoOffer?.kind !== 'replacedInCells' || ofReplaceAll === undefined || areFormulasLeft) return undoOffer ?? null;
   let { sheetId, areFormulasShown, asked, text, shownByFormulas } = ofReplaceAll;
   let find = findQueryOf(asked, reads, sheetId);
   let stateAsAsked: PageState = {

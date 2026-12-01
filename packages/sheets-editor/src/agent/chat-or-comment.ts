@@ -36,7 +36,8 @@ export interface PageWhenAgentAsked {
 }
 /** What of the host bears on where the agent is asked. */
 export interface HostToAskAgent {
-  isInStaffTrials: () => boolean;
+  /** Whether the person is in the staff trials the agent is offered at `@` in: never, where a host says nothing. */
+  isInStaffTrials?: () => boolean;
   chatWithAgent: Pick<ChatWithAgent, 'isBesidePage' | 'isToBeHad' | 'isKeptFromLeaving'>;
   comments: { couldSendToAgentWhenLastAnswered(): boolean };
 }
@@ -48,7 +49,7 @@ export function isChatBesidePage(
   isPointerCoarse: boolean = isCoarsePointerNow(),
 ): boolean {
   if (host.chatWithAgent.isBesidePage()) return true;
-  if (!host.isInStaffTrials() || isPointerCoarse) return false;
+  if (host.isInStaffTrials?.() !== true || isPointerCoarse) return false;
   let { isToBeHad: isChatToBeHad, isKeptFromLeaving: isChatKeptFromLeaving } = host.chatWithAgent;
   if (isChatToBeHad() === true && !isChatKeptFromLeaving()) return true;
   let view = viewOf();
@@ -85,7 +86,7 @@ export const askAgentViaForView = (
 ): WayToAskAgent => {
   let isChatKeptFromLeaving = chatWithAgent.isKeptFromLeaving();
   let where: WhereToAskAgent = {
-    isFieldOnTop: isInStaffTrials() && !isPointerCoarse,
+    isFieldOnTop: isInStaffTrials?.() === true && !isPointerCoarse,
     isChatToBeHad: chatWithAgent.isToBeHad() ?? (isChatKeptFromLeaving || null),
     isCommentOffered: view.isCommentOffered,
     doCellsShowError: doesSelectionShowError({

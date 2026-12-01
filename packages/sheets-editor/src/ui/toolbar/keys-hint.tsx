@@ -52,7 +52,10 @@ export function describeToolbarTabStop(toolbar: HTMLElement, hintId: string) {
 }
 export function useToolbarArrowKeysHint() {
   let hintId = React.useId();
-  let toolbarRef = React.useCallback((toolbar: HTMLElement) => describeToolbarTabStop(toolbar, hintId), [hintId]);
+  let toolbarRef = React.useCallback(
+    (toolbar: HTMLDivElement | null) => (toolbar === null ? undefined : describeToolbarTabStop(toolbar, hintId)),
+    [hintId],
+  );
   if (!React.useSyncExternalStore(subscribeSheetMedia, likelyHasKeyboard, () => false))
     return {
       sentence: null,

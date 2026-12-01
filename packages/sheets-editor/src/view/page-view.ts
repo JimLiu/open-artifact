@@ -32,6 +32,7 @@ import {
   everyOptionColorOffer,
   chosenOptionSetKey,
   hasUnsavedSidePaneTyping,
+  stretchAtIndex,
 } from '../chips/dropdown-pane-edits.ts';
 import { MAX_DROPDOWN_OPTIONS, menuItemKey } from '../chips/dropdown-options.ts';
 import { areaToA1AsStored, areasToA1AsStored } from '../formulas/from-words/where.ts';
@@ -309,7 +310,7 @@ export function dropdownEditorViewOf(state: PageState, areaOfSelection: CellArea
     canAddOption: options.length < MAX_DROPDOWN_OPTIONS,
     colorOfferedForEveryOption: everyOptionColorOffer(dropdownEditor),
     ownRange:
-      stretches[indexOfOwnStretch]?.range ??
+      stretchAtIndex(stretches, indexOfOwnStretch)?.range ??
       (areaOfSelection === null ? '' : areaToA1AsStored(areaOfSelection, ownRowOrderOfSheet(reads, state.sheetId))),
     cellsRefused: dropdownEditor.cellsRefused ?? null,
     cellsTyped: dropdownEditor.cellsTyped ?? null,

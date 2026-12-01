@@ -110,7 +110,7 @@ import type { CalendarUnderCellProps } from '../chips/calendar-under-cell.tsx';
 import type { DropdownListUnderCellProps } from '../chips/dropdown-list.tsx';
 import type { PeopleListProps } from '../chips/people-list-view.tsx';
 import type { TimeListPopupProps } from '../editor/time-list-popup.tsx';
-import type { WordsOfferedButtonProps } from '../editor/words-offered-view.tsx';
+import type { WordsOfferedButtonProps, EntryTextField } from '../editor/words-offered-view.tsx';
 import type { ConditionalFormattingPaneProps } from '../format/conditional/pane.tsx';
 import type { CustomNumberFormatDialogProps } from '../format/custom-number-format-dialog.tsx';
 import type { ColumnWidthDialogProps } from '../grid/column-width-dialog.tsx';
@@ -6901,6 +6901,7 @@ export function SheetsPage({
   let insertCellControlFromToolbar = React.useCallback<FormattingToolbarProps['onInsertChosen']>(
     (control) =>
       insertCellControl(control, {
+        onToolUsed: () => {},
         onFormatChosen: chooseCellFormat,
         onPersonChosen: openPersonActions,
       }),
@@ -8806,7 +8807,7 @@ export function SheetsPage({
       ...(peopleListPlacement === null && paintDataAttributes(gridNow.editorPaints)),
       value: mode.text,
       // The rich editor's div has been made an EntryEditorElement, so its target carries `value`.
-      onChange: (event: React.ChangeEvent<HTMLInputElement> | EntryEditorChange) => onFieldInput('cell', event as FieldInput),
+      onChange: (event: React.ChangeEvent<EntryTextField> | EntryEditorChange) => onFieldInput('cell', event as FieldInput),
       onFocus: () => {
         if (!store.mayAnEntryOpenOrEnd()) moveEntryToUnlessThere('cell');
       },
@@ -8922,6 +8923,7 @@ export function SheetsPage({
       onEscaped: escapeCustomNumberFormat,
       onEntered: enterCustomNumberFormat,
       onActHeld: holdActAtNumberFormat,
+      onTaken: () => {},
     }),
     [store, askAgentForNumberFormat, escapeCustomNumberFormat, enterCustomNumberFormat, holdActAtNumberFormat],
   );

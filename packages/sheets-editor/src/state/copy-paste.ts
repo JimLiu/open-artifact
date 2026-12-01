@@ -256,6 +256,9 @@ export function pasteIntoSelection(state: PageState, workbook: WorkbookReads, pa
         kind: 'pasteCellsOfAnotherProgram',
         ...landingAllRows,
         ...ofAnotherProgram,
+        // What a pasted cell shows with its looks is the page's own way of showing it: the engine reads a cell with
+        // none, and refuses the whole edit when one is written.
+        rows: ofAnotherProgram.rows.map((row) => row.map((cell) => ({ ...cell, shownWithLooks: null }))),
       },
       {
         ...IF_QUEUED_DEFAULTS,

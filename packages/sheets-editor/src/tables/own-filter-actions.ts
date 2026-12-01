@@ -155,7 +155,7 @@ export function cellTableWithFooterFromSelection(
     return null;
   const rowIdAt = (rowIndex: number) => reads.cellIdAt(state.sheetId, rowIndex, recordsArea.leftColumnIndex)?.rowId ?? null;
   const firstFooterRow = rowIdAt(area.topRowIndex + area.rowCount);
-  const lastFooterRow = filterTable.liveCellTable.footerRows?.lastRow ?? rowIdAt(recordsArea.topRowIndex + recordsArea.rowCount - 1);
+  const lastFooterRow = filterTable.liveCellTable?.footerRows?.lastRow ?? rowIdAt(recordsArea.topRowIndex + recordsArea.rowCount - 1);
   if (firstFooterRow === null || lastFooterRow === null) return null;
   return {
     ...filterTable.cellTable,

@@ -17,10 +17,14 @@ export interface DropdownEditTarget {
   /** `null` while the dropdown is not made yet. */
   dropdownId: string | null;
   stretches: StretchOfADropdown[];
+  /** `null` when the engine names no stretch: the cell is in none of them. */
   indexOfOwnStretch: number | null;
   reach: DropdownReach;
   optionsByThen?: OptionOfDropdownInPane[];
 }
+/** The stretch at an index the engine gives as `null` when no stretch holds the cell. */
+export const stretchAtIndex = (stretches: readonly StretchOfADropdown[], index: number | null): StretchOfADropdown | undefined =>
+  index === null ? undefined : stretches[index];
 /** The dropdown being edited in the side pane: whether its options are being typed over from none, and its options as they were last colored. */
 export interface DropdownEditor extends DropdownEditorInPane, DropdownEditTarget {
   isCustom?: boolean;
@@ -145,7 +149,7 @@ export function hasUnsavedSidePaneTyping(state: PageState): boolean {
 }
 export function changedCellsTyped(editor: Pick<DropdownEditor, 'cellsTyped' | 'stretches' | 'indexOfOwnStretch'>): string | null {
   let typedCells = editor.cellsTyped?.trim() ?? '';
-  let ownRange = editor.stretches[editor.indexOfOwnStretch]?.range;
+  let ownRange = stretchAtIndex(editor.stretches, editor.indexOfOwnStretch)?.range;
   return typedCells === '' || typedCells.toUpperCase() === ownRange ? null : typedCells;
 }
 export function hasUnsavedDropdownEdits(state: PageState): boolean {

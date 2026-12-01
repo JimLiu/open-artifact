@@ -4721,7 +4721,7 @@ export function reduceSheetsEvent(state: PageState, event: PageEvent, context: P
       }
       let { pasteOfTextInstead } = ifQueued;
       if (
-        pasteOfTextInstead !== null &&
+        pasteOfTextInstead != null &&
         !(outcome.kind === 'refused' && isProtectionRefusal(outcome.refusal)) &&
         (edit.kind === 'pasteCellsOfAnotherProgram'
           ? outcome.kind === 'refused' &&

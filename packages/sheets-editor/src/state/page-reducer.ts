@@ -100,7 +100,6 @@ import { closeNamedRangeFormWhenSaved } from './named-ranges.ts';
 import { refuseEntryInProtectedCell, closeProtectionThatIsGone } from './protection.ts';
 import { withoutEditingConnectedTable, withoutSourceOfTablePaneIfNoCall, withoutOutdatedTableRefusal } from '../tables/connected-table-refresh.ts';
 import { guardEditsAgainstRowsOutOfView } from '../edits/rows-out-of-view.ts';
-import { addFilterValuesToInserts } from '../tables/insert-filter-values.ts';
 import { keepCalendarInStep } from '../chips/calendar.ts';
 import { followEntryCellText } from '../editor/start-entry.ts';
 import { settleSelectionSeen, noteSelectionLeftByPerson } from './selection-seen.ts';
@@ -809,13 +808,10 @@ export function reduceEventWithDerivedState(state: PageState, event: PageEvent, 
           state,
           guardEditsAgainstRowsOutOfView(
             state,
-            addFilterValuesToInserts(
-              refuseEntryInProtectedCell(
-                state,
-                // Entering a cell of a connected table is refused.
-                withoutEditingConnectedTable(state, withFiltersReapplied, reads),
-                reads,
-              ),
+            refuseEntryInProtectedCell(
+              state,
+              // Entering a cell of a connected table is refused.
+              withoutEditingConnectedTable(state, withFiltersReapplied, reads),
               reads,
             ),
             reads,

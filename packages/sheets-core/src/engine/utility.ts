@@ -86,7 +86,13 @@ export type DateOrder = 'yearMonthDay' | 'dayMonthYear' | 'monthDayYear';
 export type DateShownAs = 'yearMonthDay' | 'monthNameDayYear';
 
 /** What a number typed without `%` stands for in a percent column. */
-export type NumberAloneIs = 'percents' | 'aShareOfOne';
+export type NumberAloneIs =
+  /** The file writes 23 for 23%. */
+  | 'percents'
+  /** The file writes 0.23 for 23%. */
+  | 'aShareOfOne'
+  /** It is a plain figure beside a margin, so it keeps its value and shows with no `%` sign. */
+  | 'noPercentage';
 
 /** How the texts of a column are read. */
 export type ColumnReading =

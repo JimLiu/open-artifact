@@ -365,7 +365,6 @@ export function editAsStored(edit: Edit, ownRowOrderOf: OwnRowOrderLookup): Edit
     case 'deleteSheet':
     case 'moveSheet':
     case 'renameSheet':
-    case 'reseed':
     case 'writeFromInteractive':
     case 'resetInteractive':
     case 'saveDefaultsOfInteractive':
@@ -780,7 +779,8 @@ export function answerAsSeen(
       let stretchesBySource = answer.stretches.map((stretch) => dropdownStretchAsSeen(order, stretch));
       let stretches = stretchesBySource.flat();
       let cellIndex = 'cell' in request ? order.seen.indexOf(request.cell.r) : null;
-      let stretchWithTheCell = stretchesBySource[answer.indexOfTheStretchWithTheCell]?.find(
+      let ownStretch = answer.indexOfTheStretchWithTheCell === null ? undefined : stretchesBySource[answer.indexOfTheStretchWithTheCell];
+      let stretchWithTheCell = ownStretch?.find(
         ({ top, bottom }: StretchOfADropdown) => {
           let span = spanOfRowEnds(order.seen, [top.r, bottom.r]);
           return span !== null && cellIndex !== null && indexSpansOverlap(span, { firstIndex: cellIndex, count: 1 });
