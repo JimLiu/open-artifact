@@ -102,6 +102,19 @@ describe('MCP client over stdio', () => {
     await rejectsWith(missing.listTools(), 'server_not_connected', /Could not start missing/);
     await missing.close();
   });
+
+  it('ignores non-finite timeoutMs instead of timing out immediately', async () => {
+    const echoed = await client.callTool('echo', { ok: true }, { timeoutMs: Number.NaN });
+    assert.deepEqual(echoed.structuredContent, { ok: true });
+  });
+
+  it('cleans up if close() is called before the child finishes spawning', async () => {
+    const racing = new StdioMcpClient('racing', fake());
+    const connecting = racing.connect();
+    await racing.close();
+    await rejectsWith(connecting, 'server_not_connected', /was stopped/);
+    assert.equal(racing.pid, undefined);
+  });
 });
 
 describe('MCP client over Streamable HTTP', () => {
@@ -109,6 +122,9 @@ describe('MCP client over Streamable HTTP', () => {
   let url: string;
   let sessions = 0;
   let active: string | null = null;
+  let initDelayMs = 0;
+  let contentTypeOverride: string | null = null;
+  let dropStream = false;
   const seen: { method: string; session: string | undefined; version: string | undefined }[] = [];
 
   const read = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
@@ -133,6 +149,7 @@ describe('MCP client over Streamable HTTP', () => {
       const session = req.headers['mcp-session-id'] as string | undefined;
       seen.push({ method, session, version: req.headers['mcp-protocol-version'] as string | undefined });
       if (method === 'initialize') {
+        if (initDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, initDelayMs));
         active = `s${++sessions}`;
         res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': active });
         res.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'http', version: '1' } } }));
@@ -152,8 +169,13 @@ describe('MCP client over Streamable HTTP', () => {
         return;
       }
       // tools/call answers as an event stream, a notification first.
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.writeHead(200, { 'content-type': contentTypeOverride ?? 'text/event-stream' });
+      res.flushHeaders();
       res.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress', params: { progress: 1 } })}\n\n`);
+      if (dropStream) {
+        setTimeout(() => req.socket.destroy(), 20);
+        return;
+      }
       const args = (message.params as { arguments: unknown }).arguments;
       res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: 'found' }], structuredContent: args } })}\n\n`);
     });
@@ -184,6 +206,40 @@ describe('MCP client over Streamable HTTP', () => {
     assert.equal(sessions, 2);
     await client.close();
     assert.equal(active, null);
+  });
+
+  it('recovers concurrent calls on session expiry without resetting the shared reconnect', async () => {
+    const client = new HttpMcpClient('http', { url, headers: { Authorization: 'Bearer good' } });
+    try {
+      await client.listTools();
+      const beforeSessions = sessions;
+      active = 'expired';
+      initDelayMs = 30;
+      const [a, b] = await Promise.all([client.callTool('search', { q: 'a' }), client.callTool('search', { q: 'b' })]);
+      assert.deepEqual(a.structuredContent, { q: 'a' });
+      assert.deepEqual(b.structuredContent, { q: 'b' });
+      assert.equal(sessions, beforeSessions + 1);
+    } finally {
+      initDelayMs = 0;
+      await client.close();
+    }
+  });
+
+  it('handles mixed-case text/event-stream content types and maps stream disconnects to server_not_connected', async () => {
+    const client = new HttpMcpClient('http', { url, headers: { Authorization: 'Bearer good' } });
+    try {
+      contentTypeOverride = 'Text/Event-Stream; charset=utf-8';
+      const ok = await client.callTool('search', { q: 'mixed-case' });
+      assert.deepEqual(ok.structuredContent, { q: 'mixed-case' });
+
+      dropStream = true;
+      const err = await rejectsWith(client.callTool('search', { q: 'drop' }), 'server_not_connected', /ended while reading response/);
+      assert.equal(err.retryable, true);
+    } finally {
+      contentTypeOverride = null;
+      dropStream = false;
+      await client.close();
+    }
   });
 
   it('maps 401 to needs_reauth and an unreachable server to server_not_connected', async () => {

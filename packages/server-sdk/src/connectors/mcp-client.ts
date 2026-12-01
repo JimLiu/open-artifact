@@ -233,11 +233,12 @@ export abstract class McpClient {
   /** Connects, runs `task`, and once more after an HTTP session expired. */
   private async session<T>(control: McpRequestControl, task: () => Promise<T>): Promise<T> {
     await this.connect(control.signal);
+    const current = this.ready;
     try {
       return await task();
     } catch (error) {
       if (!(error instanceof SessionExpired)) throw error;
-      this.reset(error);
+      if (this.ready === current) this.reset(error);
       await this.connect(control.signal);
       return task();
     }
@@ -246,7 +247,11 @@ export abstract class McpClient {
   /** Sends a request and waits for its answer, its deadline or its signal. */
   protected request(method: string, params: unknown, control: McpRequestControl = {}): Promise<unknown> {
     const id = this.nextId++;
-    const timeoutMs = Math.max(1, Math.min(control.timeoutMs ?? MCP_CALL_TIMEOUT.defaultMs, MCP_CALL_TIMEOUT.maxMs));
+    const rawTimeout = control.timeoutMs;
+    const timeoutMs =
+      typeof rawTimeout === 'number' && Number.isFinite(rawTimeout)
+        ? Math.max(1, Math.min(rawTimeout, MCP_CALL_TIMEOUT.maxMs))
+        : MCP_CALL_TIMEOUT.defaultMs;
     const { signal } = control;
     if (signal?.aborted) return Promise.reject(signal.reason);
     return new Promise((resolve, reject) => {
@@ -379,6 +384,11 @@ export class StdioMcpClient extends McpClient {
       if (this.child === child) this.child = null;
       throw new McpError('server_not_connected', `Could not start ${this.name} (${this.config.command}): ${error instanceof Error ? error.message : String(error)}`);
     }
+    if (this.child !== child) {
+      child.stdin?.end();
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+      throw new McpError('server_not_connected', `${this.name} was stopped.`, true);
+    }
     child.on('error', (error) => this.log(`connector ${this.name}: ${error.message}`));
     child.stdin!.on('error', () => undefined);
     child.stderr!.setEncoding('utf8');
@@ -400,6 +410,7 @@ export class StdioMcpClient extends McpClient {
       else this.deliver(message);
     });
     child.once('exit', (code, signal) => {
+      lines.close();
       if (this.child !== child) return;
       this.child = null;
       const why = this.stderr.trim().split('\n').slice(-3).join(' ').trim();
@@ -417,10 +428,12 @@ export class StdioMcpClient extends McpClient {
     const child = this.child;
     this.child = null;
     this.reset(new McpError('server_not_connected', `${this.name} was stopped.`, true));
-    if (!child) return;
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
     child.stdin?.end();
     child.kill('SIGTERM');
-    const force = setTimeout(() => child.kill('SIGKILL'), 2000);
+    const force = setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    }, 2000);
     force.unref();
     child.once('exit', () => clearTimeout(force));
   }
@@ -464,7 +477,7 @@ export class HttpMcpClient extends McpClient {
   }
 
   protected async transmit(message: JsonRpcMessage, signal: AbortSignal): Promise<void> {
-    const hadSession = this.sessionId !== null;
+    const sentSession = this.sessionId;
     let response: Response;
     try {
       response = await fetch(this.config.url, { method: 'POST', headers: this.headers(), body: JSON.stringify(message), signal });
@@ -480,9 +493,9 @@ export class HttpMcpClient extends McpClient {
       await response.body?.cancel();
       throw new McpError('needs_reauth', `${this.name} refused its credentials (HTTP ${status}).`);
     }
-    if (status === 404 && hadSession && message.method !== 'initialize') {
+    if (status === 404 && sentSession !== null && message.method !== 'initialize') {
       await response.body?.cancel();
-      this.sessionId = null;
+      if (this.sessionId === sentSession) this.sessionId = null;
       throw new SessionExpired(this.name);
     }
     if (status === 429) {
@@ -497,12 +510,13 @@ export class HttpMcpClient extends McpClient {
       await response.body?.cancel();
       return;
     }
-    const type = response.headers.get('content-type') ?? '';
-    if (type.includes('text/event-stream')) return this.readStream(response.body, message.id!);
+    const type = (response.headers.get('content-type') ?? '').toLowerCase();
+    if (type.includes('text/event-stream')) return this.readStream(response.body, message.id!, signal);
     let body: unknown;
     try {
       body = await response.json();
     } catch {
+      if (signal.aborted) throw signal.reason;
       throw new McpError('upstream_error', `${this.name} answered with something other than JSON.`);
     }
     if (Array.isArray(body)) for (const item of body) this.deliver(item);
@@ -510,14 +524,22 @@ export class HttpMcpClient extends McpClient {
   }
 
   /** Reads an event stream until the answer to `id` came (or the stream ends). */
-  private async readStream(body: ReadableStream<Uint8Array>, id: JsonRpcId): Promise<void> {
+  private async readStream(body: ReadableStream<Uint8Array>, id: JsonRpcId, signal: AbortSignal): Promise<void> {
     const reader = body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
     const answered = (message: unknown): boolean => isRecord(message) && message.method === undefined && (message.id === id || String(message.id) === String(id));
     try {
       for (;;) {
-        const { done, value } = await reader.read();
+        let step: ReadableStreamReadResult<Uint8Array>;
+        try {
+          step = await reader.read();
+        } catch (error) {
+          if (signal.aborted) throw signal.reason;
+          const cause = error instanceof Error ? ((error.cause as Error | undefined)?.message ?? error.message) : String(error);
+          throw new McpError('server_not_connected', `Connection to ${this.name} (${this.config.url}) ended while reading response: ${cause}`, true);
+        }
+        const { done, value } = step;
         buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
         const events = buffer.split(/\r?\n\r?\n/);
         buffer = done ? '' : (events.pop() ?? '');
