@@ -37,7 +37,7 @@ export function acceptKey(key: string): string {
  */
 export function acceptWebSocket(request: IncomingMessage, socket: Duplex, head: Buffer, protocol?: string): WebSocketConnection | null {
   const key = request.headers['sec-websocket-key'];
-  if (typeof key !== 'string' || String(request.headers.upgrade).toLowerCase() !== 'websocket') {
+  if (typeof key !== 'string' || !key.trim() || String(request.headers.upgrade).toLowerCase() !== 'websocket') {
     socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
     return null;
   }
@@ -62,6 +62,7 @@ export class WebSocketConnection {
 
   private buffer: Buffer;
   private fragments: Buffer[] = [];
+  private fragmentBytes = 0;
   private readonly pinger: NodeJS.Timeout;
 
   /** Wraps an upgraded socket; `head` is what the upgrade event already read. */
@@ -70,6 +71,7 @@ export class WebSocketConnection {
     this.buffer = head && head.length ? Buffer.from(head) : Buffer.alloc(0);
     (socket as Duplex & { setNoDelay?: (on: boolean) => void }).setNoDelay?.(true);
     socket.on('data', (chunk: Buffer) => {
+      if (this.closed) return;
       this.buffer = Buffer.concat([this.buffer, chunk]);
       this.read();
     });
@@ -85,6 +87,7 @@ export class WebSocketConnection {
   /** Parses every complete frame in the buffer. */
   private read(): void {
     for (;;) {
+      if (this.closed) return;
       const b = this.buffer;
       if (b.length < 2) return;
       const fin = (b[0]! & 0x80) !== 0;
@@ -101,6 +104,7 @@ export class WebSocketConnection {
         len = Number(b.readBigUInt64BE(2));
         at = 10;
       }
+      if (op >= 0x8 && (!fin || len > 125)) return this.close(1002);
       if (len > MAX_FRAME) return this.close(1009);
       const maskAt = at;
       if (masked) at += 4;
@@ -119,10 +123,15 @@ export class WebSocketConnection {
       }
       if (op === 0xa) continue;
       if (op === 0x1 || op === 0x2 || op === 0x0) {
+        const continuing = this.fragments.length > 0;
+        if ((op === 0x0 && !continuing) || (op !== 0x0 && continuing)) return this.close(1002);
+        if (this.fragmentBytes + payload.length > MAX_FRAME) return this.close(1009);
         this.fragments.push(payload);
+        this.fragmentBytes += payload.length;
         if (fin) {
           const text = Buffer.concat(this.fragments).toString('utf8');
           this.fragments = [];
+          this.fragmentBytes = 0;
           try {
             this.handlers.message?.(text);
           } catch {
@@ -175,6 +184,9 @@ export class WebSocketConnection {
   private finish(): void {
     if (this.closed) return;
     this.closed = true;
+    this.buffer = Buffer.alloc(0);
+    this.fragments = [];
+    this.fragmentBytes = 0;
     clearInterval(this.pinger);
     try {
       this.socket.end();

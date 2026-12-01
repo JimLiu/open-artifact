@@ -16,7 +16,7 @@ import { test } from 'node:test';
 import { runRounds, SampleFailure, type RoundRequest } from '@open-artifact/model-gateway';
 import type { HarnessGenerate, HarnessProfile } from '@open-artifact/protocol';
 import { addUserProfile, generateOf, harnessProfile, saveAdapterProfile, sanitizeAdapterProfile, shippedProfilesDir, validGenerate } from '../src/harness-profiles.ts';
-import { CLI_FAILURE_MESSAGES, childEnv, cliAvailable, cliNote, cliNoteCode, cliSources, createCliProvider, runCli } from '../src/models/cli/index.ts';
+import { CLI_FAILURE_MESSAGES, childEnv, cliAvailable, cliNote, cliNoteCode, cliSources, createCliProvider, runCli, type CliRunOptions } from '../src/models/cli/index.ts';
 
 const FAKE = join(import.meta.dirname, 'fixtures', 'fake-cli.mjs');
 
@@ -167,6 +167,83 @@ test('a command that ends by itself takes along what it started in its group and
   const got = report();
   assert.ok(await gone(got.pid as number), 'the command ended');
   assert.ok(await gone(got.worker as number), 'the helper it left running ended with it');
+});
+
+const runOptions = (extra: Partial<CliRunOptions>): CliRunOptions => ({
+  command: process.execPath,
+  args: [],
+  cwd: tempDir('open-artifact-cli-run-'),
+  env: process.env,
+  signal: new AbortController().signal,
+  timeoutMs: 10_000,
+  maxStdoutBytes: 1024 * 1024,
+  maxStderrBytes: 4096,
+  killGraceMs: 200,
+  onStdout: () => undefined,
+  ...extra,
+});
+
+test('runCli: a signal cancelled before the start starts nothing', async () => {
+  const marker = join(tempDir('open-artifact-cli-aborted-'), 'started.txt');
+  const controller = new AbortController();
+  controller.abort();
+  const outcome = await runCli(runOptions({ args: ['-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)}, '')`], signal: controller.signal }));
+  assert.deepEqual(outcome, { reason: 'aborted', code: null, signal: null, stderr: '' });
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(existsSync(marker), false);
+});
+
+/**
+ * Runs a command that starts a helper in a group of its own, holding the output open, and exits: its own group is
+ * then empty. Answers every process id signalled meanwhile (negative: a group) and ends the helper.
+ */
+async function exitedLeader(abortAfterMs?: number): Promise<{ reason: string; signalled: number[] }> {
+  const helper = `const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] }); process.stdout.write(String(c.pid)); c.unref();`;
+  const signalled: number[] = [];
+  const real = process.kill;
+  process.kill = ((pid: number, signal?: string | number) => {
+    signalled.push(pid);
+    return real.call(process, pid, signal);
+  }) as typeof process.kill;
+  const controller = new AbortController();
+  let printed = '';
+  try {
+    const outcome = await runCli(
+      runOptions({
+        args: ['-e', helper],
+        signal: controller.signal,
+        onStdout: (chunk) => {
+          printed += Buffer.from(chunk).toString();
+          if (abortAfterMs !== undefined) setTimeout(() => controller.abort(), abortAfterMs);
+        },
+      }),
+    );
+    return { reason: outcome.reason, signalled };
+  } finally {
+    process.kill = real;
+    const pid = Number(printed);
+    if (pid > 0) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    }
+  }
+}
+
+// 2026-12-01: after the command exited, the end of its wait (and a cancel meanwhile) signalled its own process id,
+// which another program may already have.
+test('runCli: once the command has exited, only its group is signalled, at the end of the wait or on a cancel', async (t) => {
+  if (process.platform === 'win32') return t.skip('process groups are POSIX');
+  const waited = await exitedLeader();
+  assert.equal(waited.reason, 'exit');
+  assert.ok(waited.signalled.length > 0, 'its group was ended');
+  assert.deepEqual(waited.signalled.filter((pid) => pid > 0), [], 'no process id was signalled');
+  const cancelled = await exitedLeader(100);
+  assert.equal(cancelled.reason, 'aborted');
+  assert.ok(cancelled.signalled.length > 0, 'its group was ended');
+  assert.deepEqual(cancelled.signalled.filter((pid) => pid > 0), [], 'no process id was signalled');
 });
 
 test('the time limit ends a silent command (upstream_error) and keeps text written before it (cut short)', async () => {
@@ -363,27 +440,6 @@ test('cliSources: one per profile with a valid generate, with the note, isolatio
   for (const name of ['claude-code', 'codex', 'copilot', 'cursor']) assert.ok(shipped.some((s) => s.harness === name), name);
   for (const name of ['antigravity', 'chatgpt', 'dsh']) assert.ok(!shipped.some((s) => s.harness === name), name);
   assert.deepEqual(shipped.find((s) => s.harness === 'claude-code')?.models, { default: 'sonnet', quick: 'haiku', complex: 'opus' });
-});
-
-test('runCli does not spawn when the signal is already aborted', async () => {
-  const marker = join(tempDir('open-artifact-cli-aborted-'), 'spawned.txt');
-  const controller = new AbortController();
-  controller.abort();
-  const outcome = await runCli({
-    command: process.execPath,
-    args: ['-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`],
-    cwd: tempDir('open-artifact-cli-cwd-'),
-    env: process.env,
-    signal: controller.signal,
-    timeoutMs: 5000,
-    maxStdoutBytes: 1024 * 1024,
-    maxStderrBytes: 64 * 1024,
-    killGraceMs: 200,
-    onStdout: () => undefined,
-  });
-  assert.equal(outcome.reason, 'aborted');
-  assert.equal(outcome.code, null);
-  assert.equal(existsSync(marker), false);
 });
 
 test('createCliProvider resolves commands using options.env.PATH', async () => {
