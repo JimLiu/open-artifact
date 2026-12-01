@@ -129,11 +129,11 @@ export function oidcProvider(config: OidcConfig, fetcher: typeof fetch): Identit
       const c = jwt.claims;
       const now = Math.floor(nowMs / 1000);
       if (typeof c.iss !== 'string' || trimSlash(c.iss) !== trimSlash(doc.issuer)) throw new SignInError('invalid_token', 'wrong iss');
-      const aud = typeof c.aud === 'string' ? [c.aud] : Array.isArray(c.aud) ? c.aud.filter((a): a is string => typeof a === 'string') : [];
+      const aud = typeof c.aud === 'string' ? [c.aud] : Array.isArray(c.aud) && c.aud.every((a): a is string => typeof a === 'string') ? c.aud : [];
       if (!aud.includes(config.clientId)) throw new SignInError('invalid_token', 'wrong aud');
       if (aud.length > 1 && c.azp !== config.clientId) throw new SignInError('invalid_token', 'wrong azp');
-      if (typeof c.exp !== 'number' || c.exp + SKEW_SECONDS <= now) throw new SignInError('invalid_token', 'expired');
-      if (typeof c.nbf === 'number' && c.nbf - SKEW_SECONDS > now) throw new SignInError('invalid_token', 'not yet valid');
+      if (typeof c.exp !== 'number' || !Number.isFinite(c.exp) || c.exp + SKEW_SECONDS <= now) throw new SignInError('invalid_token', 'expired');
+      if (c.nbf !== undefined && (typeof c.nbf !== 'number' || !Number.isFinite(c.nbf) || c.nbf - SKEW_SECONDS > now)) throw new SignInError('invalid_token', 'not yet valid');
       if (typeof c.nonce !== 'string' || c.nonce !== flow.n) throw new SignInError('invalid_token', 'wrong nonce');
       if (typeof c.sub !== 'string' || c.sub === '') throw new SignInError('invalid_token', 'no sub');
 
