@@ -1,8 +1,7 @@
 # The Check workflow's steps on Windows: `npm ci`, `npm run build`, then `npm run check`, on Node 24, for every pull
 # request and every push to main.
 #
-# A workflow of its own, so that a slow or stuck run here never keeps the Check workflow's next run waiting. It does not
-# block merging: the tests do not all pass on Windows yet.
+# A workflow of its own, so that a slow or stuck run here never keeps the Check workflow's next run waiting.
 name: Check (Windows)
 
 on:
@@ -25,8 +24,6 @@ jobs:
     # The steps take under ten minutes; a test that never ends is stopped here.
     timeout-minutes: 20
     name: Node 24 (Windows)
-    # Shows a failure without marking the commit as failed, until this job has passed on main; then remove this line.
-    continue-on-error: true
     steps:
       # Some tests compare generated text with files on disk, so check out with LF line endings, not CRLF.
       - run: |
