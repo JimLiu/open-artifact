@@ -62,6 +62,29 @@ test('tool checks', () => {
   assert.match(sampleToolsProblem([{ name: 'a', description: '' }])!, /description/);
   assert.match(sampleToolsProblem([{ name: 'a', description: 'd', inputSchema: { type: 'string' } }])!, /inputSchema/);
   assert.match(sampleToolsProblem(Array.from({ length: 17 }, (_, i) => ({ name: `t${i}`, description: 'd' })))!, /at most 16/);
+
+  // Schemas whose toJSON() changes or drops the serialized value are validated on the serialized JSON.
+  assert.match(
+    sampleToolsProblem([{ name: 'a', description: 'd', inputSchema: { type: 'object', toJSON: () => undefined } }])!,
+    /plain JSON/,
+  );
+  assert.match(
+    sampleToolsProblem([{ name: 'a', description: 'd', inputSchema: { type: 'object', toJSON: () => ({ type: 'string' }) } }])!,
+    /JSON Schema/,
+  );
+
+  // Circular host object with a plain toJSON() does not overflow the stack during depth checking.
+  const circularWithToJson: Record<string, unknown> = { type: 'object', toJSON: () => ({ type: 'object' }) };
+  circularWithToJson.self = circularWithToJson;
+  assert.equal(sampleToolsProblem([{ name: 'a', description: 'd', inputSchema: circularWithToJson }]), null);
+
+  // Deeply nested schemas (including via toJSON()) are rejected cleanly without deep recursion.
+  let deep: Record<string, unknown> = { type: 'string' };
+  for (let i = 0; i < 20; i++) deep = { a: deep };
+  assert.match(
+    sampleToolsProblem([{ name: 'a', description: 'd', inputSchema: { type: 'object', toJSON: () => ({ type: 'object', properties: deep }) } }])!,
+    /nested at most/,
+  );
 });
 
 test('cache option', () => {

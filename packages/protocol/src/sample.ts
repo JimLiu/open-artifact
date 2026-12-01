@@ -1262,10 +1262,13 @@ export function sampleInputProblem(input: unknown): string | null {
   return null;
 }
 
-function depthOf(value: unknown, depth = 0): number {
-  if (typeof value !== 'object' || value === null) return depth;
+function depthOf(value: unknown, limit: number, depth = 0): number {
+  if (typeof value !== 'object' || value === null || depth > limit) return depth;
   let max = depth + 1;
-  for (const v of Object.values(value)) max = Math.max(max, depthOf(v, depth + 1));
+  for (const v of Object.values(value)) {
+    max = Math.max(max, depthOf(v, limit, depth + 1));
+    if (max > limit) return max;
+  }
   return max;
 }
 
@@ -1287,15 +1290,18 @@ export function sampleToolsProblem(tools: unknown): string | null {
     let schemaBytes = 0;
     if (tool.inputSchema !== undefined) {
       if (!isRecord(tool.inputSchema) || tool.inputSchema.type !== 'object') return `tools[${i}].inputSchema: a JSON Schema {type: "object", ...}.`;
-      let json: string;
+      let json: string | undefined;
       try {
         json = JSON.stringify(tool.inputSchema);
       } catch {
         return `tools[${i}].inputSchema: must be plain JSON.`;
       }
+      if (typeof json !== 'string') return `tools[${i}].inputSchema: must be plain JSON.`;
       schemaBytes = utf8.encode(json).length;
       if (schemaBytes > SAMPLE_MAX_TOOL_SCHEMA_BYTES) return `tools[${i}].inputSchema: at most ${SAMPLE_MAX_TOOL_SCHEMA_BYTES} bytes.`;
-      if (depthOf(tool.inputSchema) > SAMPLE_MAX_TOOL_SCHEMA_DEPTH) return `tools[${i}].inputSchema: nested at most ${SAMPLE_MAX_TOOL_SCHEMA_DEPTH} deep.`;
+      const serialized: unknown = JSON.parse(json);
+      if (!isRecord(serialized) || serialized.type !== 'object') return `tools[${i}].inputSchema: a JSON Schema {type: "object", ...}.`;
+      if (depthOf(serialized, SAMPLE_MAX_TOOL_SCHEMA_DEPTH) > SAMPLE_MAX_TOOL_SCHEMA_DEPTH) return `tools[${i}].inputSchema: nested at most ${SAMPLE_MAX_TOOL_SCHEMA_DEPTH} deep.`;
     }
     total += utf8.encode(tool.name).length + descriptionBytes + schemaBytes;
   }
