@@ -13,6 +13,8 @@
  *   that key (`site-sample.ts`), not on the page's type server, which never holds a key.
  *
  * Everything else passes through to the page's type server as it is.
+ *
+ * {@link awayProvider} is the first of these alone, for this computer's own Shell opened from another device.
  */
 
 import { ArtifactError, type CapabilityMap, type CapabilityName, type CapabilityProvider, type DownloadsCapability } from '@open-artifact/runtime';
@@ -71,10 +73,10 @@ export interface CloudPolicy {
 /** The message of a refused save, in the type server's words. */
 export const EXPORT_REFUSED = 'The owner has not let viewers download or export this artifact.';
 
-/** `inner` with `downloads` saved in the browser and no `mcp`. */
-export function cloudProvider(inner: CapabilityProvider, policy: CloudPolicy): CapabilityProvider {
+/** A `downloads` that saves each file as this browser's own download, when `policy` lets the person export. */
+function browserDownloads(policy: Pick<CloudPolicy, 'mayExport' | 'save'>): DownloadsCapability {
   const save = policy.save ?? ((file) => saveInBrowser(file));
-  const downloads: DownloadsCapability = {
+  return {
     save: async (file) => {
       if (!(await policy.mayExport())) throw new ArtifactError('not_writer', EXPORT_REFUSED);
       return save(file);
@@ -86,6 +88,25 @@ export function cloudProvider(inner: CapabilityProvider, policy: CloudPolicy): C
       if (!(await policy.mayExport())) throw new ArtifactError('not_writer', EXPORT_REFUSED);
     },
   };
+}
+
+/**
+ * `inner` with `downloads` saved in the browser and everything else as it is: the owner's Shell in a browser on
+ * another device than the computer that serves it (`export-place.ts`). A file saved there would land in a Downloads
+ * folder the person cannot open; the connectors and the rest still belong to the owner.
+ */
+export function awayProvider(inner: CapabilityProvider, save?: CloudPolicy['save']): CapabilityProvider {
+  const downloads = browserDownloads({ mayExport: () => true, ...(save ? { save } : {}) });
+  return {
+    get<K extends CapabilityName>(name: K): Promise<CapabilityMap[K] | null> | CapabilityMap[K] | null {
+      return name === 'downloads' ? (downloads as CapabilityMap[K]) : inner.get(name);
+    },
+  };
+}
+
+/** `inner` with `downloads` saved in the browser and no `mcp`. */
+export function cloudProvider(inner: CapabilityProvider, policy: CloudPolicy): CapabilityProvider {
+  const downloads = browserDownloads(policy);
   return {
     get<K extends CapabilityName>(name: K): Promise<CapabilityMap[K] | null> | CapabilityMap[K] | null {
       if (name === 'mcp') return null;

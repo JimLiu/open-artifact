@@ -11,7 +11,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { artifactIdOf, type DaemonState, type OpenRequest, type ShellBoot, type ToolCallResult } from '@open-artifact/protocol';
+import { artifactIdOf, shellComputer, type DaemonState, type OpenRequest, type ShellBoot, type ToolCallResult } from '@open-artifact/protocol';
 import { api, readDaemon } from '../src/client.ts';
 import { BOOT_PLACEHOLDER, startDaemon, type Daemon } from '../src/daemon.ts';
 
@@ -108,6 +108,8 @@ test('GET /a/<id> answers before the page is open; artifacts.boot shares that on
     assert.equal(boot.type, 'slow');
     assert.equal(boot.empty, false);
     assert.deepEqual([boot.page, boot.pageUrl, boot.pageKind, boot.problem], [null, null, null, null]);
+    // The Shell knows from its first paint which computer serves it, so a browser on another device saves its own files.
+    assert.deepEqual(boot.computer, shellComputer(process.platform, process.env));
     await until(() => opens.length === before + 1);
 
     let done = false;
@@ -119,6 +121,7 @@ test('GET /a/<id> answers before the page is open; artifacts.boot shares that on
     assert.equal(boot2.pending, undefined);
     assert.equal(boot2.problem, null);
     assert.equal(boot2.pageKind, 'url');
+    assert.deepEqual(boot2.computer, boot.computer);
     assert.equal(boot2.page, `http://127.0.0.1:${typePort}/slow/page/${id}/?n=${before + 1}`);
     assert.equal(boot2.pageUrl, `http://127.0.0.1:${typePort}/slow/page/${id}/`);
     assert.equal(opens.length, before + 1, 'one open for the page and its boot');

@@ -375,8 +375,8 @@ export interface DownloadsCapability {
   save(file: { name: string; data: Blob }): Promise<{ savedTo?: string }>;
   /**
    * True when the host saves each file as this browser's own download rather than on a computer of its own (a cloud
-   * host): any role may then ask, the host decides whether the person may export, and there is no size limit but the
-   * browser's.
+   * host, or the owner's Shell in a browser on another device than the computer that serves it): any role may then
+   * ask, the host decides whether the person may export, and there is no size limit but the browser's.
    */
   readonly browser?: boolean;
   /**

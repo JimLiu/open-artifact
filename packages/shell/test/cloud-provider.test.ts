@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { CAP_PROTOCOL, type CapToPage } from '@open-artifact/protocol';
 import { isArtifactError, type CapabilityProvider } from '@open-artifact/runtime';
-import { call, resetBroker, setCloudPolicy, want } from '../src/shell/broker.ts';
-import { EXPORT_REFUSED, REVOKE_AFTER_MS, cloudProvider, downloadName, saveInBrowser, type DownloadEnv } from '../src/shell/cloud-provider.ts';
+import { call, resetBroker, setAwayDownloads, setCloudPolicy, want } from '../src/shell/broker.ts';
+import { EXPORT_REFUSED, REVOKE_AFTER_MS, awayProvider, cloudProvider, downloadName, saveInBrowser, type DownloadEnv } from '../src/shell/cloud-provider.ts';
 
 const PAGE = 'https://art-x.content.example';
 const BASE = `${PAGE}/design/v1.tok.sig/`;
@@ -93,6 +93,22 @@ describe('cloudProvider', () => {
   });
 });
 
+describe('awayProvider', () => {
+  it("saves in the browser and keeps the owner's connectors and the rest", async () => {
+    const reached: string[] = [];
+    const saved: string[] = [];
+    const provider = awayProvider(backend(reached), (file) => (saved.push(file.name), {}));
+    const downloads = await provider.get('downloads');
+    assert.equal(downloads!.browser, true);
+    assert.deepEqual(await downloads!.save({ name: 'deck.pptx', data: new Blob(['x']) }), {});
+    await downloads!.check!();
+    assert.deepEqual(saved, ['deck.pptx']);
+    assert.ok(await provider.get('mcp'));
+    assert.deepEqual(await provider.get('artifact'), { id: 'art_x' });
+    assert.deepEqual(reached, ['mcp', 'artifact'], "downloads never reach the computer's folder");
+  });
+});
+
 describe('the broker in cloud mode', () => {
   let posted: CapToPage[] = [];
   const post = (message: CapToPage): void => {
@@ -123,5 +139,23 @@ describe('the broker in cloud mode', () => {
     assert.deepEqual(posted.pop(), { openArtifact: 'cap_grant', cap: 'downloads', ok: true, gen: 0, config: {} });
     await call({ openArtifact: 'cap', id: 'c2', cap: 'downloads', method: 'save', args: [{ name: 'a.png', data: new Blob(['x']) }], gen: 0 } as never, null, post);
     assert.deepEqual(posted.pop(), { openArtifact: 'cap_r', id: 'c2', result: { savedTo: '/Users/x/Downloads/a.png' } });
+  });
+
+  // 2026-11-30 (#79): from a browser on another device the file went to the serving computer's Downloads folder.
+  it('away from the computer: the grant says the files are saved in the browser, and mcp stays', async () => {
+    resetBroker(() => backend([]));
+    setAwayDownloads(true);
+    await want({ openArtifact: 'cap_want', cap: 'mcp', protocol: CAP_PROTOCOL, base: BASE } as never, PAGE, post);
+    assert.equal((posted.pop() as { ok?: boolean }).ok, true);
+    await want({ openArtifact: 'cap_want', cap: 'downloads', protocol: CAP_PROTOCOL, base: BASE } as never, PAGE, post);
+    assert.deepEqual(posted.pop(), { openArtifact: 'cap_grant', cap: 'downloads', ok: true, gen: 0, config: { browser: true } });
+  });
+
+  it('a reset turns it off again', async () => {
+    resetBroker(() => backend([]));
+    setAwayDownloads(true);
+    resetBroker(() => backend([]));
+    await want({ openArtifact: 'cap_want', cap: 'downloads', protocol: CAP_PROTOCOL, base: BASE } as never, PAGE, post);
+    assert.deepEqual(posted.pop(), { openArtifact: 'cap_grant', cap: 'downloads', ok: true, gen: 0, config: {} });
   });
 });

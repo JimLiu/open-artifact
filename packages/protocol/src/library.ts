@@ -740,6 +740,43 @@ export interface ShellBoot {
    * models panel "AI models and connectors". Absent: neither (or a daemon older than this field).
    */
   connectors?: boolean;
+  /**
+   * The computer that serves this Shell, said to the owner's Shell so it can tell a browser on another device: a file
+   * the page's server saves lands in that computer's Downloads folder, out of the person's reach there, so the Shell
+   * saves it in the browser instead ({@link ShellComputer}). Absent: a server older than this field, a guest's Shell,
+   * or a cloud host (which always saves in the browser).
+   */
+  computer?: ShellComputer;
+}
+
+/** {@link ShellBoot.computer}: what the Shell needs to know of the computer its server runs on. */
+export interface ShellComputer {
+  /** Its operating system, as Node names it (`darwin`, `win32`, `linux`, ...). */
+  platform: string;
+  /** False where it has no screen a browser could be on ({@link hasScreen}): whoever looks at a page is elsewhere. */
+  screen: boolean;
+  /**
+   * `$OPEN_ARTIFACT_DOWNLOADS`, when it says where exports go whatever the Shell can tell: `browser` (each is the
+   * browser's own download) or `folder` (this computer's Downloads folder).
+   */
+  downloads?: 'browser' | 'folder';
+}
+
+/** The variable that says where exports go ({@link ShellComputer.downloads}): `browser` or `folder`. */
+export const DOWNLOADS_ENV = 'OPEN_ARTIFACT_DOWNLOADS';
+
+/**
+ * Whether a computer has a screen a browser could be on: always on macOS and Windows; elsewhere only with a display
+ * (`DISPLAY` or `WAYLAND_DISPLAY`), which a server reached over SSH or a container does not have.
+ */
+export function hasScreen(platform: string, env: Record<string, string | undefined>): boolean {
+  return platform === 'darwin' || platform === 'win32' || !!env.DISPLAY || !!env.WAYLAND_DISPLAY;
+}
+
+/** {@link ShellBoot.computer} of a process on `platform` with the environment `env`. */
+export function shellComputer(platform: string, env: Record<string, string | undefined>): ShellComputer {
+  const asked = (env[DOWNLOADS_ENV] ?? '').trim().toLowerCase();
+  return { platform, screen: hasScreen(platform, env), ...(asked === 'browser' || asked === 'folder' ? { downloads: asked } : {}) };
 }
 
 /** {@link ShellBoot.cloud}: the Shell as a cloud host serves it. */

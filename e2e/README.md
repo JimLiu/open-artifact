@@ -432,6 +432,13 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`) 
 - (b) The shell is killed outright: watch exits.
 - (c) The app is killed and its shell stays (as a monitor does on Windows): watch exits, and the shell ends after it.
 
+**Where the owner's export goes** (`shell-away-export.test.mjs`, Chrome only)
+
+- A real daemon from source in a temporary `OPEN_ARTIFACT_HOME` and `HOME` (so the computer's Downloads folder is the run's own) on a free port; a host connects with `createHarness` and opens a deck in the Shell. Chrome downloads into a temporary folder.
+- From a browser on the daemon's own system, "Current slide as image" in the Shell's Export tab lands in the computer's Downloads folder, and the browser downloads nothing.
+- From a browser whose user agent names another system, the same row is the browser's own download, and nothing lands in the computer's folder.
+- A second daemon started with `OPEN_ARTIFACT_DOWNLOADS=browser`: the browser downloads on the daemon's own system too.
+
 **Saving while a person edits** (`shell-save.test.mjs`, Chrome only)
 
 - A real daemon from source in a temporary `OPEN_ARTIFACT_HOME` on a free port, once with `OPEN_ARTIFACT_NODE_CHILDREN=threads` and once with `process`; a host connects with `createHarness` and opens the artifacts in the Shell.
