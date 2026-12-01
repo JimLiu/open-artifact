@@ -26,10 +26,14 @@ export async function* readSse(body: ReadableStream<Uint8Array>, onChunk?: () =>
     event = undefined;
     return message;
   };
+  let ended = false;
   try {
     for (;;) {
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done) {
+        ended = true;
+        break;
+      }
       onChunk?.();
       buffer += decoder.decode(value, { stream: true });
       let nl: number;
@@ -50,6 +54,7 @@ export async function* readSse(body: ReadableStream<Uint8Array>, onChunk?: () =>
         else if (field === 'event') event = value;
       }
     }
+    buffer += decoder.decode();
     // An event the body ended in the middle of is dropped, as EventSource does; a complete one waiting for its blank
     // line is kept (some servers end without it).
     if (!buffer.trim()) {
@@ -57,6 +62,7 @@ export async function* readSse(body: ReadableStream<Uint8Array>, onChunk?: () =>
       if (last) yield last;
     }
   } finally {
+    if (!ended) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }
