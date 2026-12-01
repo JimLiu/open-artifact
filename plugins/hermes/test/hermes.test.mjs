@@ -92,7 +92,7 @@ print(json.dumps(m.Adapter(object(), data_dir=sys.argv[2]).bridge.command()))
       mkdirSync(dirname(script), { recursive: true });
       writeFileSync(script, '');
       const carried = command();
-      assert.match(carried[0], /node(\.exe)?$/);
+      assert.match(carried[0], /node(\.exe)?$/i);
       assert.equal(realpathSync(carried[1]), realpathSync(script));
       assert.deepEqual(carried.slice(2), tail);
       const npx = command({ OPEN_ARTIFACT_CLI: 'npx @open-artifact/cli' });

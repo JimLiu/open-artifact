@@ -7,10 +7,10 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { endProcess, hasExited, stopChild } from '../src/child.ts';
 
-const CHILD_TS = fileURLToPath(new URL('../src/child.ts', import.meta.url));
+/** src/child.ts as the URL a script imports it by (a Windows path is not one). */
+const CHILD_TS = new URL('../src/child.ts', import.meta.url).href;
 
 // On Windows a signal is no request: any of them ends the process at once, so which one arrived cannot be told.
 const posixOnly = process.platform === 'win32' ? 'Windows ends a process at once on any signal' : false;
