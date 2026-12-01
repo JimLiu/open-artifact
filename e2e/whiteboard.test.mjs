@@ -727,7 +727,8 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
         assert.ok(await until(() => fs.existsSync(path.join(shellRoot, 'comments.json')) && fs.readFileSync(path.join(shellRoot, 'comments.json'), 'utf8').includes('Review this spot')));
         await p.evaluate("document.querySelector('button[aria-label=\"Comment options\"]').click()");
         const list = "[...document.querySelectorAll('[role=menuitem]')].find(e => e.textContent.includes('Show all comments'))";
-        assert.ok(await p.waitFor(list));
+        // Saving reaches disk before the framed editor reports its count to the Shell.
+        assert.ok(await p.waitFor(`/1/.test((${list})?.textContent ?? '')`), 'the Shell shows the saved comment count');
         assert.match(await p.evaluate(list + '.textContent'), /1/);
         await p.evaluate(list + '.click()');
         assert.ok(await p.waitFor("document.querySelector('[data-comments-panel-layer]')?.shadowRoot?.textContent.includes('Review this spot')"));
