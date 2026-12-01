@@ -294,6 +294,30 @@ describe('connect: a WebSocket the host accepted', () => {
     assert.ok(await until(() => host.server.viewers('art_a').length === 0));
   });
 
+  it("refuses a page that names another viewer's client, and lets a page replace its own stream", async () => {
+    const owner = await host.connect('art_a', 'v1.owner-art_a', 'o2');
+    assert.equal(owner.status, 101);
+    assert.equal((await host.at('art_a', 'POST', '/whiteboard/v1.owner-art_a/_api/presence', { client: 'o2', patch: { cursor: { x: 1, y: 1 } } })).status, 200);
+
+    // The owner's client id is in the peers anyone on the artifact can read; naming it opens nothing.
+    const taker = await host.connect('art_a', 'v1.viewer-art_a', 'o2', { origin: 'https://art-a.content.test' });
+    assert.equal(taker.status, 403);
+    assert.equal((await host.at('art_a', 'GET', '/whiteboard/v1.viewer-art_a/_api/events?client=o2')).status, 403);
+    assert.equal(owner.socket.closedWith, null);
+    const peers = JSON.parse((await host.at('art_a', 'GET', '/whiteboard/v1.owner-art_a/_api/peers')).body) as { peers: { id: string }[] };
+    assert.deepEqual(
+      peers.peers.map((p) => p.id),
+      ['o2'],
+    );
+
+    // The owner's page reconnecting under its own id replaces its earlier stream.
+    const again = await host.connect('art_a', 'v1.owner-art_a', 'o2');
+    assert.equal(again.status, 101);
+    assert.equal(owner.socket.closedWith, 1000);
+    again.socket.hangUp();
+    assert.ok(await until(() => host.server.viewers('art_a').length === 0));
+  });
+
   it('answers a refusal with its status and leaves the socket alone', async () => {
     const cases: [string, Record<string, string>, number][] = [
       ['/whiteboard/v1.nobody/_api/events', { host: hostOf('art_a') }, 403],
