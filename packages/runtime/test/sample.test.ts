@@ -10,7 +10,7 @@ import type { CapabilityProvider } from '../src/client.ts';
 import { createRuntime } from '../src/client.ts';
 import { API } from '../src/http-api.ts';
 import { createLocalProvider } from '../src/local-provider.ts';
-import { createSampleFunction, type SampleCapability, type SampleEndEvent, type SampleProgressEvent, type SampleTransport } from '../src/sample.ts';
+import { createHttpSampleTransport, createSampleFunction, type SampleCapability, type SampleEndEvent, type SampleProgressEvent, type SampleTransport } from '../src/sample.ts';
 
 const calls: { route: string; url: URL; body: unknown; signal?: AbortSignal | null }[] = [];
 let stores: Record<string, boolean> = { sample: true };
@@ -221,6 +221,101 @@ describe('the local provider', () => {
     assert.match(calls.find((c) => c.route === API.sampleLimits)!.url.searchParams.get('client') ?? '', /^[0-9a-f]{16}$/);
     assert.equal(await sample.state(), 'granted');
   });
+
+  test('cancelling a call aborts an in-flight toolResults POST and releases the stream reader lock', async () => {
+    const prevFetch = globalThis.fetch;
+    let streamBody: ReadableStream<Uint8Array> | null = null;
+    let toolSignal: AbortSignal | null = null;
+    let toolFetchStarted: (() => void) | null = null;
+    const waitForToolFetch = new Promise<void>((r) => {
+      toolFetchStarted = r;
+    });
+
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const route = new URL(String(input)).pathname.replace('/a/b/', '');
+      if (route === API.sample) {
+        streamBody = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(utf8.encode(`${JSON.stringify({ t: 'start', sample: 's-abort' })}\n`));
+            controller.enqueue(utf8.encode(`${JSON.stringify({ t: 'tool', sample: 's-abort', round: 1, calls: [{ id: 'c1', name: 'noop', input: {} }] })}\n`));
+            init?.signal?.addEventListener('abort', () => {
+              try {
+                controller.error(new DOMException('aborted', 'AbortError'));
+              } catch {
+                /* closed */
+              }
+            });
+          },
+        });
+        return new Response(streamBody, { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+      }
+      if (route === API.sampleTool) {
+        toolSignal = init?.signal ?? null;
+        toolFetchStarted?.();
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+        });
+      }
+      return reply({ code: 'not_found' }, 404);
+    };
+
+    try {
+      const t = createHttpSampleTransport({
+        url: (path) => `http://127.0.0.1:9/a/b/${path}`,
+        client: '0123456789abcdef',
+        routes: { sample: API.sample, sampleTool: API.sampleTool, sampleLimits: API.sampleLimits, sampleState: API.sampleState },
+      });
+      const events: SampleProgressEvent[] = [];
+      t.onEvent(({ event }) => events.push(event));
+      const startPromise = t.start('call-1', 'hi', 'default', {});
+      while (!events.some((e) => e.t === 'tool')) await new Promise((r) => setTimeout(r, 5));
+      const toolPromise = t.toolResults('call-1', [{ id: 'c1', content: 'ok' }]);
+      await waitForToolFetch;
+      assert.ok(toolSignal, 'toolResults passes an AbortSignal to fetch');
+      assert.equal((toolSignal as AbortSignal).aborted, false);
+
+      await t.cancel('call-1');
+      assert.equal((toolSignal as AbortSignal).aborted, true, 'cancelling the call aborts the in-flight toolResults fetch');
+      assert.equal(await toolPromise, false);
+      assert.equal((await startPromise).t, 'error');
+      assert.equal(streamBody!.locked, false, 'response.body reader lock is released after abort');
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('stream reader lock is released on early done event before EOF', async () => {
+    const prevFetch = globalThis.fetch;
+    let streamBody: ReadableStream<Uint8Array> | null = null;
+    let streamCancelled = false;
+
+    globalThis.fetch = async () => {
+      streamBody = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(utf8.encode(`${JSON.stringify(done('All set'))}\n`));
+          // Leave stream open without closing to verify early cancel + unlock.
+        },
+        cancel() {
+          streamCancelled = true;
+        },
+      });
+      return new Response(streamBody, { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+    };
+
+    try {
+      const t = createHttpSampleTransport({
+        url: (path) => `http://127.0.0.1:9/a/b/${path}`,
+        client: '0123456789abcdef',
+        routes: { sample: API.sample, sampleTool: API.sampleTool, sampleLimits: API.sampleLimits, sampleState: API.sampleState },
+      });
+      const end = await t.start('call-done', 'hi', 'default', {});
+      assert.equal(end.t, 'done');
+      assert.equal(streamCancelled, true);
+      assert.equal(streamBody!.locked, false, 'response.body reader lock is released after early done');
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
 });
 
 describe('over a transport', () => {
@@ -276,6 +371,44 @@ describe('over a transport', () => {
     assert.equal(await createSampleFunction(t, { ask: async () => 'granted' }).request(), 'granted');
     assert.equal(await createSampleFunction(t, { ask: async () => null }).request(), 'none', 'cannot ask: the state');
     assert.equal(await createSampleFunction(t, { ask: async () => Promise.reject(new Error('gone')) }).request(), 'none');
+  });
+
+  test('cancelling while a tool ignores context.signal aborts the tool and never posts toolResults', async () => {
+    let listener: ((m: { call: string; event: SampleProgressEvent }) => void) | null = null;
+    let toolResultsPosted = 0;
+    let toolSignal: AbortSignal | null = null;
+    const t = transport({
+      onEvent: (l) => ((listener = l), () => {}),
+      start: (call) =>
+        new Promise<SampleEndEvent>(() => {
+          queueMicrotask(() => listener?.({ call, event: { t: 'tool', sample: 's1', round: 1, calls: [{ id: 'c1', name: 'hang', input: {} }] } }));
+        }),
+      toolResults: async () => {
+        toolResultsPosted += 1;
+        return true;
+      },
+    });
+    const controller = new AbortController();
+    const sample = createSampleFunction(t, { budgetMs: 500 });
+    const pending = sample('run tool', {
+      signal: controller.signal,
+      tools: [
+        {
+          name: 'hang',
+          description: 'Ignores abort signal and never settles.',
+          execute: (_input, ctx) => {
+            toolSignal = ctx.signal;
+            return new Promise(() => {});
+          },
+        },
+      ],
+    });
+    while (!toolSignal) await new Promise((r) => setTimeout(r, 5));
+    controller.abort();
+    assert.equal(((await pending.catch((e: unknown) => e)) as { code: string }).code, 'cancelled');
+    assert.equal((toolSignal as AbortSignal).aborted, true);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(toolResultsPosted, 0);
   });
 });
 

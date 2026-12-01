@@ -348,18 +348,22 @@ export function createSampleFunction(transport: SampleTransport, settings: Sampl
             const controller = new AbortController();
             toolControllers.add(controller);
             let over = false;
+            const onToolAbort = (): void => {
+              finish({ content: 'Error: the sample call ended.', isError: true });
+            };
             const finish = (result: Omit<SampleToolResult, 'id'>): void => {
               if (over) return;
               over = true;
               clearTimeout(limit);
+              controller.signal.removeEventListener('abort', onToolAbort);
               toolControllers.delete(controller);
               done({ id: c.id, ...result });
             };
             const limit = setTimeout(() => {
-              controller.abort(new Error(`${c.name} took over ${SAMPLE_TOOL_EXECUTE_MS / 1000} s.`));
               finish({ content: `Error: ${c.name} did not finish within ${SAMPLE_TOOL_EXECUTE_MS / 1000} s.`, isError: true });
+              controller.abort(new Error(`${c.name} took over ${SAMPLE_TOOL_EXECUTE_MS / 1000} s.`));
             }, SAMPLE_TOOL_EXECUTE_MS);
-            controller.signal.addEventListener('abort', () => clearTimeout(limit), { once: true });
+            controller.signal.addEventListener('abort', onToolAbort, { once: true });
             let out: unknown;
             try {
               out = tool.execute(isRecord(c.input) && !Array.isArray(c.input) ? c.input : {}, { signal: controller.signal });
@@ -564,7 +568,7 @@ export function createHttpSampleTransport(options: HttpSampleTransportOptions): 
               buffered = buffered.slice(at + 1);
               const last = line ? take(line) : null;
               if (last) {
-                void reader.cancel().catch(() => undefined);
+                await reader.cancel().catch(() => undefined);
                 return last;
               }
             }
@@ -574,8 +578,11 @@ export function createHttpSampleTransport(options: HttpSampleTransportOptions): 
             }
           }
         } catch (error) {
+          await reader.cancel().catch(() => undefined);
           if (abort.signal.aborted) return errorEvent('cancelled', 'The call was cancelled.');
           return errorEvent('upstream_error', `The answer broke off (${(error as Error)?.message ?? error}).`);
+        } finally {
+          reader.releaseLock();
         }
       } finally {
         calls.delete(call);
@@ -583,14 +590,18 @@ export function createHttpSampleTransport(options: HttpSampleTransportOptions): 
     },
     async toolResults(call, results) {
       const entry = calls.get(call);
-      if (!entry?.sample || !entry.round) return false;
+      if (!entry?.sample || !entry.round || entry.abort.signal.aborted) return false;
       try {
         const response = await fetch(url(routes.sampleTool), {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ sample: entry.sample, round: entry.round, results }),
+          signal: entry.abort.signal,
         });
-        if (!response.ok) return false;
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => undefined);
+          return false;
+        }
         const body = (await response.json().catch(() => null)) as { ok?: unknown } | null;
         return body?.ok === true;
       } catch {
@@ -615,7 +626,10 @@ export function createHttpSampleTransport(options: HttpSampleTransportOptions): 
     async readState() {
       try {
         const response = await fetch(url(routes.sampleState), { cache: 'no-store' });
-        if (!response.ok) return 'none';
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => undefined);
+          return 'none';
+        }
         const body = (await response.json().catch(() => null)) as { state?: unknown } | null;
         return typeof body?.state === 'string' && STATES.has(body.state) ? (body.state as SampleGrantState) : 'none';
       } catch {
