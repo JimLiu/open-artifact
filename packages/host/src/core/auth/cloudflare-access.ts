@@ -32,16 +32,18 @@ export const ACCESS_KEYS_MS = 3600_000;
 /** Allowed clock difference with Access, seconds. */
 const SKEW_SECONDS = 60;
 
+const trimSlash = (url: string): string => url.replace(/\/+$/, '');
+
 export type CloudflareAccessConfig = Extract<AuthConfig, { kind: 'cloudflare-access' }>;
 
 /** The team's logout address (ends the Access session; the host's own cookie is cleared separately). */
 export function accessLogoutUrl(config: Pick<CloudflareAccessConfig, 'teamDomain'>): string {
-  return `${config.teamDomain}/cdn-cgi/access/logout`;
+  return `${trimSlash(config.teamDomain)}/cdn-cgi/access/logout`;
 }
 
 /** The team's key set address. */
 export function accessCertsUrl(config: Pick<CloudflareAccessConfig, 'teamDomain'>): string {
-  return `${config.teamDomain}/cdn-cgi/access/certs`;
+  return `${trimSlash(config.teamDomain)}/cdn-cgi/access/certs`;
 }
 
 /** Group names from a token's `groups` claim (strings, or objects with a `name`). */
@@ -64,11 +66,19 @@ export function cloudflareAccessProvider(config: CloudflareAccessConfig, fetcher
   let loading: Promise<PublicJwk[]> | null = null;
 
   async function load(): Promise<PublicJwk[]> {
-    const response = await fetcher(accessCertsUrl(config), { headers: { accept: 'application/json' }, redirect: 'manual' });
-    if (!response.ok) throw new Error(`${accessCertsUrl(config)} answered HTTP ${response.status}`);
-    const doc = (await response.json()) as { keys?: unknown };
-    if (!Array.isArray(doc.keys)) throw new Error(`${accessCertsUrl(config)} is not a JWKS`);
-    return doc.keys.filter((key): key is PublicJwk => typeof key === 'object' && key !== null);
+    const response = await fetcher(accessCertsUrl(config), {
+      headers: { accept: 'application/json' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error(`${accessCertsUrl(config)} answered HTTP ${response.status}`);
+    }
+    const doc: unknown = await response.json();
+    const list = typeof doc === 'object' && doc !== null ? (doc as { keys?: unknown }).keys : undefined;
+    if (!Array.isArray(list)) throw new Error(`${accessCertsUrl(config)} is not a JWKS`);
+    return list.filter((key): key is PublicJwk => typeof key === 'object' && key !== null);
   }
 
   async function jwks(nowMs: number, refresh: boolean): Promise<PublicJwk[]> {
@@ -111,11 +121,11 @@ export function cloudflareAccessProvider(config: CloudflareAccessConfig, fetcher
 
     const c = jwt.claims;
     const now = Math.floor(nowMs / 1000);
-    if (typeof c.iss !== 'string' || c.iss.replace(/\/+$/, '') !== config.teamDomain) return refuse('wrong iss');
-    const aud = typeof c.aud === 'string' ? [c.aud] : Array.isArray(c.aud) ? c.aud.filter((a): a is string => typeof a === 'string') : [];
+    if (typeof c.iss !== 'string' || trimSlash(c.iss) !== trimSlash(config.teamDomain)) return refuse('wrong iss');
+    const aud = typeof c.aud === 'string' ? [c.aud] : Array.isArray(c.aud) && c.aud.every((a): a is string => typeof a === 'string') ? c.aud : [];
     if (!aud.includes(config.aud)) return refuse('wrong aud');
-    if (typeof c.exp !== 'number' || c.exp + SKEW_SECONDS <= now) return refuse('expired');
-    if (typeof c.nbf === 'number' && c.nbf - SKEW_SECONDS > now) return refuse('not yet valid');
+    if (typeof c.exp !== 'number' || !Number.isFinite(c.exp) || c.exp + SKEW_SECONDS <= now) return refuse('expired');
+    if (c.nbf !== undefined && (typeof c.nbf !== 'number' || !Number.isFinite(c.nbf) || c.nbf - SKEW_SECONDS > now)) return refuse('not yet valid');
     if (typeof c.sub !== 'string' || c.sub === '') return refuse('no sub (a service token?)');
     const email = typeof c.email === 'string' && c.email.includes('@') ? c.email.trim().toLowerCase() : undefined;
     if (!email) return refuse('no email');
