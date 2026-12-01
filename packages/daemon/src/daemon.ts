@@ -1954,6 +1954,8 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const expectUid = name === R.typesUpdate ? updateSource(id!).uid : undefined;
         const pkg = await readTypePackage(staged.bytes, staged.source, { as, registry: this.types });
         if (name === R.typesUpdate && pkg.preview.id !== id) throw new OpenArtifactError('invalid_argument', `That package installs ${pkg.preview.id}, not ${id}.`);
+        // Its folder is about to be replaced: the server working in it ends first (the next open starts the new one).
+        await this.servers.release(pkg.preview.id);
         const installed = await installTypePackage(pkg, expectUid ? { expectUid } : {});
         unstagePackage(hash);
         this.log(`audit: ${name === R.typesUpdate ? 'updated' : installed.replaced ? 'installed again' : 'installed'} the type ${installed.id} ${installed.version} (uid ${installed.uid}, sha256 ${installed.sha256}) from ${installed.source} at ${installed.dir}, asked by ${this.askedBy(req, name)}`);
@@ -1980,6 +1982,8 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         return sendJson(res, 200, out);
       }
       case R.typesUninstall: {
+        // As for an update: the server working in the folder ends before the folder goes.
+        await this.servers.release(String(body.id ?? ''));
         const out = uninstallType(String(body.id ?? ''));
         this.log(`audit: uninstalled the type ${out.id} (${out.dir}), asked by ${this.askedBy(req, name)}`);
         changed();

@@ -320,8 +320,14 @@ describe('pack, install, --as, update, uninstall', () => {
     assert.equal(preview.body.version, '0.2.0');
     assert.equal(preview.body.replaces.version, '0.1.0');
     assert.equal(preview.body.sha256, repacked.sha256);
+    // 2026-12-01: the type's server works in its folder, and Windows refuses to replace a folder a running process
+    // works in (EBUSY): the update waits until that server has ended.
+    await daemon.servers.base(daemon.types.get('kit')!);
+    const running = (daemon.servers as unknown as { byType: Map<string, { child: { ended: boolean } | null }> }).byType.get('kit')?.child;
+    assert.ok(running && !running.ended, 'the kit type has a server running');
     const done = await post(R.typesUpdate, { id: 'kit', sha256: preview.body.sha256 }, { headers: token() });
     assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.equal(running.ended, true, 'the server had ended before its folder was replaced');
     assert.equal(done.body.version, '0.2.0');
     assert.equal(done.body.replaced, true);
     assert.equal(JSON.parse(readFileSync(files.typesIndex(), 'utf8')).types.kit.sha256, repacked.sha256);

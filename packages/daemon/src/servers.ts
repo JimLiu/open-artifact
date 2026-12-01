@@ -655,6 +655,23 @@ export class TypeServers {
     if (s.state === 'ready') this.options.changed?.();
   }
 
+  /**
+   * Stops a type's server and resolves once it has ended, so its folder can be moved: the server works in that folder,
+   * and Windows refuses to rename a folder a running process works in. Bounded by the forced stop after `KILL_MS`.
+   */
+  async release(typeId: string): Promise<void> {
+    const child = this.byType.get(typeId)?.child;
+    this.stop(typeId);
+    if (!child || child.ended) return;
+    await new Promise<void>((done) => {
+      const cap = setTimeout(done, KILL_MS + 1_000);
+      child.once('exit', () => {
+        clearTimeout(cap);
+        done();
+      });
+    });
+  }
+
   /** Asks a server to stop (SIGTERM, or the same delivered to its thread), forced after `KILL_MS`. */
   private stopChild(child: NodeChild): void {
     if (child.ended) return;
