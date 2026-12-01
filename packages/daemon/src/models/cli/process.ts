@@ -70,20 +70,25 @@ export function endGroup(pid: number, signal: NodeJS.Signals = 'SIGTERM'): void 
   }
 }
 
-/** The process groups of the runs going on: ended with the daemon, which they would otherwise outlive. */
-const running = new Set<number>();
+/**
+ * The process groups of the runs going on, by their leader's id (`true` once the leader has exited): ended with the
+ * daemon, which they would otherwise outlive.
+ */
+const running = new Map<number, boolean>();
 let exitHook = false;
 
 function track(pid: number): void {
-  running.add(pid);
+  running.set(pid, false);
   if (exitHook) return;
   exitHook = true;
   process.once('exit', () => {
-    for (const id of running) killTree(id, 'SIGKILL');
+    for (const [id, exited] of running) (exited ? endGroup : killTree)(id, 'SIGKILL');
   });
 }
 
 export function runCli(options: CliRunOptions): Promise<CliRunOutcome> {
+  // Cancelled before it started: nothing to start.
+  if (options.signal.aborted) return Promise.resolve({ reason: 'aborted', code: null, signal: null, stderr: '' });
   return new Promise((resolve) => {
     let ended: CliRunOutcome['reason'] | null = null;
     let stdoutBytes = 0;
@@ -125,13 +130,17 @@ export function runCli(options: CliRunOptions): Promise<CliRunOutcome> {
       }
       resolve({ ...outcome, stderr: stderr.toString('utf8') });
     };
+    // Once the leader has exited, only what is left of its group is signalled: its own id may already be another program's.
+    const kill = (signal: NodeJS.Signals): void => {
+      if (child.pid !== undefined) (exit ? endGroup : killTree)(child.pid, signal);
+    };
     const end = (why: CliRunOutcome['reason']): void => {
       if (ended || settled) return;
       ended = why;
       if (child.pid === undefined) return;
-      killTree(child.pid, 'SIGTERM');
+      kill('SIGTERM');
       grace = setTimeout(() => {
-        if (child.pid !== undefined) killTree(child.pid, 'SIGKILL');
+        kill('SIGKILL');
         // A process that does not die (or children holding its output open): stop waiting.
         grace = setTimeout(() => finish({ reason: why, code: exit?.code ?? null, signal: exit?.signal ?? null }), options.killGraceMs);
       }, options.killGraceMs);
@@ -154,9 +163,10 @@ export function runCli(options: CliRunOptions): Promise<CliRunOutcome> {
     });
     child.on('exit', (code, signal) => {
       exit = { code, signal };
+      if (child.pid !== undefined && running.has(child.pid)) running.set(child.pid, true);
       // Children that keep its output open: give them a moment, then end them.
       linger = setTimeout(() => {
-        if (child.pid !== undefined) killTree(child.pid, 'SIGKILL');
+        kill('SIGKILL');
         finish({ reason: ended ?? 'exit', code, signal });
       }, Math.max(options.killGraceMs, 500));
     });
