@@ -140,7 +140,8 @@ Each round:
   session markers, no Open Artifact variables.
 - The round has its own time limit (`SAMPLE_ROUND_TIMEOUT_MS`, 295 s). The program runs in its own process group: a
   cancel or a time out ends the whole group, and so does its own end, so a helper it left running (as Cursor's
-  `worker-server`) does not outlive it.
+  `worker-server`) does not outlive it. Once the program itself has exited, only what is left of its group is
+  signalled, never its process id, which another program may already have.
 
 How it ends: the text written is the answer. A failure with no text is `session_expired` when the app is not signed
 in, `rate_limited` at a plan limit, otherwise `upstream_error` in the command line's own words. A non-zero exit or the
