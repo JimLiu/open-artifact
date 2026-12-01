@@ -211,15 +211,32 @@ test('cache: negative maxEntries clamps to 0 without hanging', () => {
 });
 
 test('deadline: pre-aborted parent does not schedule timers and clears timers on abort', () => {
+  const timers = (): number => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length;
+  const before = timers();
   const ac = new AbortController();
   ac.abort(new Error('already gone'));
   const d = deadline(ac.signal, { timeoutMs: 60_000, idleMs: 60_000 });
   assert.equal(d.signal.aborted, true);
   assert.equal(d.reason(), null);
+  assert.equal(timers(), before);
+  d.dispose();
 
   const ac2 = new AbortController();
   const d2 = deadline(ac2.signal, { timeoutMs: 60_000, idleMs: 60_000 });
+  assert.equal(timers(), before + 2);
   ac2.abort(new Error('cancelled'));
   assert.equal(d2.signal.aborted, true);
   assert.equal(d2.reason(), null);
+  assert.equal(timers(), before);
+  d2.dispose();
+});
+
+test('deadline: running out of time clears the idle timer too, before dispose', async () => {
+  const timers = (): number => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length;
+  const before = timers();
+  const d = deadline(new AbortController().signal, { timeoutMs: 10, idleMs: 60_000 });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(d.reason(), 'timeout');
+  assert.equal(timers(), before);
+  d.dispose();
 });
