@@ -35,7 +35,7 @@ import { isChatBesidePage } from '../agent/chat-or-comment.ts';
 import { agentActivityChangedEvent } from '../agent/turn-of-agent.ts';
 import { AnnounceActiveCellContext } from '../grid/cell-drawing.tsx';
 import { IS_APPLE_PLATFORM } from '../ui/dom-events.ts';
-import { SheetsPage } from './sheet-page.tsx';
+import { isNeverInStaffTrials, SheetsPage } from './sheet-page.tsx';
 import { dropdownOptionsLabel } from '../export/export-ready-dialog.tsx';
 import { syncShownSheetWithLinks, listenForCopySheetLinkShortcut, goToPlace } from '../links/sheet-link-sync.ts';
 import { isGridOrGridPopupTrigger } from '../dom/grid-role.ts';
@@ -222,7 +222,11 @@ export function mountSheetsApp(
     offersUnderAt: () =>
       atMenuOffers(
         new Date(),
-        isChatBesidePage(() => controller.viewOnceEntryUnderAtIsDropped(), shell),
+        isChatBesidePage(() => controller.viewOnceEntryUnderAtIsDropped(), {
+          isInStaffTrials: isNeverInStaffTrials,
+          chatWithAgent: shell.chatWithAgent,
+          comments: shell.comments,
+        }),
       ),
     otherViewers: {
       ...otherViewers,

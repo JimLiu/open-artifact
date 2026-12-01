@@ -211,7 +211,7 @@ export function ownFiltersWithoutKey(
 }
 export function ownFilterTableArea(reads: WorkbookReads, ownFilter: FilterTable): FilteredTableArea | null {
   const area = areaOfFilteredTable(reads, ownFilter);
-  const { footerRows } = ownFilter.liveCellTable;
+  const footerRows = ownFilter.liveCellTable?.footerRows ?? null;
   if (area === null || footerRows === null) return area;
   const lastFooterRowIndex = reads.rowIndexOf(ownFilter.table.sheetId, footerRows.lastRow);
   return lastFooterRowIndex === null

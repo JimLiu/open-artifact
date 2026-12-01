@@ -141,9 +141,28 @@ function flag(name: string, fallback?: string): string | undefined {
 
 const out = (value: unknown): void => void process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}\n`);
 
+/** What `die` throws once it has said why the command cannot go on: it unwinds to `main`, which ends with `code`. */
+class CommandEnded extends Error {
+  readonly code: number;
+  constructor(code: number) {
+    super('the command ended');
+    this.code = code;
+  }
+}
+
 function die(message: string, code = 1): never {
   process.stderr.write(`open-artifact: ${message}\n`);
-  process.exit(code);
+  throw new CommandEnded(code);
+}
+
+/**
+ * Ends this command with `code` once what it opened has closed. Not `process.exit()` straight away: on Windows, Node
+ * before 24.20 aborts the process (exit 0xC0000409, nodejs/node#56645) when it exits while a connection the command
+ * made to the daemon is still closing. Anything that still holds the process a moment later is cut off.
+ */
+function endWith(code: number): void {
+  process.exitCode = code;
+  setTimeout(() => process.exit(code), 1_000).unref();
 }
 
 /** The session id from the harness profile's own environment variable, if it names one. */
@@ -1115,6 +1134,7 @@ async function main(): Promise<void> {
     case 'runtime':
       // An error prints its fix line too.
       return runtimeCommand(sub, { args: argv, out, personOnly: (act, command) => personOnly(act, command) }).catch((error: unknown) => {
+        if (error instanceof CommandEnded) throw error;
         const { message, fix } = error as { message?: string; fix?: string };
         die(`${message ?? String(error)}${fix ? `\n  ${fix}` : ''}`);
       });
@@ -1155,4 +1175,7 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => die((error as Error)?.message ?? String(error)));
+main().catch((error: unknown) => {
+  if (!(error instanceof CommandEnded)) process.stderr.write(`open-artifact: ${(error as Error)?.message ?? String(error)}\n`);
+  endWith(error instanceof CommandEnded ? error.code : 1);
+});

@@ -91,6 +91,7 @@ import type { DropdownEditTarget, DropdownEditor, EveryOptionColorOffer } from '
 import type { IfQueued } from '../state/event-reducer.ts';
 import type { PageTransition } from '../state/transitions.ts';
 import type { DropdownCommand } from '../format/format-commands.ts';
+import { itemAt } from '../utils/objects.ts';
 /** What to tell once a dropdown is given cells, and the offer to undo it when that cleared some of them. */
 export interface DropdownClearingOffer {
   done: 'dropdownSet' | HeaderRowSetDone | UndoOfferMadeDone;
@@ -617,17 +618,18 @@ export function commitDropdownOptions(
       },
     );
   }
-  let ownStretch = editor.stretches[editor.indexOfOwnStretch];
-  let isEveryStretch = editor.reach === 'everyCell' || ownStretch === undefined || editor.stretches.length === 1;
-  let stretchesTouched = isEveryStretch ? editor.stretches : [ownStretch];
-  let rowsOfOwnStretch = isEveryStretch
-    ? null
-    : (({ top, bottom }: StretchOfADropdown) =>
-        shownCellBlockOfCorners(state, reads, {
+  let ownStretch =
+    editor.reach === 'everyCell' || editor.stretches.length === 1 ? undefined : itemAt(editor.stretches, editor.indexOfOwnStretch);
+  let isEveryStretch = ownStretch === undefined;
+  let stretchesTouched = ownStretch === undefined ? editor.stretches : [ownStretch];
+  let rowsOfOwnStretch =
+    ownStretch === undefined
+      ? null
+      : shownCellBlockOfCorners(state, reads, {
           sheetId: state.sheetId,
-          oneCorner: top,
-          otherCorner: bottom,
-        }))(ownStretch);
+          oneCorner: ownStretch.top,
+          otherCorner: ownStretch.bottom,
+        });
   if (!isEveryStretch && rowsOfOwnStretch === null) return withNoEffects(state);
   let setOptionsEdit: EditOf<'setDropdownOptions'> = {
     kind: 'setDropdownOptions',
@@ -720,7 +722,7 @@ export function ownStretchArea(
   reads: WorkbookReads,
   { stretches, indexOfOwnStretch }: Pick<DropdownEditTarget, 'stretches' | 'indexOfOwnStretch'>,
 ): CellArea | null {
-  let ownStretch = stretches[indexOfOwnStretch];
+  let ownStretch = itemAt(stretches, indexOfOwnStretch);
   return ownStretch === undefined ? null : stretchArea(state, reads, ownStretch);
 }
 export function stretchArea(state: PageState, reads: WorkbookReads, stretch: Pick<StretchOfADropdown, 'top' | 'bottom'>): CellArea | null {

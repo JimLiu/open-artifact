@@ -15,6 +15,7 @@ import type { GridScroll } from '../grid/geometry.ts';
 import type { PageTransition } from '../state/transitions.ts';
 import type { DropdownEditor } from './dropdown-pane-edits.ts';
 import type { ReadsWithTextMeasurer } from '../state/controller.ts';
+import { itemAt } from '../utils/objects.ts';
 export function refreshDropdownEditor(
   state: PageState,
   reads: WorkbookReads,
@@ -69,8 +70,8 @@ export function dropdownEditorForEntryCell(
     previousEditor !== null &&
     cellsOfDropdown.stretches.length === 1 &&
     previousEditor.dropdownId === dropdown.dropdownId &&
-    previousEditor.stretches[previousEditor.indexOfOwnStretch]?.range ===
-      cellsOfDropdown.stretches[cellsOfDropdown.indexOfTheStretchWithTheCell]?.range
+    itemAt(previousEditor.stretches, previousEditor.indexOfOwnStretch)?.range ===
+      itemAt(cellsOfDropdown.stretches, cellsOfDropdown.indexOfTheStretchWithTheCell)?.range
       ? {
           ...(previousEditor.cellsTyped !== undefined && {
             cellsTyped: previousEditor.cellsTyped,

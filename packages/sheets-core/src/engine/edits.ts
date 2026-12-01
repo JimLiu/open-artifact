@@ -26,9 +26,11 @@ import type {
   Mark,
   NamedView,
   OffsetOfAPlacement,
+  Paragraph,
   Protection,
   SheetSettings,
 } from './ops.ts';
+import type { Filter } from './reads.ts';
 import type { ColumnReading, ErrorValue } from './utility.ts';
 
 // ---------------------------------------------------------------------------
@@ -199,8 +201,11 @@ export type ValueOfAnotherProgram =
 export interface CellOfAnotherProgram {
   /** What it shows. */
   shown: string;
-  /** What it shows with its looks: never written. */
-  shownWithLooks: null;
+  /**
+   * What it shows with its looks, as rich text. This engine reads only `null` so far: an edit with rich text is
+   * refused, and the page pastes again without it (the cells' looks kept).
+   */
+  shownWithLooks: { paragraphs: Paragraph[] } | null;
   value: ValueOfAnotherProgram | null;
   /** Its formula, its references by offsets from its cell (`=R[-1]C+R1C1`). */
   formulaByOffsets: string | null;
@@ -309,8 +314,11 @@ export type LineEdit =
       formatsFromRow?: RowId | null;
       groupsFromRow?: RowId | null;
       formulasFromRow?: RowId | null;
-      /** Not taken: anything but `null` makes the edit unreadable. */
-      valuesFromFilter?: null;
+      /**
+       * The values a filter asks for, written into the new rows so they stay in view. This engine does not take it
+       * yet: anything but `null` makes the edit unreadable.
+       */
+      valuesFromFilter?: Filter | null;
     }
   /** `count` columns (at least 1) after a column (`null`: at the left). */
   | {

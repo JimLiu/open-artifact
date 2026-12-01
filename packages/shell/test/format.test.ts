@@ -16,6 +16,9 @@ describe('format', () => {
     assert.equal(ago(null, now), '');
     assert.equal(ago('nonsense', now), '');
     assert.equal(ago('2026-05-10T11:59:30Z', now, 'en'), translate('en', 'justNow'));
+    // 2026-12-01: "just now" came in the page's language whatever language was asked for.
+    assert.equal(ago('2026-05-10T11:59:30Z', now, 'zh-CN'), translate('zh-CN', 'justNow'));
+    assert.equal(ago('2026-05-10T11:59:30Z', now, 'zh'), translate('zh-CN', 'justNow'));
     assert.equal(ago('2026-05-10T11:55:00Z', now, 'en'), '5 minutes ago');
     assert.equal(ago('2026-05-09T12:00:00Z', now, 'en'), 'yesterday');
   });

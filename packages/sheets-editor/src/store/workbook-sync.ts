@@ -282,7 +282,6 @@ export async function openSyncedWorkbook(host: SyncedWorkbookOptions): Promise<S
   let sendsTimeZone = true;
   let loadRestartWait: { hasElapsed: boolean } | null = null;
   let loadRestartTries = 0;
-  let isStartingOver = false;
   let firstLoadStartCount = 0;
   let letOthersRun = (): Promise<void> =>
     isTabHidden ? Promise.resolve() : new Promise<void>((resolve) => host.calculateLater(resolve));
@@ -678,19 +677,12 @@ export async function openSyncedWorkbook(host: SyncedWorkbookOptions): Promise<S
     let page = await pagedLoader.loadPage(from);
     isStoreCallOpen = false;
     if (page === 'calledOff') return takeNextStep();
-    if (page === 'startOver') {
-      resetRetries();
-      loadRestartWait = null;
-      isStartingOver = true;
-      return takeNextStep();
-    }
     if (page === 'pageOutOfDate') return stopAsOutOfDate('loadRefusedAsOutOfDate');
     if (page === null || 'busyForMs' in page) {
       retryLater(page?.busyForMs);
       return takeNextStep();
     }
     loadRestartWait = null;
-    isStartingOver = false;
     resetRetries();
     let revisionBefore = isLoaded && page.next === null ? revisionHeld() : null;
     applyRequest(
@@ -725,7 +717,6 @@ export async function openSyncedWorkbook(host: SyncedWorkbookOptions): Promise<S
       }
     if (nextStep === null) {
       loadRestartWait = null;
-      isStartingOver = false;
       pagedLoader.drop();
     }
     if (nextStep !== null && !isStoreCallOpen && pendingWait === null && !isStopped)
@@ -734,7 +725,7 @@ export async function openSyncedWorkbook(host: SyncedWorkbookOptions): Promise<S
           sendEdit(nextStep);
           break;
         case 'fetchLoadPage': {
-          let isRepeat = nextStep.isRepeat || isStartingOver;
+          let isRepeat = nextStep.isRepeat;
           if (nextStep.from === 0 && !isRepeat) loadRestartTries = 0;
           if (!isRepeat || nextStep.from > 0 || loadRestartWait?.hasElapsed === true) fetchLoadPage(nextStep);
           else if (loadRestartWait === null) waitBeforeLoadRestart();

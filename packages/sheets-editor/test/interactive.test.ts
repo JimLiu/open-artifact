@@ -223,7 +223,7 @@ describe('the interactive frame document', () => {
 const ORDER_PLANNER = `export default () => <sheet.Visualize data-component='order-planner' sources={{quantity:{kind:'ref', ref:'input/quantity', adapter:{kind:'cells'}}, total:{kind:'ref', ref:'input/total', adapter:{kind:'cells'}}, interactive:{kind:'data', data:[]}}}>{({quantity, total, interactive}) => { const panel = interactive.at(0); const held = quantity.at(0)?.at(0); const n = typeof held?.value === 'number' ? held.value : 0; const live = panel?.canWrite === true; return <div role='group' aria-label='Order planner'><p>Quantity: {held?.text ?? ''}</p><button disabled={!live || n <= 0} onClick={() => panel.setCells({quantity: n - 1})}>One less</button><button disabled={!live} onClick={() => panel.setCells({quantity: n + 1})}>One more</button><p>Total: {total.at(0)?.at(0)?.text ?? ''}</p></div>; }}</sheet.Visualize>;`;
 
 const Stub = (): null => null;
-const handed = () => handedToCode({ Tooltip: Stub, Button: Stub, Menu: { Root: Stub }, Popover: { Root: Stub } });
+const handed = () => handedToCode({ Tooltip: Stub, Button: Stub, Cell: Stub, Menu: { Root: Stub }, Popover: { Root: Stub } });
 
 async function componentOf(code: string): Promise<React.ComponentType | string> {
   const module = (await import(`data:text/javascript;base64,${Buffer.from(chartModule(code)).toString('base64')}`)) as { init: unknown };
