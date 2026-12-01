@@ -158,7 +158,13 @@ function checkEntries(bytes: Uint8Array, limits: Required<Omit<ImportLimits, 'ma
     if (entry.size > cap) throw tooLarge(`${path} unpacks to ${entry.size} bytes, more than ${cap}.`);
     declaredBytes += entry.size;
     if (declaredBytes > limits.maxBytes) throw tooLarge(`The archive unpacks to more than ${limits.maxBytes} bytes.`);
-    const local = entryBytes(bytes, entry);
+    let local: ReturnType<typeof entryBytes>;
+    try {
+      local = entryBytes(bytes, entry);
+    } catch (error) {
+      if (error instanceof ZipError) throw refuse(error.message);
+      throw error;
+    }
     if (local.start + entry.packedSize > directory.directoryOffset || directory.directoryOffset > bytes.byteLength) throw refuse(`The zip is damaged: the data of ${path} runs past its end.`);
     if (local.localName !== entry.name || local.localMethod !== entry.method || local.localFlags & ENCRYPTED) throw refuse(`The zip is damaged: the local header of ${path} does not match its directory entry.`);
     if (entry.method === 0 && entry.packedSize !== entry.size) throw refuse(`The zip is damaged: ${path} is stored but its sizes differ.`);
