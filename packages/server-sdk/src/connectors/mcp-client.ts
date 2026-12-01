@@ -247,11 +247,9 @@ export abstract class McpClient {
   /** Sends a request and waits for its answer, its deadline or its signal. */
   protected request(method: string, params: unknown, control: McpRequestControl = {}): Promise<unknown> {
     const id = this.nextId++;
-    const rawTimeout = control.timeoutMs;
-    const timeoutMs =
-      typeof rawTimeout === 'number' && Number.isFinite(rawTimeout)
-        ? Math.max(1, Math.min(rawTimeout, MCP_CALL_TIMEOUT.maxMs))
-        : MCP_CALL_TIMEOUT.defaultMs;
+    // NaN would fire the deadline at once; Infinity still means "as long as allowed".
+    const wanted = control.timeoutMs === undefined || Number.isNaN(control.timeoutMs) ? MCP_CALL_TIMEOUT.defaultMs : control.timeoutMs;
+    const timeoutMs = Math.max(1, Math.min(wanted, MCP_CALL_TIMEOUT.maxMs));
     const { signal } = control;
     if (signal?.aborted) return Promise.reject(signal.reason);
     return new Promise((resolve, reject) => {

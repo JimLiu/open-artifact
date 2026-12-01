@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ConnectorsHost, HttpMcpClient, McpError, StdioMcpClient, connectorsFile, createTypeServer, expandVariables, parseConnectors, type TypeServer } from '../src/index.ts';
+import { ConnectorsHost, HttpMcpClient, MCP_CALL_TIMEOUT, McpError, StdioMcpClient, connectorsFile, createTypeServer, expandVariables, parseConnectors, type TypeServer } from '../src/index.ts';
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), 'fake-mcp-server.ts');
 const fake = (env?: Record<string, string>): { command: string; args: string[]; env?: Record<string, string> } => ({
@@ -103,9 +103,29 @@ describe('MCP client over stdio', () => {
     await missing.close();
   });
 
-  it('ignores non-finite timeoutMs instead of timing out immediately', async () => {
-    const echoed = await client.callTool('echo', { ok: true }, { timeoutMs: Number.NaN });
-    assert.deepEqual(echoed.structuredContent, { ok: true });
+  it('waits the default time when timeoutMs is NaN, and caps Infinity at the maximum', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+    const outcome = (timeoutMs: number): (() => McpError | undefined) => {
+      let failed: McpError | undefined;
+      client.callTool('slow', {}, { timeoutMs }).catch((error: McpError) => {
+        failed = error;
+      });
+      return () => failed;
+    };
+    const nan = outcome(Number.NaN);
+    const infinite = outcome(Number.POSITIVE_INFINITY);
+    await settle();
+    t.mock.timers.tick(MCP_CALL_TIMEOUT.defaultMs - 1);
+    await settle();
+    assert.equal(nan(), undefined);
+    t.mock.timers.tick(1);
+    await settle();
+    assert.match(nan()?.message ?? '', /within 120 s/);
+    assert.equal(infinite(), undefined);
+    t.mock.timers.tick(MCP_CALL_TIMEOUT.maxMs - MCP_CALL_TIMEOUT.defaultMs);
+    await settle();
+    assert.match(infinite()?.message ?? '', /within 600 s/);
   });
 
   it('cleans up if close() is called before the child finishes spawning', async () => {
