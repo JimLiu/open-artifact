@@ -13,6 +13,7 @@ first wake. Every step prints one line (see host.py); `ready <url>` says the art
 import argparse
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -20,6 +21,21 @@ from host import Host, say
 from rpc import Peer, RpcError
 
 VERSION = "0.1.0"
+
+
+def command_of(line):
+    """The --cli command line as its words. On Windows a backslash is a path separator, not an escape, and the program
+    is looked up on the PATH (npm's commands there are .cmd files, which Windows does not find by their bare name)."""
+    if os.name != "nt":
+        return shlex.split(line)
+    lexer = shlex.shlex(line, posix=True)
+    lexer.whitespace_split = True
+    lexer.escape = ""
+    lexer.commenters = ""
+    words = list(lexer)
+    if words:
+        words[0] = shutil.which(words[0]) or words[0]
+    return words
 
 
 def main():
@@ -35,7 +51,7 @@ def main():
     workspace = os.path.abspath(args.workspace)
     host = Host({args.session: workspace})
     bridge = subprocess.Popen(
-        shlex.split(args.cli) + ["harness", "--stdio", "--harness", args.harness],
+        command_of(args.cli) + ["harness", "--stdio", "--harness", args.harness],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=sys.stderr,  # the bridge's log; never protocol

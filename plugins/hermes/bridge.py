@@ -12,6 +12,7 @@ from __future__ import annotations
 import itertools
 import json
 import logging
+import os
 import shlex
 import shutil
 import subprocess
@@ -19,6 +20,17 @@ import threading
 from typing import Any, Callable, Optional
 
 logger = logging.getLogger("open_artifact.bridge")
+
+
+def split_command(line: str) -> list[str]:
+    """A command line as its words. On Windows a backslash is a path separator, not an escape."""
+    if os.name != "nt":
+        return shlex.split(line)
+    lexer = shlex.shlex(line, posix=True)
+    lexer.whitespace_split = True
+    lexer.escape = ""
+    lexer.commenters = ""
+    return list(lexer)
 
 
 class RpcError(Exception):
@@ -73,7 +85,10 @@ class Bridge:
 
     def command(self) -> list[str]:
         if isinstance(self._cli, str):
-            base = shlex.split(self._cli)  # OPEN_ARTIFACT_CLI: a command line
+            base = split_command(self._cli)  # OPEN_ARTIFACT_CLI: a command line
+            if base and os.name == "nt":
+                # Windows starts only a program it is given the file of: `npx` is found as npx.cmd by the PATH search.
+                base[0] = shutil.which(base[0]) or base[0]
         elif self._cli:
             base = list(self._cli)  # the runtime the plugin folder carries: [node, script]
         else:
