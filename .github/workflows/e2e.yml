@@ -1,0 +1,77 @@
+# The end-to-end subset: the built types and the built Shell, driven in a real Chrome the way a person uses them.
+# The Check workflow runs the sources; nothing there sees what `npm run build` wrote for a browser.
+#
+# Six suites, not the fifty-five in `e2e/`. A full run took about 23 minutes two at a time on 18 cores, and several
+# suites need what a stock runner does not carry: `deploy/cloudflare` installed with wrangler, `pi`, ffmpeg, `unzip`,
+# a GPU for the WebGL cases, or three or four Chromes at once. The six here are self-contained (a fake model endpoint or
+# a fake app in the repository, no network) and took 6 to 55 seconds each on a 14-core machine:
+# `agent-upload`, `custom-types`, `page`, `sheets-sample`, `host-page`, `shell-save`. Every suite, and the reason for each one
+# left out, is in `docs/references/build-test-release.md`, which also names the one command that runs this same subset
+# on your machine.
+#
+# Node 24, the same as the Check workflow and the release workflows.
+#
+# Chrome comes from the runner image. Most suites skip, rather than fail, when `findChrome()` finds none
+# (`e2e/lib/browser.mjs`), so a runner without it would report a green run that tested no browser at all: the step
+# before the suites turns that into a failure, and prints the version the run used — the first thing to look at when a
+# browser case fails after a Chrome update.
+name: E2E
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  # A new push to a pull request replaces its older run; every commit on main is checked.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    # The same `npm ci` and `npm run build` as the Check job — which has 30 minutes for them and the unit tests — plus
+    # the subset above: 1.5 minutes of suites on 14 cores, 4 to 6 on the runner's two. 25 fails a suite that
+    # hangs before it holds a runner for half an hour: `e2e/run.mjs` has no force-exit, so a suite that leaves a
+    # handle open never ends by itself (node:test reports its cases and the process stays).
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # The suites drive the built types and the built Shell, so the build comes first.
+      - run: npm run build
+
+      - name: Chrome the suites will drive
+        run: |
+          chrome="$(node -e 'import("./e2e/lib/browser.mjs").then(m => process.stdout.write(String(m.findChrome() ?? "")))')"
+          if [ -z "$chrome" ]; then
+            echo "::error::no Chrome found: every browser suite would skip and this job would pass having tested none"
+            exit 1
+          fi
+          echo "E2E_CHROME=$chrome" >> "$GITHUB_ENV"
+          "$chrome" --version
+
+      # The same silent green the step above guards, for the other thing a suite skips without: a build that did not
+      # write a type it drives (`built()`, `e2e/lib/target.mjs`, says "not built" and skips the suite).
+      - name: The build wrote the types the subset drives
+        run: |
+          for f in artifact-types/page/artifact-type.json artifact-types/sheets/scripts/sheets.wasm \
+                   artifact-types/slides/scripts/editors/slides/index.html \
+                   artifact-types/whiteboard/scripts/editors/whiteboard/index.html; do
+            test -f "$f" || { echo "::error::$f is missing: the build wrote no type, and its suites would skip"; exit 1; }
+          done
+
+      # Two at a time: the runner has two cores, which is also the default `run.mjs` picks for them, and naming the
+      # number keeps the run the same when the image grows.
+      - run: npm run e2e -- --only agent-upload,custom-types,page,sheets-sample,host-page,shell-save --concurrency 2

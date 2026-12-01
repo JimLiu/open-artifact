@@ -46,7 +46,9 @@ Node.js **22.18+** is required.
 
 The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` and `npm run check` on Node 24 (the
 release workflows' version) for every pull request and every push to
-`main`; it does not run `npm run e2e`.
+`main`. The E2E workflow (`.github/workflows/e2e.yml`) builds the same tree and runs a fixed subset of `e2e/` in the
+runner's Chrome; which suites that is, why the rest stay local, and the one command that runs the same subset on your
+machine are in `docs/references/build-test-release.md`.
 
 ## Documentation sync rule (mandatory)
 

@@ -61,7 +61,56 @@ writes into the real `~/OpenArtifact`. Running one test file by hand, pass the s
 
 The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` and `npm run check` on Node 24 (the
 release workflows' version) for every pull request and every push to
-`main`. It does not run the E2E suites, which need Chrome; run those yourself for the types a change touches.
+`main`. It runs no E2E suite; the E2E workflow runs a subset of them, below, and the rest stay on a machine of your own.
+
+### The E2E subset that runs in CI
+
+`.github/workflows/e2e.yml` builds the same tree once and runs six suites in the Chrome of the runner image, two at a
+time. Run the same six locally with one command:
+
+```bash
+npm run e2e -- --only agent-upload,custom-types,page,sheets-sample,host-page,shell-save --concurrency 2
+```
+
+| Suite | What only it catches | Chrome |
+| --- | --- | --- |
+| `agent-upload` | A picture uploaded into a whiteboard through the `Artifact` tools, and the file the daemon records | no |
+| `custom-types` | `types new` from the home page, then a page-template and a data-template type made from it | yes |
+| `page` | The page type end to end: the Shell, capabilities, and a message from the page to a session | yes |
+| `sheets-sample` | The Sheets editor's Suggest tools: the Shell's consent dialog for a built editor, the type server's `sample` stream, and the fake model endpoint | yes |
+| `host-page` | A page artifact on a Node host: its own page host, and view, commenter and editor by share link | yes |
+| `shell-save` | The Shell's save state over a slides and a whiteboard editor, in threads and in child processes | yes |
+
+Those six are the suites a stock runner can carry and that finish in under a minute each: each one is self-contained (a
+fake model endpoint or a fake app inside the repository, no network), starts its own daemon in a temporary home, and
+brings no WebGL, ffmpeg, `unzip` or second Chrome. The other forty-nine stay local, for one of five reasons:
+
+- **The runner does not have what they serve.** The eight `cloudflare*` suites run `deploy/cloudflare` with
+  `wrangler dev`, and that folder has dependencies no `npm ci` at the root installs (they skip, and say so, without
+  them); `pi` runs the real `pi` command; `motion`'s video group and `host-exports` need ffmpeg and an H.264 decoder.
+- **They are too heavy for every pull request.** `design` (in three parts) is the longest suite in the tree;
+  `page-sample`, `page-sample-usage`, `page-sample-harness`, `sheets-sample` and `page-mcp` take one and a half to two
+  minutes each; `host-exports` runs up to four Chromes at once. A full run took about 23 minutes two at a time on 18
+  cores, against 1.5 for this subset on 14.
+- **They are tied to the machine or the Chrome of the day.** `browser-lib` holds the case for a Chrome 157 worker
+  `CHECKS`, so a Chrome update could turn it red with no change here; `design`'s WebGL and pixel cases need a GPU and
+  the same rasteriser; `slides` and `sheets` are large suites with pixel comparisons of their own, and shell out to
+  `unzip`, so they need a measurement on two cores before they can join.
+- **They race on ports or on the shared folder.** A stock Node host does not retry a port it cannot bind
+  (`packages/host/src/node/host.ts`), and the other eleven `host-*` suites start two to four Chromes each, so
+  `host-page` — one host, one extra browser — is the only one of the twelve that holds its size two at a time.
+  `home-new`, `host-home` and `host-site-types` also make artifacts in the one `OPEN_ARTIFACT_HOME_WORKSPACE` folder
+  the whole run shares (`e2e/run.mjs`), which two suites at once can meet each other's records in.
+- **`npm run check` already covers what they assert.** `node-threads`, `reattach-inbox`, `watch-exit`,
+  `workspace-confinement`, `artifacts-location` drive paths whose unit tests sit next to the code.
+
+Adding a suite here takes a measurement, not a guess: run it alone with `npm run e2e -- --only <suite>` on the
+smallest machine you have, then two at a time with `--concurrency 2` on a two-core box, and put the numbers in the pull
+request. A suite that leaves a handle open never exits by itself (`e2e/run.mjs` has no force-exit), so the workflow's
+`timeout-minutes` is what ends it.
+
+No suite in this subset may be changed to make the job pass: a suite that turns out to be flaky here leaves the subset,
+and the pull request or the issue says why.
 
 E2E tests copy built `artifact-types/` folders into isolated temporary directories outside the repo and drive them with Node's WebSocket client over Chrome DevTools Protocol (see `e2e/README.md`).
 

@@ -35,6 +35,9 @@ npm run check
 - 先说用的人或 Agent 会看到什么变化，再说改了什么。
 - 列出你跑了哪些命令、结果是什么。看得见的改动附截图；修 bug 的附修之前和修之后各一张。
 - Check 工作流会在每个 PR 上、在 Node 24 上构建并跑 `npm run check`。第一次提 PR 时，要等维护者批准后才会开始跑。
+- E2E 工作流会构建同一棵树，并在 runner 自带的 Chrome 里跑 `npm run e2e` 的一个固定子集。这个子集是浏览器的检查里
+  普通 runner 跑得动的那部分；套件清单，以及在本地用一条命令跑同一批套件的写法，见
+  [docs/references/build-test-release.md](docs/references/build-test-release.md#testing--verification)。
 
 ## Windows
 

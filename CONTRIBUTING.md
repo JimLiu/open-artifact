@@ -40,6 +40,10 @@ the one for the part you are changing.
   before and one after.
 - The Check workflow builds and runs `npm run check` on Node 24 for every pull request. On a first
   pull request it starts once a maintainer approves it.
+- The E2E workflow builds the same tree and runs a fixed subset of `npm run e2e` in the runner's own Chrome. That
+  subset is the part of the browser checks a stock runner can carry; the list, and the one command that runs the same
+  suites on your machine, are in
+  [docs/references/build-test-release.md](docs/references/build-test-release.md#testing--verification).
 
 ## Windows
 

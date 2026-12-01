@@ -256,6 +256,18 @@ that makes it (`?replay=1`, `playground/src/replay/`: the request, the agent's w
 and the agent's change). The site's home page frames the demos (`?embed=1&replay=hold`, loaded after the page itself)
 in a tabbed stage and plays the replay of the one on show. See `website/README.md`.
 
+## Checks on every change
+
+Two workflows guard a pull request, and they are split because what they cost differs by an order of magnitude.
+`.github/workflows/ci.yml` runs `npm ci`, `npm run build` and `npm run check` — TypeScript across the workspace and the
+unit tests next to each package — on ubuntu, Node 24. `.github/workflows/e2e.yml` builds the same tree
+once and runs six `e2e/` suites in the Chrome of the runner image, two at a time: the built types and the built Shell
+seen by a real browser, which nothing in `npm run check` sees. Those six are the self-contained ones a two-core runner
+can carry; `docs/references/build-test-release.md` lists them, the command that runs the same six locally, and why the
+other forty-nine suites stay on a machine of your own. A suite that would make the job flaky leaves the subset rather
+than being changed to pass: it is the built output under test, and the workflow's `timeout-minutes` — not a suite that
+never ends — is what bounds a hung run (`e2e/run.mjs` has no force-exit).
+
 ## Agent tools & wake loop
 
 - **Tools** (defined in `packages/protocol/src/tools.ts`, implemented in `packages/daemon/src/tools.ts`):

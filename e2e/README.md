@@ -24,6 +24,16 @@ Options:
 
 Chrome is found in its usual places, or set `E2E_CHROME` to its path. `E2E_HEADFUL=1` shows the window. Nothing has to be installed: the tests use `node:test`, and Chrome is driven over the DevTools protocol with Node's own WebSocket.
 
+The usual places (`findChrome`, `lib/browser.mjs`) are the macOS and the Linux ones; on Windows, set `E2E_CHROME`, or
+every browser suite skips and says `no Chrome found`. Two settings of the machine, not of the tests, decide what the
+pages render: the browser's language (`navigator.language`, so a Chinese Windows shows the Shell in Chinese and the
+cases that look for `Share` by name find nothing) and the system's dark mode (`prefers-color-scheme`, unless a case
+sets the theme itself with `page.colorScheme`). The CI runner is English and light, which is what the cases assume.
+
+Six of these suites run in CI, on the runner image's Chrome: `.github/workflows/e2e.yml`. Which six, why the rest stay
+local, and the one command that runs the same six on your machine are in
+[`docs/references/build-test-release.md`](../docs/references/build-test-release.md).
+
 Each test file runs its own server, with its own `OPEN_ARTIFACT_TYPE_SERVER_HOME` and `HOME`. It never meets the server you use yourself, or another test file's server.
 
 Several test files run at once (`--concurrency`), each in a process of its own. The longest suites start first (the `SLOW` list in `run.mjs`), so none of them starts last and runs on alone while the others are done; the rest follow by name. `run.mjs` starts the files with `run()` from `node:test`, not `node --test`, which sorts them by name. A full run took about 23 minutes two suites at a time; with the design suite in parts, about 6 eight at a time (on 18 cores). The design suite, the longest by far, runs its cases in Chrome in three parts side by side: `design.test.mjs` runs the shared main path and a third of them, and `design-2.test.mjs` and `design-3.test.mjs` import it as `design.test.mjs?part=2` and `?part=3`, each with a server of its own (`spec.part` in `lib/editor.mjs`). The cases are dealt out in turn, so each one makes and opens the artifact it needs. When you add a suite that takes a minute or more, put it in `SLOW`.
