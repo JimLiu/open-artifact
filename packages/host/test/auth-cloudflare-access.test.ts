@@ -174,7 +174,7 @@ test('sign-out says Access keeps its own session and links to the team logout', 
   assert.ok(html.includes(accessLogoutUrl({ teamDomain: TEAM })));
 });
 
-test('access URLs, iss check, and JWKS error paths handle trailing slashes, null JSON, and non-OK bodies', async () => {
+test('access URLs, iss check, and JWKS error paths handle trailing slashes, null JSON, and a failing keys request', async () => {
   assert.equal(accessCertsUrl({ teamDomain: `${TEAM}/` }), CERTS);
   assert.equal(accessLogoutUrl({ teamDomain: `${TEAM}/` }), `${TEAM}/cdn-cgi/access/logout`);
 
@@ -191,19 +191,18 @@ test('access URLs, iss check, and JWKS error paths handle trailing slashes, null
   assert.equal(await nullJwksProvider.verify(await signJwt(rsa, claims()), at), null);
   assert.match(logs.at(-1) ?? '', /is not a JWKS/);
 
-  let cancelled = false;
-  const errorBodyProvider = cloudflareAccessProvider(
+  // The keys request gives up after a while, like the other providers' requests: a hung one would keep every sign-in
+  // waiting on the one shared fetch.
+  let init: RequestInit | undefined;
+  const downProvider = cloudflareAccessProvider(
     { kind: 'cloudflare-access', teamDomain: TEAM, aud: AUD },
-    async () =>
-      new Response(
-        new ReadableStream({
-          cancel() {
-            cancelled = true;
-          },
-        }),
-        { status: 503 },
-      ),
+    async (_input, given) => {
+      init = given;
+      return new Response('down', { status: 503 });
+    },
+    (line) => logs.push(line),
   );
-  assert.equal(await errorBodyProvider.verify(await signJwt(rsa, claims()), at), null);
-  assert.equal(cancelled, true, 'non-OK JWKS response body is cancelled');
+  assert.equal(await downProvider.verify(await signJwt(rsa, claims()), at), null);
+  assert.ok(init?.signal instanceof AbortSignal, 'the keys request carries a timeout');
+  assert.match(logs.at(-1) ?? '', /answered 503/);
 });

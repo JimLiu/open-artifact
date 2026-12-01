@@ -6,8 +6,8 @@
  * address, or name the header itself). It counts only when:
  *
  * - it is a compact JWS signed RS256 (or ES256) by a key of the team's JWKS
- *   (`<teamDomain>/cdn-cgi/access/certs`, cached an hour; a token naming an unknown `kid` refetches it once, for key
- *   rotation);
+ *   (`<teamDomain>/cdn-cgi/access/certs`, cached an hour, fetched with the same 10-second timeout as the other
+ *   providers' requests; a token naming an unknown `kid` refetches it once, for key rotation);
  * - `iss` is the team domain, `aud` contains the configured AUD (another Access application's token is refused);
  * - `exp` is in the future and `nbf`, when present, is not (with a minute's leeway);
  * - it names a person: a `sub` and an `email`. A service token's assertion (no `sub`, a `common_name`) is no person
@@ -20,6 +20,7 @@
  */
 
 import type { AuthConfig } from '../types.ts';
+import { fetchJson } from './fetch.ts';
 import { decodeJwt, jwkFits, verifyJws, type JwtAlgorithm, type PublicJwk } from './jwt.ts';
 import type { ExternalIdentity, IdentityProvider } from './provider.ts';
 
@@ -66,16 +67,7 @@ export function cloudflareAccessProvider(config: CloudflareAccessConfig, fetcher
   let loading: Promise<PublicJwk[]> | null = null;
 
   async function load(): Promise<PublicJwk[]> {
-    const response = await fetcher(accessCertsUrl(config), {
-      headers: { accept: 'application/json' },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new Error(`${accessCertsUrl(config)} answered HTTP ${response.status}`);
-    }
-    const doc: unknown = await response.json();
+    const doc = await fetchJson(fetcher, accessCertsUrl(config));
     const list = typeof doc === 'object' && doc !== null ? (doc as { keys?: unknown }).keys : undefined;
     if (!Array.isArray(list)) throw new Error(`${accessCertsUrl(config)} is not a JWKS`);
     return list.filter((key): key is PublicJwk => typeof key === 'object' && key !== null);
