@@ -29,7 +29,7 @@ npm run build                  # Build CLI, support.js, all 8 editors, Shell, fr
 npm run desktop                # Fresh local Desktop + Vite React/CSS hot updates; rebuild/restart main and runtime on edits (--shared-home: your real library)
 npm run build -- --only cli    # Partial build: cli|support|editors|types|shell|frame|dsh (sea: single executable, only when asked)
 node scripts/build-plugins.mjs # Build unified skill + dist/plugins/<name>/
-npm run typecheck              # TypeScript check across the workspace
+npm run typecheck              # One strict tsc over packages/*/src, packages/*/test and packages/*/vite.config.ts (every editor included; no package keeps its own tsconfig.json)
 npm test                       # Unit tests (node --test)
 npm run check                  # typecheck + unit tests
 npm run e2e                    # Full E2E suite (supports: --only <suite>, --no-browser, --concurrency <n>)

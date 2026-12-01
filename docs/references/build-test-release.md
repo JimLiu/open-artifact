@@ -63,6 +63,14 @@ The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` a
 release workflows' version) for every pull request and every push to
 `main`. It does not run the E2E suites, which need Chrome; run those yourself for the types a change touches.
 
+`npm run typecheck` is one `tsc -p tsconfig.json` over `packages/*/src`, `packages/*/test` and `packages/*/vite.config.ts`,
+so it covers every editor, the sheets editor and its tests among them: an editor keeps no `tsconfig.json` of its own
+and is never excluded from the root one. Adding a package under `packages/` therefore needs nothing to be type-checked,
+and an editor's build (`vite build`, through esbuild) checks no types at all — only `npm run typecheck` does. A package
+that would need its own compiler options, a browser-only `lib` say, would owe the root config a reason first: a second
+`tsconfig.json` narrows what is checked without anyone noticing, which is what left the sheets editor unchecked until
+it was brought back in.
+
 E2E tests copy built `artifact-types/` folders into isolated temporary directories outside the repo and drive them with Node's WebSocket client over Chrome DevTools Protocol (see `e2e/README.md`).
 
 ### Desktop app

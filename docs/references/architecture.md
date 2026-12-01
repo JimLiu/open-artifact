@@ -47,6 +47,10 @@ packages/daemon (local open-artifact daemon, one per machine)
 | Docs | `packages/docs-core`, `packages/docs-editor` |
 | Motion | `packages/motion-core`, `packages/motion-stage`, `packages/motion-audio`, `packages/motion-export`, `packages/motion-editor` |
 
+Every editor there is type-checked from the root `tsconfig.json` (`npm run typecheck`, whose `include` takes
+`packages/*/src` and `packages/*/test`): none keeps a `tsconfig.json` of its own, so a build, which goes through
+esbuild and checks no types, and the check cannot drift apart.
+
 ### Shared UI, canvas, export & WASM
 
 | Package / Crate | Responsibility |
