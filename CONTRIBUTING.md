@@ -46,9 +46,8 @@ the one for the part you are changing.
 Check the repository out with LF line endings (`git config core.autocrlf false` before cloning). Some tests compare
 generated text with files on disk, and a CRLF checkout fails them.
 
-When your user folder's name has characters outside ASCII (the temporary folder the tests use is under it), run the
-tests on Node 24.15 or later: before that, Node's `fs.cpSync` fails on such a path on Windows, and some tests copy
-folders with it.
+A test whose subject Windows cannot do — a symbolic link without Developer Mode, a POSIX mode bit, a signal — says so
+there, and is skipped.
 
 ## Reporting a bug
 

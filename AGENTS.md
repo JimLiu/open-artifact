@@ -46,7 +46,8 @@ Node.js **22.18+** is required.
 
 The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` and `npm run check` on Node 24 (the
 release workflows' version) for every pull request and every push to
-`main`; it does not run `npm run e2e`.
+`main`; it does not run `npm run e2e`. A test whose subject a platform cannot do — a symbolic link without Developer
+Mode, a POSIX mode bit, a signal — says so, and is skipped there.
 
 ## Documentation sync rule (mandatory)
 

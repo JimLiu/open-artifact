@@ -63,6 +63,16 @@ The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` a
 release workflows' version) for every pull request and every push to
 `main`. It does not run the E2E suites, which need Chrome; run those yourself for the types a change touches.
 
+The unit tests run on Windows too, and differ where they meet the system. A test whose subject the platform cannot do
+says so and is skipped rather than failing: a symbolic link needs Developer Mode or an administrator (`frame-hostile`,
+`node-purge`, `link-routes`, `untrusted-project`, `type-authoring`), there are no POSIX mode bits (`host-e2e`, `sea`,
+`remote-client`, `type-packages`, `models-store`), a child cannot catch SIGTERM (`node-children`), a folder a process
+has open cannot be renamed (`type server`, `fs differential`, which compares against workerd's Linux answers), and the
+host's own words or separators are not the English ones a few assertions were written in (`frame-env`, `zip`,
+`connectors`, `downloads`, `dev-desktop`, `drafts`). `scripts/test-env.mjs` gives a test process a temporary folder
+without characters outside ASCII when the profile path has them, because `fs.cpSync`'s recursive form fails on such a
+path on Windows (nodejs/node#61878).
+
 E2E tests copy built `artifact-types/` folders into isolated temporary directories outside the repo and drive them with Node's WebSocket client over Chrome DevTools Protocol (see `e2e/README.md`).
 
 ### Desktop app
