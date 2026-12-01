@@ -54,8 +54,11 @@ test('nudgeProgram: a set variable, an existing path, a name on PATH, in that or
   const path = process.env.PATH;
   try {
     assert.deepEqual(nudgeProgram(['${env:OPEN_ARTIFACT_TEST_BIN}', tool], dir), { command: '/named/bin', args: [] });
+    // On Windows a name on PATH is found as its .exe.
+    const onPathTool = process.platform === 'win32' ? `${tool}.exe` : tool;
+    if (onPathTool !== tool) writeFileSync(onPathTool, 'MZ');
     process.env.PATH = dir;
-    assert.deepEqual(nudgeProgram('mytool', '/nowhere'), { command: tool, args: [] });
+    assert.deepEqual(nudgeProgram('mytool', '/nowhere'), { command: onPathTool, args: [] });
     assert.equal(nudgeProgram(['nothere', '/no/such'], '/nowhere'), null);
   } finally {
     delete process.env.OPEN_ARTIFACT_TEST_BIN;

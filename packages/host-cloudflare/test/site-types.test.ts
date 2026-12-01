@@ -30,12 +30,18 @@ import { fakeD1, type FakeD1 } from './d1-fake.ts';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const repo = join(here, '../../..');
 const fsDir = join(repo, 'packages/host-cloudflare/src/fs/');
+const repoUrl = pathToFileURL(repo).href;
+const fsDirUrl = pathToFileURL(fsDir).href;
 const pageType = join(repo, 'artifact-types/page');
+
+/** Why the room's scenarios do not run here, or false. */
+const POSIX_ROOM = process.platform === 'win32' ? "the room's file system is POSIX, as in workerd, while the host code it runs (files.ts, the type server, the archive) joins paths with node:path, which is win32 on Windows" : false;
 
 registerHooks({
   resolve(specifier, context, next) {
-    const parent = context.parentURL ? fileURLToPath(context.parentURL) : '';
-    const aliased = parent.startsWith(repo) && !parent.startsWith(fsDir) && !parent.includes('/node_modules/') && !parent.includes('/packages/wasm-sheets/') && !parent.includes('/host-cloudflare/test/');
+    // Matched on URLs, whose separator is `/` on every platform.
+    const parent = context.parentURL ?? '';
+    const aliased = parent.startsWith(repoUrl) && !parent.startsWith(fsDirUrl) && !parent.includes('/node_modules/') && !parent.includes('/packages/wasm-sheets/') && !parent.includes('/host-cloudflare/test/');
     if (aliased && (specifier === 'node:fs' || specifier === 'fs')) return { url: pathToFileURL(join(fsDir, 'index.ts')).href, shortCircuit: true };
     if (aliased && (specifier === 'node:fs/promises' || specifier === 'fs/promises')) return { url: pathToFileURL(join(fsDir, 'promises.ts')).href, shortCircuit: true };
     return next(specifier, context);
@@ -437,7 +443,7 @@ describe("a published type's SKILL.md and its download, on D1", () => {
   });
 });
 
-describe('an artifact of a published type in its object', () => {
+describe('an artifact of a published type in its object', { skip: POSIX_ROOM }, () => {
   let config: import('@open-artifact/host').HostConfig;
   type ArtifactRow = import('@open-artifact/host').ArtifactRow;
   type Principal = import('@open-artifact/host').Principal;

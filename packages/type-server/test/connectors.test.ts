@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ConnectorsHost, HttpMcpClient, MCP_CALL_TIMEOUT, McpError, StdioMcpClient, connectorsFile, createTypeServer, expandVariables, parseConnectors, type TypeServer } from '../src/index.ts';
@@ -271,9 +271,10 @@ describe('MCP client over Streamable HTTP', () => {
 
 describe('connectors.json', () => {
   it('lives beside settings.json, or where the environment says', () => {
-    assert.equal(connectorsFile({ OPEN_ARTIFACT_HOME: '/tmp/oa' }), '/tmp/oa/connectors.json');
-    assert.equal(connectorsFile({ OPEN_ARTIFACT_CONNECTORS: '/etc/c.json', OPEN_ARTIFACT_HOME: '/tmp/oa' }), '/etc/c.json');
-    assert.match(connectorsFile({}), /\.agents\/open-artifact\/connectors\.json$/);
+    // Absolute paths of this computer (on Windows, /tmp/oa is D:\tmp\oa).
+    assert.equal(connectorsFile({ OPEN_ARTIFACT_HOME: '/tmp/oa' }), join(resolve('/tmp/oa'), 'connectors.json'));
+    assert.equal(connectorsFile({ OPEN_ARTIFACT_CONNECTORS: '/etc/c.json', OPEN_ARTIFACT_HOME: '/tmp/oa' }), resolve('/etc/c.json'));
+    assert.match(connectorsFile({}), /[\\/]\.agents[\\/]open-artifact[\\/]connectors\.json$/);
   });
 
   it('reads stdio and HTTP servers, with variables, and says what is wrong with the rest', () => {

@@ -18,14 +18,20 @@ import { testStorage } from './sqlite.ts';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const repo = join(here, '../../..');
 const fsDir = join(repo, 'packages/host-cloudflare/src/fs/');
+const repoUrl = pathToFileURL(repo).href;
+const fsDirUrl = pathToFileURL(fsDir).href;
 const shim = pathToFileURL(join(fsDir, 'index.ts')).href;
 const shimPromises = pathToFileURL(join(fsDir, 'promises.ts')).href;
 const editors = join(repo, 'dist/server');
 
+/** Why the room's scenarios do not run here, or false. */
+const POSIX_ROOM = process.platform === 'win32' ? "the room's file system is POSIX, as in workerd, while the host code it runs (files.ts, the type server, the archive) joins paths with node:path, which is win32 on Windows" : false;
+
 registerHooks({
   resolve(specifier, context, next) {
-    const parent = context.parentURL ? fileURLToPath(context.parentURL) : '';
-    const aliased = parent.startsWith(repo) && !parent.startsWith(fsDir) && !parent.includes('/node_modules/') && !parent.includes('/packages/wasm-sheets/') && !parent.includes('/host-cloudflare/test/');
+    // Matched on URLs, whose separator is `/` on every platform.
+    const parent = context.parentURL ?? '';
+    const aliased = parent.startsWith(repoUrl) && !parent.startsWith(fsDirUrl) && !parent.includes('/node_modules/') && !parent.includes('/packages/wasm-sheets/') && !parent.includes('/host-cloudflare/test/');
     if (aliased && (specifier === 'node:fs' || specifier === 'fs')) return { url: shim, shortCircuit: true };
     if (aliased && (specifier === 'node:fs/promises' || specifier === 'fs/promises')) return { url: shimPromises, shortCircuit: true };
     return next(specifier, context);
@@ -170,7 +176,7 @@ async function readUntil(body: ReadableStream<Uint8Array>, match: RegExp, ms = 5
 const SLIDES = join(repo, 'test-artifacts/slides/browser-smoke');
 const haveEditors = existsSync(join(editors, 'editors/slides/index.html'));
 
-describe('the room in Node, on the SQLite file system', () => {
+describe('the room in Node, on the SQLite file system', { skip: POSIX_ROOM }, () => {
   before(async () => {
     rooms = await import('../src/room.ts');
   });

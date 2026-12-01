@@ -8,7 +8,7 @@
 import { TEST_HOME, tempDir } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { SAMPLE_CONSENT_COOLDOWN_MS, type GrantAskEvent, type SampleLibraryEvent, type SampleUsageRecord } from '@open-artifact/protocol';
 import { createKeyProvider, SampleFailure } from '@open-artifact/model-gateway';
@@ -18,15 +18,18 @@ import { GrantStore } from '../src/models/grants.ts';
 import { UsageLog, tookTurn } from '../src/models/usage.ts';
 import { UsageBook, compactUsage } from '@open-artifact/model-gateway';
 
+/** Windows keeps no POSIX permission bits: a file there reads back 0666 whatever it was written with. */
+const POSIX_MODES = process.platform !== 'win32';
+
 test('models.json: beside settings.json, or where OPEN_ARTIFACT_MODELS says', () => {
   assert.equal(modelsFile({ OPEN_ARTIFACT_HOME: TEST_HOME }), join(TEST_HOME, 'models.json'));
-  assert.equal(modelsFile({ OPEN_ARTIFACT_MODELS: '/tmp/elsewhere/m.json' }), '/tmp/elsewhere/m.json');
+  assert.equal(modelsFile({ OPEN_ARTIFACT_MODELS: '/tmp/elsewhere/m.json' }), resolve('/tmp/elsewhere/m.json'));
 });
 
 test('models.json is written 0600, unusable entries are left out, and limits default', () => {
   const file = join(tempDir(), 'models.json');
   writeModels({ default: 'a', providers: { a: { kind: 'openai', apiKey: 'sk-literal-0123456789', models: { default: 'm' } } } }, file);
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  if (POSIX_MODES) assert.equal(statSync(file).mode & 0o777, 0o600);
   writeFileSync(file, JSON.stringify({ providers: { ok: { kind: 'gemini', models: { default: 'g' } }, bad: { kind: 'nope', models: { default: 'x' } }, 'harness:x': { kind: 'openai', models: { default: 'x' } } } }));
   const read = readModels(file);
   assert.deepEqual(Object.keys(read.providers), ['ok']);
@@ -69,7 +72,7 @@ test('grants.json: artifact → type → all, a denial wins, images ask again, r
   const grants = new GrantStore(join(tempDir(), 'grants.json'));
   assert.deepEqual(grants.lookup('art_a', 'sheets', false), { state: 'none' });
   grants.allow('all', { artifactId: 'art_a', typeId: 'sheets' }, 'p-all', false);
-  assert.equal(statSync(grants.file).mode & 0o777, 0o600);
+  if (POSIX_MODES) assert.equal(statSync(grants.file).mode & 0o777, 0o600);
   assert.equal((grants.lookup('art_a', 'sheets', false) as { scope: string }).scope, 'all');
   grants.allow('type', { artifactId: 'art_a', typeId: 'sheets' }, 'p-type', false);
   assert.equal((grants.lookup('art_a', 'sheets', false) as { grant: { provider: string } }).grant.provider, 'p-type');
@@ -106,7 +109,7 @@ test('usage: one line per call, summaries by period, and the hourly counts start
   assert.equal(readFileSync(file, 'utf8').trim().split('\n').length, 4, 'the refused call is written when its minute is over');
   log.close();
   assert.equal(readFileSync(file, 'utf8').trim().split('\n').length, 5);
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  if (POSIX_MODES) assert.equal(statSync(file).mode & 0o777, 0o600);
   const again = new UsageLog({ file, now: () => now });
   assert.equal(again.records().length, 5);
   const [u] = again.summary(() => ({ calls: 7, limit: 60 }), 'art_u');

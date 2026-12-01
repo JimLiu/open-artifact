@@ -132,8 +132,13 @@ for (const mode of ['process', 'threads'] as const) {
       assert.equal(process.env.CHANGED_BY_CHILD, undefined);
       await until(() => output().includes('to stdout') && output().includes('to stderr'), 5000);
       child.stop(5000);
-      assert.deepEqual(await exit, [7, null]);
-      assert.equal(readFileSync(`${out}.stopped`, 'utf8'), 'yes');
+      if (mode === 'process' && process.platform === 'win32') {
+        // Windows has no signals to handle: a child process is ended at once and its handler never runs.
+        assert.deepEqual(await exit, [null, 'SIGTERM']);
+      } else {
+        assert.deepEqual(await exit, [7, null]);
+        assert.equal(readFileSync(`${out}.stopped`, 'utf8'), 'yes');
+      }
       assert.equal(child.ended, true);
     });
 
@@ -144,7 +149,8 @@ for (const mode of ['process', 'threads'] as const) {
       await until(() => crash.output().includes('boom in the child'), 2000);
     });
 
-    test('a child that ignores the stop is forced to end', async () => {
+    test('a child that ignores the stop is forced to end', async (t) => {
+      if (mode === 'process' && process.platform === 'win32') return t.skip('no signals to ignore on Windows: a child process is ended at once');
       const stubborn = run(mode, 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000); console.log("up");');
       await until(() => stubborn.output().includes('up'), 10_000);
       stubborn.child.stop(200);

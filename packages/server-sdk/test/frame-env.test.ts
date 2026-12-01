@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { FrameCore, mountFrameCore, replyBytes } from '../src/frame/core.ts';
 import type { FrameEnv, FrameEventsAsk, FrameReply, FrameRequest, FrameViewer } from '../src/frame/env.ts';
@@ -322,7 +322,7 @@ describe('the frame core’s import graph', () => {
       for (const re of forbidden) assert.ok(!re.test(body), `${file.slice(src.length + 1)} uses ${re}`);
     };
     visit(join(src, 'frame', 'core.ts'));
-    const files = [...seen].map((f) => f.slice(src.length + 1)).sort();
+    const files = [...seen].map((f) => f.slice(src.length + 1).split(sep).join('/')).sort();
     assert.ok(!files.includes('frame/local.ts'), 'the local environment stays out');
     assert.ok(!files.includes('serve.ts') && !files.includes('daemon.ts'), 'serve() and the Type API client are types only');
     assert.deepEqual(files, ['frame/access.ts', 'frame/comments.ts', 'frame/core.ts', 'frame/db.ts', 'frame/files.ts', 'frame/mcp-relay.ts', 'frame/sample-relay.ts', 'frame/wire.ts']);

@@ -2,7 +2,7 @@ import { tempDir } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import {
   LIBRARY_ROUTES,
@@ -526,8 +526,11 @@ describe('types enable, disable, trust', () => {
     writeFileSync(files.settings(), JSON.stringify({ homeWorkspace: '~/Elsewhere', disabledTypes: ['a'] }));
     setTypeEnabled('b', false);
     setProjectTrusted('/tmp/p', true);
-    assert.deepEqual(savedSettings(), { homeWorkspace: '~/Elsewhere', disabledTypes: ['a', 'b'], trustedProjects: ['/tmp/p'] });
-    writeFileSync(files.settings(), '{}');
+    try {
+      assert.deepEqual(savedSettings(), { homeWorkspace: '~/Elsewhere', disabledTypes: ['a', 'b'], trustedProjects: [resolve('/tmp/p')] });
+    } finally {
+      writeFileSync(files.settings(), '{}');
+    }
   });
 });
 
