@@ -585,6 +585,32 @@ describe('type server: top-level visits, stale frames and cached editor files', 
     assert.doesNotMatch(page.body, /frame_denied/);
   });
 
+  it("lets no guest open the event stream of the owner's page by naming its client", async () => {
+    const view = (await (
+      await fetch(new URL('/__open-artifact/share', board), {
+        method: 'POST',
+        headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ id: boardId, lan: true }),
+      })
+    ).json()) as { links: { viewer: { url: string } } };
+    const link = new URL(new URL(view.links.viewer.url).pathname, board);
+    const joined = await fetch(link, { method: 'POST', redirect: 'manual', headers: { ...guest, 'content-type': 'application/x-www-form-urlencoded' }, body: 'name=Bea' });
+    const cookie = joined.headers.get('set-cookie')!.split(';')[0]!;
+    const stop = new AbortController();
+    const owner = await fetch(new URL('_api/events?client=lan-owner', board), { signal: stop.signal });
+    assert.equal(owner.status, 200);
+    try {
+      const taken = await fetch(new URL('_api/events?client=lan-owner', board), { headers: { ...guest, cookie } });
+      assert.equal(taken.status, 403);
+      assert.equal(((await taken.json()) as { code: string }).code, 'not_granted');
+      // The guest's own page connects as usual.
+      const own = await fetch(new URL('_api/events?client=lan-guest', board), { headers: { ...guest, cookie }, signal: stop.signal });
+      assert.equal(own.status, 200);
+    } finally {
+      stop.abort();
+    }
+  });
+
   it('sends a top-level visit to a page that is no longer open back to the daemon Shell on this computer', async () => {
     const stale = new URL('/design/' + '0'.repeat(32) + '/', design).href;
     const id = 'art_abcdefghij';

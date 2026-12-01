@@ -706,6 +706,16 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
   const peerList = (artifact: OpenArtifact): Peer[] => [...artifact.peers.values()];
   /** `<artifact id>\0<client>` → the viewer whose page set that peer: no one else speaks for it. */
   const peerViewers = new Map<string, string>();
+  /**
+   * Whether `viewer`'s page may open the event stream of `client`: no one else's page has it open. A page
+   * reconnecting replaces its own earlier stream; another viewer naming a client id it read from the peers would
+   * otherwise close that page's stream (and its doc session and presence) every time. Anonymous visitors all share
+   * one viewer id, but publish no presence, so their client ids are not shown to anyone.
+   */
+  const mayHoldClient = (artifact: OpenArtifact, client: string, viewer: Pick<Viewer, 'id'>): boolean => {
+    const holder = artifact.clients.get(client)?.viewer.id;
+    return holder === undefined || holder === viewer.id;
+  };
 
   /** The document store and comments of a db-backed artifact, wired to its pages and the agent. */
   const makeDbHost = (artifact: OpenArtifact): DbHost => {
@@ -834,6 +844,11 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
   const attachClient = async (artifact: OpenArtifact, id: string, client: Client): Promise<() => void> => {
     // Closed (idle) while the connection was being let in: the page connects again and finds it reopened.
     if (byId.get(artifact.id) !== artifact) {
+      client.end();
+      return () => undefined;
+    }
+    // Lost a race to another viewer's page that took the id meanwhile (each was let in against the same earlier holder).
+    if (!mayHoldClient(artifact, id, client.viewer)) {
       client.end();
       return () => undefined;
     }
@@ -1454,6 +1469,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
 
       case API.events: {
         const client = url.searchParams.get('client') || randomBytes(8).toString('hex');
+        if (!mayHoldClient(artifact, client, who)) throw new HttpError(403, 'not_granted', 'That client is someone else.');
         res.writeHead(200, {
           'content-type': 'text/event-stream; charset=utf-8',
           'cache-control': 'no-store',
@@ -2527,7 +2543,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       if (!isTypeName(type) || !hosted.has(type) || !token || rest.join('/') !== API.events) return 404;
       // Whoever the host says holds the token (its handshake rule), from an allowed origin.
       return resolveHosted(token, type, req, 'socket').then(
-        (found) => (!found || !originAllowed(found.artifact) ? 403 : { artifact: found.artifact, who: found.who, client }),
+        (found) => (!found || !originAllowed(found.artifact) || !mayHoldClient(found.artifact, client, found.who) ? 403 : { artifact: found.artifact, who: found.who, client }),
         (error: unknown) => {
           log(`events ${token.slice(0, 12)}…: ${error instanceof Error ? error.message : String(error)}`);
           return 500;
@@ -2539,7 +2555,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     if (!originAllowed(artifact)) return 403;
     // The owner over loopback, or a guest by their share cookie (a viewer, whoever, when read-only).
     const who = localViewerOf(artifact, req);
-    if (!who) return 403;
+    if (!who || !mayHoldClient(artifact, client, who)) return 403;
     return { artifact, who, client };
   }
 
