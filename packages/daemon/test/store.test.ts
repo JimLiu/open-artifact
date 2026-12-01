@@ -69,6 +69,71 @@ test('inbox: append, peek, take and wait', async () => {
   assert.deepEqual(await held(inbox.wait(key, 30)), [], 'times out empty');
 });
 
+test('inbox: wait respects already-aborted signal and removes abort listener on settle', async () => {
+  const inbox = new Inbox();
+  const key = sessionKeyOf({ ...owner, session: 'inbox-abort-test' })!;
+
+  const preAborted = new AbortController();
+  preAborted.abort();
+  inbox.append(key, { kind: 'wake', text: 'queued' });
+  assert.deepEqual(await inbox.wait(key, 60_000, preAborted.signal), [], 'returns immediately on pre-aborted signal');
+  assert.equal(inbox.waiting(key), false, 'does not register a waiter');
+  assert.equal(inbox.count(key), 1, 'leaves queued messages untouched');
+  assert.equal(inbox.take(key).length, 1);
+
+  assert.deepEqual(await inbox.wait(key, 60_000, preAborted.signal), [], 'returns immediately when empty and pre-aborted');
+  assert.equal(inbox.waiting(key), false);
+
+  // Verify the abort listener is removed once wait settles via delivery or timeout.
+  let added = 0;
+  let removed = 0;
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const origAdd = signal.addEventListener.bind(signal);
+  const origRemove = signal.removeEventListener.bind(signal);
+  signal.addEventListener = ((...args: Parameters<typeof signal.addEventListener>) => {
+    added += 1;
+    return origAdd(...args);
+  }) as typeof signal.addEventListener;
+  signal.removeEventListener = ((...args: Parameters<typeof signal.removeEventListener>) => {
+    removed += 1;
+    return origRemove(...args);
+  }) as typeof signal.removeEventListener;
+
+  const waiting = inbox.wait(key, 2000, signal);
+  inbox.append(key, { kind: 'wake', text: 'arrived' });
+  assert.equal((await waiting)[0]?.text, 'arrived');
+  assert.equal(added, 1);
+  assert.equal(removed, 1, 'removes abort listener after delivery');
+
+  assert.deepEqual(await held(inbox.wait(key, 20, signal)), []);
+  assert.equal(added, 2);
+  assert.equal(removed, 2, 'removes abort listener after timeout');
+});
+
+test('inbox: takeWhere evaluates predicate once per message', () => {
+  const inbox = new Inbox();
+  const key = sessionKeyOf({ ...owner, session: 'inbox-takewhere-once' })!;
+  inbox.append(key, { kind: 'wake', text: 'm1' });
+  inbox.append(key, { kind: 'wake', text: 'm2' });
+  inbox.append(key, { kind: 'wake', text: 'm3' });
+
+  let calls = 0;
+  let takenCount = 0;
+  const taken = inbox.takeWhere(key, () => {
+    calls += 1;
+    if (takenCount < 2) {
+      takenCount += 1;
+      return true;
+    }
+    return false;
+  });
+
+  assert.equal(calls, 3, 'predicate called once per queued message');
+  assert.deepEqual(taken.map((m) => m.text), ['m1', 'm2']);
+  assert.deepEqual(inbox.peek(key).map((m) => m.text), ['m3']);
+});
+
 function router(live: LiveDelivery | null): { store: ArtifactStore; inbox: Inbox; wake: WakeRouter } {
   const store = new ArtifactStore();
   const inbox = new Inbox();
