@@ -72,7 +72,10 @@ export function connectorsFile(env: NodeJS.ProcessEnv = process.env): string {
 
 /** Replaces `${NAME}` and `${NAME:-default}` with the environment's values. */
 export function expandVariables(text: string, env: NodeJS.ProcessEnv = process.env): string {
-  return text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_match, name: string, fallback: string | undefined) => env[name] ?? fallback ?? '');
+  return text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_match, name: string, fallback: string | undefined) => {
+    const value = Object.prototype.hasOwnProperty.call(env, name) ? env[name] : undefined;
+    return typeof value === 'string' && value.length > 0 ? value : (fallback ?? '');
+  });
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -95,12 +98,20 @@ export function connectorConfigOf(value: unknown, env: NodeJS.ProcessEnv = proce
   if (typeof value.command === 'string' && value.command) {
     if (value.args !== undefined && (!Array.isArray(value.args) || value.args.some((arg) => typeof arg !== 'string'))) throw new Error('args must be a list of strings.');
     if (value.cwd !== undefined && typeof value.cwd !== 'string') throw new Error('cwd must be a string.');
+    const command = expandVariables(value.command, env);
+    if (!command.trim()) throw new Error('command must be a non-empty string after variable expansion.');
     const envVars = stringMap(value.env, 'env', env);
+    let cwd: string | undefined;
+    if (typeof value.cwd === 'string') {
+      const expandedCwd = expandVariables(value.cwd, env);
+      if (!expandedCwd.trim()) throw new Error('cwd must be a non-empty string after variable expansion.');
+      cwd = resolve(expandHome(expandedCwd));
+    }
     return {
-      command: expandVariables(value.command, env),
+      command,
       ...(Array.isArray(value.args) ? { args: (value.args as string[]).map((arg) => expandVariables(arg, env)) } : {}),
       ...(envVars ? { env: envVars } : {}),
-      ...(typeof value.cwd === 'string' ? { cwd: resolve(expandHome(expandVariables(value.cwd, env))) } : {}),
+      ...(cwd !== undefined ? { cwd } : {}),
       ...disabled,
     };
   }
@@ -176,17 +187,23 @@ export class ConnectorsHost {
   /** Reads the file again when it changed, and stops clients whose server changed or went. */
   private refresh(): void {
     let stamp = 'missing';
+    let statError: unknown = null;
     try {
       const stats = statSync(this.file);
       stamp = `${stats.mtimeMs}:${stats.size}`;
-    } catch {
-      // No file: no connectors.
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT') {
+        statError = error;
+      }
     }
-    if (stamp === this.stamp) return;
-    this.stamp = stamp;
+    if (!statError && stamp === this.stamp) return;
+    this.stamp = statError ? null : stamp;
     let next = new Map<string, Entry>();
     this.fileError = null;
-    if (stamp !== 'missing') {
+    if (statError) {
+      this.fileError = `${this.file} could not be read: ${statError instanceof Error ? statError.message : String(statError)}`;
+      this.log(`connectors: ${this.fileError}`);
+    } else if (stamp !== 'missing') {
       try {
         next = parseConnectors(readFileSync(this.file, 'utf8'));
       } catch (error) {
@@ -198,7 +215,7 @@ export class ConnectorsHost {
     for (const [name, running] of [...this.clients]) {
       if (next.get(name)?.key === running.key) continue;
       this.clients.delete(name);
-      void running.client.close();
+      void running.client.close().catch(() => undefined);
     }
   }
 
