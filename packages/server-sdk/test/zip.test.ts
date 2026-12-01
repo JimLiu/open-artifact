@@ -94,6 +94,44 @@ describe('checkZip', () => {
     refused([{ name: 'pkg/a.bin', ...half }, { name: 'pkg/b.bin', ...half }, { name: 'pkg/c.bin', ...half }], /unpacks to more than/, 'too_large');
   });
 
+  it('caps each file by fileLimit of its path in place of maxFileBytes', () => {
+    const rules: ZipRules = { ...RULES, fileLimit: (path) => (path.startsWith('small/') ? 4 : 1 << 20) };
+    refused([{ name: 'pkg/small/a.txt', data: 'hello' }], /small\/a\.txt unpacks to 5 bytes, more than 4/, 'too_large', rules);
+    assert.equal(checkZip(rawZip([{ name: 'pkg/small/a.txt', data: 'hey' }]), rules).files.length, 1);
+    // Above maxFileBytes, within what fileLimit gives the path.
+    const big = { name: 'pkg/big/a.bin', data: 'x', declaredSize: (1 << 19) + 1 };
+    assert.equal(checkZip(rawZip([big]), rules).files.length, 1);
+    refused([big], /more than 524288/, 'too_large');
+  });
+
+  it('refuses what accept refuses, with its message, and takes the rest', () => {
+    const seen: string[] = [];
+    const rules: ZipRules = {
+      ...RULES,
+      accept: (entry, path) => {
+        seen.push(path);
+        return path === 'secret.txt' ? `${entry.name} is kept out.` : null;
+      },
+    };
+    const { files } = checkZip(rawZip([{ name: 'pkg/a.txt', data: 'a' }, { name: 'pkg/dir/b.txt', data: 'b' }]), rules);
+    assert.deepEqual(files.map((f) => f.path), ['a.txt', 'dir/b.txt']);
+    assert.deepEqual(seen, ['a.txt', 'dir/b.txt']);
+    refused([{ name: 'pkg/a.txt', data: 'a' }, { name: 'pkg/secret.txt', data: 's' }], /^pkg\/secret\.txt is kept out\.$/, 'invalid', rules);
+    // Folder entries are skipped, not put to accept; a name the built-in checks refuse never reaches it.
+    seen.length = 0;
+    checkZip(rawZip([{ name: 'pkg/', method: 0 }, { name: 'pkg/a.txt', data: 'a' }]), { ...rules, folders: true });
+    assert.deepEqual(seen, ['a.txt']);
+    seen.length = 0;
+    refused([{ name: 'pkg/../secret.txt', data: 's' }], /climbs out/, 'invalid', rules);
+    assert.deepEqual(seen, []);
+  });
+
+  it('without hooks takes a non-Unix entry as a plain file and caps every file by maxFileBytes', () => {
+    const { files } = checkZip(rawZip([{ name: 'pkg/dos.txt', data: 'x', madeBy: 20, mode: 0 }]), RULES);
+    assert.deepEqual(files.map((f) => [f.path, f.mode]), [['dos.txt', 0o644]]);
+    refused([{ name: 'pkg/small/a.bin', data: 'x', declaredSize: (1 << 19) + 1 }], /more than 524288/, 'too_large');
+  });
+
   it('refuses a stored file whose sizes differ', () => {
     refused([{ name: 'pkg/a.txt', data: 'abc', method: 0, declaredSize: 2 }], /stored but its sizes differ/);
   });

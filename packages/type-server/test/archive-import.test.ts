@@ -223,11 +223,13 @@ describe('importArchive', () => {
   });
 
   it('refuses symbolic links, folders and entries from other systems', async () => {
-    await refused(hostile({ name: 'A/project/link', data: Buffer.from('/etc/passwd'), attributes: (0o120777 << 16) >>> 0 }), 'invalid_archive', /regular file/);
-    await refused(hostile({ name: 'A/project/dir/', attributes: (0o040755 << 16) >>> 0 }), 'invalid_archive', /regular file/);
-    await refused(hostile({ name: 'A/project/fifo', attributes: (0o010644 << 16) >>> 0 }), 'invalid_archive', /regular file/);
+    await refused(hostile({ name: 'A/project/link', data: Buffer.from('/etc/passwd'), attributes: (0o120777 << 16) >>> 0 }), 'invalid_archive', /symbolic link or a device/);
+    await refused(hostile({ name: 'A/project/dir/', attributes: (0o040755 << 16) >>> 0 }), 'invalid_archive', /folder entry/);
+    await refused(hostile({ name: 'A/project/fifo', attributes: (0o010644 << 16) >>> 0 }), 'invalid_archive', /symbolic link or a device/);
     await refused(hostile({ name: 'A/project/dos.txt', data: Buffer.from('x'), madeBy: 20, attributes: 0 }), 'invalid_archive', /regular file/);
     await refused(hostile({ name: 'A/project/none.txt', data: Buffer.from('x'), attributes: 0 }), 'invalid_archive', /regular file/);
+    // A regular-file mode does not count from a host that is not Unix.
+    await refused(hostile({ name: 'A/project/ntfs.txt', data: Buffer.from('x'), madeBy: (10 << 8) | 20, attributes: (0o100644 << 16) >>> 0 }), 'invalid_archive', /regular file/);
   });
 
   it('refuses encrypted entries and unknown methods', async () => {
@@ -263,8 +265,9 @@ describe('importArchive', () => {
   });
 
   it('refuses anything but one top folder', async () => {
-    await refused(hostile({ name: 'B/project/x.txt', data: Buffer.from('x') }), 'invalid_archive', /more than one folder/);
+    await refused(hostile({ name: 'B/project/x.txt', data: Buffer.from('x') }), 'invalid_archive', /more than one top folder/);
     await refused(hostile({ name: 'top.txt', data: Buffer.from('x') }), 'invalid_archive', /top of the zip/);
+    await refused(buildZip([{ name: 'top.txt', data: Buffer.from('x') }]), 'invalid_archive', /top of the zip/);
     await refused(buildZip([]), 'invalid_archive', /empty/);
     await refused(Buffer.from('not a zip at all, just some text that is long enough'), 'invalid_archive', /not a zip/);
   });

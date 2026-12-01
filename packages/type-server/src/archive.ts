@@ -8,14 +8,27 @@
  * artifact archive, which knows the artifact types, stays here.
  */
 
-import { constants, existsSync, statSync } from 'node:fs';
-import { lstat, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { existsSync, statSync } from 'node:fs';
+import { lstat, mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { archiveFileName, archiveKeeps, crc32, writeArchive } from '@open-artifact/server-sdk/zip';
+import {
+  archiveFileName,
+  archiveKeeps,
+  checkZip,
+  foldedName,
+  isUnixRegularFile,
+  unpackZipFile,
+  writeArchive,
+  writeNewFile,
+  ZipError,
+  zipEntries,
+  ZipRefusal,
+  type CheckedZipFile,
+  type ZipEntry,
+} from '@open-artifact/server-sdk/zip';
 import { HttpError } from './http.ts';
 import { MAX_FILE_BYTES } from './store.ts';
-import { unpackEntry, entryBytes, ZipError, zipEntries, type ZipEntry } from './unzip.ts';
 
 export {
   archiveEntries,
@@ -85,117 +98,56 @@ export function importFileLimit(path: string): number {
   return IMPORT_MAX_OTHER_BYTES;
 }
 
-const UNIX_HOST = 3;
-const S_IFMT = 0o170000;
-const S_IFREG = 0o100000;
-const DOS_DIRECTORY = 0x10;
-/** Flag bits of an encrypted entry: encrypted, strong encryption, masked local header. */
-const ENCRYPTED = (1 << 0) | (1 << 6) | (1 << 13);
-/** `wx`, and never through a symbolic link. */
-const WRITE_NEW = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0);
+/** What {@link checkZip} calls the zip in its messages. */
+const ARCHIVE_NOUN = 'an artifact archive';
 
 const refuse = (message: string): HttpError => new HttpError(400, 'invalid_archive', message);
 const tooLarge = (message: string): HttpError => new HttpError(413, 'too_large', message);
 
-/** How a name compares on a case-insensitive, normalization-insensitive disk. */
-const folded = (path: string): string => path.normalize('NFC').toLowerCase();
-
-/** One entry, checked: where it goes under the artifact folder and its permissions. */
-interface ImportEntry {
-  entry: ZipEntry;
-  path: string;
-  mode: number;
+/** A {@link ZipRefusal} as the {@link HttpError} an import throws: 400 `invalid_archive` or 413 `too_large`; anything else as it is. */
+function httpRefusal(error: unknown): unknown {
+  if (!(error instanceof ZipRefusal)) return error;
+  // A message that opens with the noun opens a sentence here.
+  const message = error.message.startsWith(ARCHIVE_NOUN) ? `A${error.message.slice(1)}` : error.message;
+  return error.code === 'too_large' ? tooLarge(message) : refuse(message);
 }
 
-/** Checks one central directory entry and splits its name into the top folder and the path under it. */
-function checkEntry(entry: ZipEntry): { top: string; path: string; mode: number } {
-  const name = entry.name;
-  const shown = JSON.stringify(name);
-  if (entry.flags & ENCRYPTED) throw refuse(`${shown} is encrypted; an artifact archive never is.`);
-  if (entry.method !== 0 && entry.method !== 8) throw refuse(`${shown} is packed with method ${entry.method}; only stored and deflated files are read.`);
-  const mode = entry.externalAttributes >>> 16;
-  if (entry.madeBy >>> 8 !== UNIX_HOST || (mode & S_IFMT) !== S_IFREG || entry.externalAttributes & DOS_DIRECTORY || name.endsWith('/')) {
-    throw refuse(`${shown} is not a regular file (a folder, a symbolic link or another kind of entry); an artifact archive holds files only.`);
-  }
-  if (name.includes('\0') || name.includes('\\')) throw refuse(`${shown} has a backslash or a NUL in its name.`);
-  if (name.startsWith('/') || /^[A-Za-z]:/.test(name)) throw refuse(`${shown} is an absolute path.`);
-  const steps = name.split('/');
-  if (steps.some((step) => step === '..')) throw refuse(`${shown} climbs out of its folder (..).`);
-  if (steps.some((step) => step === '' || step === '.')) throw refuse(`${shown} has an empty or "." step in its path.`);
-  if (steps.length < 2) throw refuse(`${shown} is at the top of the zip; an artifact archive holds one folder.`);
-  const path = steps.slice(1).join('/');
-  if (!archiveKeeps(path) || !archiveKeeps(folded(path))) throw refuse(`${shown} is not part of an artifact archive (the agent channel, a dot file, a temp file or junk).`);
-  return { top: steps[0]!, path, mode: (mode & 0o755) | 0o600 };
+/**
+ * What only an artifact archive demands of a file, beyond {@link checkZip}: made on a Unix host with a regular-file
+ * mode (as {@link writeZip} writes every entry), and a path the export would carry, as written and folded.
+ */
+function artifactFile(entry: ZipEntry, path: string): string | null {
+  const shown = JSON.stringify(entry.name);
+  if (!isUnixRegularFile(entry)) return `${shown} is not a regular file (a folder, a symbolic link or another kind of entry); an artifact archive holds files only.`;
+  if (!archiveKeeps(path) || !archiveKeeps(foldedName(path))) return `${shown} is not part of an artifact archive (the agent channel, a dot file, a temp file or junk).`;
+  return null;
 }
 
-/** Every entry checked, before a byte is unpacked: names, kinds, duplicates, one top folder and the declared sizes. */
-function checkEntries(bytes: Uint8Array, limits: Required<Omit<ImportLimits, 'maxFileBytes'>> & { maxFileBytes?: number }): ImportEntry[] {
-  let directory: ReturnType<typeof zipEntries>;
+/**
+ * Every entry checked, before a byte is unpacked: the count the directory declares against `maxFiles` first, then
+ * {@link checkZip} (names, kinds, duplicates, one top folder, local headers and the declared sizes) with
+ * {@link artifactFile} as its `accept`.
+ */
+function checkArchive(bytes: Uint8Array, limits: Required<Omit<ImportLimits, 'maxFileBytes'>> & { maxFileBytes?: number }): CheckedZipFile[] {
+  let declared = 0;
   try {
-    directory = zipEntries(bytes);
+    declared = zipEntries(bytes).declared;
   } catch (error) {
-    if (error instanceof ZipError) throw refuse('This file is not a zip.');
-    throw error;
+    if (!(error instanceof ZipError)) throw error;
   }
-  if (directory.declared > limits.maxFiles) throw tooLarge(`The archive holds ${directory.declared} files, more than ${limits.maxFiles}.`);
-  if (directory.entries.length !== directory.declared) throw refuse('The zip is damaged: its central directory is short.');
-  if (directory.declared === 0) throw refuse('The archive is empty.');
-  const checked: ImportEntry[] = [];
-  const seen = new Set<string>();
-  const folders = new Set<string>();
-  let top: string | undefined;
-  let declaredBytes = 0;
-  for (const entry of directory.entries) {
-    const { top: folder, path, mode } = checkEntry(entry);
-    if (top === undefined) top = folder;
-    else if (folder !== top) throw refuse(`The archive holds more than one folder (${JSON.stringify(top)} and ${JSON.stringify(folder)}); an artifact archive holds one.`);
-    const key = folded(path);
-    if (seen.has(key)) throw refuse(`${JSON.stringify(entry.name)} is in the archive twice (names that differ only in case count as the same).`);
-    seen.add(key);
-    const steps = key.split('/');
-    for (let index = 1; index < steps.length; index++) folders.add(steps.slice(0, index).join('/'));
-    const cap = limits.maxFileBytes ?? importFileLimit(path);
-    if (entry.size > cap) throw tooLarge(`${path} unpacks to ${entry.size} bytes, more than ${cap}.`);
-    declaredBytes += entry.size;
-    if (declaredBytes > limits.maxBytes) throw tooLarge(`The archive unpacks to more than ${limits.maxBytes} bytes.`);
-    let local: ReturnType<typeof entryBytes>;
-    try {
-      local = entryBytes(bytes, entry);
-    } catch (error) {
-      if (error instanceof ZipError) throw refuse(error.message);
-      throw error;
-    }
-    if (local.start + entry.packedSize > directory.directoryOffset || directory.directoryOffset > bytes.byteLength) throw refuse(`The zip is damaged: the data of ${path} runs past its end.`);
-    if (local.localName !== entry.name || local.localMethod !== entry.method || local.localFlags & ENCRYPTED) throw refuse(`The zip is damaged: the local header of ${path} does not match its directory entry.`);
-    if (entry.method === 0 && entry.packedSize !== entry.size) throw refuse(`The zip is damaged: ${path} is stored but its sizes differ.`);
-    checked.push({ entry, path, mode });
-  }
-  for (const key of seen) if (folders.has(key)) throw refuse(`${key} is in the archive both as a file and as a folder.`);
-  return checked;
-}
-
-/** One entry's bytes: never past its declared size, which must be its real size, and its CRC must hold. */
-async function unpackChecked(bytes: Uint8Array, item: ImportEntry): Promise<Buffer> {
-  let data: Buffer;
+  if (declared > limits.maxFiles) throw tooLarge(`The archive holds ${declared} files, more than ${limits.maxFiles}.`);
   try {
-    data = await unpackEntry(bytes, item.entry, item.entry.size);
+    return checkZip(bytes, {
+      noun: ARCHIVE_NOUN,
+      maxFiles: limits.maxFiles,
+      maxBytes: limits.maxBytes,
+      maxFileBytes: limits.maxFileBytes ?? IMPORT_MAX_OTHER_BYTES,
+      ...(limits.maxFileBytes === undefined ? { fileLimit: importFileLimit } : {}),
+      folders: false,
+      accept: artifactFile,
+    }).files;
   } catch (error) {
-    if (error instanceof RangeError) throw tooLarge(`${item.path} unpacks to more than the ${item.entry.size} bytes it declares.`);
-    if (error instanceof ZipError) throw refuse(error.message);
-    throw refuse(`The zip is damaged: ${item.path} cannot be unpacked.`);
-  }
-  if (data.length !== item.entry.size) throw refuse(`The zip is damaged: ${item.path} unpacks to ${data.length} bytes, not the ${item.entry.size} it declares.`);
-  if (crc32(data) !== item.entry.crc) throw refuse(`The zip is damaged: ${item.path} fails its CRC check.`);
-  return data;
-}
-
-/** Writes a new file, refusing one that exists and never following a symbolic link. */
-async function writeNew(file: string, data: Uint8Array, mode: number): Promise<void> {
-  const handle = await open(file, WRITE_NEW, mode);
-  try {
-    await handle.writeFile(data);
-  } finally {
-    await handle.close();
+    throw httpRefusal(error);
   }
 }
 
@@ -224,7 +176,7 @@ async function stampId(root: string, type: string, id: string): Promise<void> {
     /* none, or not JSON: a fresh marker */
   }
   await rm(file, { force: true });
-  await writeNew(file, Buffer.from(`${JSON.stringify(marker, null, 2)}\n`), 0o644);
+  await writeNewFile(file, Buffer.from(`${JSON.stringify(marker, null, 2)}\n`), 0o644);
 }
 
 /**
@@ -253,7 +205,7 @@ export async function importArchive(
   const exists = async (): Promise<boolean> => lstat(root).then(() => true, () => false);
   if (await exists()) throw new HttpError(409, 'exists', `${root} exists already.`);
   if (options.id !== undefined && (typeof options.id !== 'string' || !options.id)) throw new HttpError(400, 'invalid', 'id must be a non-empty string.');
-  const entries = checkEntries(bytes, limits);
+  const entries = checkArchive(bytes, limits);
 
   await mkdir(dirname(root), { recursive: true });
   const temp = join(dirname(root), `.${basename(root)}.${randomBytes(6).toString('hex')}.import.tmp`);
@@ -261,13 +213,13 @@ export async function importArchive(
   try {
     let total = 0;
     for (const item of entries) {
-      const data = await unpackChecked(bytes, item);
+      const data = await unpackZipFile(bytes, item);
       total += data.length;
       if (total > limits.maxBytes) throw tooLarge(`The archive unpacks to more than ${limits.maxBytes} bytes.`);
       const file = resolve(temp, ...item.path.split('/'));
       if (!file.startsWith(temp + sep)) throw refuse(`${item.path} would land outside the artifact folder.`);
       await mkdir(dirname(file), { recursive: true });
-      await writeNew(file, data, item.mode);
+      await writeNewFile(file, data, item.mode);
     }
     // Loaded here: server.ts imports this module, and modules the sheets and docs types load import it too.
     const { detectType } = await import('./server.ts');
@@ -282,6 +234,7 @@ export async function importArchive(
   } catch (error) {
     await rm(temp, { recursive: true, force: true });
     if (error instanceof HttpError) throw error;
+    if (error instanceof ZipRefusal) throw httpRefusal(error);
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'EEXIST' || code === 'ENOTDIR') throw refuse('The archive\'s paths collide with one another.');
     throw error;

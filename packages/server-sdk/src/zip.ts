@@ -503,10 +503,18 @@ export interface ZipRules {
   maxFiles: number;
   /** Unpacked bytes of all files together, at most. */
   maxBytes: number;
-  /** Unpacked bytes of one file, at most. */
+  /** Unpacked bytes of one file, at most, unless `fileLimit` is given. */
   maxFileBytes: number;
   /** Folder entries (`name/`) are taken and skipped; otherwise one is refused. */
   folders?: boolean;
+  /** Unpacked bytes of one file, at most, by its path under the top folder; when given it replaces `maxFileBytes`. */
+  fileLimit?: (path: string) => number;
+  /**
+   * What the caller demands of a file beyond the built-in checks: called for each file entry once its name has passed
+   * them, with its path under the top folder. A string refuses the zip (`invalid`, that string its message); null takes
+   * the file.
+   */
+  accept?: (entry: ZipEntry, path: string) => string | null;
 }
 
 /** One file of a checked zip: its path under the top folder and the permissions it is written with. */
@@ -526,6 +534,11 @@ const ENCRYPTED = (1 << 0) | (1 << 6) | (1 << 13);
 /** `wx`, and never through a symbolic link. */
 const WRITE_NEW = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0);
 
+/** Whether an entry was made on a Unix host and its mode says a regular file (not a folder, link, device or no kind at all). */
+export function isUnixRegularFile(entry: ZipEntry): boolean {
+  return entry.madeBy >>> 8 === UNIX_HOST && ((entry.externalAttributes >>> 16) & S_IFMT) === S_IFREG;
+}
+
 /** How a name compares on a disk that ignores case and Unicode normalization. */
 export const foldedName = (path: string): string => path.normalize('NFC').toLowerCase();
 
@@ -534,8 +547,10 @@ export const foldedName = (path: string): string => path.normalize('NFC').toLowe
  * with `folders`, folder entries) only, so no symbolic link or device (by the Unix mode in the external attributes);
  * no NUL, backslash, absolute path, `..`, empty or `.` step; all under one top folder; no name twice once case and
  * Unicode normalization are ignored, and no name both a file and a folder; local headers that match the directory;
- * and the declared sizes within `rules` (which {@link unpackZip} holds them to while inflating). Throws
- * {@link ZipRefusal}.
+ * and the declared sizes within `rules` (which {@link unpackZip} holds them to while inflating), each file's against
+ * `rules.fileLimit` of its path when given, else `rules.maxFileBytes`. A file whose name passes the built-in checks is
+ * then put to `rules.accept`, when given, before the duplicate and size checks; a string it returns is thrown as an
+ * `invalid` refusal. Throws {@link ZipRefusal}.
  */
 export function checkZip(bytes: Uint8Array, rules: ZipRules): { top: string; files: CheckedZipFile[] } {
   const refuse = (message: string): ZipRefusal => new ZipRefusal('invalid', message);
@@ -571,6 +586,8 @@ export function checkZip(bytes: Uint8Array, rules: ZipRules): { top: string; fil
     const steps = name.replace(/\/$/, '').split('/');
     if (steps.some((step) => step === '..')) throw refuse(`${shown} climbs out of its folder (..).`);
     if (steps.some((step) => step === '' || step === '.')) throw refuse(`${shown} has an empty or "." step in its path.`);
+    // Said before the folders are compared: a file beside the folder is that mistake, not a second folder.
+    if (!folder && steps.length < 2) throw refuse(`${shown} is at the top of the zip; ${rules.noun} holds one folder.`);
     if (top === undefined) top = steps[0]!;
     else if (steps[0] !== top) throw refuse(`${rules.noun} holds more than one top folder (${JSON.stringify(top)} and ${JSON.stringify(steps[0])}); it holds one.`);
     if (folder) {
@@ -579,15 +596,17 @@ export function checkZip(bytes: Uint8Array, rules: ZipRules): { top: string; fil
       if (key) folders.add(key);
       continue;
     }
-    if (steps.length < 2) throw refuse(`${shown} is at the top of the zip; ${rules.noun} holds one folder.`);
     const path = steps.slice(1).join('/');
+    const demand = rules.accept?.(entry, path) ?? null;
+    if (demand !== null) throw refuse(demand);
     const key = foldedName(path);
     if (seen.has(key)) throw refuse(`${shown} is in ${rules.noun} twice (names that differ only in case or Unicode form count as the same).`);
     seen.add(key);
     const parts = key.split('/');
     for (let index = 1; index < parts.length; index++) folders.add(parts.slice(0, index).join('/'));
     if (seen.size > rules.maxFiles) throw tooLarge(`${rules.noun} holds more than ${rules.maxFiles} files.`);
-    if (entry.size > rules.maxFileBytes) throw tooLarge(`${path} unpacks to ${entry.size} bytes, more than ${rules.maxFileBytes}.`);
+    const cap = rules.fileLimit ? rules.fileLimit(path) : rules.maxFileBytes;
+    if (entry.size > cap) throw tooLarge(`${path} unpacks to ${entry.size} bytes, more than ${cap}.`);
     declared += entry.size;
     if (declared > rules.maxBytes) throw tooLarge(`${rules.noun} unpacks to more than ${rules.maxBytes} bytes.`);
     let local: ReturnType<typeof entryBytes>;
