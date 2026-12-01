@@ -61,7 +61,9 @@ writes into the real `~/OpenArtifact`. Running one test file by hand, pass the s
 
 The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` and `npm run check` on Node 24 (the
 release workflows' version) for every pull request and every push to
-`main`. It does not run the E2E suites, which need Chrome; run those yourself for the types a change touches.
+`main`, in two jobs: "Node 24" on Ubuntu and "Node 24 (Windows)". The Windows job checks out with LF line endings and
+has `continue-on-error: true` until it has passed on `main`; then that line comes out. The workflow
+does not run the E2E suites, which need Chrome; run those yourself for the types a change touches.
 
 E2E tests copy built `artifact-types/` folders into isolated temporary directories outside the repo and drive them with Node's WebSocket client over Chrome DevTools Protocol (see `e2e/README.md`).
 
