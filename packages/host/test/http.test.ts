@@ -10,6 +10,7 @@ import {
   httpError,
   json,
   parseCookies,
+  readBody,
   readJson,
   serializeCookie,
   sessionCookie,
@@ -104,13 +105,30 @@ test('json and readJson', async () => {
   assert.deepEqual(await readJson(req('POST', '/', { body: '{"b":2}' })), { b: 2 });
   await assert.rejects(readJson(req('POST', '/', { body: 'nope' })), (e: unknown) => e instanceof OpenArtifactError && e.code === 'invalid_argument');
   await assert.rejects(readJson(req('POST', '/', { body: JSON.stringify({ big: 'x'.repeat(100) }) }), 50), (e: unknown) => e instanceof OpenArtifactError && e.code === 'too_large');
+  // readBody always releases the stream reader lock, even when reading fails or overflows maxBytes.
+  const failingBody = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.error(new Error('boom'));
+    },
+  });
+  const failingReq = new Request('http://localhost:4900/', { method: 'POST', body: failingBody, duplex: 'half' } as RequestInit);
+  await assert.rejects(readBody(failingReq, 64), (e: unknown) => e instanceof OpenArtifactError && e.code === 'invalid_argument');
+  assert.equal(failingBody.locked, false);
 });
 
 test('cookies parse and serialise', () => {
   assert.deepEqual(parseCookies('a=1; b="two"; c=%E4%B8%AD; a=again; bad; =x'), { a: '1', b: 'two', c: '中' });
+  const protoCookies = parseCookies('toString=ok; __proto__=safe; toString=second');
+  assert.equal(Object.hasOwn(protoCookies, 'toString'), true);
+  assert.equal(protoCookies.toString, 'ok');
+  assert.equal(Object.hasOwn(protoCookies, '__proto__'), true);
+  assert.equal(protoCookies['__proto__'], 'safe');
+  assert.equal(Object.getPrototypeOf(protoCookies), Object.prototype);
   assert.deepEqual(parseCookies(null), {});
   assert.equal(serializeCookie('oa_session', 'v a', { httpOnly: true, sameSite: 'Lax', maxAge: 60 }), 'oa_session=v%20a; Max-Age=60; Path=/; HttpOnly; SameSite=Lax');
   assert.throws(() => serializeCookie('bad name', 'x'), TypeError);
+  assert.throws(() => serializeCookie('oa_session', 'x', { maxAge: Number.NaN }), TypeError);
+  assert.throws(() => serializeCookie('oa_session', 'x', { maxAge: Number.POSITIVE_INFINITY }), TypeError);
   assert.deepEqual(sessionCookie({ appOrigin: 'https://a.example.com' }), { name: '__Host-oa_session', options: { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' } });
   assert.equal(sessionCookie({ appOrigin: 'http://localhost:4900' }).name, 'oa_session');
   assert.equal(sessionCookie({ appOrigin: 'http://localhost:4900' }).options.secure, false);

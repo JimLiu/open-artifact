@@ -108,21 +108,25 @@ export async function readBody(request: Request, maxBytes: number): Promise<Uint
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for (;;) {
-    let step: ReadableStreamReadResult<Uint8Array>;
-    try {
-      step = await reader.read();
-    } catch (error) {
-      if (error instanceof OpenArtifactError) throw error;
-      throw httpError('invalid_argument', 'The request body could not be read.');
+  try {
+    for (;;) {
+      let step: ReadableStreamReadResult<Uint8Array>;
+      try {
+        step = await reader.read();
+      } catch (error) {
+        if (error instanceof OpenArtifactError) throw error;
+        throw httpError('invalid_argument', 'The request body could not be read.');
+      }
+      if (step.done) break;
+      size += step.value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw tooLarge(maxBytes);
+      }
+      chunks.push(step.value);
     }
-    if (step.done) break;
-    size += step.value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      throw tooLarge(maxBytes);
-    }
-    chunks.push(step.value);
+  } finally {
+    reader.releaseLock();
   }
   const out = new Uint8Array(size);
   let offset = 0;
@@ -271,14 +275,16 @@ export function parseCookies(header: string | null | undefined): Record<string, 
     const eq = part.indexOf('=');
     if (eq === -1) continue;
     const name = part.slice(0, eq).trim();
-    if (!name || name in out) continue;
+    if (!name || Object.hasOwn(out, name)) continue;
     let value = part.slice(eq + 1).trim();
     if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) value = value.slice(1, -1);
+    let decoded: string;
     try {
-      out[name] = decodeURIComponent(value);
+      decoded = decodeURIComponent(value);
     } catch {
-      out[name] = value;
+      decoded = value;
     }
+    Object.defineProperty(out, name, { value: decoded, enumerable: true, configurable: true, writable: true });
   }
   return out;
 }
@@ -317,7 +323,10 @@ const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 export function serializeCookie(name: string, value: string, options: CookieOptions = {}): string {
   if (!COOKIE_NAME.test(name)) throw new TypeError(`Not a cookie name: ${name}`);
   const parts = [`${name}=${encodeURIComponent(value)}`];
-  if (options.maxAge !== undefined) parts.push(`Max-Age=${Math.floor(options.maxAge)}`);
+  if (options.maxAge !== undefined) {
+    if (!Number.isFinite(options.maxAge)) throw new TypeError(`Not a finite Max-Age: ${options.maxAge}`);
+    parts.push(`Max-Age=${Math.floor(options.maxAge)}`);
+  }
   if (options.expires) parts.push(`Expires=${options.expires.toUTCString()}`);
   if (options.domain) parts.push(`Domain=${options.domain}`);
   parts.push(`Path=${options.path ?? '/'}`);
