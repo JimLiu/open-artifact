@@ -29,7 +29,8 @@ export class MemoryCallCounter implements CallCounter {
     const list = this.#times.get(artifactId);
     if (!list) return 0;
     const kept = list.filter((t) => t >= sinceMs - HOUR_MS);
-    this.#times.set(artifactId, kept);
+    if (kept.length) this.#times.set(artifactId, kept);
+    else this.#times.delete(artifactId);
     return kept.filter((t) => t >= sinceMs).length;
   }
 
@@ -120,10 +121,14 @@ export class SampleLimiter {
         this.#pump(artifactId, slots);
       };
       const begin = (): void => {
+        options.signal?.removeEventListener('abort', onAbort);
+        if (this.perHour > 0 && this.hourCalls(artifactId) >= this.perHour) {
+          reject(new SampleFailure('rate_limited', `This page used its ${this.perHour} model calls for this hour.`));
+          return;
+        }
         slots.running++;
         if (images) slots.runningWithImages++;
         this.counter.add(artifactId, this.#now());
-        options.signal?.removeEventListener('abort', onAbort);
         resolve(release);
       };
       const waiter: Waiter = { images, start: begin };

@@ -19,17 +19,25 @@ export function deadline(parent: AbortSignal, options: { timeoutMs?: number; idl
   let why: DeadlineReason | null = null;
   let total: ReturnType<typeof setTimeout> | undefined;
   let idle: ReturnType<typeof setTimeout> | undefined;
+  const clearTimers = (): void => {
+    if (total) clearTimeout(total);
+    if (idle) clearTimeout(idle);
+    total = undefined;
+    idle = undefined;
+  };
   const fire = (reason: DeadlineReason): void => {
     if (controller.signal.aborted) return;
+    clearTimers();
     why = reason;
     controller.abort(new Error(reason === 'idle' ? 'The model source went silent.' : 'The round ran out of time.'));
   };
   const onParent = (): void => {
+    clearTimers();
     if (!controller.signal.aborted) controller.abort(parent.reason);
   };
   if (parent.aborted) onParent();
   else parent.addEventListener('abort', onParent, { once: true });
-  if (options.timeoutMs) total = setTimeout(() => fire('timeout'), options.timeoutMs);
+  if (options.timeoutMs && !controller.signal.aborted) total = setTimeout(() => fire('timeout'), options.timeoutMs);
   const touch = (): void => {
     if (!options.idleMs || controller.signal.aborted) return;
     if (idle) clearTimeout(idle);
@@ -41,8 +49,7 @@ export function deadline(parent: AbortSignal, options: { timeoutMs?: number; idl
     reason: () => why,
     touch,
     dispose: () => {
-      if (total) clearTimeout(total);
-      if (idle) clearTimeout(idle);
+      clearTimers();
       parent.removeEventListener('abort', onParent);
     },
   };
