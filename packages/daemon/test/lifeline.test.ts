@@ -74,3 +74,31 @@ test('the check calls gone once a holder ends, and not before', async () => {
     stop();
   }
 });
+
+test('alive rejects zero, negative, and non-integer pids instead of signalling process groups', () => {
+  assert.equal(alive(0), false);
+  assert.equal(alive(-1), false);
+  assert.equal(alive(-process.pid), false);
+  assert.equal(alive(Number.NaN), false);
+  assert.equal(alive(1.5), false);
+});
+
+test('chainFrom stops on parent-pid cycles and holders guards non-positive limits', () => {
+  const selfCycle = processTable('42 42 /bin/zsh\n');
+  assert.deepEqual(chainFrom(selfCycle, 42, 4), [{ pid: 42, name: '/bin/zsh' }]);
+
+  const twoCycle = processTable('10 20 /bin/zsh\n20 10 /bin/bash\n');
+  assert.deepEqual(chainFrom(twoCycle, 10, 6), [
+    { pid: 10, name: '/bin/zsh' },
+    { pid: 20, name: '/bin/bash' },
+  ]);
+
+  const chain = [
+    { pid: 20, name: '/bin/zsh' },
+    { pid: 30, name: '/Applications/claude' },
+  ];
+  assert.deepEqual(holders(chain, 0), []);
+  assert.deepEqual(holders(chain, -1), []);
+  assert.deepEqual(holders(chain, Number.NaN), []);
+  assert.deepEqual(holders([{ pid: 20, name: '/bin/zsh' }, { pid: 20, name: '/bin/zsh' }], 4), [20]);
+});

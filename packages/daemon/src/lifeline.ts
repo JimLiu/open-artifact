@@ -34,9 +34,13 @@ export function isShell(name: string): boolean {
  * ancestor while the one before it is a shell, so the first one that is not a shell (the agent app) is the last.
  */
 export function holders(chain: readonly ProcessEntry[], limit = 4): number[] {
+  if (Number.isNaN(limit) || limit <= 0) return [];
   const pids: number[] = [];
+  const seen = new Set<number>();
   for (const entry of chain.slice(0, limit)) {
-    if (!(entry.pid > 1)) break;
+    if (!Number.isInteger(entry.pid) || entry.pid <= 1) break;
+    if (seen.has(entry.pid)) break;
+    seen.add(entry.pid);
     pids.push(entry.pid);
     if (!isShell(entry.name)) break;
   }
@@ -55,9 +59,12 @@ export function processTable(text: string): Map<number, [number, string]> {
 
 /** Walks a pid → [ppid, name] table up from `start`, at most `depth` processes. */
 export function chainFrom(table: Map<number, [number, string]>, start: number, depth: number): ProcessEntry[] {
+  if (!Number.isInteger(start) || start <= 1 || Number.isNaN(depth) || depth <= 0) return [];
   const chain: ProcessEntry[] = [];
+  const seen = new Set<number>();
   let pid = start;
-  for (let i = 0; i < depth && pid > 1; i++) {
+  for (let i = 0; i < depth && Number.isInteger(pid) && pid > 1 && !seen.has(pid); i++) {
+    seen.add(pid);
     const row = table.get(pid);
     if (!row) {
       chain.push({ pid, name: '' });
@@ -102,6 +109,7 @@ export function startedBy(start = process.ppid, depth = 4): ProcessEntry[] {
 
 /** Whether a process runs (signal 0 tests it, on Windows too; EPERM means it runs as someone else). */
 export function alive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
