@@ -65,8 +65,9 @@ release workflows' version) for every pull request and every push to
 
 The unit tests run on Windows too, and differ where they meet the system. A test whose subject the platform cannot do
 says so and is skipped rather than failing: a symbolic link needs Developer Mode or an administrator (`frame-hostile`,
-`node-purge`, `link-routes`, `untrusted-project`, `type-authoring`), there are no POSIX mode bits (`host-e2e`, `sea`,
-`remote-client`, `type-packages`, `models-store`), a child cannot catch SIGTERM (`node-children`), a folder a process
+`node-purge`, `link-routes`, `untrusted-project`, `type-authoring`, `store`), there are no POSIX mode bits (`host-e2e`,
+`sea`, `remote-client`, `type-packages`, `models-store`), a child cannot catch SIGTERM (`node-children`), a file name
+cannot hold a quote (`files-export`), a folder a process
 has open cannot be renamed (`type server`, `fs differential`, which compares against workerd's Linux answers), and the
 host's own words or separators are not the English ones a few assertions were written in (`frame-env`, `zip`,
 `connectors`, `downloads`, `dev-desktop`, `drafts`). `scripts/test-env.mjs` gives a test process a temporary folder

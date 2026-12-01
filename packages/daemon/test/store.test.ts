@@ -1,6 +1,7 @@
 import { TEST_HOME, held, tempDir } from './helpers.ts';
 import assert from 'node:assert/strict';
-import { existsSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { SessionRef, WakePayload } from '@open-artifact/protocol';
@@ -9,6 +10,20 @@ import { ArtifactStore, sessionKeyOf } from '../src/store.ts';
 import { UNOWNED_KEY, WakeRouter, type LiveDelivery } from '../src/wake.ts';
 
 const owner: SessionRef = { harness: 'dsh', session: 's1', workspace: tempDir('open-artifact-ws-') };
+
+/** Whether this machine makes a symbolic link: Windows needs Developer Mode or an administrator for one. */
+const CAN_LINK = ((): boolean => {
+  const probe = mkdtempSync(join(tmpdir(), 'oa-link-probe-'));
+  try {
+    writeFileSync(join(probe, 'file'), '');
+    symlinkSync(join(probe, 'file'), join(probe, 'link'));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(probe, { recursive: true, force: true });
+  }
+})();
 
 test('store: create, get, list, update, remove and restore', () => {
   const store = new ArtifactStore();
@@ -38,7 +53,7 @@ test('store: create, get, list, update, remove and restore', () => {
   assert.ok(changes.includes(`${record.id}:removed`));
 });
 
-test('store: an artifact folder is never the Open Artifact home, inside it, or around it (also through a link)', () => {
+test('store: an artifact folder is never the Open Artifact home, inside it, or around it (also through a link)', { skip: CAN_LINK ? false : 'a symbolic link needs Developer Mode or an administrator on Windows' }, () => {
   const store = new ArtifactStore();
   for (const root of [TEST_HOME, join(TEST_HOME, 'artifacts', 'x'), join(TEST_HOME, 'usage'), dirname(TEST_HOME)]) {
     assert.throws(() => store.create({ root, type: 'page', title: 'No' }), { code: 'invalid_argument' }, root);

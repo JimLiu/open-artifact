@@ -325,7 +325,8 @@ describe('frame-host sample routes, in front of the daemon', () => {
   });
 
   it('a snapshot visit may read the limits but not call', async () => {
-    const site = sites.get([...sites.keys()].find((k) => k.endsWith('/plain'))!)!;
+    // A site is keyed by its folder: the separator before `plain` is this platform's.
+    const site = sites.get([...sites.keys()].find((k) => /[\\/]plain$/.test(k))!)!;
     const visit = site.beginSnapshot();
     try {
       const base = new URL(visit.url).pathname;
