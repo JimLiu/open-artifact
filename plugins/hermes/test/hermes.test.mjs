@@ -114,10 +114,10 @@ print(json.dumps(m.Adapter(object(), data_dir=sys.argv[2]).bridge.command()))
 });
 
 describe('the Hermes plugin\'s bridge', { skip: skip ?? false }, () => {
-  it('fails only the requests of the process that ended, and gives up a write the child does not take', { timeout: 60_000 }, () => {
+  it('fails only the requests of the process that ended, gives up a write the child does not take, and on Windows ends the bridge below the shell but not the daemon', { timeout: 60_000 }, () => {
     const run = spawnSync('python3', [join(here, 'bridge_cases.py')], { encoding: 'utf8', timeout: 50_000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
-    assert.deepEqual(run.stdout.trim().split(/\r?\n/), ['stale-exit ok', 'stuck-write ok']);
+    assert.deepEqual(run.stdout.trim().split(/\r?\n/), ['stale-exit ok', 'stuck-write ok', ...(process.platform === 'win32' ? ['tree-kill ok'] : [])]);
   });
 });
 
