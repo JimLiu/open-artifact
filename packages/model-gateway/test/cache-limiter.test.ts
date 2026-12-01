@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MemoryCallCounter, SampleCache, sampleCacheKey, SampleFailure, SampleLimiter, SharedRun } from '../src/index.ts';
+import { deadline, MemoryCallCounter, SampleCache, sampleCacheKey, SampleFailure, SampleLimiter, SharedRun } from '../src/index.ts';
 
 const answer = (text: string) => ({ text, truncated: false, modelTierApplied: 'default' as const });
 
@@ -167,4 +167,76 @@ test('limiter: the hourly cap counts started calls, through the counter', async 
   now += 3_600_001;
   assert.equal(limiter.hourCalls('art'), 0);
   (await limiter.acquire('art'))();
+});
+
+test('limiter: queued waiters cannot exceed the hourly cap when slots free up', async () => {
+  const limiter = new SampleLimiter({ maxRunning: 1, maxWaiting: 4, perHour: 2 });
+  const r1 = await limiter.acquire('art');
+  const w2 = limiter.acquire('art');
+  const w3 = limiter.acquire('art');
+  const w4 = limiter.acquire('art');
+
+  // Releasing r1 starts w2 (call #2 of 2).
+  r1();
+  const r2 = await w2;
+  assert.equal(limiter.hourCalls('art'), 2);
+
+  // Releasing r2 must reject remaining queued calls w3 and w4 instead of bypassing perHour.
+  r2();
+  await assert.rejects(w3, (e: SampleFailure) => e.code === 'rate_limited');
+  await assert.rejects(w4, (e: SampleFailure) => e.code === 'rate_limited');
+  assert.equal(limiter.hourCalls('art'), 2);
+  assert.equal(limiter.state('art').running, 0);
+  assert.equal(limiter.state('art').waiting, 0);
+});
+
+test('single flight: an aborted run is immediately done and rejects new joiners before settling', async () => {
+  const c = controlled();
+  const one = new AbortController();
+  const a = c.run.join(() => {}, one.signal);
+  one.abort();
+  await a.catch(() => {});
+  assert.equal(c.signal().aborted, true);
+  assert.equal(c.run.done, true);
+  await assert.rejects(c.run.join(() => {}), (e: SampleFailure) => e.code === 'upstream_error');
+  c.fail(new Error('aborted'));
+  await c.run.settled;
+});
+
+test('cache: negative maxEntries clamps to 0 without hanging', () => {
+  const cache = new SampleCache({ maxEntries: -1 });
+  cache.set('k', answer('a'), 10_000);
+  assert.equal(cache.size, 0);
+  assert.equal(cache.get('k', 10_000), null);
+});
+
+test('deadline: pre-aborted parent does not schedule timers and clears timers on abort', () => {
+  const timers = (): number => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length;
+  const before = timers();
+  const ac = new AbortController();
+  ac.abort(new Error('already gone'));
+  const d = deadline(ac.signal, { timeoutMs: 60_000, idleMs: 60_000 });
+  assert.equal(d.signal.aborted, true);
+  assert.equal(d.reason(), null);
+  assert.equal(timers(), before);
+  d.dispose();
+
+  const ac2 = new AbortController();
+  const d2 = deadline(ac2.signal, { timeoutMs: 60_000, idleMs: 60_000 });
+  assert.equal(timers(), before + 2);
+  ac2.abort(new Error('cancelled'));
+  assert.equal(d2.signal.aborted, true);
+  assert.equal(d2.reason(), null);
+  assert.equal(timers(), before);
+  d2.dispose();
+});
+
+test('deadline: running out of time clears the idle timer too, before dispose', async () => {
+  const timers = (): number => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length;
+  const before = timers();
+  const d = deadline(new AbortController().signal, { timeoutMs: 10, idleMs: 60_000 });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(d.reason(), 'timeout');
+  assert.equal(timers(), before);
+  d.dispose();
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import type { SampleUsageRecord, SampleWireOptions } from '@open-artifact/protocol';
-import { createKeyProvider, ModelGateway, SampleFailure, type GatewayCall, type GatewayHost, type ResolvedSource } from '../src/index.ts';
+import { createKeyProvider, ModelGateway, SampleFailure, type GatewayCall, type GatewayHost, type ModelProvider, type ResolvedSource } from '../src/index.ts';
 import { startFakeModel, type FakeModelServer } from '../testing/fake-model.ts';
 
 let fake: FakeModelServer;
@@ -128,6 +128,36 @@ test('identical calls at once share one request', async () => {
   assert.equal(rb.text, 'shared');
   assert.equal(b.deltas.join(''), 'shared');
   assert.equal(fake.requests.length, sent + 1);
+});
+
+test('a call made right after an identical one was cancelled gets its own answer, not the cancel', async () => {
+  // A source that takes a moment to stop once aborted, like a command line waiting for its process to exit.
+  let rounds = 0;
+  const slowToStop: ModelProvider = {
+    describe: () => ({ label: 'Slow to stop', host: '', tiers: ['default'], images: false, tools: true, stream: false }),
+    round: (_request, onDelta, signal) =>
+      new Promise((resolve, reject) => {
+        const n = ++rounds;
+        const answer = setTimeout(() => {
+          onDelta(`answer ${n}`);
+          resolve({ text: `answer ${n}`, stop: 'end', model: 'slow' });
+        }, 100);
+        signal.addEventListener('abort', () => {
+          clearTimeout(answer);
+          setTimeout(() => reject(new SampleFailure('cancelled', 'Stopped.')), 50);
+        }, { once: true });
+      }),
+  };
+  const source: ResolvedSource = { ref: 'slow', provider: slowToStop, models: { default: 'slow' } };
+  const slow = new ModelGateway({ host: { authorize: async () => source, preview: () => source, record: () => {} } });
+  const controller = new AbortController();
+  const first = slow.sample(call('same', {}, { signal: controller.signal }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  // The page stops the call and asks the same thing at once (a React effect running again, Stop then Ask).
+  controller.abort();
+  const second = slow.sample(call('same'));
+  assert.equal((await failureOf(first)).code, 'cancelled');
+  assert.deepEqual(await second, { text: 'answer 2', truncated: false, modelTierApplied: 'default' });
 });
 
 test('json: an unreadable reply is invalid_json with the raw text, and is not cached', async () => {

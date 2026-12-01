@@ -65,7 +65,7 @@ export class SampleCache {
   readonly #now: () => number;
 
   constructor(options: SampleCacheOptions = {}) {
-    this.#maxEntries = options.maxEntries ?? 500;
+    this.#maxEntries = Math.max(0, options.maxEntries ?? 500);
     this.#now = options.now ?? Date.now;
   }
 
@@ -140,13 +140,13 @@ export class SharedRun {
   }
 
   get done(): boolean {
-    return this.#done;
+    return this.#done || this.#controller.signal.aborted;
   }
 
   join(onDelta: (text: string) => void, signal?: AbortSignal): Promise<SampleCallResult> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(cancelled());
-      if (this.#done) return reject(new SampleFailure('upstream_error', 'The shared call already ended.'));
+      if (this.done) return reject(new SampleFailure('upstream_error', 'The shared call already ended.'));
       let seen = this.#text;
       const subscriber: Subscriber = {
         onDelta: (delta) => {
