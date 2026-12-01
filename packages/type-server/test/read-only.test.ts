@@ -55,7 +55,9 @@ describe('read-only artifacts (a newer type release wrote them)', () => {
     const opened = await server.open({ id: 'art_readonlyfiles', root: join(dir, 'Design'), type: 'design', title: 'Design' });
     assert.ok(asked.includes('art_readonlyfiles'));
     assert.equal(await role(opened.url), 'viewer');
-    assert.match(await (await fetch(opened.url)).text(), /"typeServer":\{"role":"viewer"/);
+    const shellHtml = await (await fetch(opened.url)).text();
+    assert.match(shellHtml, /"typeServer":\{"role":"viewer"/);
+    assert.ok(!shellHtml.includes('"computer":'), 'only an owner is told which computer serves the Shell');
     const refused = await post(opened.url, '_api/publish', { client: 'a', files: { 'project/A.dc.html': { content: '<x-dc></x-dc>', ifMatch: null } } });
     assert.equal(refused.status, 403, await refused.text());
 

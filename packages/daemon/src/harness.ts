@@ -24,6 +24,7 @@ import {
   RPC_ERRORS,
   rpcErrorCode,
   errorBody,
+  hasScreen,
   type AdapterCaps,
   type AdapterInfo,
   type AdapterToDaemon,
@@ -112,7 +113,7 @@ export function systemBrowse(url: string): boolean {
   if (/^(none|off|0|false)$/i.test(process.env.OPEN_ARTIFACT_BROWSER ?? '')) return false;
   if (!/^https?:\/\//.test(url)) return false;
   const platform = process.platform;
-  if (platform !== 'darwin' && platform !== 'win32' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return false;
+  if (!hasScreen(platform, process.env)) return false;
   const [command, args] = platform === 'darwin' ? ['open', [url]] : platform === 'win32' ? ['cmd', ['/c', 'start', '""', url]] : ['xdg-open', [url]];
   try {
     const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true });

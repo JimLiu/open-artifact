@@ -34,7 +34,7 @@
  * loopback listener `listen()` opens, behind the Bearer secret.
  */
 
-import { ARTIFACT_ID, DATA_REFRESH_ACTION, SHELL_PARAMS, shellPath, type ShellBoot } from '@open-artifact/protocol';
+import { ARTIFACT_ID, DATA_REFRESH_ACTION, SHELL_PARAMS, shellComputer, shellPath, type ShellBoot } from '@open-artifact/protocol';
 import { refreshDataSnapshot } from './data.ts';
 import { groupUploadRecord, prepareSystemUpload, systemUploadLimit } from './design-system-upload.ts';
 import type { StoredBlob } from './store.ts';
@@ -2399,6 +2399,9 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         url: 'open-artifact://artifact/' + artifact.id, pageKind: null, problem: null, empty: false, prompt: null,
         owner: null, userName: who.role === 'owner' ? who.name : '', agentName: 'Agent', version: SERVER_VERSION,
         typeServer: { role: who.role, invite, ...(canManageFrameShare && { sharePath: FRAME_SHARE_PATH }) },
+        // The owner's Shell alone: it may be in a browser on another device (a forwarded port), where this computer's
+        // Downloads folder is out of reach. A guest's page never saves here, and a host has no folder.
+        ...(who.role === 'owner' && !hosting && { computer: shellComputer(process.platform, process.env) }),
       };
       const html = template.replace('/*__OPEN_ARTIFACT_BOOT__*/null', () => JSON.stringify(boot).replace(/</g, '\\u003c'));
       return send(res, 200, who.role === 'owner' ? html : withShim(html), mimeOf('index.html'), {

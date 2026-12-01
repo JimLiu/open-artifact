@@ -3,6 +3,7 @@
 // E2E_DIR       the folder holding the built types: artifact-types/ (default), or a copy of it (run.mjs --dir)
 // E2E_BROWSER=0 skip the Chrome checks
 // E2E_KEEP=1    keep the temporary folders (their paths are printed)
+// OPEN_ARTIFACT_DOWNLOADS  set to `folder` here unless you set it: see below
 //
 // Every type is copied out of the tree into a temporary folder before it runs, as someone who installs the skill
 // would have it: outside this repository, so nothing resolves from its node_modules. Each test file gets a server
@@ -22,6 +23,12 @@ export const fixtures = path.join(e2eRoot, 'fixtures');
 export const target = path.resolve(process.env.E2E_DIR || path.join(repoRoot, 'artifact-types'));
 export const browserOff = process.env.E2E_BROWSER === '0';
 export const keep = process.env.E2E_KEEP === '1';
+
+// The tests are the person at the computer that runs Open Artifact, on a machine without a screen too (a container, a
+// server): a file a page exports is saved in that computer's Downloads folder, where the tests read it. Without this a
+// Shell on such a machine takes its browser for one on another device and hands it the file as a download. A suite that
+// tests that case starts its daemon without the variable (shell-away-export.test.mjs).
+process.env.OPEN_ARTIFACT_DOWNLOADS ??= 'folder';
 
 export const typePath = type => path.join(target, type);
 

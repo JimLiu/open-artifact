@@ -70,6 +70,8 @@ describe('type server', () => {
     assert.equal(canvas.v, 3);
     const html = await (await fetch(page)).text();
     assert.match(html, /"typeServer":\{"role":"owner"\}/);
+    // The owner's Shell is told which computer serves it (a guest's is not: read-only.test.ts).
+    assert.ok(html.includes(`"computer":{"platform":${JSON.stringify(process.platform)}`), 'the boot names the computer');
     assert.match(await (await fetch(new URL('index.html', page))).text(), /<title>Design<\/title>/);
     assert.equal(await (await fetch(new URL('project/Deep/support.js', page))).text(), '/* runtime */');
     const session = (await (await fetch(new URL('_api/session', page))).json()) as { artifact: { title: string; type: string }; viewer: { role: string } };

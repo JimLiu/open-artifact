@@ -35,6 +35,7 @@ import {
   artifactUrl,
   askRequestText,
   errorBody,
+  shellComputer,
   shellPath,
   taskMessage,
   type ArtifactDetail,
@@ -1458,6 +1459,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       ...(restrictedStatic(type) ? { sandbox: RESTRICTED_FRAME_SANDBOX } : {}),
       // The models panel is named for connectors too once the page declares one or has a connector permission.
       ...(declaredMcpServers(record.capabilities ?? null).length || Object.keys(this.models.grants.read().artifacts?.[record.id]?.mcp ?? {}).length ? { connectors: true } : {}),
+      // A browser on another device reaches the daemon as the owner too (a forwarded port, a proxy): the Shell tells
+      // from this whether a file saved in this computer's Downloads folder would be out of the person's reach.
+      computer: shellComputer(process.platform, process.env),
     };
   }
 

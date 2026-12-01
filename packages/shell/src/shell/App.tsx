@@ -7,7 +7,8 @@ import { EmptyState } from '@open-artifact/ui';
 import { t } from '../lib/i18n.ts';
 import { isCloud, ownsOnSite } from '../lib/cloud.ts';
 import { cloudMayExport, loadLibrary, refreshArtifact, restoreSent, startEvents } from './actions.ts';
-import { setCloudPolicy } from './broker.ts';
+import { setAwayDownloads, setCloudPolicy } from './broker.ts';
+import { browserPlatform, savesInBrowser } from './export-place.ts';
 import { editorSample } from './site-sample.ts';
 import { noteSiteArtifact, setSiteModels, siteModels } from '../lib/models-backend.ts';
 import { siteModelsOf } from '../lib/site-models.ts';
@@ -18,6 +19,7 @@ import { ConnectorsDialog } from './components/ConnectorsDialog.tsx';
 import { Stage } from './components/Stage.tsx';
 import { TopBar } from './components/TopBar.tsx';
 import { addressWithout, inlineView, panelOf } from './model.ts';
+import { holdsView } from './view-channel.ts';
 import { takeOver } from './preboot.ts';
 import { loadUsage } from './usage-actions.ts';
 import { noticeInPage, startHostUsage } from './host-usage.ts';
@@ -46,6 +48,9 @@ function Shell() {
     // A site whose `sample` the viewer's key answers: this browser runs the calls (`lib/models-backend.ts`).
     setSiteModels(siteModelsOf(store.boot?.cloud, location.origin));
     if (isCloud(store.boot)) setCloudPolicy({ mayExport: cloudMayExport, sample: editorSample });
+    // This computer's Shell in a browser on another device: exports are that browser's downloads (`export-place.ts`).
+    // Asked before the bridge starts: it takes a view's ticket off the address.
+    else if (store.boot) setAwayDownloads(savesInBrowser(store.boot, { hostname: location.hostname, platform: browserPlatform(navigator.userAgent), appView: embedded || holdsView(store.boot.id) }));
     if (store.boot && siteModels()) noteSiteArtifact({ id: store.boot.id, typeId: store.boot.type, title: store.boot.title, owned: ownsOnSite(store.boot) });
     const stopBridge = startBridge();
     if (store.boot?.typeServer) return stopBridge;

@@ -43,6 +43,14 @@ function store(id: string, claimed: Claimed | null): void {
   }
 }
 
+/**
+ * Whether this Shell is a view an adapter opened: a ticket on its address, or the key of one it claimed before a
+ * reload. Asked before {@link startViewChannel} takes the ticket off the address.
+ */
+export function holdsView(id: string): boolean {
+  return new URL(location.href).searchParams.get(VIEW_TICKET_PARAM) !== null || stored(id) !== null;
+}
+
 /** The ticket on this address, removed from it (it is used once; a reload uses the key). */
 export function takeTicket(): string | null {
   const url = new URL(location.href);

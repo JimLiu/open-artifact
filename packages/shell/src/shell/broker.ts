@@ -31,7 +31,7 @@ import {
   type CapabilityName,
   type CapabilityProvider,
 } from '@open-artifact/runtime';
-import { cloudProvider, type CloudPolicy } from './cloud-provider.ts';
+import { awayProvider, cloudProvider, type CloudPolicy } from './cloud-provider.ts';
 
 /** Where answers go: the page's window at its origin. */
 export type PagePost = (message: CapToPage, transfer?: Transferable[]) => void;
@@ -71,6 +71,18 @@ export function setCloudPolicy(policy: CloudPolicy | null): void {
   cloudPolicy = policy;
 }
 
+/** Set when this browser is on another device than the computer that serves the Shell (`export-place.ts`). */
+let awayDownloads = false;
+
+/**
+ * Whether the page's downloads save in this browser although the Shell is no cloud host's: the person is at another
+ * device, where the serving computer's Downloads folder is out of reach. Takes effect for the next backend; set it
+ * before the page asks for anything.
+ */
+export function setAwayDownloads(on: boolean): void {
+  awayDownloads = on;
+}
+
 /** The current broker generation. */
 export function brokerGen(): number {
   return gen;
@@ -82,6 +94,7 @@ export function resetBroker(factory?: (base: string) => CapabilityProvider): voi
   backend = null;
   gen = 0;
   cloudPolicy = null;
+  awayDownloads = false;
   if (factory) makeProvider = factory;
 }
 
@@ -110,7 +123,7 @@ function backendFor(base: string, post: PagePost): Backend {
   const previous = backend;
   for (const stop of previous?.stops ?? []) stop();
   const provider = makeProvider(base);
-  backend = { base, provider: cloudPolicy ? cloudProvider(provider, cloudPolicy) : provider, namespaces: new Map(), stops: [], granted: new Set() };
+  backend = { base, provider: cloudPolicy ? cloudProvider(provider, cloudPolicy) : awayDownloads ? awayProvider(provider) : provider, namespaces: new Map(), stops: [], granted: new Set() };
   // A page that was already wired to another backend: its pending calls
   // went to the old one and will not be answered.
   if (previous?.granted.size) rewire(post, []);
@@ -166,7 +179,7 @@ export async function want(message: Extract<CapToShell, { openArtifact: 'cap_wan
   if (!ns) return no();
   const config: Record<string, unknown> = {};
   if (cap === 'artifact') config.id = ns.id;
-  // A host that saves in the browser (cloud-provider.ts) says so: the page then sends its files here for every role.
+  // A Shell that saves in the browser (cloud-provider.ts) says so: the page then sends its files here for every role.
   if (cap === 'downloads' && ns.browser === true) config.browser = true;
   if (cap === 'user') {
     try {
