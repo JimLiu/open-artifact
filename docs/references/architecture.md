@@ -256,6 +256,14 @@ that makes it (`?replay=1`, `playground/src/replay/`: the request, the agent's w
 and the agent's change). The site's home page frames the demos (`?embed=1&replay=hold`, loaded after the page itself)
 in a tabbed stage and plays the replay of the one on show. See `website/README.md`.
 
+### Dependency updates
+
+The workspace and `apps/desktop/`, `website/`, `website/site/`, `website/playground/` and `deploy/cloudflare/` each keep
+their own `package.json` and lockfile (`Cargo.lock` covers `crates/`); exact versions are the rule, with ranges only in
+the playground and for `website/`'s wrangler. `.github/dependabot.yml` proposes their patch and minor bumps, grouped per
+directory, together with the actions the workflows call. `@open-artifact/*` is excluded there: those versions are raised
+together for every package, plugin and marketplace at release time.
+
 ## Agent tools & wake loop
 
 - **Tools** (defined in `packages/protocol/src/tools.ts`, implemented in `packages/daemon/src/tools.ts`):

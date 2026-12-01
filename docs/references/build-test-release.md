@@ -63,6 +63,25 @@ The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` a
 release workflows' version) for every pull request and every push to
 `main`. It does not run the E2E suites, which need Chrome; run those yourself for the types a change touches.
 
+### Dependency updates
+
+`.github/dependabot.yml` opens the dependency pull requests, one `updates` entry per lockfile this repository keeps:
+`package-lock.json` (the workspace), `apps/desktop/`, `deploy/cloudflare/`, `website/`, `website/site/`,
+`website/playground/`, and `Cargo.lock` for `crates/`, plus the actions the workflows call. The workspace is checked
+weekly and everything else monthly; patch and minor bumps arrive grouped into one pull request per directory, majors
+stay separate, and two or three may be open per directory at a time, because each pull request runs the full Check
+workflow and a queued pile of dependency pull requests hides the ones that matter.
+
+`@open-artifact/*` is ignored on purpose: those versions move together for every package, plugin and marketplace at
+release time (see "Releasing" below), so a per-package bump would contradict the version the release publishes.
+
+A Dependabot pull request is held to the same rules as any other: `npm ci`, `npm run build` and `npm run check` pass,
+and the only generated file it changes is the lockfile. Two directories need more than the workflow gives — a
+`Cargo.lock` bump that touches `wasm-bindgen` also regenerates the committed `packages/wasm-*/generated/` output with
+`node scripts/build-wasm.mjs`, and `apps/desktop` has its own typecheck and tests (`npm run check` there). A bump that
+changes an editor's build (Vite) deserves `npm run e2e -- --only <type>` locally, since the workflow does not run E2E.
+Security updates are left out of the groups, so an advisory still arrives as its own small pull request.
+
 E2E tests copy built `artifact-types/` folders into isolated temporary directories outside the repo and drive them with Node's WebSocket client over Chrome DevTools Protocol (see `e2e/README.md`).
 
 ### Desktop app

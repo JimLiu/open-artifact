@@ -48,6 +48,11 @@ The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` a
 release workflows' version) for every pull request and every push to
 `main`; it does not run `npm run e2e`.
 
+Dependency updates arrive as Dependabot pull requests (`.github/dependabot.yml`): weekly for the workspace, monthly for
+the five npm projects outside it, `Cargo.lock` and the workflows' actions; patch and minor bumps are grouped into one
+pull request per directory and only a couple may be open at a time. `@open-artifact/*` is ignored there: that one
+version is raised for every package, plugin and marketplace together at release time, never per package.
+
 ## Documentation sync rule (mandatory)
 
 Whenever you **add, remove, or modify** a user-facing or agent-facing feature, you MUST update the corresponding

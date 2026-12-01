@@ -1,0 +1,152 @@
+# Dependency updates for the lockfiles this repository keeps: six npm projects (the workspace at the root and the five
+# projects outside it), the Rust crates, and the GitHub Actions the workflows call.
+#
+# Every pull request runs the Check workflow (`npm ci`, `npm run build`, `npm run check`; `.github/workflows/ci.yml`),
+# which is minutes of a finite budget per run, so this file stays quiet on purpose:
+#   - patch and minor bumps are grouped into one pull request per directory, weekly for the workspace and monthly
+#     elsewhere; majors stay separate because they are the ones a person has to read;
+#   - each directory may have only a couple of pull requests open at a time, so a busy month cannot bury a real one;
+#   - security updates are deliberately left out of the groups (`applies-to: version-updates`), so an advisory still
+#     arrives on its own and small.
+#
+# `@open-artifact/*` is ignored in the workspace: every package, plugin manifest and marketplace here shares one
+# version, raised in lockstep at release time (AGENTS.md, "Releasing"). A Dependabot bump of one of them would fight
+# that release and could publish a package whose internals disagree with its own version.
+version: 2
+
+updates:
+  # The npm workspace (`packages/*`, `plugins/dsh`). This is where the CLI, the eight editors, the Shell, the
+  # frame-host and the plugins are built from, so it is checked weekly rather than monthly.
+  - package-ecosystem: npm
+    directory: "/"
+    target-branch: main
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      workspace-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - dependency-name: "@open-artifact/*"
+
+  # Open Artifact Desktop: its own package.json and lockfile, not a workspace and not part of `npm test` or
+  # `npm run check`. Electron, esbuild, React and React DOM are pinned on purpose (`docs/references/build-test-release.md`);
+  # a bump here needs a desktop build and its own tests, so it is monthly and capped tighter.
+  - package-ecosystem: npm
+    directory: "/apps/desktop"
+    target-branch: main
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      desktop-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+
+  # The wrangler project that bundles `packages/host-cloudflare`. Dev-only, but its lockfile is committed.
+  - package-ecosystem: npm
+    directory: "/deploy/cloudflare"
+    target-branch: main
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      cloudflare-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+
+  # The website's three lockfiles. `site/` and `playground/` are independent npm projects installed by
+  # `website/package.json`'s setup script; `website/` itself only holds wrangler.
+  - package-ecosystem: npm
+    directory: "/website"
+    target-branch: main
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      website-root-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: npm
+    directory: "/website/site"
+    target-branch: main
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      website-site-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: npm
+    directory: "/website/playground"
+    target-branch: main
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      website-playground-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+
+  # The Rust crates behind `packages/wasm-*`. The Check workflow never compiles them: a `wasm-bindgen` or `libm` bump
+  # also regenerates the committed `packages/wasm-*/generated/` output with `node scripts/build-wasm.mjs`, which needs
+  # the toolchain from `docs/references/build-test-release.md`. Monthly, and one pull request at a time.
+  - package-ecosystem: cargo
+    directory: "/"
+    target-branch: main
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      rust-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+
+  # The actions the three workflows call. `.github/workflows/desktop-macos.yml` pins some of them to a commit SHA with
+  # the tag in a trailing comment; Dependabot updates the SHA and the comment together.
+  - package-ecosystem: github-actions
+    directory: "/"
+    target-branch: main
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      actions-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
