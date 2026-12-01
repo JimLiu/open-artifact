@@ -31,6 +31,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve as resolvePath, sep } from 'node:path';
 import { createInterface } from 'node:readline';
+import { endProcess } from '@open-artifact/server-sdk/child';
 import { LIBRARY_ROUTES, readSse, type ConfigScope, type ConfigSetRequest, type ConfigSetResponse, type DaemonState, type SessionRef, type ToolCallResult, type TypesFromResponse, type TypesNewResponse, type TypePackagePreview, type TypesSettingResponse, type TypesPublishResponse, type TypesUnpublishResponse } from '@open-artifact/protocol';
 import { agentSessionOf, dataChoice, dataLeftOut, DATA_QUESTION, personOnlyRefusal, saidYes, type PersonAct } from '../agent-session.ts';
 import { api, ensureDaemon, readDaemon, restartDaemon } from '../client.ts';
@@ -153,16 +154,6 @@ class CommandEnded extends Error {
 function die(message: string, code = 1): never {
   process.stderr.write(`open-artifact: ${message}\n`);
   throw new CommandEnded(code);
-}
-
-/**
- * Ends this command with `code` once what it opened has closed. Not `process.exit()` straight away: on Windows, Node
- * before 24.20 aborts the process (exit 0xC0000409, nodejs/node#56645) when it exits while a connection the command
- * made to the daemon is still closing. Anything that still holds the process a moment later is cut off.
- */
-function endWith(code: number): void {
-  process.exitCode = code;
-  setTimeout(() => process.exit(code), 1_000).unref();
 }
 
 /** The session id from the harness profile's own environment variable, if it names one. */
@@ -1168,5 +1159,5 @@ async function main(): Promise<void> {
 
 main().catch((error: unknown) => {
   if (!(error instanceof CommandEnded)) process.stderr.write(`open-artifact: ${(error as Error)?.message ?? String(error)}\n`);
-  endWith(error instanceof CommandEnded ? error.code : 1);
+  endProcess(error instanceof CommandEnded ? error.code : 1);
 });

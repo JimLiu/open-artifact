@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
+import { stopChild } from './child.ts';
 
 /** Chromium browsers on Windows, each as its folder under a Program Files root (or under LOCALAPPDATA) and its program. */
 const WINDOWS_BROWSERS = [
@@ -132,10 +133,6 @@ export async function snapshotPage(chrome: string, request: SnapshotRequest): Pr
   closeSync(fd);
   let ws: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const exited = new Promise<void>((done) => {
-    if (child.exitCode !== null || child.signalCode !== null) done();
-    else child.once('exit', () => done());
-  });
   const removeProfile = (): boolean => {
     try {
       rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -151,10 +148,9 @@ export async function snapshotPage(chrome: string, request: SnapshotRequest): Pr
     } catch {
       /* already closed */
     }
-    child.kill('SIGKILL');
     // Chrome's helper processes can still be writing into the profile just after the browser is killed: wait for it
     // to exit before removing the folder, and never fail a picture already taken over a temporary folder.
-    await Promise.race([exited, sleep(3000)]);
+    await stopChild(child, { graceMs: 0, settleMs: 3000 });
     if (!removeProfile()) setTimeout(removeProfile, 2000).unref();
   };
   const work = async (): Promise<Buffer> => {

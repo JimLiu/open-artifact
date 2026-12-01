@@ -26,6 +26,7 @@ import { realpathSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { PassThrough, type Readable } from 'node:stream';
 import { Worker } from 'node:worker_threads';
+import { hasExited, stopChild } from '@open-artifact/server-sdk/child';
 
 export type NodeChildrenMode = 'process' | 'threads';
 
@@ -157,19 +158,10 @@ class ProcessChild extends EventEmitter implements NodeChild {
     return this.child.stderr;
   }
   get ended(): boolean {
-    return this.child.exitCode !== null || this.child.signalCode !== null;
+    return hasExited(this.child);
   }
   stop(forceAfterMs: number): void {
-    if (this.ended) return;
-    try {
-      this.child.kill('SIGTERM');
-    } catch {
-      return;
-    }
-    const timer = setTimeout(() => {
-      if (!this.ended) this.child.kill('SIGKILL');
-    }, forceAfterMs);
-    timer.unref?.();
+    void stopChild(this.child, { graceMs: forceAfterMs });
   }
   kill(): void {
     if (!this.ended) this.child.kill('SIGKILL');

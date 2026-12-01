@@ -13,6 +13,7 @@
     "./daemon": "./src/daemon.ts",
     "./lan": "./src/lan.ts",
     "./ws": "./src/ws.ts",
+    "./child": "./src/child.ts",
     "./frame": "./src/frame/index.ts",
     "./frame/imports": "./src/frame/page-imports.ts",
     "./frame/page-api": "./src/frame/page-api.ts",

@@ -7,6 +7,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stopChild } from '@open-artifact/server-sdk/child';
 
 export { findChrome } from '../snapshot.ts';
 
@@ -109,7 +110,7 @@ export async function launchChrome(chrome: string, args: string[] = []): Promise
       });
     });
   } catch (error) {
-    child.kill('SIGKILL');
+    void stopChild(child, { graceMs: 0 });
     removeProfile();
     throw error;
   }
@@ -197,17 +198,8 @@ export async function launchChrome(chrome: string, args: string[] = []): Promise
     } catch {
       /* already closed */
     }
-    await new Promise<void>((resolve) => {
-      if (child.exitCode !== null || child.signalCode !== null) return resolve();
-      const timer = setTimeout(() => {
-        child.kill('SIGKILL');
-        resolve();
-      }, 3000);
-      child.on('exit', () => {
-        clearTimeout(timer);
-        resolve();
-      });
-    });
+    // Browser.close asked it to end: it has 3 s to, then it is killed and the profile removed without waiting further.
+    await stopChild(child, { signal: null, graceMs: 3000, settleMs: 0 });
     removeProfile();
   }
 

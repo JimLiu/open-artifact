@@ -14,6 +14,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { PendingCalls, readSse, type SseEvent } from '@open-artifact/protocol';
 import type { JsonRecord, McpContent, McpErrorCode, McpToolInfo, McpToolResult } from '@open-artifact/runtime/capabilities';
+import { hasExited, stopChild } from '../child.ts';
 
 /** How long one request may take by default, and at most, ms (the editor runtime's `mcp` says the same numbers). */
 export const MCP_CALL_TIMEOUT = { defaultMs: 120_000, maxMs: 600_000 } as const;
@@ -36,6 +37,8 @@ const MAX_TOOL_PAGES = 100;
 
 /** Characters of a server's stderr kept for error messages. */
 const STDERR_TAIL = 2000;
+/** How long a stdio server has to end after end of input and `SIGTERM` before it is killed, ms. */
+const STOP_GRACE_MS = 2000;
 
 /** A failed connector call, with the capability's code. */
 export class McpError extends Error {
@@ -358,8 +361,7 @@ export class StdioMcpClient extends McpClient {
       throw new McpError('server_not_connected', `Could not start ${this.name} (${this.config.command}): ${error instanceof Error ? error.message : String(error)}`);
     }
     if (this.child !== child) {
-      child.stdin?.end();
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+      void stopChild(child, { graceMs: STOP_GRACE_MS, endStdin: true });
       throw new McpError('server_not_connected', `${this.name} was stopped.`, true);
     }
     child.on('error', (error) => this.log(`connector ${this.name}: ${error.message}`));
@@ -401,19 +403,13 @@ export class StdioMcpClient extends McpClient {
     const child = this.child;
     this.child = null;
     this.reset(new McpError('server_not_connected', `${this.name} was stopped.`, true));
-    if (!child || child.exitCode !== null || child.signalCode !== null) return;
-    child.stdin?.end();
-    child.kill('SIGTERM');
-    const force = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-    }, 2000);
-    force.unref();
-    child.once('exit', () => clearTimeout(force));
+    // Not waited for: closing every connector must not take the server's grace period longer.
+    if (child) void stopChild(child, { graceMs: STOP_GRACE_MS, endStdin: true });
   }
 
-  /** Kills the process at once (this process is exiting). */
+  /** Kills the process at once (this process is exiting: synchronous, nothing after this runs). */
   killNow(): void {
-    this.child?.kill('SIGKILL');
+    if (this.child && !hasExited(this.child)) this.child.kill('SIGKILL');
   }
 }
 

@@ -33,6 +33,7 @@ import { basename, delimiter, dirname, join, relative, resolve } from 'node:path
 import { fileURLToPath } from 'node:url';
 import { clearAsking, clearWaiter, formatRequests, markAsking, markTaken, pending, touchWaiter, WAITER_HEARTBEAT_MS, agentPaths } from './agent.ts';
 import type { ReadyLine } from '@open-artifact/protocol';
+import { endProcess } from '@open-artifact/server-sdk/child';
 import { daemonFromEnv, envPort, typeServerEnv } from './daemon.ts';
 import { mimeOf } from './http.ts';
 import { createTypeServer, detectType, type OpenResult } from './server.ts';
@@ -801,20 +802,13 @@ export async function main(argv: string[]): Promise<number> {
 
 // Run when executed directly (not when imported by tests or the bundle's importers).
 if (process.argv[1] && resolve(process.argv[1]) === SELF) {
-  // Ends with the code once what the command opened has closed, not by `process.exit()` straight away: on Windows,
-  // Node before 24.20 aborts the process (exit 0xC0000409, nodejs/node#56645) when it exits while a connection the
-  // command made is still closing. Anything that still holds the process a moment later is cut off.
-  const endWith = (code: number): void => {
-    process.exitCode = code;
-    setTimeout(() => process.exit(code), 1_000).unref();
-  };
   main(process.argv.slice(2)).then(
     (code) => {
-      if (code >= 0) endWith(code);
+      if (code >= 0) endProcess(code);
     },
     (error: unknown) => {
       console.error(error instanceof Error ? error.stack : String(error));
-      endWith(1);
+      endProcess(1);
     },
   );
 }
