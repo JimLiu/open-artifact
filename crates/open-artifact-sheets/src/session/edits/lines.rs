@@ -22,8 +22,10 @@ use crate::workbook::formats::sorted_runs;
 use crate::workbook::layout::{
     written, ColumnsToSize, Group, GroupToSet, IdKey, RangeIds, RowsToSize, SheetSettings, SheetToSet,
 };
-use crate::workbook::load::{ColumnMove, Op, RowMove};
-use crate::workbook::{Sheet, Workbook};
+use crate::session::reads::tables::filter::Filter;
+use crate::workbook::grid::CellForm;
+use crate::workbook::load::{CellToSet, ColumnMove, Op, RowMove};
+use crate::workbook::{Input, Sheet, Workbook};
 
 pub(in crate::session) mod fit;
 pub(super) mod follow;
@@ -75,7 +77,7 @@ pub enum Edit {
         #[serde(default)]
         formulas_from_row: Option<String>,
         #[serde(default)]
-        values_from_filter: Option<Json>,
+        values_from_filter: Option<Filter>,
     },
     #[serde(rename_all = "camelCase")]
     InsertColumns {
@@ -152,7 +154,7 @@ fn are_readable(runs: &[IdRun]) -> bool {
 }
 
 /// The edit as the session reads it, before anything else about it: no runs, no settings, no groups or no lines to
-/// insert is unreadable, and so are values from a filter (not supported).
+/// insert is unreadable, and so are values from a filter that doesn't read.
 pub fn read(edit: &Json) -> Option<Edit> {
     let edit: Edit = serde_json::from_value(edit.clone()).ok()?;
     let readable = match &edit {
@@ -166,7 +168,9 @@ pub fn read(edit: &Json) -> Option<Edit> {
                 || settings.is_hidden.is_some()
                 || settings.interactive.is_some()
         }
-        Edit::InsertRows { count, values_from_filter, .. } => *count > 0 && values_from_filter.is_none(),
+        Edit::InsertRows { count, values_from_filter, .. } => {
+            *count > 0 && values_from_filter.as_ref().is_none_or(Filter::is_readable)
+        }
         Edit::InsertColumns { count, .. } => *count > 0,
         Edit::SetRowGroupsCollapsed { group_ids, .. } | Edit::SetColumnGroupsCollapsed { group_ids, .. } => {
             !group_ids.is_empty()
@@ -289,12 +293,19 @@ fn make_ops(workbook: &Workbook, edit: Edit, context: &Context) -> Result<Made, 
         Edit::SetSheetSettings { sheet_id, settings } => {
             set_sheet_settings(workbook, sheet_of(workbook, &sheet_id)?, settings, context)
         }
-        Edit::InsertRows { sheet_id, after_row, count, formats_from_row, groups_from_row, formulas_from_row, .. } => {
-            let from = From { formats: formats_from_row, groups: groups_from_row, formulas: formulas_from_row };
+        Edit::InsertRows {
+            sheet_id, after_row, count, formats_from_row, groups_from_row, formulas_from_row, values_from_filter,
+        } => {
+            let from = From {
+                formats: formats_from_row,
+                groups: groups_from_row,
+                formulas: formulas_from_row,
+                filter: values_from_filter,
+            };
             insert(workbook, sheet_of(workbook, &sheet_id)?, rows, after_row, count, from, context)
         }
         Edit::InsertColumns { sheet_id, after_column, count, formats_from_column, groups_from_column } => {
-            let from = From { formats: formats_from_column, groups: groups_from_column, formulas: None };
+            let from = From { formats: formats_from_column, groups: groups_from_column, formulas: None, filter: None };
             insert(workbook, sheet_of(workbook, &sheet_id)?, columns, after_column, count, from, context)
         }
         Edit::DeleteRows { sheet_id, rows: runs } => {
@@ -528,11 +539,13 @@ fn set_sheet_settings(workbook: &Workbook, sheet: &Sheet, asked: SheetSettings, 
     Ok(Made::ops(ops))
 }
 
-/// The lines new ones take from: their formats, the groups they are in, their formulas (rows only).
+/// The lines new ones take from: their formats, the groups they are in, their formulas, and the values a filter asks
+/// for (rows only).
 struct From {
     formats: Option<String>,
     groups: Option<String>,
     formulas: Option<String>,
+    filter: Option<Filter>,
 }
 
 /// New lines after one (deleted or not; first of all when `None`), named `row_<code>.0` … (or `col_…`).
@@ -563,6 +576,9 @@ fn insert(workbook: &Workbook, sheet: &Sheet, lines: Lines, after: Option<String
         Refused::Because(why) => protected::refuse(workbook, context, &ops, why),
         refused => refused,
     })?;
+    if let Some(filter) = &from.filter {
+        ops.extend(values_from_filter(workbook, sheet, filter, formats_from, &new));
+    }
     if let Some(from) = formats_from {
         ops.extend(follow::formats_of_new(workbook, sheet, lines, from, after_line, &new));
     }
@@ -590,6 +606,29 @@ fn insert(workbook: &Workbook, sheet: &Sheet, lines: Lines, after: Option<String
     let first = axis_after.position(LineId { base, n: 0 }).expect("a new line");
     let place = lines.whole(sheet_after, (first, first + count as usize - 1));
     Ok(Made { ops, place: Some(place) })
+}
+
+/// The cells of new rows given the values a filter asks for, so the rows stay in view: in each column the filter
+/// asks for one value (but a column whose cell in the row the new ones take their formats from holds a formula), as
+/// a cell is set. Columns the sheet doesn't have are passed over.
+fn values_from_filter(workbook: &Workbook, sheet: &Sheet, filter: &Filter, formats_from: Option<LineId>, new: &IdRun)
+    -> Option<Op> {
+    let locale = crate::locale::find(&workbook.locale).unwrap_or_else(crate::locale::en_us);
+    let holds_a_formula = |c: LineId| {
+        formats_from.and_then(|r| sheet.cells.get(&(r, c))).is_some_and(|cell| matches!(cell.input, Input::Formula { .. }))
+    };
+    let asked: Vec<(&str, Input)> = filter
+        .values_asked(locale)
+        .into_iter()
+        .filter(|(c, _)| workbook.bases.parse(c).is_some_and(|c| sheet.columns.position(c).is_some() && !holds_a_formula(c)))
+        .collect();
+    let cells: Vec<CellToSet> = (new.first..new.first.saturating_add(new.count))
+        .flat_map(|n| {
+            let r = format!("{}.{n}", new.base);
+            asked.iter().map(move |(c, input)| CellToSet { r: r.clone(), c: (*c).to_owned(), input: Some(input.clone()) })
+        })
+        .collect();
+    (!cells.is_empty()).then(|| Op::SetCells { sheet_id: sheet.id.clone(), cells, form: CellForm::List })
 }
 
 /// Deletes lines, and first what they take with them.

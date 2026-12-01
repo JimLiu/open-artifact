@@ -7,14 +7,15 @@
 //! take reach.
 //! Each column's texts go in as the column says:
 //! - read under a column reading (`column_readings.rs`): a number, the text, or the text as it is when it doesn't
-//!   fit; the body's cells take the reading's pattern;
+//!   fit; the body's cells take the reading's pattern, and a figure a percent column reads at face value its own;
 //! - a dropdown made for the column (`ddn_<code>.<column>`, its options `opt_<code>.<n>` numbered across the
 //!   dropdowns): a text whose label it is (spaces around it aside, then as it is, capitals aside) holds that option,
 //!   another stays text; the body's cells are given the dropdown;
 //! - as typed (and any column the edit says nothing of): as a paste as typed reads them, in the workbook's locale.
 //!
 //! The operations: the sheet, its rows and columns; each dropdown and the cells given it; the patterns of the read
-//! columns, one operation a pattern, in the order of the patterns; the patterns the typed texts bring; the header's,
+//! columns, one operation a pattern, in the order of the patterns; those of the figures read at face value, the same
+//! way; the patterns the typed texts bring; the header's,
 //! read and dropdown cells; the typed cells.
 
 use std::collections::BTreeMap;
@@ -204,6 +205,40 @@ pub fn as_new_sheet(
                 .collect();
             ops.push(Op::SetCellFormats { sheet_id: sheet_id.clone(), formats });
         }
+        // The patterns of figures a percent column reads at face value, one operation a pattern, in the order of the
+        // patterns, over runs of neighboring rows of each column.
+        // A column and its runs of rows (first, count).
+        type ColumnRows = (usize, Vec<(usize, usize)>);
+        let mut figures: BTreeMap<&str, Vec<ColumnRows>> = BTreeMap::new();
+        for c in 0..width {
+            let ColumnToImport::Read { reading } = column(c) else { continue };
+            for (r, row) in rows.iter().enumerate().take(body.map_or(0, |last| last + 1)).skip(header) {
+                let Some(Read::Figure(_, pattern)) = row.get(c).map(|t| reading.read(t, locale)) else { continue };
+                let at = figures.entry(pattern).or_default();
+                if at.last().is_none_or(|(column, _)| *column != c) {
+                    at.push((c, Vec::new()));
+                }
+                let runs = &mut at.last_mut().expect("a column").1;
+                match runs.last_mut() {
+                    Some((first, count)) if *first + *count == r => *count += 1,
+                    _ => runs.push((r, 1)),
+                }
+            }
+        }
+        for (pattern, at) in figures {
+            let formats = at
+                .into_iter()
+                .map(|(c, runs)| CellsToFormat {
+                    rows: runs
+                        .into_iter()
+                        .map(|(first, count)| IdRun { base: row_base.clone(), first: first as u32, count: count as u32 })
+                        .collect(),
+                    columns: vec![columns_run(c, 1)],
+                    format: json!({"numberFormat": {"pattern": pattern}}),
+                })
+                .collect();
+            ops.push(Op::SetCellFormats { sheet_id: sheet_id.clone(), formats });
+        }
     }
 
     // The header's cells, and the read and dropdown ones.
@@ -232,7 +267,7 @@ pub fn as_new_sheet(
                     }
                     ColumnToImport::Read { reading } => match reading.read(t, locale) {
                         Read::Blank => continue,
-                        Read::Number(n) => Some(Input::Number { value: n }),
+                        Read::Number(n) | Read::Figure(n, _) => Some(Input::Number { value: n }),
                         Read::Text(t) => text(&t)?,
                         Read::DoesNotFit => text(t)?,
                     },

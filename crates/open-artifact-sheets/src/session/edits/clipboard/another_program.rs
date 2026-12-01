@@ -23,6 +23,14 @@
 //!   format the text brings (`5%`), else General when it had a pattern. A cell that shows nothing is emptied, with
 //!   the pattern.
 //! - The rest of the look's format is set on the cell, but leaves that are their defaults.
+//! - What a cell shows with its looks (rich text) counts when its text, put the way a cell keeps it, is what the cell
+//!   shows, to the character. Its links that are not to the web are dropped first: one is kept when it starts with
+//!   `http://` or `https://` (in any case) and something after, has at most 2048 bytes, and is printable ASCII but
+//!   for `"`, `<`, `>`, `\`, `^`, `` ` ``, `{`, `|` and `}`. A mark on all of the text is then the cell's look instead
+//!   (bold, italic, underlined or struck through), whatever the cell holds. What is left, when it is rich (a mark, a
+//!   link, or with some text, a line of a list), is the cell's text with looks where the cell holds a text (a
+//!   formula's when it doesn't read there), with at most 254 runs and paragraphs; a number or a yes or no stays.
+//!   The links it keeps are shown first as a formula is (`clipboard.rs`).
 
 use std::collections::BTreeMap;
 use hashbrown::{HashMap, HashSet};
@@ -44,6 +52,7 @@ use crate::typing::reading::{self, Locales, Reading};
 use crate::value::{CellError, Value};
 use crate::workbook::formats::{blocks, read_format, Leaf};
 use crate::workbook::layout::written;
+use crate::workbook::rich::{self, List, Mark, Paragraph, Run};
 use crate::workbook::load::Op;
 use crate::workbook::{Sheet, Workbook};
 
@@ -62,13 +71,13 @@ pub struct PasteCellsOfAnotherProgram {
     pub(super) may_land_in: Option<Vec<IdRun>>,
 }
 
-/// A cell of another program. What it shows with its looks (as rich text) is never written.
+/// A cell of another program.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CellOfAnotherProgram {
     shown: String,
-    #[serde(rename = "shownWithLooks", deserialize_with = "written::maybe_null")]
-    _shown_with_looks: Option<Nothing>,
+    #[serde(deserialize_with = "written::maybe_null")]
+    shown_with_looks: Option<ShownWithLooks>,
     #[serde(deserialize_with = "written::maybe_null")]
     value: Option<ValueOfAnotherProgram>,
     #[serde(deserialize_with = "written::maybe_null")]
@@ -77,9 +86,15 @@ struct CellOfAnotherProgram {
     look: Option<u32>,
 }
 
-/// What reads as nothing but `null`.
+/// What a cell of another program shows with its looks: text with looks.
 #[derive(Deserialize)]
-enum Nothing {}
+#[serde(deny_unknown_fields)]
+struct ShownWithLooks {
+    paragraphs: Vec<Paragraph>,
+}
+
+/// The most runs and paragraphs (empty ones too) the text with looks of a cell of another program may have.
+const MOST_RICH_PARTS: usize = 254;
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "camelCase", deny_unknown_fields)]
@@ -151,6 +166,22 @@ impl PasteCellsOfAnotherProgram {
                 let (pattern, own) = look.map_or((None, true), |look| pattern_of(look, locale));
                 let pattern = pattern.as_deref();
                 let (input, number_format) = held(cell, (pattern, own), locale, &shown_in);
+                let mut leaves = look.map(leaves_of).unwrap_or_default();
+                let input = match cell.shown_with_looks.as_ref().and_then(|w| with_looks(&w.paragraphs, &cell.shown)) {
+                    Some((paragraphs, all_over)) => {
+                        for mark in all_over {
+                            let on = if mark == Mark::Underline { json!("single") } else { json!(true) };
+                            leaves.insert(Leaf::of_mark(mark), on);
+                        }
+                        match (input, paragraphs) {
+                            (Some(CopiedInput::Text { .. }), Some(paragraphs)) => {
+                                Some(CopiedInput::RichText { paragraphs })
+                            }
+                            (input, _) => input,
+                        }
+                    }
+                    None => input,
+                };
                 let input = match &cell.formula_by_offsets {
                     Some(text) => {
                         Some(CopiedInput::FormulaByOffsets { text: text.clone(), otherwise: input.map(Box::new) })
@@ -167,7 +198,7 @@ impl PasteCellsOfAnotherProgram {
                 }
                 let format = |p: Option<&str>| p.map(|p| json!({ "pattern": p }));
                 let cell_look = CellLook {
-                    leaves: look.map(leaves_of).unwrap_or_default(),
+                    leaves,
                     number_format: format(number_format.as_deref()),
                     formula_number_format: format(pattern),
                 };
@@ -237,6 +268,52 @@ fn locales_shown_in() -> Vec<Locale> {
         }
     }
     locales
+}
+
+/// Text with looks of a cell of another program, when its text (put the way a cell keeps it) is what the cell
+/// shows: what is left of it once the marks on all of it are taken off, when that is rich and not too large, and
+/// those marks. Links not to the web are dropped first.
+fn with_looks(paragraphs: &[Paragraph], shown: &str) -> Option<(Option<Vec<Paragraph>>, Vec<Mark>)> {
+    let with_links_kept = paragraphs.iter().map(|p| Paragraph {
+        list: p.list,
+        runs: p
+            .runs
+            .iter()
+            .map(|run| Run { link: run.link.clone().filter(|l| is_kept_link(l)), ..run.clone() })
+            .collect(),
+    });
+    let mut paragraphs = typing::rich_text_kept(with_links_kept.collect());
+    if rich::plain_text(&paragraphs) != shown {
+        return None;
+    }
+    let has_runs = paragraphs.iter().any(|p| !p.runs.is_empty());
+    let all_over: Vec<Mark> = Mark::ALL
+        .into_iter()
+        .filter(|m| has_runs && paragraphs.iter().flat_map(|p| &p.runs).all(|run| run.marks.contains(m)))
+        .collect();
+    for run in paragraphs.iter_mut().flat_map(|p| &mut p.runs) {
+        run.marks.retain(|m| !all_over.contains(m));
+    }
+    let is_rich = paragraphs.iter().flat_map(|p| &p.runs).any(|run| !run.marks.is_empty() || run.link.is_some())
+        || (has_runs && paragraphs.iter().any(|p| p.list != List::None));
+    let parts = paragraphs.len() + paragraphs.iter().map(|p| p.runs.len()).sum::<usize>();
+    Some(((is_rich && parts <= MOST_RICH_PARTS).then_some(paragraphs), all_over))
+}
+
+/// Whether a link of a cell of another program is kept: to the web (`http://` or `https://` in any case, then
+/// something), at most 2048 bytes, and printable ASCII but for the characters a web address leaves out.
+fn is_kept_link(link: &str) -> bool {
+    let lower = link.get(..8).unwrap_or(link).to_ascii_lowercase();
+    let after = if lower.starts_with("https://") {
+        8
+    } else if lower.starts_with("http://") {
+        7
+    } else {
+        return false;
+    };
+    link.len() > after
+        && link.len() <= typing::LONGEST_LINK
+        && link.bytes().all(|b| (0x21..=0x7e).contains(&b) && !b"\"<>\\^`{|}".contains(&b))
 }
 
 /// A text shown, to compare with another: without its spaces (any of Unicode's), a `’` as `'`.

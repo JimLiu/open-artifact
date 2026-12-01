@@ -673,7 +673,7 @@ fn paste(
         return Err(Refused::Because("pasteCutsMergedCells"));
     }
     if let What::Cells { .. } = what {
-        let to_show = texts_to_show(&grown, s, &given);
+        let to_show = texts_to_show(&grown, s, &given, looks.is_some());
         if to_show.len() > unseen::MOST_TEXTS {
             return Err(Refused::Because("tooMuchThatNoCellShows"));
         }
@@ -1696,8 +1696,15 @@ fn formats_given(
 /// The formulas pasted that weigh too much to paste unseen (`typing/unseen.rs`), cell by cell, row by row (but those
 /// with fewer references than the formula they take the place of first), each text between references once (so one
 /// copied cell pasted over and over shows once, unless a tile turns its references to `#REF!`), and none the
-/// workbook's formulas have (`unseen::seen`): its cell, and the formula as the workbook's locale writes it.
-fn texts_to_show(workbook: &Workbook, s: usize, given: &HashMap<(usize, usize), Input>) -> Vec<TextThatNoCellShows> {
+/// workbook's formulas have (`unseen::seen`): its cell, and the formula as the workbook's locale writes it. Then, for
+/// cells of another program, the links of their text with looks that weigh as much, cell by cell and run by run, each
+/// once and none a cell of the workbook links to.
+fn texts_to_show(
+    workbook: &Workbook,
+    s: usize,
+    given: &HashMap<(usize, usize), Input>,
+    with_links: bool,
+) -> Vec<TextThatNoCellShows> {
     let sheet = &workbook.sheets[s];
     let locale = locale::find(&workbook.locale).unwrap_or_else(locale::en_us);
     let mut formulas: Vec<((usize, usize), &StoredFormula)> = given
@@ -1729,6 +1736,35 @@ fn texts_to_show(workbook: &Workbook, s: usize, given: &HashMap<(usize, usize), 
         let line = |axis: &Axis, p: usize| workbook.bases.text(axis.line(p).expect("a line pasted on"));
         let written = formula_text::in_locale(&workbook.formula_text(s, formula), locale);
         to_show.push(TextThatNoCellShows { r: line(&sheet.rows, r), c: line(&sheet.columns, c), written });
+    }
+    if with_links {
+        let links_of = |input: &Input| -> Vec<String> {
+            match input {
+                Input::RichText { paragraphs } => {
+                    paragraphs.iter().flat_map(|p| &p.runs).filter_map(|run| run.link.clone()).collect()
+                }
+                _ => Vec::new(),
+            }
+        };
+        let mut links: Vec<((usize, usize), String)> = given
+            .iter()
+            .flat_map(|(&place, input)| links_of(input).into_iter().map(move |link| (place, link)))
+            .filter(|(_, link)| unseen::weight(std::slice::from_ref(link)) > unseen::MOST_WEIGHT)
+            .collect();
+        // Run by run within a cell: the sort is stable.
+        links.sort_by_key(|&(place, _)| place);
+        let mut seen_links: HashSet<String> = HashSet::new();
+        if !links.is_empty() {
+            let cells = workbook.sheets.iter().chain(&workbook.deleted_sheets).flat_map(|sheet| sheet.cells.values());
+            seen_links.extend(cells.flat_map(|cell| links_of(&cell.input)));
+        }
+        for ((r, c), link) in links {
+            if !seen_links.insert(link.clone()) {
+                continue;
+            }
+            let line = |axis: &Axis, p: usize| workbook.bases.text(axis.line(p).expect("a line pasted on"));
+            to_show.push(TextThatNoCellShows { r: line(&sheet.rows, r), c: line(&sheet.columns, c), written: link });
+        }
     }
     to_show
 }

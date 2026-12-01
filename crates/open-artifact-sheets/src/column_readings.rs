@@ -51,12 +51,15 @@ pub enum DecimalSign {
     Comma,
 }
 
-/// What a number with no `%` means in a percent column: `23` for 23% (`percents`) or `0.23` (`aShareOfOne`).
+/// What a number with no `%` means in a percent column: `23` for 23% (`percents`), `0.23` (`aShareOfOne`), or a
+/// figure of its own, read at face value with a number format of its own (`noPercentage`: General, or `#,##0` when
+/// it groups its thousands, `#,##0.00` when it has decimals too).
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum NumberAloneIs {
     Percents,
     AShareOfOne,
+    NoPercentage,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -120,6 +123,8 @@ pub(crate) fn is_currency_sign(c: char) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Read {
     Number(f64),
+    /// A number with a number format of its own, not the column's (its pattern).
+    Figure(f64, &'static str),
     Text(String),
     DoesNotFit,
     Blank,
@@ -129,6 +134,9 @@ impl Read {
     fn to_json(&self) -> Json {
         match self {
             Read::Number(n) => json!({"kind": "fits", "input": {"kind": "number", "value": n}, "numberFormat": null}),
+            Read::Figure(n, pattern) => {
+                json!({"kind": "fits", "input": {"kind": "number", "value": n}, "numberFormat": {"pattern": pattern}})
+            }
             Read::Text(t) => json!({"kind": "fits", "input": {"kind": "text", "value": t}, "numberFormat": null}),
             Read::DoesNotFit => json!({"kind": "doesNotFit"}),
             Read::Blank => json!({"kind": "blank"}),
@@ -154,6 +162,14 @@ impl ColumnReading {
             ColumnReading::Number { decimal_sign, .. } => read_amount(t, *decimal_sign, None, None),
             ColumnReading::Currency { decimal_sign, symbol, .. } => {
                 read_amount(t, *decimal_sign, Some(&symbol.0), None)
+            }
+            ColumnReading::Percent { decimal_sign, number_alone_is: NumberAloneIs::NoPercentage, .. }
+                if !t.contains('%') =>
+            {
+                return match read_amount(t, *decimal_sign, None, None) {
+                    Some(n) => Read::Figure(if n == 0.0 { 0.0 } else { n }, pattern_of_a_figure(t, *decimal_sign)),
+                    None => Read::DoesNotFit,
+                };
             }
             ColumnReading::Percent { decimal_sign, number_alone_is, .. } => {
                 read_amount(t, *decimal_sign, None, Some(*number_alone_is))
@@ -239,7 +255,7 @@ pub fn fit_of_column_readings(readings: &[ColumnReading], texts: &[String], loca
             let read = &reads[i];
             let not_fitting: Vec<usize> =
                 read.iter().enumerate().filter(|(_, r)| **r == Read::DoesNotFit).map(|(i, _)| i).collect();
-            let fitting = read.iter().filter(|r| matches!(r, Read::Number(_) | Read::Text(_))).count();
+            let fitting = read.iter().filter(|r| matches!(r, Read::Number(_) | Read::Figure(..) | Read::Text(_))).count();
             let options = match reading {
                 ColumnReading::Dropdown { .. } => {
                     let mut seen = hashbrown::HashSet::new();
@@ -393,6 +409,27 @@ fn read_amount(t: &str, sign: DecimalSign, symbol: Option<&str>, percent: Option
     }
     let n = read_decimal(s, sign, shift)?;
     Some(if negative { -n } else { n })
+}
+
+/// The pattern of a figure read at face value in a percent column (one that reads): General, or `#,##0` when its
+/// digits before the decimal sign are grouped, `#,##0.00` when it has a decimal sign too.
+fn pattern_of_a_figure(t: &str, sign: DecimalSign) -> &'static str {
+    let (point, groups): (char, &[char]) = match sign {
+        DecimalSign::Point => ('.', &[',', ' ', '\u{a0}', '\u{202f}', '\'', '\u{2019}']),
+        DecimalSign::Comma => (',', &['.', ' ', '\u{a0}', '\u{202f}', '\'', '\u{2019}']),
+    };
+    let mantissa = t.split(['e', 'E']).next().unwrap_or(t);
+    let (int, decimals) = match mantissa.split_once(point) {
+        Some((int, _)) => (int, true),
+        None => (mantissa, false),
+    };
+    // Digits with groups between them: a sign, a parenthesis or spaces around them are not groups.
+    let digits = int.trim_matches(|c: char| !c.is_ascii_digit());
+    match (digits.contains(groups), decimals) {
+        (false, _) => "General",
+        (true, false) => "#,##0",
+        (true, true) => "#,##0.00",
+    }
 }
 
 /// Digits with groups of three, a decimal sign and an exponent: `1,234.5`, `1 234,5`, `1'234`, `.5`, `1e3`; times

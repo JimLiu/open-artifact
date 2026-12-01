@@ -16,7 +16,8 @@
 //!   cell as it is. A key twice in the file or in the body is `keyRepeats`.
 //!
 //! A cell changes when its input does, or when a number read under a pattern goes into a cell without a number
-//! format and General shows it otherwise (the cell is then given the pattern). Rows added are formatted as the last
+//! format and General shows it otherwise (the cell is then given the pattern; a figure a percent column reads at
+//! face value is read under its own, and under none when that is General). Rows added are formatted as the last
 //! row of the body is (its top border aside, unless they go lower): a dropdown, a number format; a
 //! conditional format's range of more than one row ending with it takes them in (groups and formulas don't), when
 //! they go right under it. A text that isn't blank and changes a cell a merged range hides (a row added into one
@@ -124,7 +125,7 @@ fn file_value(texts_are: &TextsAre, text: &str, locale: &Locale) -> FileValue {
     match texts_are {
         TextsAre::Read { reading } => match reading.read(text, locale) {
             Read::Blank => FileValue::Blank,
-            Read::Number(n) => FileValue::Number(n),
+            Read::Number(n) | Read::Figure(n, _) => FileValue::Number(n),
             Read::Text(t) => FileValue::Text(t),
             Read::DoesNotFit => FileValue::Text(text.to_owned()),
         },
@@ -464,7 +465,13 @@ pub fn plan(workbook: &Workbook, table: &TableIntoSheet, code: &str) -> Result<P
             covered |= value_changed && !matches!(values[i][j], FileValue::Blank) && is_hidden(at);
             let mut pattern = None;
             if let (Some(Input::Number { value }), None, TextsAre::Read { reading }) = (&new, dropdown, texts_are) {
-                if let Some(p) = reading.pattern(locale) {
+                // A figure a percent column reads at face value takes its own pattern (none when General).
+                let own = match reading.read(t, locale) {
+                    Read::Figure(_, "General") => None,
+                    Read::Figure(_, p) => Some(p.to_owned()),
+                    _ => reading.pattern(locale),
+                };
+                if let Some(p) = own {
                     if target_sheet.formats.get(Leaf::NumberFormat, at).is_none() {
                         let value = Value::Number(*value);
                         let general = shown(&value, None, Room::AsText, locale).ok();

@@ -202,8 +202,9 @@ export interface CellOfAnotherProgram {
   /** What it shows. */
   shown: string;
   /**
-   * What it shows with its looks, as rich text. This engine reads only `null` so far: an edit with rich text is
-   * refused, and the page pastes again without it (the cells' looks kept).
+   * What it shows with its looks, as rich text. A text cell keeps it when it is what `shown` shows: links not to
+   * the web are dropped, a mark on all of the text becomes the cell's look, and text with too many parts stays plain.
+   * A long link is shown to the person first, as a formula is.
    */
   shownWithLooks: { paragraphs: Paragraph[] } | null;
   value: ValueOfAnotherProgram | null;
@@ -315,8 +316,8 @@ export type LineEdit =
       groupsFromRow?: RowId | null;
       formulasFromRow?: RowId | null;
       /**
-       * The values a filter asks for, written into the new rows so they stay in view. This engine does not take it
-       * yet: anything but `null` makes the edit unreadable.
+       * The values a filter asks for, written into the new rows so they stay in view. A column gets one when its
+       * line of the filter asks for one value alone; a column of formulas (in `formatsFromRow`) gets none.
        */
       valuesFromFilter?: Filter | null;
     }
