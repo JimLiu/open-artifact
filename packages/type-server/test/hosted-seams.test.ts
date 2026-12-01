@@ -481,3 +481,57 @@ describe('a host without PDF import (hosting.pdfImport: false)', () => {
     }
   });
 });
+
+describe('anonymous presence isolation', () => {
+  it('prevents anonymous visitors sharing viewer.id from overwriting each other or authenticated peers', async () => {
+    const anon: Viewer = { id: 'anonymous', name: 'Anonymous', role: 'viewer', kind: 'anonymous' };
+    const host = await startHost({
+      async resolve(token) {
+        if (token === 'v1.owner-art_d') return { id: 'art_d', root: '/unused', title: 'art_d', viewer: OWNER };
+        if (token === 'v1.anon-art_d') return { id: 'art_d', root: '/unused', title: 'art_d', viewer: anon };
+        return null;
+      },
+    });
+    try {
+      const realRoot = host.root('art_d');
+      await mkdir(realRoot, { recursive: true });
+      const hostWithRoot = await startHost({
+        async resolve(token) {
+          if (token === 'v1.owner-art_d') return { id: 'art_d', root: realRoot, title: 'art_d', viewer: OWNER };
+          if (token === 'v1.anon-art_d') return { id: 'art_d', root: realRoot, title: 'art_d', viewer: anon };
+          return null;
+        },
+      });
+      try {
+        const opened = await hostWithRoot.internal('POST', '/__open-artifact/open', openBody('art_d', 'whiteboard', realRoot));
+        assert.equal(opened.status, 200, opened.body);
+
+        const ownerPost = await hostWithRoot.at('art_d', 'POST', '/whiteboard/v1.owner-art_d/_api/presence', { client: 'c-owner', patch: { cursor: { x: 1, y: 2 } } });
+        assert.equal(ownerPost.status, 200);
+
+        // Anonymous viewer cannot overwrite an authenticated viewer's client.
+        const hijackOwner = await hostWithRoot.at('art_d', 'POST', '/whiteboard/v1.anon-art_d/_api/presence', { client: 'c-owner', patch: { hijacked: true } });
+        assert.equal(hijackOwner.status, 403);
+
+        // Anonymous visitors sharing id === 'anonymous' cannot publish/overwrite shared anonymous presence entries.
+        const anonPost1 = await hostWithRoot.at('art_d', 'POST', '/whiteboard/v1.anon-art_d/_api/presence', { client: 'c-anon-1', patch: { cursor: { x: 10, y: 20 } } });
+        assert.equal(anonPost1.status, 200);
+        const anonPost2 = await hostWithRoot.at('art_d', 'POST', '/whiteboard/v1.anon-art_d/_api/presence', { client: 'c-anon-1', patch: { hijacked: true } });
+        assert.equal(anonPost2.status, 200);
+
+        const peers = await hostWithRoot.at('art_d', 'GET', '/whiteboard/v1.owner-art_d/_api/peers');
+        assert.equal(peers.status, 200);
+        const list = (JSON.parse(peers.body) as { peers: Array<{ id: string; state: Record<string, unknown> }> }).peers;
+        assert.deepEqual(
+          list.map((p) => p.id),
+          ['c-owner'],
+        );
+        assert.equal(list[0]?.state.hijacked, undefined);
+      } finally {
+        await hostWithRoot.close();
+      }
+    } finally {
+      await host.close();
+    }
+  });
+});
