@@ -681,8 +681,18 @@ export interface SseMessage {
 export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<SseMessage> {
   const decoder = new TextDecoder();
   let buffer = '';
-  for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
-    buffer += decoder.decode(chunk, { stream: true }).replace(/\r\n?/g, '\n');
+  let pendingCR = false;
+  const appendText = (text: string): void => {
+    if (!text) return;
+    let piece = text;
+    if (pendingCR) {
+      pendingCR = false;
+      if (piece.startsWith('\n')) piece = piece.slice(1);
+    }
+    if (piece.endsWith('\r')) pendingCR = true;
+    buffer += piece.replace(/\r\n?/g, '\n');
+  };
+  const drain = function* (): Generator<SseMessage> {
     let end: number;
     while ((end = buffer.indexOf('\n\n')) >= 0) {
       const block = buffer.slice(0, end);
@@ -701,7 +711,13 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
       }
       if (data.length) yield { id, event, data: data.join('\n') };
     }
+  };
+  for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
+    appendText(decoder.decode(chunk, { stream: true }));
+    yield* drain();
   }
+  appendText(decoder.decode());
+  yield* drain();
 }
 
 /** A {@link LinkEvent} from an event's data, or `null` when it is not one. */
