@@ -31,7 +31,7 @@
  */
 
 import type { CameraState, CanvasEngine, CanvasEvents, CanvasItem, HoleRect, Point } from '@open-artifact/canvas-engine';
-import { installRightDragPan } from '@open-artifact/editor-kit';
+import { installRightDragPan, onWheelZoomsChange, wheelZooms } from '@open-artifact/editor-kit';
 import { parseColor } from '@open-artifact/canvas-engine/protocol';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { reconcileSections, sectionGroups, sectionsOf, SLIDE_HEIGHT, SLIDE_WIDTH, type Slide } from '@open-artifact/slides-core';
@@ -54,6 +54,9 @@ export const engineOff = (() => {
 
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 2;
+/** The most one wheel event zooms by (zooming out, its inverse). */
+export const WHEEL_ZOOM_MAX = 1.25;
+
 /** Margin kept around the deck by "Fit all slides", screen px. */
 const FIT_MARGIN = 48;
 /** Most slides live (DOM under a hole) at once, besides the current one. */
@@ -204,9 +207,11 @@ export class EngineBoard {
       cameraEventMs: 0,
       dragEvents: true,
       dragThreshold: 5,
-      // As the DOM canvas: ⌘/Ctrl-wheel zooms by exp(-deltaY × 0.01) per event, unlimited.
+      // As the DOM canvas: the wheel zooms by exp(-deltaY × 0.01) per event, at most 1.25× (a mouse notch is one step).
       zoomSpeed: 0.01,
-      wheelZoomMax: Infinity,
+      wheelZoomMax: WHEEL_ZOOM_MAX,
+      // "Scroll to zoom": a plain wheel zooms too.
+      wheelZoom: wheelZooms(),
       theme: this.#theme(),
     });
     if (this.#destroyed) {
@@ -219,6 +224,7 @@ export class EngineBoard {
       this.#cleanup.push(engine.on(event, fn));
     };
     on('camera', (c) => this.#onCamera(c));
+    this.#cleanup.push(onWheelZoomsChange(() => engine.setOptions({ wheelZoom: wheelZooms() })));
     on('moving', ({ moving }) => {
       if (!moving) return;
       this.#moving = true;

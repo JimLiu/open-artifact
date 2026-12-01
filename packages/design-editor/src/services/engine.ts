@@ -25,6 +25,7 @@
  */
 
 import { CanvasEngine, parseColor, type CanvasItem, type HoleRect, type Theme } from '@open-artifact/canvas-engine';
+import { onWheelZoomsChange, wheelZooms } from '@open-artifact/editor-kit';
 import { boardsOnPage, expandNotesToGroups, groupItems, isLockedObject, notesOnPage } from '@open-artifact/design-core';
 import { boardItem, boardItemId, fromEngineCamera, imageKey, itemTarget, noteItem, noteItemId, noteRect, smallSnapshot, SMALL_SNAPSHOT_WIDTH, toEngineCamera } from '../lib/scene.ts';
 import { useDocument } from '../state/document.ts';
@@ -222,6 +223,8 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
     zoomSpeed: 0.0025,
     // The DOM canvas zoomed by exp(-deltaY × 0.0025) per event, unlimited.
     wheelZoomMax: Infinity,
+    // "Scroll to zoom": a plain wheel zooms too.
+    wheelZoom: wheelZooms(),
     hitTolerance: 6,
     fadeMs: 120,
     tool: engineTool(view.tool, view.spacePan),
@@ -531,6 +534,8 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
     }
   });
 
+  const unsubscribeWheelZoom = onWheelZoomsChange(() => engine.setOptions({ wheelZoom: wheelZooms() }));
+
   /* ---- theme ---- */
 
   const retheme = (): void => engine.setOptions({ theme: themeOf(surface) });
@@ -591,6 +596,7 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
     unsubscribeView();
     unsubscribeDocument();
     unsubscribeLive();
+    unsubscribeWheelZoom();
     scheme?.removeEventListener('change', retheme);
     themeObserver.disconnect();
     if (active?.engine === engine) {

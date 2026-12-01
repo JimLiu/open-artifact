@@ -4,8 +4,9 @@
  * “Read-only” badge (“Comment only” for commenters) saying why.
  *
  * The zoom menu also holds going to a section and the view options: follow
- * someone, ask everyone to follow you, single-key tool shortcuts, the
- * timer chime and, on a board with flowing arrows, whether they move.
+ * someone, ask everyone to follow you, single-key tool shortcuts, "Scroll
+ * to zoom", the timer chime and, on a board with flowing arrows, whether
+ * they move.
  */
 
 import { LIVE_MESSAGES, hasFlowingArrow } from '@open-artifact/whiteboard-core';
@@ -17,6 +18,7 @@ import { redo, undo } from '../services/commands.ts';
 import { useShellDraws } from '../services/shell.ts';
 import { fitBoard, fitSelection, goToSection, titledSections } from '../services/navigation.ts';
 import { readOnlyLabel } from '@open-artifact/editor-kit';
+import { useWheelZooms, WheelZoomMenuItem } from '@open-artifact/editor-kit/react';
 import { maybeSession } from '../services/session.ts';
 import { zoomStep, zoomTo } from '../services/viewport.ts';
 import { useBoard } from '../state/board.ts';
@@ -99,6 +101,7 @@ function ZoomMenu({ readOnly, corner = false }: { readOnly: boolean; corner?: bo
   const canUndo = useHistory((state) => state.canUndo);
   const canRedo = useHistory((state) => state.canRedo);
   const keysOn = usePreferences((state) => state.letterKeys);
+  const wheelZooms = useWheelZooms();
   const chime = usePreferences((state) => state.timerChime);
   const timer = useBoard((state) => state.board.content.timer !== undefined);
   const animateLines = usePreferences((state) => state.animateLines);
@@ -111,7 +114,7 @@ function ZoomMenu({ readOnly, corner = false }: { readOnly: boolean; corner?: bo
     <ChromeMenu
       side={corner ? 'top' : 'bottom'}
       align="end"
-      tip={{ label: <ZoomTip mod={mod} keysOn={keysOn} /> }}
+      tip={{ label: <ZoomTip mod={mod} keysOn={keysOn} wheelZooms={wheelZooms} /> }}
       trigger={
         <ChromeButton className="pl-2 pr-1.5 tabular-nums" aria-label={`Zoom ${percent}`}>
           <span className="grid">
@@ -165,6 +168,7 @@ function ZoomMenu({ readOnly, corner = false }: { readOnly: boolean; corner?: bo
       <ChromeMenuItem checked={keysOn} onSelect={() => usePreferences.getState().setLetterKeys(!keysOn)}>
         Single-key tool shortcuts
       </ChromeMenuItem>
+      <WheelZoomMenuItem />
       {timer ? (
         <ChromeMenuItem checked={chime} onSelect={() => usePreferences.getState().setTimerChime(!chime)}>
           Timer chime
@@ -188,13 +192,13 @@ function ZoomMenu({ readOnly, corner = false }: { readOnly: boolean; corner?: bo
 }
 
 /** The zoom readout's tooltip: what it opens, and the zoom keys. */
-function ZoomTip({ mod, keysOn }: { mod: string; keysOn: boolean }) {
+function ZoomTip({ mod, keysOn, wheelZooms }: { mod: string; keysOn: boolean; wheelZooms: boolean }) {
   const rows: [string, string][] = [
     ['Fit the board', keysOn ? `${mod}0 or ⇧1` : `${mod}0`],
     ...(keysOn ? [['Zoom to selection', '⇧2'] as [string, string]] : []),
     ['Zoom in / out', `${mod}+ / ${mod}−`],
-    ['Zoom at the pointer', `${mod}scroll or pinch`],
-    ['Pan', 'Scroll, or drag with the right or middle button'],
+    ['Zoom at the pointer', wheelZooms ? 'Scroll or pinch' : `${mod}scroll or pinch`],
+    ['Pan', wheelZooms ? 'Drag with the right or middle button' : 'Scroll, or drag with the right or middle button'],
   ];
   return (
     <span className="grid gap-0.5">

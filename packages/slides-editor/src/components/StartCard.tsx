@@ -5,8 +5,8 @@
  * EndCard).
  *
  * Add slide opens the layout picker. The View menu switches between one
- * slide, grid and canvas, and shows or hides the slide thumbnails and the
- * speaker notes.
+ * slide, grid and canvas, shows or hides the slide thumbnails and the
+ * speaker notes, and turns "Scroll to zoom" on the canvas on or off.
  */
 
 import { type ReactNode } from 'react';
@@ -14,7 +14,7 @@ import { ChevronDown, Keyboard, Plus } from 'lucide-react';
 import { cn } from '@open-artifact/ui';
 import { useUi } from '../state/ui.ts';
 import { railWanted, useView, type ViewMode } from '../state/view.ts';
-import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, MOD, Tip } from '@open-artifact/editor-kit/react';
+import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, MOD, Tip, WheelZoomMenuItem } from '@open-artifact/editor-kit/react';
 
 const VIEWS: [ViewMode, string][] = [
   ['edit', 'One slide'],
@@ -62,6 +62,7 @@ export function ViewMenu(): ReactNode {
       <ChromeMenuItem checked={showNotes} closeOnClick={false} onSelect={() => view().toggle('showNotes')}>
         Speaker notes
       </ChromeMenuItem>
+      <WheelZoomMenuItem disabled={mode !== 'canvas'} closeOnClick={false} />
       <ChromeMenuSeparator />
       <ChromeMenuItem icon={<Keyboard className="size-4" />} shortcut="?" onSelect={() => useUi.getState().open('shortcuts')}>
         Keyboard shortcuts

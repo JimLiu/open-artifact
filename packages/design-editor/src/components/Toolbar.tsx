@@ -41,7 +41,7 @@ import { useCoarsePointer } from '../services/pointer.ts';
 import { dragScrollStep, dropLine, PAGE_DRAG_THRESHOLD, pageAfterDrop, pageDropIndex } from '../lib/page-order.ts';
 import { ZOOM_PRESETS, zoomStep, zoomTo, zoomToBoards, zoomToFit } from '../services/viewport.ts';
 import { MAX_ZOOM, MIN_ZOOM } from '../state/view.ts';
-import { Card, ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuItem, ChromeMenuLabel, ChromeMenuSeparator, MOD, Tip, useShellDraw } from '@open-artifact/editor-kit/react';
+import { Card, ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuItem, ChromeMenuLabel, ChromeMenuSeparator, MOD, Tip, useShellDraw, useWheelZooms, WheelZoomMenuItem } from '@open-artifact/editor-kit/react';
 import { ErrorsList } from './BoardErrors.tsx';
 import { ArrowIcon, CursorIcon, FrameIcon, LineIcon, NoteIcon, OvalIcon, PencilIcon, RectIcon, TextIcon } from './tool-icons.tsx';
 import { boardsReached } from '../lib/selection.ts';
@@ -453,12 +453,13 @@ function ZoomMenu() {
   const canUndo = useDocument((s) => s.undo.length > 0);
   const canRedo = useDocument((s) => s.redo.length > 0);
   const toolbarTop = useView((s) => s.toolbarTop);
+  const wheelZooms = useWheelZooms();
   const percent = Math.max(1, Math.round(zoom * 100));
   const preset = ZOOM_PRESETS.some((value) => Math.abs(value - zoom) < 1e-4);
   return (
     <ChromeMenu
       align="end"
-      tip={{ label: `Zoom: ${MOD}0 or ⇧1 fit, ⇧2 zoom to selection, ${MOD}+ / ${MOD}− step, ${MOD}scroll or pinch at the pointer` }}
+      tip={{ label: `Zoom: ${MOD}0 or ⇧1 fit, ⇧2 zoom to selection, ${MOD}+ / ${MOD}− step, ${wheelZooms ? 'scroll' : `${MOD}scroll`} or pinch at the pointer` }}
       trigger={
         <ChromeButton className="pl-2 pr-2 tabular-nums" aria-label={`Zoom ${percent}%`}>
             <span className="grid">
@@ -516,6 +517,7 @@ function ZoomMenu() {
       <ChromeMenuItem checked={toolbarTop} onSelect={() => useView.getState().setToolbarTop(!toolbarTop)}>
         Toolbar at top
       </ChromeMenuItem>
+      <WheelZoomMenuItem />
     </ChromeMenu>
   );
 }

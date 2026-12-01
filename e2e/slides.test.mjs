@@ -1640,6 +1640,57 @@ describe('slides', { skip: skipFor('slides') }, () => {
       }
     });
 
+    // 2026-12-01: "Scroll to zoom" (issue #83) makes a plain wheel zoom the Canvas view, one notch at most 1.25×; off, the wheel pans.
+    it('with Scroll to zoom on, a plain wheel zooms the Canvas view; off, it pans', async () => {
+      const tab = await openDeck();
+      const item = `[...document.querySelectorAll('[role^=menuitem]')].find(e => e.textContent.trim().startsWith('Scroll to zoom'))`;
+      // A menu's backdrop takes the wheel until the menu has gone. Asked of the page only: waitFor is true in any frame.
+      const closed = async () => {
+        for (let i = 0; i < 15 && await tab.evaluate(`Boolean(document.querySelector('[data-base-ui-inert], [role="menu"]'))`); i++) await pause(200);
+        assert.equal(await tab.evaluate(`Boolean(document.querySelector('[data-base-ui-inert], [role="menu"]'))`), false, 'the menu stayed open');
+      };
+      const toggle = async () => {
+        await tab.click(...(await middle(tab, `document.querySelector('[aria-label="View"]')`)));
+        assert.ok(await tab.waitFor(`${item} && ${item}.getAttribute('aria-disabled') !== 'true'`), 'Scroll to zoom is missing or disabled');
+        await pause(400);
+        await tab.evaluate(`${item}.click()`);
+        await tab.press('Escape');
+        await closed();
+      };
+      try {
+        await tab.click(...(await middle(tab, `document.querySelector('[aria-label="View"]')`)));
+        assert.ok(await tab.waitFor(menuItem('Canvas')));
+        await tab.evaluate(`${menuItem('Canvas')}.click()`);
+        const board = `document.querySelector('[data-open-artifact-canvas-engine]')`;
+        assert.ok(await tab.waitFor(`${board} && window.__openArtifactCanvasEngine?.().tiles > 0`, 10000), 'the Canvas view did not come up');
+        await closed();
+        await pause(300);
+        const camera = () => tab.evaluate('window.__openArtifactCanvasEngine().camera');
+        const [x, y] = await middle(tab, board);
+        const wheel = deltaY => tab.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
+        const pans = async () => {
+          const before = await camera();
+          await wheel(100);
+          assert.ok(await tab.waitFor(`(c => Math.abs(c.y - ${before.y}) > 1 && c.zoom === ${before.zoom})(window.__openArtifactCanvasEngine().camera)`, 5000),
+            `the wheel did not pan: ${JSON.stringify(before)} to ${JSON.stringify(await camera())}`);
+        };
+        await pans();
+        await toggle();
+        assert.equal(await tab.evaluate(`localStorage.getItem('open-artifact-canvas-wheel-zoom')`), '1');
+        const before = await camera();
+        await wheel(-100);
+        assert.ok(await tab.waitFor(`window.__openArtifactCanvasEngine().camera.zoom > ${before.zoom} + 0.01`, 5000), `the wheel did not zoom in: ${JSON.stringify(await camera())}`);
+        const ratio = (await camera()).zoom / before.zoom;
+        assert.ok(ratio <= 1.25 + 1e-6, `one notch zoomed by ${ratio}`);
+        await toggle();
+        await pans();
+        assert.deepEqual(tab.problems, []);
+      } finally {
+        await tab.evaluate(`localStorage.removeItem('open-artifact-canvas-wheel-zoom')`).catch(() => {});
+        await tab.close();
+      }
+    });
+
     it('drags the zoomed stage with the right button, keeping the selection and opening no menu; a right-click still opens the menu', async () => {
       const tab = await openDeck();
       try {

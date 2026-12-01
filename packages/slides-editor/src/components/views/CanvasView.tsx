@@ -3,7 +3,7 @@
  * section, its label (and one-sentence description) on the left. Slides are
  * selected and dragged here as in the grid (a section label drags its row);
  * the "+" after a slide adds a slide or starts a section there. Wheel pans, ⌘/Ctrl-wheel or a pinch
- * zooms, dragging the background pans, and "Fit all slides" frames the deck.
+ * zooms (with "Scroll to zoom" on, the plain wheel zooms too), dragging the background pans, and "Fit all slides" frames the deck.
  *
  * The board is drawn by the WebGL canvas engine (CanvasEngineBoard.tsx,
  * engineBoard.ts); with `?open_artifact_engine=off`, without WebGL2, or with no slides it
@@ -23,17 +23,17 @@ import { useCommentCounts, useOrder, useOutline, usePeersBySlide } from '../../s
 import { useView } from '../../state/view.ts';
 import { addSlide, canChange } from '../../services/commands.ts';
 import { useElementSize } from '../../render/SlideView.tsx';
-import { installRightDragPan } from '@open-artifact/editor-kit';
-import { Card, ChromeButton, ChromeDivider, Tip } from '@open-artifact/editor-kit/react';
+import { installRightDragPan, wheelZooms } from '@open-artifact/editor-kit';
+import { Card, ChromeButton, ChromeDivider, Tip, useWheelZooms } from '@open-artifact/editor-kit/react';
 import { SlideThumb } from '../SlideThumb.tsx';
 import { noteThumbsMoved } from '../../services/live.ts';
 import { Stage } from '../Stage.tsx';
 import { useSlideDrag } from '../useSlideDrag.ts';
 import { useSectionDrag } from './sectionDrag.ts';
-import { CANVAS_NAV_TIP, GapAdd, SectionLabel, SlideTile } from './shared.tsx';
+import { canvasNavTip, GapAdd, SectionLabel, SlideTile } from './shared.tsx';
 import { CAPTION_H, GAP_X, GAP_Y, LABEL_W, TILE_W } from './canvasLayout.ts';
 import { CanvasEngineBoard } from './CanvasEngineBoard.tsx';
-import { engineOff } from './engineBoard.ts';
+import { engineOff, WHEEL_ZOOM_MAX } from './engineBoard.ts';
 
 /** Height of a tile: the slide (16:9 or 4:3) plus its caption line. */
 const tileHeight = (): number => (TILE_W * SLIDE_HEIGHT) / SLIDE_WIDTH + CAPTION_H;
@@ -115,6 +115,7 @@ function DomBoard(): ReactNode {
   const worldH = Math.max(1, groups.length) * (TILE_H + GAP_Y) - GAP_Y;
 
   const [camera, setCamera] = useState<Camera | null>(savedCamera);
+  const navZooms = useWheelZooms();
   const cameraRef = useRef<Camera | null>(camera);
   cameraRef.current = camera;
   const move = useCallback((next: Camera) => {
@@ -155,8 +156,9 @@ function DomBoard(): ReactNode {
       const cam = cameraRef.current;
       if (!cam) return;
       const rect = el.getBoundingClientRect();
-      if (event.ctrlKey || event.metaKey) {
-        zoomAt(Math.exp(-event.deltaY * 0.01), event.clientX - rect.left, event.clientY - rect.top);
+      if (event.ctrlKey || event.metaKey || wheelZooms()) {
+        const factor = Math.min(WHEEL_ZOOM_MAX, Math.max(1 / WHEEL_ZOOM_MAX, Math.exp(-event.deltaY * 0.01)));
+        zoomAt(factor, event.clientX - rect.left, event.clientY - rect.top);
       } else {
         const dx = event.shiftKey && event.deltaX === 0 ? event.deltaY : event.deltaX;
         const dy = event.shiftKey && event.deltaX === 0 ? 0 : event.deltaY;
@@ -312,7 +314,7 @@ function DomBoard(): ReactNode {
             <Minus className="size-4" strokeWidth={1.5} />
           </ChromeButton>
         </Tip>
-        <Tip label={CANVAS_NAV_TIP}>
+        <Tip label={canvasNavTip(navZooms)}>
           <span className="min-w-11 text-center text-[13px] tabular-nums text-chrome-secondary">{camera ? `${Math.round(camera.scale * 100)}%` : ''}</span>
         </Tip>
         <Tip label="Zoom in">
