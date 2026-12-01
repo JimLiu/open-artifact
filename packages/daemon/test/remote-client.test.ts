@@ -221,3 +221,23 @@ test('server-sent events are read by id, in pieces too', async () => {
   assert.equal(got[1]?.type, 'files');
   assert.equal(got[2], null);
 });
+
+test('server-sent events preserve CRLF split across chunk boundaries and multi-byte UTF-8', async () => {
+  const payload =
+    'id: ev_1\r\nevent: wake\r\ndata: {"type":"wake","artifact":"art_a","note":"你好"}\r\n\r\n' +
+    'id: ev_2\r\ndata: {"id":"ev_2","type":"files",\r\ndata: "artifact":"art_a","paths":["a.md"]}\r\n\r\n';
+  const bytes = new TextEncoder().encode(payload);
+  // 1-byte chunks split every CRLF (`\r` / `\n`) and every multi-byte UTF-8 sequence.
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let i = 0; i < bytes.length; i += 1) controller.enqueue(bytes.subarray(i, i + 1));
+      controller.close();
+    },
+  });
+  const got = [];
+  for await (const message of readSse(body)) got.push(message);
+  assert.deepEqual(got, [
+    { id: 'ev_1', event: 'wake', data: '{"type":"wake","artifact":"art_a","note":"你好"}' },
+    { id: 'ev_2', event: null, data: '{"id":"ev_2","type":"files",\n"artifact":"art_a","paths":["a.md"]}' },
+  ]);
+});
