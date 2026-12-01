@@ -35,7 +35,7 @@ use crate::workbook::rich::{self, List, Mark, Paragraph, Run};
 use crate::workbook::{Input, Workbook};
 
 /// The most bytes a link may have.
-const LONGEST_LINK: usize = 2048;
+pub(crate) const LONGEST_LINK: usize = 2048;
 /// The most runs and paragraphs that are not empty text with looks may have.
 const MOST_RICH_PARTS: usize = 252;
 
@@ -61,7 +61,7 @@ pub fn reads(edit: &Value) -> bool {
 }
 
 /// Text with looks put the way a cell keeps it.
-fn kept(paragraphs: Vec<Paragraph>) -> Vec<Paragraph> {
+pub(crate) fn kept(paragraphs: Vec<Paragraph>) -> Vec<Paragraph> {
     let mut out: Vec<Paragraph> = Vec::new();
     for paragraph in paragraphs {
         out.push(Paragraph { list: paragraph.list, runs: Vec::new() });

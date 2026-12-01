@@ -407,7 +407,7 @@ impl Workbook {
                         FileValue::Text(t) => match column.reading() {
                             None => Input::Text { value: t.clone() },
                             Some(reading) => match reading.read(t, locale) {
-                                Read::Number(n) => Input::Number { value: n },
+                                Read::Number(n) | Read::Figure(n, _) => Input::Number { value: n },
                                 Read::Text(t) => Input::Text { value: t },
                                 // A text of nothing but spaces is no cell in a column with a reading.
                                 Read::Blank => continue,

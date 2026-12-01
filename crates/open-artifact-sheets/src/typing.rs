@@ -52,6 +52,7 @@ pub use formula::from_locale;
 pub use in_cells::{clear_cells, enter_in_cells, paste_rows_of_texts};
 pub use lists::set_list_line_checked;
 pub use looks::{enter_text_with_looks_in_cells, is_kept_rich_text};
+pub(crate) use looks::{kept as rich_text_kept, LONGEST_LINK};
 pub use people::{are_kept_people, change_people, is_kept_person};
 use reading::{Reading, Shape, ShapeKind};
 

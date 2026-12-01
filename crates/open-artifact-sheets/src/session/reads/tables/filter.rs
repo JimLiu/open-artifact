@@ -29,7 +29,7 @@ use crate::typing;
 use crate::value::{number_text_in, CellError, Value};
 use crate::workbook::layout::merged_boxes;
 use crate::workbook::objects::{CellCondition, Comparison, NumberOperand};
-use crate::workbook::Workbook;
+use crate::workbook::{Input, Workbook};
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -116,6 +116,59 @@ impl Filter {
             }),
             Asked::Meets { .. } => false,
         })
+    }
+
+    /// The values the filter asks columns for, by their ids in the order the filter names them: what rows put in under
+    /// it are given so they stay in view (`insertRows`). A line of one test asks its column for a value when it is one
+    /// value (not blank nor an error), a text, a number equal to one, or a yes or no. A text is written with its spaces
+    /// run together and trimmed (nothing when that leaves it empty), as the number it is typed as in the locale when
+    /// it is one. A column asked for values of different keys (`12` and `12.0` are one) is given none.
+    pub(crate) fn values_asked(&self, locale: &Locale) -> Vec<(&str, Input)> {
+        let of_text = |text: &str| {
+            let text = collapsed(text);
+            match typing::number_of(&text, locale) {
+                _ if text.is_empty() => None,
+                Some(value) => Some(Input::Number { value }),
+                None => Some(Input::Text { value: text }),
+            }
+        };
+        let mut asked: Vec<(&str, Option<(Group, Input)>)> = Vec::new();
+        for line in &self.all_of {
+            let [test] = line.any_of.as_slice() else { continue };
+            let input = match &test.asked {
+                Asked::IsOneOf { values } => match values.as_slice() {
+                    [Some(AskedValue::Number { value })] => Some(Input::Number { value: *value }),
+                    [Some(AskedValue::Text { value })] => of_text(value),
+                    [Some(AskedValue::Boolean { value })] => Some(Input::Boolean { value: *value }),
+                    _ => None,
+                },
+                Asked::Meets { condition } => match condition {
+                    CellCondition::TextIs { text } => of_text(text),
+                    CellCondition::NumberIs { comparison: Comparison::EqualTo, operand: NumberOperand::Number { number } } => {
+                        Some(Input::Number { value: *number })
+                    }
+                    CellCondition::BooleanIs { value } => Some(Input::Boolean { value: *value }),
+                    _ => None,
+                },
+                Asked::IsNoneOf { .. } => None,
+            };
+            let Some(input) = input else { continue };
+            let group = match &input {
+                Input::Number { value } => Key::Number(*value, None).group(),
+                Input::Text { value } => Key::Text(value.to_lowercase()).group(),
+                Input::Boolean { value } => Key::Boolean(*value).group(),
+                _ => unreachable!("a number, a text or a yes or no"),
+            };
+            match asked.iter_mut().find(|(c, _)| *c == test.c) {
+                Some((_, given)) => {
+                    if given.as_ref().is_some_and(|(g, _)| *g != group) {
+                        *given = None;
+                    }
+                }
+                None => asked.push((&test.c, Some((group, input)))),
+            }
+        }
+        asked.into_iter().filter_map(|(c, given)| Some((c, given?.1))).collect()
     }
 
     pub(crate) fn check_conditions(&self) -> Result<(), &'static str> {
