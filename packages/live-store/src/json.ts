@@ -29,7 +29,10 @@ function sortKeys(_key: string, value: unknown): unknown {
   return sorted;
 }
 
-/** JSON text with object keys sorted (cached per object). */
+/**
+ * JSON text with object keys sorted. Cached per object, so an object must not be changed once its text was taken:
+ * documents here are replaced, never edited in place.
+ */
 export function stableStringify(value: unknown): string {
   if (typeof value === 'object' && value !== null) {
     const cached = stableJsonCache.get(value);
@@ -177,9 +180,13 @@ export function isMergePatchSubset(patch: Record<string, unknown>, target: Recor
   return true;
 }
 
-/** Nesting depth of a JSON value (a scalar is 0); stops counting at `limit`. */
+/**
+ * Nesting depth of a JSON value (a scalar is 0). Stops looking `limit` levels down and answers `limit + 1` for a value
+ * that goes deeper, so a value nested far past the limit is measured without running out of stack.
+ */
 export function jsonValueDepth(value: unknown, limit = 64): number {
   if (typeof value !== 'object' || value === null) return 0;
+  if (limit <= 0) return 1;
   let depth = 0;
   for (const child of Array.isArray(value) ? value : Object.values(value)) {
     depth = Math.max(depth, jsonValueDepth(child, limit - 1));
