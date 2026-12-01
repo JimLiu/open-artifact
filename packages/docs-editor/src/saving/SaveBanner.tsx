@@ -1,12 +1,14 @@
 /**
- * The banner over the text when saving is in trouble: offline, edits waiting too long, or stopped. Once saving has
- * stopped the text can't be edited any more (what is typed would be lost); the banner offers to copy the page, to
- * reload, or to restore the document from its versions. Over it, while an owner has the doc locked, who locked it;
+ * The banner over the text when saving is in trouble: offline, edits waiting too long, stopped, or a page its server
+ * no longer has open (it restarted, or closed the doc). Once saving has stopped the text can't be edited any more (what
+ * is typed would be lost); the banner offers to copy the page, to reload, or to restore the document from its versions.
+ * A page that is out of date offers a reload, which saves what waits when this browser kept it. Over it, while an owner has the doc locked, who locked it;
  * under it, after a reload that came before all edits were saved, a word to check that nothing is missing.
  */
 import { Button, Dialog, toast } from '@open-artifact/ui';
 import { CircleAlert, Lock, WifiOff } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
+import { maybeDocClient } from '../app/doc-client.ts';
 import { setDocs, useDocs } from '../app/store.ts';
 import { useEditor } from '../editor/format.ts';
 import { mayLock, setLocked } from './lock.ts';
@@ -29,6 +31,13 @@ async function copyPage(): Promise<void> {
   } catch {
     toast.add({ title: 'Couldn’t copy', description: 'Select the text and copy it with ⌘C or Ctrl+C.' });
   }
+}
+
+/** Loads the page again, once the edits waiting to be saved are in this browser's log (the page that opens sends them). */
+async function reloadPage(): Promise<void> {
+  const client = maybeDocClient();
+  if (client) await client.reload();
+  else location.reload();
 }
 
 /** Who locked the doc, and that nobody can edit it until an owner unlocks it. */
@@ -71,16 +80,17 @@ export function SaveBanner(): ReactNode {
 
 function SaveStateBanner(): ReactNode {
   const status = useDocs(state => (state.activeTab ? state.saving[state.activeTab] : undefined));
+  const outdated = useDocs(state => state.outdated);
   const [reloading, setReloading] = useState(false);
-  const kind = bannerFor(status);
+  const kind = bannerFor(status, outdated);
   if (!kind) return null;
-  const stopped = kind === 'stopped';
+  const stopped = kind === 'stopped' || kind === 'outdated_unkept';
   const Icon = kind === 'offline' ? WifiOff : CircleAlert;
 
   return (
     <>
       <div
-        role={stopped ? 'alert' : 'status'}
+        role={stopped || kind === 'outdated' ? 'alert' : 'status'}
         data-testid="save-banner"
         data-kind={kind}
         className={`pointer-events-auto flex max-w-[640px] items-start gap-2.5 rounded-lg border px-3 py-2.5 text-[13px] shadow-sm ${
@@ -90,14 +100,22 @@ function SaveStateBanner(): ReactNode {
         <Icon className="mt-0.5 size-4 flex-none" aria-hidden />
         <div className="flex flex-col gap-2">
           <p>{BANNER_WORDS[kind]}</p>
-          {stopped ? (
+          {kind === 'outdated' ? (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="primary" onClick={() => void reloadPage()}>
+                Reload
+              </Button>
+            </div>
+          ) : stopped ? (
             <div className="flex flex-wrap gap-2">
               <Button size="sm" onClick={() => void copyPage()}>
                 Copy this tab
               </Button>
-              <Button size="sm" onClick={() => setDocs({ history: true })}>
-                Restore the document…
-              </Button>
+              {kind === 'stopped' ? (
+                <Button size="sm" onClick={() => setDocs({ history: true })}>
+                  Restore the document…
+                </Button>
+              ) : null}
               <Button size="sm" variant="primary" onClick={() => setReloading(true)}>
                 Reload
               </Button>
@@ -116,7 +134,7 @@ function SaveStateBanner(): ReactNode {
               <Button autoFocus onClick={() => setReloading(false)}>
                 Cancel
               </Button>
-              <Button variant="primary" onClick={() => location.reload()}>
+              <Button variant="primary" onClick={() => void reloadPage()}>
                 Reload
               </Button>
             </>

@@ -1,9 +1,14 @@
 import type { SyncStatus } from '../sync/tab-sync.ts';
 
-export type SaveBannerKind = 'offline' | 'unsaved' | 'stopped';
+/**
+ * `outdated`: the page's server no longer has the page open, and a reload saves what waits; `outdated_unkept`: the
+ * same, but what waits is only on the page.
+ */
+export type SaveBannerKind = 'offline' | 'unsaved' | 'stopped' | 'outdated' | 'outdated_unkept';
 
-/** The banner a tab's save state calls for, if any: none while saving goes well. */
-export function bannerFor(status: SyncStatus | undefined): SaveBannerKind | null {
+/** The banner a tab's save state calls for, if any: none while saving goes well. `outdated`: the doc's `outdated` (its server no longer has the page open). */
+export function bannerFor(status: SyncStatus | undefined, outdated?: { kept: boolean } | null): SaveBannerKind | null {
+  if (outdated) return outdated.kept ? 'outdated' : 'outdated_unkept';
   if (status === 'stopped') return 'stopped';
   if (status === 'unsaved') return 'unsaved';
   if (status === 'reconnecting') return 'offline';
@@ -15,6 +20,8 @@ export const BANNER_WORDS: Record<SaveBannerKind, string> = {
   unsaved: 'Some edits aren’t saved. They’re only on this page, so keep it open.',
   stopped:
     'Saving has stopped. Your recent edits are only on this page, and reloading may lose or change some of them. Copy what you need, then reload.',
+  outdated: 'This page is out of date, so it can’t save: Open Artifact restarted or closed this doc. Reload to keep editing. Edits that weren’t saved are kept in this browser and saved after the reload.',
+  outdated_unkept: 'This page is out of date, so it can’t save: Open Artifact restarted or closed this doc. Your recent edits are only on this page. Copy what you need, then reload.',
 };
 
 export const RELOAD_WORDS = { title: 'Reload this page?', description: 'What it shows now may not come back. Copy what you need first.' };

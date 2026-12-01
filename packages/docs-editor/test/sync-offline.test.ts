@@ -269,6 +269,67 @@ describe('a tab’s edits outlive a page that could not send them', () => {
     await b.stop();
   });
 
+  it('stops at once when the page’s server no longer has the page open, and leaves its edits for the next page', async () => {
+    const store = memoryWalStore();
+    const statuses: Array<[SyncStatus, string | undefined]> = [];
+    let calls = 0;
+    const notOpen = Object.assign(new Error('This artifact is not open here. Open it again.'), { name: 'ArtifactError', code: 'not_found' });
+    const a = await doc.open('page-a', {
+      wal: sess => new TabWal({ store, doc: 'd', tab: doc.tab, life: `${sess}~a` }),
+      transport: base => ({
+        call: async () => {
+          calls++;
+          throw notOpen;
+        },
+        read: base.read,
+        gone: async error => error === notOpen,
+      }),
+    });
+    (a.sync as unknown as { events: { status: (status: SyncStatus, detail?: string) => void } }).events.status = (status, detail) => statuses.push([status, detail]);
+    const page = docToPage(a.sync.shadow);
+    typeEnd(page, 1, ' Typed before a restart.');
+    a.sync.editPage(page);
+    await until(() => statuses.some(([status]) => status === 'stopped'));
+    assert.deepEqual(statuses.at(-1), ['stopped', 'not_open']);
+    assert.ok(!statuses.some(([status]) => status === 'unsaved'), 'it never says to keep the page open');
+    // Not tried again: no retry would land.
+    await wait(100);
+    assert.equal(calls, 1);
+    assert.equal(a.sync.keepsEdits, true);
+    await a.sync.settled();
+    await a.sync.logged();
+    assert.equal(store.all().length, 1);
+    await a.stop();
+
+    // The page a reload opens saves them.
+    const b = await doc.open('page-b', { wal: sess => new TabWal({ store, doc: 'd', tab: doc.tab, life: `${sess}~b` }) });
+    await until(() => store.all().length === 0);
+    await doc.settle(b);
+    assert.match((await doc.serverTexts())[1]!, / Typed before a restart\.$/);
+    await b.stop();
+  });
+
+  it('keeps trying a server that can’t be reached, or that still has the page', async () => {
+    let calls = 0;
+    const a = await doc.open('page-a', {
+      transport: base => ({
+        call: async request => {
+          if (++calls < 3) throw new TypeError('fetch failed');
+          return base.call(request);
+        },
+        read: base.read,
+        gone: async () => false,
+      }),
+    });
+    const page = docToPage(a.sync.shadow);
+    typeEnd(page, 2, ' Sent on the third try.');
+    a.sync.editPage(page);
+    await doc.settle(a);
+    assert.equal(calls, 3);
+    assert.match((await doc.serverTexts())[2]!, / Sent on the third try\.$/);
+    await a.stop();
+  });
+
   it('names the words of an edit the tab no longer takes', async () => {
     const words: string[] = [];
     const a = await doc.open('page-a', { frames: false, onUnsaved: text => words.push(text) });

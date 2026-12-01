@@ -694,6 +694,22 @@ describe('type server: top-level visits, stale frames and cached editor files', 
       assert.equal(res.status, 404);
       assert.deepEqual(JSON.parse(res.body), { code: 'not_found', message: 'This artifact is not open here. Open it again.' });
     }
+    // A Shell on this computer reads the error its broker's call got, past its preflight; another site does not.
+    const call = new URL('_api/doc/call', stale);
+    const preflight = await raw(call, { origin: 'http://127.0.0.1:4800', 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' }, 'OPTIONS');
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers['access-control-allow-origin'], 'http://127.0.0.1:4800');
+    assert.match(String(preflight.headers['access-control-allow-headers']), /content-type/);
+    const brokered = await raw(call, { origin: 'http://127.0.0.1:4800', 'content-type': 'application/json' }, 'POST');
+    assert.equal(brokered.status, 404);
+    assert.equal(brokered.headers['access-control-allow-origin'], 'http://127.0.0.1:4800');
+    assert.equal((JSON.parse(brokered.body) as { code: string }).code, 'not_found');
+    for (const origin of ['https://example.com', 'null', 'http://192.168.1.9:4800']) {
+      const other = await raw(call, { origin, 'content-type': 'application/json' }, 'POST');
+      assert.equal(other.status, 404);
+      assert.equal(other.headers['access-control-allow-origin'], undefined, origin);
+      assert.notEqual((await raw(call, { origin, 'access-control-request-method': 'POST' }, 'OPTIONS')).status, 204, origin);
+    }
     // A file of a stale page in a frame (an artboard) is not the page.
     const file = await raw(new URL('project/A.dc.html', stale), { 'sec-fetch-dest': 'iframe' });
     assert.equal(file.status, 404);

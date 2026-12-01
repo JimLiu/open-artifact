@@ -2191,9 +2191,22 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
    * A page address whose token is not open here: the server restarted under an open Shell, or the artifact closed. A
    * top-level visit from this computer goes back to the daemon's Shell named in the address, which opens the artifact
    * again and frames its new address; the page in a frame tells its Shell (`frame_denied`); anything else gets the error.
+   * A call from a Shell on this computer (its broker, for a page it still frames) may read the error, so the page
+   * learns it is no longer open instead of taking the refusal for a server it can't reach.
    */
   const notOpen = (req: IncomingMessage, res: ServerResponse, url: URL, page: boolean): void => {
     const message = 'This artifact is not open here. Open it again.';
+    const origin = req.headers.origin;
+    if (!hosting && origin && LOOPBACK_ORIGIN.test(origin) && sharing.isLocal(req)) {
+      res.setHeader('access-control-allow-origin', origin);
+      res.setHeader('vary', 'Origin');
+      if (req.method === 'OPTIONS') {
+        req.resume();
+        res.writeHead(204, { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '600' });
+        res.end();
+        return;
+      }
+    }
     if (page && req.headers['sec-fetch-dest'] === 'document' && (hosting || sharing.isLocal(req))) {
       const to = hosting ? hostedShellOf(req) : reopenAddress(url);
       if (to) return redirect(res, to);

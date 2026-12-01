@@ -3,7 +3,7 @@
  * as the server announces them.
  */
 import type { DocState, Session as WriteSession } from '@open-artifact/docs-core';
-import type { DocCapability } from '@open-artifact/runtime';
+import { type DocCapability, isArtifactError } from '@open-artifact/runtime';
 import type { DocCallAnswer, DocEnum, DocFile, DocFrame, DocMember, DocProject, DocSessionResponse } from '@open-artifact/runtime/doc-api';
 import { TabBinding } from '../editor/binding.ts';
 import { type DocTransport, type ShadowCause, TabSync } from '../sync/tab-sync.ts';
@@ -14,6 +14,9 @@ type Json = Record<string, unknown>;
 
 /** How long the page waits for its writes to land before it goes on without them (a comment naming typed words). */
 export const SETTLE_MS = 3_000;
+
+/** How often, while a tab can't save, the page asks its server whether it is back or no longer has the page open. */
+export const PROBE_MS = 2_000;
 
 export interface OpenTab {
   id: string;
@@ -36,6 +39,8 @@ export class DocClient {
   private stopFrames: () => void = () => undefined;
   private calls = 0;
   private renewing: Promise<boolean> | null = null;
+  private checkingGone: Promise<boolean> | null = null;
+  private probe: ReturnType<typeof setTimeout> | null = null;
   /** The session may write; the doc's lock may still keep it from writing. */
   private mayWrite = false;
 
@@ -120,6 +125,7 @@ export class DocClient {
       call: request => this.doc.call(request),
       read: tab => this.doc.read(tab),
       renew: () => this.renew(),
+      gone: error => this.gone(error),
     };
     let binding: TabBinding | null = null;
     const sync = new TabSync(
@@ -133,7 +139,10 @@ export class DocClient {
             binding?.showShadow(doc);
             for (const listener of this.shadowListeners) listener(id, doc, cause);
           },
-          status: status => setDocs(state => ({ saving: { ...state.saving, [id]: status } })),
+          status: status => {
+            setDocs(state => ({ saving: { ...state.saving, [id]: status } }));
+            this.watchSaving();
+          },
           suggestions: suggestions => {
             learnNames(Object.fromEntries(suggestions.flatMap(suggestion => (suggestion.name ? [[suggestion.by, suggestion.name]] : []))));
             setDocs(state => ({ suggestions: { ...state.suggestions, [id]: suggestions } }));
@@ -172,6 +181,63 @@ export class DocClient {
   private async reconnected(): Promise<void> {
     await this.renew();
     for (const tab of this.open.values()) tab.sync.reconnected();
+  }
+
+  /**
+   * Whether a rejected call means the page's server no longer has this page open: it said `not_found`, and so does
+   * its session. A server that still has the page answers the session (the call named something gone, such as a tab);
+   * one that can't be reached answers nothing, and is tried again. Once gone, every open tab stops.
+   */
+  private async gone(error: unknown): Promise<boolean> {
+    if (getDocs().outdated) return true;
+    if (!isArtifactError(error, 'not_found')) return false;
+    this.checkingGone ??= (async () => {
+      try {
+        await this.doc.session();
+        return false;
+      } catch (answer) {
+        return isArtifactError(answer, 'not_found');
+      } finally {
+        this.checkingGone = null;
+      }
+    })();
+    if (!(await this.checkingGone)) return false;
+    this.outdated();
+    return true;
+  }
+
+  /** The page's server no longer has this page open: every open tab stops, and the page says to reload. */
+  private outdated(): void {
+    if (getDocs().outdated) return;
+    const open = [...this.open.values()];
+    for (const tab of open) tab.sync.closed();
+    setDocs({ outdated: { kept: open.every(tab => tab.sync.keepsEdits) } });
+  }
+
+  /**
+   * While a tab can't save, asks the server every {@link PROBE_MS} whether it answers: a tab waiting out a long retry
+   * sends at once when it does, and the page learns at once when the server came back without the page open (a
+   * restart), instead of after its longest wait.
+   */
+  private watchSaving(): void {
+    const waiting = () => !getDocs().outdated && Object.values(getDocs().saving).some(status => status === 'unsaved' || status === 'reconnecting');
+    if (this.probe || !waiting()) return;
+    this.probe = setTimeout(async () => {
+      try {
+        await this.doc.session();
+        for (const tab of this.open.values()) tab.sync.retryNow();
+      } catch (error) {
+        if (isArtifactError(error, 'not_found')) this.outdated();
+      }
+      this.probe = null;
+      this.watchSaving();
+    }, PROBE_MS);
+  }
+
+  /** Loads the page again once its edits are in the write-ahead log, so the page that opens sends them. */
+  async reload(): Promise<void> {
+    await Promise.all([...this.open.values()].map(tab => tab.sync.logged()));
+    location.reload();
   }
 
   /** Takes the session again: the same one while the server still holds it, else a new one. */

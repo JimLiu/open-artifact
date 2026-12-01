@@ -30,12 +30,19 @@ export interface DocTransport {
    * tabs share. Answers false when the page may no longer write.
    */
   renew?(): Promise<boolean>;
+  /**
+   * A call or read was rejected: answers whether the page's server no longer has this page open (it restarted, or
+   * closed the doc), so nothing it sends will ever land and only a reload opens the doc again. Left out, every
+   * rejection is taken for a server that can't be reached for now.
+   */
+  gone?(error: unknown): Promise<boolean>;
 }
 
 /**
  * `saved`: nothing waits; `saving`: edits are going out; `syncing`: others' writes are being read in; `unsaved`: edits
  * have waited a while, or can't go out because the server can't be reached; `reconnecting`: the server can't be reached
- * (it is tried again) and nothing of the page's waits; `stopped`: the page may write no more.
+ * (it is tried again) and nothing of the page's waits; `stopped`: the page may write no more (its detail `not_open`: the
+ * page's server no longer has the page open, and what waits stays in the log for the page a reload opens).
  */
 export type SyncStatus = 'saved' | 'saving' | 'syncing' | 'unsaved' | 'reconnecting' | 'stopped';
 
@@ -78,6 +85,9 @@ export const UNSAVED_AFTER_MS = 4000;
 
 /** How long a call waits for its ops to be in the write-ahead log. */
 const WAL_WAIT_MS = 500;
+
+/** How long a reload waits for the page's edits to be in the write-ahead log. */
+const WAL_RELOAD_WAIT_MS = 2000;
 
 /** The most of the dropped words a notice quotes. */
 const WORDS_MAX = 80;
@@ -208,6 +218,16 @@ export class TabSync {
   get hasLocalChanges(): boolean {
     return !!(this.sending || this.queued.length || this.recovered?.length || this.halted);
   }
+
+  /** What waits to be saved outlives the page: it is in the write-ahead log, or nothing waits. */
+  get keepsEdits(): boolean {
+    return this.wal !== null || !this.hasLocalChanges;
+  }
+
+  /** Resolves once the edits made so far are in the write-ahead log (or after a while), so a reload finds them. */
+  logged(): Promise<void> {
+    return this.wal ? this.wal.flushed(WAL_RELOAD_WAIT_MS) : Promise.resolve();
+  }
   private rev: number;
   private waiters: Array<() => void> = [];
   private status: SyncStatus = 'saved';
@@ -331,15 +351,20 @@ export class TabSync {
   }
 
   /** The event stream came back after a gap: whatever was written meanwhile is read, and a waiting call goes now. */
+  /** The server answers again: what waits for a retry goes now, and the waits start over. */
+  retryNow(): void {
+    this.tryNow();
+  }
+
   reconnected(): void {
     this.stale = true;
     if (this.retry) this.tryNow();
     else this.pump();
   }
 
-  /** Resolves once nothing is queued, out or being read. */
+  /** Resolves once nothing is queued, out or being read (or nothing more will go out: the page's server closed it). */
   settled(): Promise<void> {
-    if (this.halted || (!this.busy && (!this.stale || this.held))) return Promise.resolve();
+    if (this.halted || this.status === 'stopped' || (!this.busy && (!this.stale || this.held))) return Promise.resolve();
     return new Promise(done => this.waiters.push(done));
   }
 
@@ -361,6 +386,23 @@ export class TabSync {
     this.forgetOnline();
     this.wal?.close();
     this.setStatus('stopped');
+  }
+
+  /**
+   * The page's server no longer has this page open: nothing more goes out, and the page writes no more. What waits stays
+   * in the write-ahead log, for the page that opens the doc again to send.
+   */
+  closed(): void {
+    if (this.stopped) return;
+    this.stopped = true;
+    if (this.retry) clearTimeout(this.retry.timer);
+    this.retry = null;
+    if (this.unsavedTimer) clearTimeout(this.unsavedTimer);
+    this.unsavedTimer = null;
+    this.forgetOnline();
+    this.setStatus('stopped', 'not_open');
+    const waiters = this.waiters.splice(0);
+    for (const done of waiters) done();
   }
 
   private take(diff: PageDiff, undo?: boolean): PageDiff {
@@ -458,7 +500,8 @@ export class TabSync {
     let answer: DocCallAnswer & Json;
     try {
       answer = (await this.transport.call({ sess: this.session.sess, opId, member })) as DocCallAnswer & Json;
-    } catch {
+    } catch (error) {
+      if (await this.gone(error)) return this.closed();
       // Unreachable: the same call again later (its opId makes a second landing a replay).
       this.unreachable(() => void this.send(opId, ops));
       return;
@@ -514,6 +557,12 @@ export class TabSync {
     this.pump();
   }
 
+  /** Whether a rejected call or read means the page's server no longer has this page open. */
+  private async gone(error: unknown): Promise<boolean> {
+    if (!this.transport.gone) return false;
+    return this.transport.gone(error).catch(() => false);
+  }
+
   /** The server could not be reached: `again` runs after the next wait (sooner when the connection comes back). */
   private unreachable(again: () => void): void {
     if (this.stopped) return;
@@ -564,7 +613,7 @@ export class TabSync {
     let tab: DocTabResponse;
     try {
       tab = await this.transport.read(this.tab);
-    } catch {
+    } catch (error) {
       this.reading = false;
       this.stale = true;
       if (dropped) {
@@ -572,6 +621,7 @@ export class TabSync {
         this.tellDropped([]);
         return;
       }
+      if (await this.gone(error)) return this.closed();
       this.unreachable(() => this.pump());
       return;
     }

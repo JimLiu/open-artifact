@@ -14,7 +14,7 @@ import { type EditorActions, docPlugins } from './plugins.ts';
 import { schema } from './schema.ts';
 
 /** Once a tab's saving has stopped, what is typed would be lost: the text is no longer editable. */
-const savingGoes = (tab: string) => useDocs.getState().saving[tab] !== 'stopped';
+const savingGoes = (tab: string) => useDocs.getState().saving[tab] !== 'stopped' && !useDocs.getState().outdated;
 
 /** What features add to the editor: their plugins and node views. */
 export interface EditorExtension {

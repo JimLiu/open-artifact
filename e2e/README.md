@@ -257,6 +257,11 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`) 
 
 - `/drop` + Enter on a new line opens Insert dropdown; pressing its Status template puts a dropdown chip in, and the doc then holds one list, Status (`read`). Then the server is stopped under the open page: a second Insert dropdown's Priority template becomes "Create failed — retry", can be pressed again, and the menu stays open. Before, a template whose list could not be made (the page's server gone, as after a daemon restart left a tab with unsaved edits on the old port) left its row as it was, so the press looked like it did nothing.
 
+**Docs: a page left open while the daemon restarts** (`docs-restart.test.mjs`, a real daemon run from source on a temporary home and a free port, with the built Docs type, two cases, Chrome only)
+
+- A new doc is opened in the Shell and the daemon is stopped and started again under it; a call on the doc starts the Docs server again on its old port, which no longer has the old page open. Words typed into the old page after the restart: within 5 seconds its banner is `outdated` ("This page is out of date, so it can’t save"), not "keep it open", the text can't be edited, and nothing is saved. Its Reload saves the words once, and the reloaded page shows them with no banner.
+- The same with the words typed while the daemon is down: the banner says the edits wait (`unsaved`), the page waits out its retries for 6 seconds, and within 5 seconds of the daemon being back the banner is `outdated`; Reload saves the words once. Before, the page took the old port's `not_found` (refused with no CORS header, so the Shell saw a network error) for a server it could not reach, and kept saying "Some edits aren't saved. They're only on this page, so keep it open." although they could never be saved there.
+
 **Docs: wide tables** (`docs.test.mjs`, two cases in the "wide tables and folded sections" group, Chrome only)
 
 - A tall 16-column table docks a scrollbar at the foot of the window, from its wrapper's left edge; the bar and the table scroll together, and at the right end the table is no longer cut off on its right.

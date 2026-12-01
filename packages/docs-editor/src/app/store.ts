@@ -35,6 +35,11 @@ export interface DocsState {
   activeTab: string | null;
   /** Each open tab's save state. */
   saving: Record<string, SyncStatus>;
+  /**
+   * The page's server no longer has this page open (it restarted, or closed the doc): nothing saves until a reload.
+   * `kept`: the edits that weren't saved are in this browser's log, and the reloaded page saves them.
+   */
+  outdated: { kept: boolean } | null;
   /** Each open tab's open suggestions. */
   suggestions: Record<string, DocSuggestion[]>;
   comments: CommentsView;
@@ -53,6 +58,7 @@ export const useDocs = create<DocsState>(() => ({
   commentable: false,
   activeTab: null,
   saving: {},
+  outdated: null,
   suggestions: {},
   comments: 'margin',
   history: false,
