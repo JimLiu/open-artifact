@@ -93,7 +93,8 @@ print(json.dumps(m.Adapter(object(), data_dir=sys.argv[2]).bridge.command()))
       writeFileSync(script, '');
       const carried = command();
       assert.match(carried[0], /node(\.exe)?$/i);
-      assert.equal(realpathSync(carried[1]), realpathSync(script));
+      // The system's own answer on both sides: it also writes out a Windows short name (RUNNER~1), as Python does.
+      assert.equal(realpathSync.native(carried[1]), realpathSync.native(script));
       assert.deepEqual(carried.slice(2), tail);
       const npx = command({ OPEN_ARTIFACT_CLI: 'npx @open-artifact/cli' });
       // Windows starts only a program named by its file, so the plugin looks npx up on the PATH (npx.cmd).
