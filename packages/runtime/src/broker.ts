@@ -126,6 +126,7 @@ interface Pending {
   resolve(value: unknown): void;
   reject(error: unknown): void;
   timer: ReturnType<typeof setTimeout> | null;
+  cleanup?: () => void;
 }
 
 /** Rebuilds the error a Shell sent. */
@@ -172,6 +173,7 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
   const cut = (id: string, entry: Pending, message: string): void => {
     pending.delete(id);
     if (entry.timer) clearTimeout(entry.timer);
+    entry.cleanup?.();
     if (RESOLVES_NULL.has(entry.cap)) entry.resolve(null);
     else entry.reject(new ArtifactError('unavailable', message));
   };
@@ -227,6 +229,7 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
         if (!entry) return;
         pending.delete(data.id);
         if (entry.timer) clearTimeout(entry.timer);
+        entry.cleanup?.();
         if (data.error) entry.reject(toArtifactError(data.error));
         else entry.resolve(data.result);
         break;
@@ -268,17 +271,22 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
 
   const want = (cap: CapabilityName): Promise<Extract<CapToPage, { openArtifact: 'cap_grant' }> | null> =>
     new Promise((resolve) => {
-      const list = grants.get(cap) ?? [];
-      list.push(resolve);
-      grants.set(cap, list);
-      post({ openArtifact: 'cap_want', cap, protocol: CAP_PROTOCOL, base });
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         const waiting = grants.get(cap);
-        if (!waiting?.includes(resolve)) return;
-        waiting.splice(waiting.indexOf(resolve), 1);
+        if (!waiting?.includes(done)) return;
+        waiting.splice(waiting.indexOf(done), 1);
+        if (!waiting.length) grants.delete(cap);
         if (brokered === null) brokered = false;
         resolve(null);
       }, wantTimeoutMs);
+      const done = (grant: Extract<CapToPage, { openArtifact: 'cap_grant' }> | null): void => {
+        clearTimeout(timer);
+        resolve(grant);
+      };
+      const list = grants.get(cap) ?? [];
+      list.push(done);
+      grants.set(cap, list);
+      post({ openArtifact: 'cap_want', cap, protocol: CAP_PROTOCOL, base });
     });
 
   const call = (cap: CapabilityName, method: string, args: unknown[], gesture = false, timeoutMs?: number, signal?: AbortSignal): Promise<unknown> =>
@@ -293,10 +301,15 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
           if (pending.get(id) !== entry) return;
           pending.delete(id);
           if (entry.timer) clearTimeout(entry.timer);
+          entry.cleanup = undefined;
           reject(signal.reason);
         };
         if (signal.aborted) return abort();
         signal.addEventListener('abort', abort, { once: true });
+        entry.cleanup = () => {
+          entry.cleanup = undefined;
+          signal.removeEventListener('abort', abort);
+        };
       }
       post({ openArtifact: 'cap', id, cap, method, args, gen }, gesture);
     });
@@ -346,7 +359,16 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
       case 'room': {
         let self: Promise<string> | null = null;
         const ns: RoomCapability = {
-          self: () => (self ??= c<string>('self')),
+          self: () => {
+            if (!self) {
+              const request = c<string>('self');
+              self = request;
+              void request.catch(() => {
+                if (self === request) self = null;
+              });
+            }
+            return self;
+          },
           presence: (patch) => c('presence', [patch]),
           peers: () => c('peers'),
           participants: () => c('participants'),
