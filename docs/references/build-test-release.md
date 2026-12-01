@@ -60,8 +60,9 @@ writes into the real `~/OpenArtifact`. Running one test file by hand, pass the s
 (`node --import ./scripts/test-env.mjs --test <file>`), or use `packages/daemon/test/helpers.ts`, which sets it too.
 
 The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` and `npm run check` on Node 24 (the
-release workflows' version) for every pull request and every push to
-`main`. It does not run the E2E suites, which need Chrome; run those yourself for the types a change touches.
+release workflows' version) for every pull request and every push to `main`, on `ubuntu-latest` and on
+`windows-latest` (which checks out with `core.autocrlf false`, so the tree has LF). It does not run the E2E suites,
+which need Chrome; run those yourself for the types a change touches.
 
 E2E tests copy built `artifact-types/` folders into isolated temporary directories outside the repo and drive them with Node's WebSocket client over Chrome DevTools Protocol (see `e2e/README.md`).
 

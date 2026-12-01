@@ -38,12 +38,13 @@ the one for the part you are changing.
 - Say what changes for the person or agent using it, then what you changed.
 - List the commands you ran and what they reported. A change people can see comes with a screenshot; a fix, with one
   before and one after.
-- The Check workflow builds and runs `npm run check` on Node 24 for every pull request. On a first
-  pull request it starts once a maintainer approves it.
+- The Check workflow builds and runs `npm run check` on Node 24 for every pull request, on ubuntu and on Windows. On a
+  first pull request it starts once a maintainer approves it.
 
 ## Windows
 
-Check the repository out with LF line endings (`git config core.autocrlf false` before cloning). Some tests compare
+The Check workflow runs on Windows too, so a change that breaks there shows up before the merge. Locally, check the
+repository out with LF line endings (`git config core.autocrlf false` before cloning). Some tests compare
 generated text with files on disk, and a CRLF checkout fails them.
 
 When your user folder's name has characters outside ASCII (the temporary folder the tests use is under it), run the

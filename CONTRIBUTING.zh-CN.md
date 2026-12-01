@@ -34,11 +34,11 @@ npm run check
 - 一个 PR 只做一件事，关联它要修的 issue。
 - 先说用的人或 Agent 会看到什么变化，再说改了什么。
 - 列出你跑了哪些命令、结果是什么。看得见的改动附截图；修 bug 的附修之前和修之后各一张。
-- Check 工作流会在每个 PR 上、在 Node 24 上构建并跑 `npm run check`。第一次提 PR 时，要等维护者批准后才会开始跑。
+- Check 工作流会在每个 PR 上、在 Node 24 上构建并跑 `npm run check`，ubuntu 和 Windows 都跑。第一次提 PR 时，要等维护者批准后才会开始跑。
 
 ## Windows
 
-用 LF 换行检出仓库（克隆前先 `git config core.autocrlf false`）。有些测试拿生成的文本和磁盘上的文件比对，CRLF 检出
+Check 工作流也在 Windows 上跑，所以在那里坏掉的改动会在合并前暴露。在本机用 LF 换行检出仓库（克隆前先 `git config core.autocrlf false`）。有些测试拿生成的文本和磁盘上的文件比对，CRLF 检出
 会让它们失败。
 
 用户文件夹的名字里有非 ASCII 字符（比如中文）时，用 Node 24.15 或更新的版本跑测试：测试用的临时目录在用户文件夹下，
