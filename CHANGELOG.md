@@ -6,6 +6,28 @@ Every release of Open Artifact: the `@open-artifact/*` libraries, `@open-artifac
 Each entry is written from the commits since the previous tag (`node scripts/changelog.mjs` lists them); see
 [Releasing](README.md#releasing).
 
+## [0.19.2] - 2026-12-01
+
+Download exports on the device using the browser, protect shared connections, and zoom canvases with the mouse wheel.
+
+### Added
+
+- Design, Whiteboard and Slides' Canvas view offer a Scroll to zoom choice, shared across the three in this browser. When enabled, a plain wheel zooms at the pointer; right-button, middle-button and Space drags pan. The choice is off by default, and content with its own scroll area keeps scrolling.
+
+### Changed
+
+- A wheel notch in Slides' Canvas view changes zoom by at most 1.25 times, matching Whiteboard's gentler zoom steps.
+
+### Fixed
+
+- Exports download in the browser when the owner's browser is on another device, the daemon has no screen, or the Shell is reached through a non-loopback address. This keeps exported files accessible when using a forwarded port, proxy or container. Agent app views keep their existing save behavior; `OPEN_ARTIFACT_DOWNLOADS=browser` or `folder` explicitly selects the destination.
+- Anonymous viewers cannot overwrite another viewer's shared presence, and a viewer cannot replace another viewer's event stream by reusing its client id. A page can still replace its own stream when reconnecting.
+- Docker builds and staged deployments include the frame-host client assets needed by page artifacts. Hosting guides and the Docker environment example use the correct OIDC callback path, `/auth/oidc:<id>/callback`.
+
+### Integrators
+
+- Optional `ShellBoot.computer` describes the serving computer and an explicit export destination so the owner's Shell can select browser downloads when needed. Embedded app views retain folder saves and `saved_file` notifications unless the destination is explicitly overridden. The Harness protocol version remains 1.
+
 ## [0.19.1] - 2026-11-30
 
 Show the shared library in Antigravity and restore artifact thumbnails on the daemon home page.
@@ -819,6 +841,7 @@ One version for every package, with Docs and Sheets in every plugin.
 - Plugins for Claude Code, Codex, Cursor, Copilot, ChatGPT and DeepSeek Harness.
 - English and Chinese READMEs, under Apache-2.0.
 
+[0.19.2]: https://github.com/JimLiu/open-artifact/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/JimLiu/open-artifact/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/JimLiu/open-artifact/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/JimLiu/open-artifact/compare/v0.17.0...v0.18.0
