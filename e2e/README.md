@@ -253,6 +253,10 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`) 
 
 - Every icon in the More menu starts at the same left edge. Before, Show all comments and Version history drew an empty check column before their icons, so those two stood a column to the right of the others.
 
+**Docs: a dropdown template in Insert dropdown** (`docs.test.mjs`, the last case of the first group, Chrome only)
+
+- `/drop` + Enter on a new line opens Insert dropdown; pressing its Status template puts a dropdown chip in, and the doc then holds one list, Status (`read`). Then the server is stopped under the open page: a second Insert dropdown's Priority template becomes "Create failed — retry", can be pressed again, and the menu stays open. Before, a template whose list could not be made (the page's server gone, as after a daemon restart left a tab with unsaved edits on the old port) left its row as it was, so the press looked like it did nothing.
+
 **Docs: wide tables** (`docs.test.mjs`, two cases in the "wide tables and folded sections" group, Chrome only)
 
 - A tall 16-column table docks a scrollbar at the foot of the window, from its wrapper's left edge; the bar and the table scroll together, and at the right end the table is no longer cut off on its right.

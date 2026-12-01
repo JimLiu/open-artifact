@@ -660,6 +660,45 @@ describe(TYPE, { skip: skip() }, () => {
       await browser.close();
     }
   });
+
+  // Last in this suite: it stops the server under the open page.
+  it('a dropdown template pressed in "Insert dropdown" becomes a chip; with the server gone, its row says the list was not made', { ...T, skip: chromeSkip() }, async () => {
+    const root = path.join(tmpDir('docs-templates'), 'pantry');
+    const source = path.join(tmpDir('docs-templates-src'), 'pantry.md');
+    fs.writeFileSync(source, '# Pantry\n\nFlour is low.\n');
+    const { lids } = await ctx.cli.json(['create', root, '--markdown', source, '--name', 'Pantry']);
+    const { url } = await ctx.cli.json(['open', root, '--json']);
+    const picker = `document.querySelector('[role="dialog"][aria-label="Insert dropdown"]')`;
+    const row = name => `[...(${picker}?.querySelectorAll('button') ?? [])].find(b => b.querySelector('span.truncate')?.textContent === ${JSON.stringify(name)})`;
+    const openPicker = async () => {
+      await clickInEditor(page, "[...document.querySelectorAll('.doc-text p')].at(-1)");
+      await page.press('End');
+      await page.press('Enter');
+      await page.type('/drop');
+      assert.ok(await page.waitFor(`[...document.querySelectorAll('[role="option"]')].some(o => o.textContent.trim() === 'Dropdown')`), 'the slash menu offers Dropdown');
+      await page.press('Enter');
+      assert.ok(await page.waitFor(picker), 'Insert dropdown opens');
+    };
+    const browser = await launch();
+    let page;
+    try {
+      // The page keeps asking the server it lost: those requests fail, as they should.
+      page = await browser.load(url + '#' + lids.f, { ready: textIn('Flour is low'), ignore: [/Failed to fetch|net::ERR_|ERR_CONNECTION_REFUSED|\/_api\/|\/api\//] });
+      await openPicker();
+      await clickInEditor(page, row('Status'));
+      assert.ok(await page.waitFor("document.querySelector('.doc-dropdown')"), 'the template became a chip');
+      assert.deepEqual((await ctx.cli.json(['read', root])).enums.map(list => list.name), ['Status'], 'the doc has a Status list');
+      await page.press('Escape');
+
+      assert.equal((await ctx.cli.run(['stop'])).code, 0);
+      await openPicker();
+      await clickInEditor(page, row('Priority'));
+      assert.ok(await page.waitFor(`${row('Create failed — retry')} && !${row('Create failed — retry')}.disabled`), 'the row says the list was not made, and can be pressed again');
+      assert.ok(await page.waitFor(picker), 'the menu stays open');
+    } finally {
+      await browser.close();
+    }
+  });
 });
 
 describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() || chromeSkip() }, () => {

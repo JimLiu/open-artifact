@@ -84,6 +84,7 @@ function OptionList({ view, pos, list, current, enums, onEdit, onNew, onSwitch }
   const [active, setActive] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [template, setTemplate] = useState<string | null>(null);
+  const [failedTemplate, setFailedTemplate] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const listbox = useRef<HTMLDivElement>(null);
 
@@ -113,8 +114,11 @@ function OptionList({ view, pos, list, current, enums, onEdit, onNew, onSwitch }
 
   const fromTemplate = async (picked: DropdownTemplate) => {
     setTemplate(picked.name);
+    setFailedTemplate(null);
     try {
       onSwitch(await dropdownFromTemplate(picked));
+    } catch {
+      setFailedTemplate(picked.name);
     } finally {
       setTemplate(null);
     }
@@ -230,7 +234,7 @@ function OptionList({ view, pos, list, current, enums, onEdit, onNew, onSwitch }
         {!typed ? (
           <>
             {list ? <div className="mx-2 my-1 h-px bg-chrome-line" aria-hidden="true" /> : null}
-            <DropdownLibrary enums={enums} current={list?.id ?? null} busy={template} onPick={onSwitch} onTemplate={picked => void fromTemplate(picked)} onNew={onNew} />
+            <DropdownLibrary enums={enums} current={list?.id ?? null} busy={template} failed={failedTemplate} onPick={onSwitch} onTemplate={picked => void fromTemplate(picked)} onNew={onNew} />
           </>
         ) : null}
       </div>

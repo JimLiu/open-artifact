@@ -3,7 +3,7 @@ import type { DocEnum } from '@open-artifact/runtime/doc-api';
 import { cn } from '@open-artifact/ui';
 import { Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { type DropdownTemplate, unusedTemplates } from './dropdown-model.ts';
+import { type DropdownTemplate, templateRowLabel, unusedTemplates } from './dropdown-model.ts';
 
 export interface DropdownLibraryProps {
   enums: readonly DocEnum[];
@@ -11,6 +11,8 @@ export interface DropdownLibraryProps {
   current?: string | null;
   /** A template being made into a list. */
   busy?: string | null;
+  /** A template whose list could not be made: its row says so, and pressing it tries again. */
+  failed?: string | null;
   onPick(id: string): void;
   onTemplate(template: DropdownTemplate): void;
   onNew(): void;
@@ -37,7 +39,7 @@ export function LibraryRow({ name, count, onClick, disabled, icon }: { name: str
   );
 }
 
-export function DropdownLibrary({ enums, current, busy, onPick, onTemplate, onNew }: DropdownLibraryProps): ReactNode {
+export function DropdownLibrary({ enums, current, busy, failed, onPick, onTemplate, onNew }: DropdownLibraryProps): ReactNode {
   const others = enums.filter(list => list.id !== current);
   const templates = unusedTemplates(enums);
   return (
@@ -54,7 +56,7 @@ export function DropdownLibrary({ enums, current, busy, onPick, onTemplate, onNe
           {templates.map(template => (
             <LibraryRow
               key={template.name}
-              name={busy === template.name ? 'Creating…' : template.name}
+              name={templateRowLabel(template.name, { busy, failed })}
               count={template.options.length}
               disabled={busy === template.name}
               onClick={() => onTemplate(template)}

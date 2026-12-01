@@ -17,6 +17,7 @@ export function InsertDropdownPicker({ view, pos }: { view: EditorView; pos: num
   const enums = useDocs(state => state.project?.enums ?? NO_ENUMS);
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -35,10 +36,13 @@ export function InsertDropdownPicker({ view, pos }: { view: EditorView; pos: num
 
   const fromTemplate = async (template: DropdownTemplate) => {
     setBusy(template.name);
+    setFailed(null);
     try {
       insert(await dropdownFromTemplate(template));
     } catch {
+      // The row says so: a press that does nothing reads as a menu that doesn't work.
       setBusy(null);
+      setFailed(template.name);
     }
   };
 
@@ -66,7 +70,7 @@ export function InsertDropdownPicker({ view, pos }: { view: EditorView; pos: num
             buttons[(at + step + buttons.length) % buttons.length]?.focus();
           }}
         >
-          <DropdownLibrary enums={enums} busy={busy} onPick={insert} onTemplate={template => void fromTemplate(template)} onNew={() => setCreating(true)} />
+          <DropdownLibrary enums={enums} busy={busy} failed={failed} onPick={insert} onTemplate={template => void fromTemplate(template)} onNew={() => setCreating(true)} />
         </div>
       )}
     </PickerShell>

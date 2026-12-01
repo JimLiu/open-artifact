@@ -68,6 +68,16 @@ export const enumNamed = (enums: readonly DocEnum[], name: string): DocEnum | nu
 /** The templates the doc has no list of the same name for. */
 export const unusedTemplates = (enums: readonly DocEnum[]): DropdownTemplate[] => DROPDOWN_TEMPLATES.filter(template => !enumNamed(enums, template.name));
 
+/**
+ * What a template's row says: its name, that its list is being made, or that making it failed (the server could not be
+ * reached, or refused) and another press tries again.
+ */
+export function templateRowLabel(name: string, state: { busy?: string | null; failed?: string | null }): string {
+  if (state.busy === name) return 'Creating…';
+  if (state.failed === name) return 'Create failed — retry';
+  return name;
+}
+
 /** A list's options in the order shown, each with its position (what a chip stores). */
 export function shownOptions(options: readonly DocEnumOption[]): Array<{ option: DocEnumOption; index: number }> {
   return options.map((option, index) => ({ option, index })).toSorted((a, b) => a.option.order - b.option.order || a.index - b.index);

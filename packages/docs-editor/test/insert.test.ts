@@ -17,6 +17,7 @@ import {
   pickableOptions,
   resolveTyped,
   shownOptions,
+  templateRowLabel,
   unusedTemplates,
   withOption,
 } from '../src/insert/dropdown-model.ts';
@@ -323,6 +324,14 @@ describe('dropdown lists', () => {
       unusedTemplates([status]).map(template => template.name),
       ['Priority'],
     );
+  });
+
+  it('a template row says when its list is being made, and when making it failed', () => {
+    assert.equal(templateRowLabel('Status', {}), 'Status');
+    assert.equal(templateRowLabel('Status', { busy: 'Status' }), 'Creating…');
+    assert.equal(templateRowLabel('Status', { failed: 'Status' }), 'Create failed — retry');
+    assert.equal(templateRowLabel('Priority', { failed: 'Status' }), 'Priority', 'only the row that failed says so');
+    assert.equal(templateRowLabel('Status', { busy: 'Status', failed: 'Status' }), 'Creating…', 'a retry under way says so');
   });
 });
 
