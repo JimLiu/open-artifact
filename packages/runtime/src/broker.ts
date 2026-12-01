@@ -54,6 +54,7 @@ import {
 import type { CapabilityProvider } from './client.ts';
 import { createLocalProvider } from './local-provider.ts';
 import { SAMPLE_TRANSPORT_METHODS, createSampleFunction, type SampleEndEvent, type SampleGrantState, type SampleTransport } from './sample.ts';
+import { PendingCalls } from '@open-artifact/protocol/pending';
 import { SAMPLE_ACKED_WAIT_MS } from '@open-artifact/protocol/sample';
 import { shellOrigin } from './shell.ts';
 
@@ -120,13 +121,10 @@ export interface ShellProviderOptions {
   wantTimeoutMs?: number;
 }
 
-interface Pending {
+/** What a call waiting for the Shell's answer carries: what it was sent to, and under which generation. */
+interface CallMeta {
   cap: string;
   gen: number;
-  resolve(value: unknown): void;
-  reject(error: unknown): void;
-  timer: ReturnType<typeof setTimeout> | null;
-  cleanup?: () => void;
 }
 
 /** Rebuilds the error a Shell sent. */
@@ -159,7 +157,7 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
   /** `true` once a grant arrived, `false` once the first want timed out. */
   let brokered: boolean | null = null;
   let gen = 0;
-  const pending = new Map<string, Pending>();
+  const pending = new PendingCalls<string, unknown, CallMeta>();
   const grants = new Map<string, Array<(grant: Extract<CapToPage, { openArtifact: 'cap_grant' }> | null) => void>>();
   const listeners = new Map<string, Set<(data: unknown) => void>>();
 
@@ -170,19 +168,9 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
   };
 
   /** Ends a call that will get no answer. */
-  const cut = (id: string, entry: Pending, message: string): void => {
-    pending.delete(id);
-    if (entry.timer) clearTimeout(entry.timer);
-    entry.cleanup?.();
-    if (RESOLVES_NULL.has(entry.cap)) entry.resolve(null);
-    else entry.reject(new ArtifactError('unavailable', message));
-  };
-
-  const armTimer = (id: string, entry: Pending, ms: number): void => {
-    if (entry.timer) clearTimeout(entry.timer);
-    entry.timer = setTimeout(() => {
-      if (pending.get(id) === entry) cut(id, entry, 'The Shell did not answer in time.');
-    }, ms);
+  const cut = (id: string, cap: string, message: string): void => {
+    if (RESOLVES_NULL.has(cap)) pending.resolve(id, null);
+    else pending.reject(id, new ArtifactError('unavailable', message));
   };
 
   /** `sample.request()` asks waiting on the Shell's `sample_permission_r`, by id. */
@@ -225,19 +213,14 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
         break;
       }
       case 'cap_r': {
-        const entry = pending.get(data.id);
-        if (!entry) return;
-        pending.delete(data.id);
-        if (entry.timer) clearTimeout(entry.timer);
-        entry.cleanup?.();
-        if (data.error) entry.reject(toArtifactError(data.error));
-        else entry.resolve(data.result);
+        if (!pending.has(data.id)) return;
+        if (data.error) pending.reject(data.id, toArtifactError(data.error));
+        else pending.resolve(data.id, data.result);
         break;
       }
       case 'cap_ack': {
         // Consent or slow work: the call gets the long deadline.
-        const entry = pending.get(data.id);
-        if (entry) armTimer(data.id, entry, ACKED_TIMEOUT);
+        pending.extend(data.id, ACKED_TIMEOUT);
         break;
       }
       case 'cap_ev':
@@ -257,8 +240,8 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
         // still serves, so calls to anything else are cut too.
         if (typeof data.gen !== 'number' || !Number.isInteger(data.gen) || data.gen < 0) return;
         const caps = Array.isArray(data.caps) ? new Set(data.caps) : null;
-        for (const [id, entry] of [...pending]) {
-          if (entry.gen !== data.gen || (caps && !caps.has(entry.cap))) cut(id, entry, REWIRED_MESSAGE);
+        for (const [id, meta] of pending.entries()) {
+          if (meta && (meta.gen !== data.gen || (caps && !caps.has(meta.cap)))) cut(id, meta.cap, REWIRED_MESSAGE);
         }
         gen = data.gen;
         break;
@@ -289,30 +272,27 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
       post({ openArtifact: 'cap_want', cap, protocol: CAP_PROTOCOL, base });
     });
 
-  const call = (cap: CapabilityName, method: string, args: unknown[], gesture = false, timeoutMs?: number, signal?: AbortSignal): Promise<unknown> =>
-    new Promise((resolve, reject) => {
-      const id = nextId();
-      const entry: Pending = { cap, gen, resolve, reject, timer: null };
-      pending.set(id, entry);
-      armTimer(id, entry, timeoutMs ?? CALL_TIMEOUT[cap] ?? DEFAULT_CALL_TIMEOUT);
-      if (signal) {
-        // A signal cannot cross postMessage: the call is dropped here and its answer ignored.
-        const abort = (): void => {
-          if (pending.get(id) !== entry) return;
-          pending.delete(id);
-          if (entry.timer) clearTimeout(entry.timer);
-          entry.cleanup = undefined;
-          reject(signal.reason);
-        };
-        if (signal.aborted) return abort();
-        signal.addEventListener('abort', abort, { once: true });
-        entry.cleanup = () => {
-          entry.cleanup = undefined;
-          signal.removeEventListener('abort', abort);
-        };
-      }
-      post({ openArtifact: 'cap', id, cap, method, args, gen }, gesture);
+  const call = (cap: CapabilityName, method: string, args: unknown[], gesture = false, timeoutMs?: number, signal?: AbortSignal): Promise<unknown> => {
+    const id = nextId();
+    const deadline = timeoutMs ?? CALL_TIMEOUT[cap] ?? DEFAULT_CALL_TIMEOUT;
+    const answer = pending.wait(id, {
+      meta: { cap, gen },
+      // A deadline that is not a positive, finite number cuts the call at once, as a timer of that length would.
+      timeoutMs: deadline > 0 && Number.isFinite(deadline) ? deadline : 1,
+      onTimeout: () => cut(id, cap, 'The Shell did not answer in time.'),
+      // A signal cannot cross postMessage: the call is dropped here and its answer ignored.
+      ...(signal ? { signal } : {}),
     });
+    // A call aborted already is not sent.
+    if (!pending.has(id)) return answer;
+    try {
+      post({ openArtifact: 'cap', id, cap, method, args, gen }, gesture);
+    } catch (error) {
+      // Arguments the structured clone refuses: the call fails with that error.
+      pending.reject(id, error);
+    }
+    return answer;
+  };
 
   const listen = (cap: CapabilityName, event: string, listener: (data: never) => void): (() => void) => {
     const key = `${cap}:${event}`;

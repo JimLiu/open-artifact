@@ -21,6 +21,7 @@ import {
   HARNESS_NAME,
   INBOX_RETURN_MAX,
   OpenArtifactError,
+  PendingCalls,
   RPC_ERRORS,
   rpcErrorCode,
   errorBody,
@@ -190,12 +191,6 @@ export interface AdapterConnection {
   terminate(code?: number): void;
 }
 
-interface PendingCall {
-  resolve: (value: unknown) => void;
-  reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
-
 /** A WebSocket adapter. */
 class SocketConnection implements AdapterConnection {
   readonly id = randomBytes(6).toString('hex');
@@ -208,7 +203,7 @@ class SocketConnection implements AdapterConnection {
 
   private readonly hub: HarnessHub;
   private readonly ws: WebSocketConnection;
-  private readonly pending = new Map<string, PendingCall>();
+  private readonly pending = new PendingCalls<string>();
   private nextId = 1;
 
   constructor(hub: HarnessHub, ws: WebSocketConnection) {
@@ -230,30 +225,18 @@ class SocketConnection implements AdapterConnection {
 
   call: DaemonCall = (method, params, options = {}) => {
     const id = `d${this.nextId++}`;
-    return new Promise((resolveCall, rejectCall) => {
-      const signal = options.signal;
-      const onAbort = (): void => {
-        const pending = this.pending.get(id);
-        if (!pending) return;
-        this.pending.delete(id);
-        clearTimeout(pending.timer);
-        pending.reject(new OpenArtifactError('cancelled', `${method} was cancelled`));
-      };
-      if (signal?.aborted) return rejectCall(new OpenArtifactError('cancelled', `${method} was cancelled`));
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        signal?.removeEventListener('abort', onAbort);
-        rejectCall(new OpenArtifactError('timeout', `${method} timed out`));
-      }, options.timeoutMs ?? CALL_TIMEOUT_MS);
-      timer.unref?.();
-      const done = <T>(fn: (value: T) => void) => (value: T): void => {
-        signal?.removeEventListener('abort', onAbort);
-        fn(value);
-      };
-      this.pending.set(id, { resolve: done(resolveCall as (value: unknown) => void), reject: done(rejectCall), timer });
-      signal?.addEventListener('abort', onAbort, { once: true });
-      this.send({ jsonrpc: '2.0', id, method, params });
+    const signal = options.signal;
+    if (signal?.aborted) return Promise.reject(new OpenArtifactError('cancelled', `${method} was cancelled`));
+    const deadline = options.timeoutMs ?? CALL_TIMEOUT_MS;
+    const answer = this.pending.wait(id, {
+      // A deadline that is not a positive, finite number ends the call at once, as a timer of that length would.
+      timeoutMs: deadline > 0 && Number.isFinite(deadline) ? deadline : 1,
+      unref: true,
+      onTimeout: () => new OpenArtifactError('timeout', `${method} timed out`),
+      ...(signal ? { signal, onAbort: () => new OpenArtifactError('cancelled', `${method} was cancelled`) } : {}),
     });
+    this.send({ jsonrpc: '2.0', id, method, params });
+    return answer as Promise<DaemonToAdapter[typeof method]['result']>;
   };
 
   notify(method: string, params: unknown): void {
@@ -270,12 +253,10 @@ class SocketConnection implements AdapterConnection {
     }
     if (!message || typeof message !== 'object') return;
     if (message.id !== undefined && !message.method) {
-      const pending = this.pending.get(String(message.id));
-      if (!pending) return;
-      this.pending.delete(String(message.id));
-      clearTimeout(pending.timer);
-      if (message.error) pending.reject(Object.assign(new OpenArtifactError(message.error.data?.code ?? String(message.error.code), message.error.message ?? 'error'), message.error.data ? { data: message.error.data } : {}));
-      else pending.resolve(message.result);
+      const id = String(message.id);
+      if (!this.pending.has(id)) return;
+      if (message.error) this.pending.reject(id, Object.assign(new OpenArtifactError(message.error.data?.code ?? String(message.error.code), message.error.message ?? 'error'), message.error.data ? { data: message.error.data } : {}));
+      else this.pending.resolve(id, message.result);
       return;
     }
     if (typeof message.method !== 'string') return;
@@ -290,11 +271,7 @@ class SocketConnection implements AdapterConnection {
   }
 
   close(): void {
-    for (const pending of this.pending.values()) {
-      clearTimeout(pending.timer);
-      pending.reject(new OpenArtifactError('disconnected', 'The adapter disconnected.'));
-    }
-    this.pending.clear();
+    this.pending.rejectAll(() => new OpenArtifactError('disconnected', 'The adapter disconnected.'));
   }
 
   terminate(code = 1001): void {

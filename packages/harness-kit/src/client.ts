@@ -9,6 +9,7 @@ import {
   HARNESS_PATH,
   HARNESS_SUBPROTOCOL,
   OpenArtifactError,
+  PendingCalls,
   PROTOCOL_MAX,
   PROTOCOL_MIN,
   RPC_ERRORS,
@@ -89,11 +90,6 @@ export interface HarnessClientOptions {
   log?: (line: string) => void;
 }
 
-interface Pending {
-  resolve: (value: unknown) => void;
-  reject: (error: Error) => void;
-}
-
 /** Delay before reconnecting a dropped connection, ms, unless {@link HarnessClientOptions.reconnect} says otherwise. */
 const RECONNECT_MS = 2000;
 
@@ -113,7 +109,7 @@ export class HarnessClient {
   hello: HelloResult | null = null;
 
   private readonly options: HarnessClientOptions;
-  private readonly pending = new Map<string, Pending>();
+  private readonly pending = new PendingCalls<string>();
   private readonly attached = new Map<string, AttachParams>();
   private nextId = 1;
   private closed = false;
@@ -221,8 +217,7 @@ export class HarnessClient {
 
   private onClose(ws: WebSocket): void {
     if (this.ws !== ws) return;
-    for (const pending of this.pending.values()) pending.reject(new OpenArtifactError('disconnected', 'The open-artifact daemon went away.'));
-    this.pending.clear();
+    this.pending.rejectAll(() => new OpenArtifactError('disconnected', 'The open-artifact daemon went away.'));
     const wasUp = !!this.hello;
     this.ready = null;
     this.ws = null;
@@ -262,13 +257,12 @@ export class HarnessClient {
     }
     // A response to one of our calls.
     if (message.id !== undefined && !message.method) {
-      const pending = this.pending.get(String(message.id));
-      if (!pending) return;
-      this.pending.delete(String(message.id));
+      const id = String(message.id);
+      if (!this.pending.has(id)) return;
       if (message.error) {
         const data = message.error.data ?? {};
-        pending.reject(new OpenArtifactError(data.code ?? String(message.error.code), message.error.message, data.fix ? { fix: data.fix } : {}));
-      } else pending.resolve(message.result);
+        this.pending.reject(id, new OpenArtifactError(data.code ?? String(message.error.code), message.error.message, data.fix ? { fix: data.fix } : {}));
+      } else this.pending.resolve(id, message.result);
       return;
     }
     if (message.method === 'event') {
@@ -325,14 +319,15 @@ export class HarnessClient {
   /** Calls a daemon method on the current connection (without connecting). */
   private call<M extends keyof AdapterToDaemon>(method: M, params: AdapterToDaemon[M]['params']): Promise<AdapterToDaemon[M]['result']> {
     const id = `a${this.nextId++}`;
-    return new Promise((resolveCall, rejectCall) => {
-      if (this.ws?.readyState !== WebSocket.OPEN) {
-        rejectCall(new OpenArtifactError('disconnected', 'Not connected to the open-artifact daemon.'));
-        return;
-      }
-      this.pending.set(id, { resolve: resolveCall as (value: unknown) => void, reject: rejectCall });
+    if (this.ws?.readyState !== WebSocket.OPEN) return Promise.reject(new OpenArtifactError('disconnected', 'Not connected to the open-artifact daemon.'));
+    // No deadline: the call waits for its answer or for the connection to drop.
+    const answer = this.pending.wait(id) as Promise<AdapterToDaemon[M]['result']>;
+    try {
       this.send({ jsonrpc: '2.0', id, method, params });
-    });
+    } catch (error) {
+      this.pending.reject(id, error);
+    }
+    return answer;
   }
 
   /** Connects if needed, then calls a daemon method. */

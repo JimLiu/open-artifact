@@ -12,7 +12,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { readSse, type SseEvent } from '@open-artifact/protocol';
+import { PendingCalls, readSse, type SseEvent } from '@open-artifact/protocol';
 import type { JsonRecord, McpContent, McpErrorCode, McpToolInfo, McpToolResult } from '@open-artifact/runtime/capabilities';
 
 /** How long one request may take by default, and at most, ms (the editor runtime's `mcp` says the same numbers). */
@@ -83,11 +83,6 @@ interface JsonRpcMessage {
   error?: { code: number; message: string; data?: unknown };
 }
 
-interface Pending {
-  resolve(value: unknown): void;
-  reject(error: unknown): void;
-}
-
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Resolves `promise`, or rejects with the signal's reason once it aborts. */
@@ -143,7 +138,7 @@ export abstract class McpClient {
   /** The protocol version the server agreed to. */
   protected protocolVersion: string | null = null;
   private nextId = 1;
-  private readonly pending = new Map<JsonRpcId, Pending>();
+  private readonly pending = new PendingCalls<JsonRpcId>();
   private ready: Promise<void> | null = null;
   private tools: ConnectorToolInfo[] | null = null;
 
@@ -177,9 +172,7 @@ export abstract class McpClient {
     this.ready = null;
     this.tools = null;
     this.protocolVersion = null;
-    const pending = [...this.pending.values()];
-    this.pending.clear();
-    for (const entry of pending) entry.reject(error);
+    this.pending.rejectAll(error);
   }
 
   /** Starts the server and runs the handshake once; concurrent callers share it. */
@@ -252,48 +245,29 @@ export abstract class McpClient {
     const wanted = control.timeoutMs === undefined || Number.isNaN(control.timeoutMs) ? MCP_CALL_TIMEOUT.defaultMs : control.timeoutMs;
     const timeoutMs = Math.max(1, Math.min(wanted, MCP_CALL_TIMEOUT.maxMs));
     const { signal } = control;
+    // An aborted call is not sent, so the server is not told to cancel it either.
     if (signal?.aborted) return Promise.reject(signal.reason);
-    return new Promise((resolve, reject) => {
-      const transport = new AbortController();
-      let settled = false;
-      const finish = (): void => {
-        settled = true;
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', onAbort);
-        this.pending.delete(id);
-        transport.abort();
-      };
-      const fail = (error: unknown): void => {
-        if (settled) return;
-        finish();
-        reject(error);
-      };
-      const cancel = (reason: string): void => {
-        this.notify('notifications/cancelled', { requestId: id, reason }).catch(() => undefined);
-      };
-      const onAbort = (): void => {
-        if (settled) return;
-        cancel('The page cancelled the call.');
-        fail(signal!.reason);
-      };
-      const timer = setTimeout(() => {
-        if (settled) return;
+    const transport = new AbortController();
+    const cancel = (reason: string): void => {
+      this.notify('notifications/cancelled', { requestId: id, reason }).catch(() => undefined);
+    };
+    const answer = this.pending.wait(id, {
+      timeoutMs,
+      onTimeout: () => {
         cancel('Timed out.');
-        fail(new McpError('upstream_error', `${this.name} did not answer ${method} within ${Math.round(timeoutMs / 1000)} s.`, true));
-      }, timeoutMs);
-      signal?.addEventListener('abort', onAbort, { once: true });
-      this.pending.set(id, {
-        resolve: (value) => {
-          if (settled) return;
-          finish();
-          resolve(value);
-        },
-        reject: fail,
-      });
-      this.transmit({ jsonrpc: '2.0', id, method, params }, transport.signal).then(() => {
-        if (!settled && this.answersInline) fail(new McpError('upstream_error', `${this.name} sent no answer to ${method}.`));
-      }, fail);
+        return new McpError('upstream_error', `${this.name} did not answer ${method} within ${Math.round(timeoutMs / 1000)} s.`, true);
+      },
+      ...(signal ? { signal, onAbort: () => cancel('The page cancelled the call.') } : {}),
+      // However the request ends, what still carries it (an HTTP POST) stops.
+      onSettled: () => transport.abort(),
     });
+    this.transmit({ jsonrpc: '2.0', id, method, params }, transport.signal).then(
+      () => {
+        if (this.answersInline) this.pending.reject(id, new McpError('upstream_error', `${this.name} sent no answer to ${method}.`));
+      },
+      (error: unknown) => void this.pending.reject(id, error),
+    );
+    return answer;
   }
 
   /** Sends a notification. */
@@ -312,12 +286,12 @@ export abstract class McpClient {
     }
     const id = message.id;
     if (typeof id !== 'number' && typeof id !== 'string') return;
-    const entry = this.pending.get(id) ?? (typeof id === 'string' && /^\d+$/.test(id) ? this.pending.get(Number(id)) : undefined);
-    if (!entry) return;
+    const key = this.pending.has(id) ? id : typeof id === 'string' && /^\d+$/.test(id) ? Number(id) : undefined;
+    if (key === undefined || !this.pending.has(key)) return;
     if (isRecord(message.error)) {
       const text = typeof message.error.message === 'string' && message.error.message ? message.error.message : 'The connector refused the request.';
-      entry.reject(new McpError('upstream_error', text));
-    } else entry.resolve(message.result);
+      this.pending.reject(key, new McpError('upstream_error', text));
+    } else this.pending.resolve(key, message.result);
   }
 
   /** Answers a request from the server: `ping` and `roots/list`; anything else is not supported. */
