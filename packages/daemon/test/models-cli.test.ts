@@ -319,10 +319,12 @@ test('generate is kept from shipped and the person’s profiles and never taken 
 
 test('cliAvailable: an executable found on PATH or by path, cached briefly; a missing one says why', async () => {
   const dir = tempDir('open-artifact-cli-bin-');
-  const tool = join(dir, 'mycli');
+  // A name on PATH is looked up with `.exe` on Windows: a bare file there is not a program it runs.
+  const name = process.platform === 'win32' ? 'mycli.exe' : 'mycli';
+  const tool = join(dir, name);
   writeFileSync(tool, '#!/bin/sh\n');
   chmodSync(tool, 0o755);
-  const generate: HarnessGenerate = { command: ['nothere', 'mycli'], args: [], input: 'stdin', output: 'text', isolation: 'no-tools' };
+  const generate: HarnessGenerate = { command: ['nothere', name], args: [], input: 'stdin', output: 'text', isolation: 'no-tools' };
   let now = 1000;
   assert.deepEqual(await cliAvailable(generate, { path: dir, now: () => now }), { available: true, path: tool });
   const missing = await cliAvailable({ ...generate, command: 'nothere' }, { path: dir, now: () => now });
