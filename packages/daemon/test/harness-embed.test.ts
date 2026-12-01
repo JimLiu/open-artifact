@@ -178,7 +178,15 @@ test('tickets: expire unclaimed; a view whose Shell left expires after the grace
     assert.equal(views.size, 1, 'a connected view does not expire');
     views.detach(view!, s);
     now += 501;
+    assert.throws(() => views.event(view!, key, { openArtifact: 'close' }), /No such view/, 'events after the grace are refused');
     assert.throws(() => views.claim(view!, 'art_one', key, sink()), /No such view/, 'gone after the grace');
+
+    const stale = views.issue(c, { session: null, artifactId: 'art_one', shellUrl: SHELL }).view!;
+    const staleSink = sink();
+    views.claim(stale, 'art_one', null, staleSink);
+    views.detach(stale, staleSink);
+    now += 501;
+    assert.deepEqual(views.openersOf('art_one'), [], 'expired detached view is swept before listing openers');
 
     const kept = views.issue(c, { session: null, artifactId: 'art_one', shellUrl: SHELL }).view!;
     const live = sink();
@@ -252,6 +260,7 @@ test('localArtifactIdOf: open-artifact:// and the daemon\'s own /a/<id> only', (
     `http://127.0.0.1:4800/a/${id}/page`,
     `http://127.0.0.1:4800/x/a/${id}`,
     `http://127.0.0.1:4800/a/art_nope`,
+    `http://127.0.0.1:4800/a/%E0%A4%A`,
     `https://cloud.example.com/a/${id}`,
     `javascript:alert(1)`,
     `file:///a/${id}`,
@@ -282,6 +291,7 @@ test('view.open: no session; a ticket for a top-level view, the plain Shell for 
 
     assert.throws(() => views.open(c, { url: `https://evil.example/a/${id}` }), /one of this daemon's artifacts/);
     assert.throws(() => views.open(c, { url: `http://127.0.0.1:4801/a/${id}` }), /one of this daemon's artifacts/);
+    assert.throws(() => views.open(c, { url: 'http://127.0.0.1:4800/a/%E0%A4%A' }), /one of this daemon's artifacts/);
     assert.throws(() => views.open(c, {}), /one of this daemon's artifacts/);
     assert.throws(() => views.open(c, { url: 'open-artifact://artifact/art_9999999999' }), /No artifact/);
   } finally {
