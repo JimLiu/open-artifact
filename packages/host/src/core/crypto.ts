@@ -29,6 +29,7 @@ export function base64urlEncode(bytes: Uint8Array): string {
 /** Unpadded (or padded) base64url → bytes; `null` when it is not base64url. */
 export function base64urlDecode(text: string): Uint8Array<ArrayBuffer> | null {
   if (!/^[A-Za-z0-9_-]*={0,2}$/.test(text)) return null;
+  if (text.endsWith('=') && text.length % 4 !== 0) return null;
   const plain = text.replace(/=+$/, '').replace(/-/g, '+').replace(/_/g, '/');
   if (plain.length % 4 === 1) return null;
   try {
@@ -86,7 +87,13 @@ function hmacKey(secret: string): Promise<CryptoKey> {
   let key = hmacKeys.get(secret);
   if (!key) {
     key = crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
-    if (hmacKeys.size > 32) hmacKeys.clear();
+    key.then(undefined, () => {
+      if (hmacKeys.get(secret) === key) hmacKeys.delete(secret);
+    });
+    if (hmacKeys.size >= 32) {
+      const oldest = hmacKeys.keys().next().value;
+      if (oldest !== undefined) hmacKeys.delete(oldest);
+    }
     hmacKeys.set(secret, key);
   }
   return key;
@@ -152,7 +159,7 @@ export async function decryptString(sealed: string, keys: readonly string[], pur
   if (ivText === undefined || bodyText === undefined || extra !== undefined) return null;
   const iv = base64urlDecode(ivText);
   const body = base64urlDecode(bodyText);
-  if (!iv || iv.length !== 12 || !body) return null;
+  if (!iv || iv.length !== 12 || !body || body.length < 16) return null;
   for (const secret of keys) {
     try {
       const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await aesKey(secret, purpose), body);

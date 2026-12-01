@@ -23,6 +23,13 @@ test('base64url round-trips bytes without padding or + and /', () => {
   assert.deepEqual(base64urlDecode(text), bytes);
   assert.equal(base64urlDecode('not base64!'), null);
   assert.equal(base64urlDecode('A'), null);
+  assert.deepEqual(base64urlDecode('QQ=='), new Uint8Array([0x41]));
+  assert.deepEqual(base64urlDecode('QUI='), new Uint8Array([0x41, 0x42]));
+  assert.equal(base64urlDecode('='), null);
+  assert.equal(base64urlDecode('=='), null);
+  assert.equal(base64urlDecode('QQ='), null);
+  assert.equal(base64urlDecode('QUJD='), null);
+  assert.equal(base64urlDecode('QUJD=='), null);
   const big = new Uint8Array(100_000).map((_, i) => i % 256);
   assert.deepEqual(base64urlDecode(base64urlEncode(big)), big);
 });
@@ -78,4 +85,27 @@ test('AES-GCM: round trip, rotation, wrong key, wrong purpose, tampering', async
   assert.equal(await decryptString('v2.x.y', [OLD], 'link-token'), null);
   assert.notEqual(await encryptString('same', [OLD], 'p'), await encryptString('same', [OLD], 'p'), 'a fresh IV each time');
   assert.equal(await decryptString(await encryptString('中文 ✓', [OLD], 'p'), [OLD], 'p'), '中文 ✓');
+  const shortBody = `${parts[0]}.${parts[1]}.${base64urlEncode(new Uint8Array(15))}`;
+  assert.equal(await decryptString(shortBody, [OLD], 'link-token'), null, 'ciphertext shorter than AES-GCM tag');
+});
+
+test('HMAC key cache evicts rejected importKey promises so subsequent calls recover', async () => {
+  const transientSecret = 'transient-import-failure-secret-0';
+  const originalImportKey = crypto.subtle.importKey.bind(crypto.subtle);
+  let failedOnce = false;
+  crypto.subtle.importKey = (async (...args: Parameters<SubtleCrypto['importKey']>) => {
+    if (!failedOnce) {
+      failedOnce = true;
+      throw new Error('transient WebCrypto failure');
+    }
+    return originalImportKey(...args);
+  }) as SubtleCrypto['importKey'];
+
+  try {
+    await assert.rejects(hmacSign('payload', [transientSecret]), /transient WebCrypto failure/);
+    const signature = await hmacSign('payload', [transientSecret]);
+    assert.equal(await hmacVerify('payload', signature, [transientSecret]), true);
+  } finally {
+    crypto.subtle.importKey = originalImportKey;
+  }
 });
