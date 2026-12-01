@@ -180,7 +180,12 @@ export function localArtifactIdOf(url: unknown, hosts: Iterable<string>): string
   }
   if (at.protocol !== 'http:' || at.username || at.password || !new Set(hosts).has(at.host)) return null;
   const match = /^\/a\/([^/]+)\/?$/.exec(at.pathname);
-  return match ? artifactIdOf(decodeURIComponent(match[1]!)) : null;
+  if (!match) return null;
+  try {
+    return artifactIdOf(decodeURIComponent(match[1]!));
+  } catch {
+    return null;
+  }
 }
 
 // ---- messages ----------------------------------------------------------------------------------------------------
@@ -314,6 +319,7 @@ export class EmbedViews {
   /** The `embed.origins` answer. */
   /** The harnesses whose adapters opened a view of the artifact that a Shell claimed, the latest first. */
   openersOf(artifactId: string): string[] {
+    this.sweep();
     const out: string[] = [];
     for (const view of [...this.views.values()].reverse()) {
       const harness = view.conn.harness;
@@ -407,6 +413,7 @@ export class EmbedViews {
 
   /** The Shell of view `id` says something to its host: on to the adapter as `shell.event`. */
   event(id: string, key: string, raw: unknown): { ok: true } {
+    this.sweep();
     const view = this.views.get(String(id));
     if (!view || !view.key || key !== view.key) throw new OpenArtifactError('not_found', 'No such view.', { status: 404 });
     const event = shellEventOf(raw);
