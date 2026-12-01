@@ -260,3 +260,13 @@ test('an unknown provider is a 404 page', async () => {
   assert.equal((await host.fetch('/auth/nope/callback')).status, 404);
   assert.equal((await host.fetch('/auth/owner-key/callback')).status, 404);
 });
+
+test('malformed non-numeric nbf and non-string aud elements are refused', async () => {
+  const s1 = await start();
+  issuer.token = () => signJwt(rsa, claims(host, s1.nonce, { sub: 'u-bad-nbf', nbf: '2099-01-01' }));
+  await failsWith(await callback(s1), 400, /could not be verified/);
+
+  const s2 = await start();
+  issuer.token = () => signJwt(rsa, claims(host, s2.nonce, { sub: 'u-bad-aud', aud: [CLIENT, 123] }));
+  await failsWith(await callback(s2), 400, /could not be verified/);
+});

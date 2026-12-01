@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
-import { ACCESS_JWT_HEADER, accessLogoutUrl, cloudflareAccessProvider } from '../src/core/auth/cloudflare-access.ts';
+import { ACCESS_JWT_HEADER, accessCertsUrl, accessLogoutUrl, cloudflareAccessProvider } from '../src/core/auth/cloudflare-access.ts';
 import { parseConfig, ConfigError } from '../src/core/config.ts';
 import { base64urlEncode } from '../src/core/crypto.ts';
 import { makeHost, setCookies, type TestHost } from './auth-fixture.ts';
@@ -133,6 +133,8 @@ test('the header is never trusted unverified', async () => {
   const now = Math.floor(host.ctx.now().getTime() / 1000);
   await refused(await signJwt(rsa, claims({ exp: now - 120 })), 'expired');
   await refused(await signJwt(rsa, claims({ nbf: now + 600 })), 'not yet valid');
+  await refused(await signJwt(rsa, claims({ nbf: '2099-01-01' })), 'malformed non-numeric nbf');
+  await refused(await signJwt(rsa, claims({ aud: [AUD, 123] })), 'malformed non-string aud element');
   await refused(await signJwt(rsa, claims({ sub: '', email: undefined, common_name: 'svc.access' })), 'a service token');
   await refused(await signJwt(rsa, claims({ email: undefined })), 'no email');
   // Tampered claims under a good signature.
@@ -170,4 +172,37 @@ test('sign-out says Access keeps its own session and links to the team logout', 
   const html = await page.text();
   assert.match(html, /Cloudflare Access/);
   assert.ok(html.includes(accessLogoutUrl({ teamDomain: TEAM })));
+});
+
+test('access URLs, iss check, and JWKS error paths handle trailing slashes, null JSON, and a failing keys request', async () => {
+  assert.equal(accessCertsUrl({ teamDomain: `${TEAM}/` }), CERTS);
+  assert.equal(accessLogoutUrl({ teamDomain: `${TEAM}/` }), `${TEAM}/cdn-cgi/access/logout`);
+
+  const trailingSlashProvider = cloudflareAccessProvider({ kind: 'cloudflare-access', teamDomain: `${TEAM}/`, aud: AUD }, fakeFetch);
+  const at = host.ctx.now().getTime();
+  assert.ok(await trailingSlashProvider.verify(await signJwt(rsa, claims()), at), 'trailing slash in teamDomain still verifies iss');
+
+  const logs: string[] = [];
+  const nullJwksProvider = cloudflareAccessProvider(
+    { kind: 'cloudflare-access', teamDomain: TEAM, aud: AUD },
+    async () => new Response('null', { status: 200, headers: { 'content-type': 'application/json' } }),
+    (line) => logs.push(line),
+  );
+  assert.equal(await nullJwksProvider.verify(await signJwt(rsa, claims()), at), null);
+  assert.match(logs.at(-1) ?? '', /is not a JWKS/);
+
+  // The keys request gives up after a while, like the other providers' requests: a hung one would keep every sign-in
+  // waiting on the one shared fetch.
+  let init: RequestInit | undefined;
+  const downProvider = cloudflareAccessProvider(
+    { kind: 'cloudflare-access', teamDomain: TEAM, aud: AUD },
+    async (_input, given) => {
+      init = given;
+      return new Response('down', { status: 503 });
+    },
+    (line) => logs.push(line),
+  );
+  assert.equal(await downProvider.verify(await signJwt(rsa, claims()), at), null);
+  assert.ok(init?.signal instanceof AbortSignal, 'the keys request carries a timeout');
+  assert.match(logs.at(-1) ?? '', /answered 503/);
 });
