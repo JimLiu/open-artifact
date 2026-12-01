@@ -108,7 +108,9 @@ export async function runDesktop(argv) {
     abort.signal.throwIfAborted();
     return new Promise((done, fail) => {
       // A group of its own lets cleanup stop Vite builds spawned by build.mjs as well.
-      const child = spawn(command, args, { cwd, env: { ...process.env, ...extraEnv }, stdio: 'inherit', detached: process.platform !== 'win32' });
+      // `npm.cmd` on Windows starts only through a shell (Node refuses it with EINVAL otherwise); its arguments here are plain words.
+      const shell = process.platform === 'win32' && /\.cmd$/i.test(command);
+      const child = spawn(command, args, { cwd, env: { ...process.env, ...extraEnv }, stdio: 'inherit', detached: process.platform !== 'win32', shell });
       const cancel = () => {
         if (!child.pid) return;
         try {

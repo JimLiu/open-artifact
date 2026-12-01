@@ -25,8 +25,10 @@ if (!base.endsWith('/')) base += '/';
 
 function run(cwd, args, env = {}) {
   console.log(`\n> (${path.relative(HERE, cwd)}) npm ${args.join(' ')}`);
-  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  const r = spawnSync(npm, args, { cwd, stdio: 'inherit', env: { ...process.env, ...env } });
+  // On Windows npm is `npm.cmd`, which Node only starts through a shell (otherwise it refuses with EINVAL);
+  // the arguments here are plain words.
+  const win = process.platform === 'win32';
+  const r = spawnSync(win ? 'npm.cmd' : 'npm', args, { cwd, stdio: 'inherit', env: { ...process.env, ...env }, shell: win });
   if (r.status !== 0) {
     console.error(`\nwebsite build failed in ${path.relative(HERE, cwd)} (npm ${args.join(' ')})`);
     process.exit(r.status ?? 1);
