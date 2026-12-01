@@ -11,6 +11,7 @@ import {
   OpenArtifactError,
   SAMPLE_STREAM_CONTENT_TYPE,
   TYPE_API_ROUTES,
+  readSse,
   type SampleLimits,
   type TypeApiArtifact,
   type TypeApiEvent,
@@ -330,28 +331,12 @@ export class TypeApi {
           const url = `${this.url}/api/open-artifact.type.${TYPE_API_ROUTES.events}?ids=${encodeURIComponent(ids.join(','))}`;
           const response = await fetch(url, { headers: { authorization: `Bearer ${this.token}` }, signal: controller.signal });
           if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
-          const reader = response.body.getReader();
-          const decoder = new TextDecoder();
-          let buffered = '';
-          for (;;) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            buffered += decoder.decode(value, { stream: true });
-            let at: number;
-            while ((at = buffered.indexOf('\n\n')) >= 0) {
-              const block = buffered.slice(0, at);
-              buffered = buffered.slice(at + 2);
-              const data = block
-                .split('\n')
-                .filter((line) => line.startsWith('data: '))
-                .map((line) => line.slice(6))
-                .join('\n');
-              if (!data) continue;
-              try {
-                onEvent(JSON.parse(data) as TypeApiEvent);
-              } catch {
-                // A listener's error is its own.
-              }
+          for await (const { data } of readSse(response.body)) {
+            if (!data) continue;
+            try {
+              onEvent(JSON.parse(data) as TypeApiEvent);
+            } catch {
+              // A listener's error is its own.
             }
           }
         } catch {

@@ -14,7 +14,7 @@
 
 import { randomBytes } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
-import type { McpMessage, McpReply } from '@open-artifact/protocol';
+import { readSse, type McpMessage, type McpReply } from '@open-artifact/protocol';
 import { mcpIdentity, type McpSampler } from './harness-sources.ts';
 
 /** How long a session without a stream is kept for its client to open one again, ms. */
@@ -265,23 +265,8 @@ export async function relaySamplingStream(relay: SamplingRelay): Promise<void> {
       if (!(await relay.reconnect().catch(() => false))) await wait();
       continue;
     }
-    const decoder = new TextDecoder();
-    let buffer = '';
     try {
-      for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-        buffer += decoder.decode(chunk, { stream: true });
-        let end: number;
-        while ((end = buffer.indexOf('\n\n')) >= 0) {
-          const event = buffer.slice(0, end);
-          buffer = buffer.slice(end + 2);
-          const data = event
-            .split('\n')
-            .filter((line) => line.startsWith('data:'))
-            .map((line) => line.slice(5).replace(/^ /, ''))
-            .join('\n');
-          if (data) relay.write(data.replace(/\n/g, ' '));
-        }
-      }
+      for await (const { data } of readSse(response.body)) if (data) relay.write(data.replace(/\n/g, ' '));
     } catch {
       // the stream broke: open it again
     }

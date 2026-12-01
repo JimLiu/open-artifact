@@ -23,6 +23,7 @@
  * - `declaration.ts`: a frame type's inline `// artifact.json` declaration, read statically (never run).
  * - `type-authoring.ts`: what `open-artifact types check` asks of a type folder, and of one to share.
  * - `type-package.ts`: type packages (`types pack`, `types install`): the share rules, the installed index, the notice.
+ * - `stream.ts`: reading a streamed body: server-sent events and newline-delimited lines.
  * - `errors.ts`: errors on the wire.
  *
  * Everything here is platform neutral: no Node or DOM APIs.
@@ -50,3 +51,4 @@ export * from './page-mcp.ts';
 export * from './declaration.ts';
 export * from './type-authoring.ts';
 export * from './type-package.ts';
+export * from './stream.ts';

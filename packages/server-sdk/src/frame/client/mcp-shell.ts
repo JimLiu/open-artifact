@@ -12,10 +12,11 @@
  *   per view, each one with `watch: true` so it never opens a question; `invalidate` polls the matching ones now, or
  *   once more right after a poll under way.
  *
- * A plain script: nothing is imported but types.
+ * A plain script: nothing is imported but types and the protocol's line reader.
  */
 
 import type { PageMcpCacheOptions, PageMcpCallResult, PageMcpError, PageMcpToolResult } from '@open-artifact/protocol/page-mcp';
+import { readLines } from '@open-artifact/protocol/stream';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -146,9 +147,6 @@ export interface McpShellModule {
         const out = await r.json().catch(() => null);
         throw isRecord(out?.error) ? out.error : err('upstream_error', `HTTP ${r.status}`, { server, tool, retryable: true });
       }
-      const reader = r.body.getReader();
-      const decoder = new TextDecoder();
-      let buffered = '';
       const line = (text: string): Done | null => {
         let ev: Any;
         try {
@@ -167,27 +165,15 @@ export interface McpShellModule {
         return null;
       };
       try {
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffered += decoder.decode(value, { stream: true });
-          let at: number;
-          while ((at = buffered.indexOf('\n')) >= 0) {
-            const text = buffered.slice(0, at).trim();
-            buffered = buffered.slice(at + 1);
-            const out = text ? line(text) : null;
-            if (out) return out;
-          }
+        for await (const each of readLines(r.body)) {
+          const text = each.trim();
+          const out = text ? line(text) : null;
+          if (out) return out;
         }
-        buffered += decoder.decode();
-        const out = buffered.trim() ? line(buffered.trim()) : null;
-        if (out) return out;
       } catch (e) {
         if (signal.aborted) throw err('cancelled', 'The call was cancelled.', { server, tool });
         if (isRecord(e) && typeof e.code === 'string') throw e;
         throw err('upstream_error', `The connector call broke: ${String((e as Error)?.message ?? e)}`, { server, tool, retryable: true });
-      } finally {
-        reader.cancel().catch(() => {});
       }
       throw err('upstream_error', 'The connector call ended without an answer.', { server, tool, retryable: true });
     }

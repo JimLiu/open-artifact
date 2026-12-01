@@ -12,6 +12,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { readSse, type SseEvent } from '@open-artifact/protocol';
 import type { JsonRecord, McpContent, McpErrorCode, McpToolInfo, McpToolResult } from '@open-artifact/runtime/capabilities';
 
 /** How long one request may take by default, and at most, ms (the editor runtime's `mcp` says the same numbers). */
@@ -521,47 +522,37 @@ export class HttpMcpClient extends McpClient {
     else this.deliver(body);
   }
 
-  /** Reads an event stream until the answer to `id` came (or the stream ends). */
+  /**
+   * Reads an event stream until the answer to `id` came (then the rest is cancelled) or the stream ends; whatever is
+   * left at the end is read too, even an unterminated last line.
+   */
   private async readStream(body: ReadableStream<Uint8Array>, id: JsonRpcId, signal: AbortSignal): Promise<void> {
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
     const answered = (message: unknown): boolean => isRecord(message) && message.method === undefined && (message.id === id || String(message.id) === String(id));
+    const events = readSse(body, { atEnd: 'all' });
     try {
       for (;;) {
-        let step: ReadableStreamReadResult<Uint8Array>;
+        // Only an error reading the body is mapped here, not one delivering a message.
+        let step: IteratorResult<SseEvent>;
         try {
-          step = await reader.read();
+          step = await events.next();
         } catch (error) {
           if (signal.aborted) throw signal.reason;
           const cause = error instanceof Error ? ((error.cause as Error | undefined)?.message ?? error.message) : String(error);
           throw new McpError('server_not_connected', `Connection to ${this.name} (${this.config.url}) ended while reading response: ${cause}`, true);
         }
-        const { done, value } = step;
-        buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-        const events = buffer.split(/\r?\n\r?\n/);
-        buffer = done ? '' : (events.pop() ?? '');
-        for (const event of events) {
-          const data = event
-            .split(/\r?\n/)
-            .filter((line) => line.startsWith('data:'))
-            .map((line) => line.slice(5).replace(/^ /, ''))
-            .join('\n');
-          if (!data) continue;
-          let message: unknown;
-          try {
-            message = JSON.parse(data);
-          } catch {
-            continue;
-          }
-          const batch = Array.isArray(message) ? message : [message];
-          for (const item of batch) this.deliver(item);
-          if (batch.some(answered)) return;
+        if (step.done) return;
+        let message: unknown;
+        try {
+          message = JSON.parse(step.value.data);
+        } catch {
+          continue;
         }
-        if (done) return;
+        const batch = Array.isArray(message) ? message : [message];
+        for (const item of batch) this.deliver(item);
+        if (batch.some(answered)) return;
       }
     } finally {
-      reader.cancel().catch(() => undefined);
+      await events.return(undefined);
     }
   }
 

@@ -31,7 +31,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve as resolvePath, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { LIBRARY_ROUTES, type ConfigScope, type ConfigSetRequest, type ConfigSetResponse, type DaemonState, type SessionRef, type ToolCallResult, type TypesFromResponse, type TypesNewResponse, type TypePackagePreview, type TypesSettingResponse, type TypesPublishResponse, type TypesUnpublishResponse } from '@open-artifact/protocol';
+import { LIBRARY_ROUTES, readSse, type ConfigScope, type ConfigSetRequest, type ConfigSetResponse, type DaemonState, type SessionRef, type ToolCallResult, type TypesFromResponse, type TypesNewResponse, type TypePackagePreview, type TypesSettingResponse, type TypesPublishResponse, type TypesUnpublishResponse } from '@open-artifact/protocol';
 import { agentSessionOf, dataChoice, dataLeftOut, DATA_QUESTION, personOnlyRefusal, saidYes, type PersonAct } from '../agent-session.ts';
 import { api, ensureDaemon, readDaemon, restartDaemon } from '../client.ts';
 import { harnessProfile, shippedProfilesDir } from '../harness.ts';
@@ -275,39 +275,30 @@ function watchWakes(options: {
         await resolveMine(state);
         const response = await fetch(new URL('/api/open-artifact.events', state.url), { headers: { Authorization: `Bearer ${state.token}` } });
         if (!response.ok || !response.body) throw new Error(`events: ${response.status}`);
-        const decoder = new TextDecoder();
-        let buffer = '';
-        for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-          buffer += decoder.decode(chunk, { stream: true });
-          let end: number;
-          while ((end = buffer.indexOf('\n\n')) >= 0) {
-            const block = buffer.slice(0, end);
-            buffer = buffer.slice(end + 2);
-            const data = block
-              .split('\n')
-              .filter((l) => l.startsWith('data:'))
-              .map((l) => l.slice(5).trim())
-              .join('\n');
-            if (!data) continue;
-            let event: { type?: string; artifactId?: string; via?: string };
-            try {
-              event = JSON.parse(data) as typeof event;
-            } catch {
-              continue;
-            }
-            // Only what waits in an inbox: a live delivery or a wait that took it needs no notice.
-            if (event.type !== 'wake/state' || event.via !== 'inbox' || !event.artifactId) continue;
-            const id = event.artifactId;
-            // Several comments sent at once make one notice.
-            clearTimeout(pending.get(id));
-            pending.set(
-              id,
-              setTimeout(() => {
-                pending.delete(id);
-                void notice(state, id);
-              }, 1500),
-            );
+        for await (const message of readSse(response.body)) {
+          const data = message.data
+            .split('\n')
+            .map((line) => line.trim())
+            .join('\n');
+          if (!data) continue;
+          let event: { type?: string; artifactId?: string; via?: string };
+          try {
+            event = JSON.parse(data) as typeof event;
+          } catch {
+            continue;
           }
+          // Only what waits in an inbox: a live delivery or a wait that took it needs no notice.
+          if (event.type !== 'wake/state' || event.via !== 'inbox' || !event.artifactId) continue;
+          const id = event.artifactId;
+          // Several comments sent at once make one notice.
+          clearTimeout(pending.get(id));
+          pending.set(
+            id,
+            setTimeout(() => {
+              pending.delete(id);
+              void notice(state, id);
+            }, 1500),
+          );
         }
       } catch {
         // The daemon went away or restarted: try again shortly.

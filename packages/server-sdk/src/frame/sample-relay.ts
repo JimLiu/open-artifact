@@ -15,6 +15,7 @@ import {
   SAMPLE_MAX_TOOL_RESULT_BYTES,
   SAMPLE_EFFORTS,
   SAMPLE_STREAM_CONTENT_TYPE,
+  lineDecoder,
   sampleInputBytes,
   sampleInputProblem,
   sampleToolsProblem,
@@ -162,31 +163,22 @@ export async function* relaySample(service: FrameSampleService, request: TypeApi
     yield sampleLine({ t: 'error', code: 'upstream_error', message: `The model call could not be started: ${message}` });
     return;
   }
-  const decoder = new TextDecoder();
-  let buffered = '';
-  const lines = function* (text: string, flush: boolean): Generator<SampleStreamEvent> {
-    buffered += text;
-    let at: number;
-    while ((at = buffered.indexOf('\n')) >= 0) {
-      const line = buffered.slice(0, at).trim();
-      buffered = buffered.slice(at + 1);
-      const event = line ? eventOf(line) : null;
-      if (event) yield event;
-    }
-    if (flush && buffered.trim()) {
-      const event = eventOf(buffered.trim());
-      buffered = '';
+  const decoder = lineDecoder();
+  const events = function* (lines: string[]): Generator<SampleStreamEvent> {
+    for (const line of lines) {
+      const text = line.trim();
+      const event = text ? eventOf(text) : null;
       if (event) yield event;
     }
   };
   try {
     for await (const chunk of source) {
-      for (const event of lines(decoder.decode(chunk, { stream: true }), false)) {
+      for (const event of events(decoder.push(chunk))) {
         yield sampleLine(event);
         if (event.t === 'done' || event.t === 'error') return;
       }
     }
-    for (const event of lines(decoder.decode(), true)) {
+    for (const event of events(decoder.end())) {
       yield sampleLine(event);
       if (event.t === 'done' || event.t === 'error') return;
     }

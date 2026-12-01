@@ -11,6 +11,7 @@ import {
   MCP_INPUT_MAX_BYTES,
   SAMPLE_STREAM_CONTENT_TYPE,
   declaredMcpServers,
+  lineDecoder,
   mcpToolDeclared,
   type FrameMcpState,
   type McpDeclaredServer,
@@ -111,31 +112,22 @@ export async function* relayMcp(service: FrameMcpService, request: TypeApiMcpPag
     yield mcpLine({ t: 'error', code: 'upstream_error', message: `The connector call could not be started: ${message}`, server: request.server, tool: request.tool, retryable: true });
     return;
   }
-  const decoder = new TextDecoder();
-  let buffered = '';
-  const take = function* (text: string, flush: boolean): Generator<McpStreamEvent> {
-    buffered += text;
-    let at: number;
-    while ((at = buffered.indexOf('\n')) >= 0) {
-      const line = buffered.slice(0, at).trim();
-      buffered = buffered.slice(at + 1);
-      const event = line ? eventOf(line) : null;
-      if (event) yield event;
-    }
-    if (flush && buffered.trim()) {
-      const event = eventOf(buffered.trim());
-      buffered = '';
+  const decoder = lineDecoder();
+  const events = function* (lines: string[]): Generator<McpStreamEvent> {
+    for (const line of lines) {
+      const text = line.trim();
+      const event = text ? eventOf(text) : null;
       if (event) yield event;
     }
   };
   try {
     for await (const chunk of source) {
-      for (const event of take(decoder.decode(chunk, { stream: true }), false)) {
+      for (const event of events(decoder.push(chunk))) {
         yield mcpLine(event);
         if (event.t === 'done' || event.t === 'error') return;
       }
     }
-    for (const event of take(decoder.decode(), true)) {
+    for (const event of events(decoder.end())) {
       yield mcpLine(event);
       if (event.t === 'done' || event.t === 'error') return;
     }

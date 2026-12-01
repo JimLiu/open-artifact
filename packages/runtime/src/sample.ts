@@ -41,6 +41,7 @@ import type {
   SampleToolSpec,
   SampleWireOptions,
 } from '@open-artifact/protocol/sample';
+import { readLines } from '@open-artifact/protocol/stream';
 
 /** Whether the person's grants already cover this artifact's calls: `granted`, `denied`, or `none` (a call would ask). */
 export type SampleGrantState = 'granted' | 'denied' | 'none';
@@ -531,9 +532,6 @@ export function createHttpSampleTransport(options: HttpSampleTransportOptions): 
         }
         if (!response.ok) return await refusal(response);
         if (!response.body) return errorEvent('upstream_error', 'The answer had no body.');
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffered = '';
         const take = (line: string): SampleEndEvent | null => {
           let event: unknown;
           try {
@@ -555,24 +553,12 @@ export function createHttpSampleTransport(options: HttpSampleTransportOptions): 
           return null;
         };
         try {
-          for (;;) {
-            const { value, done } = await reader.read();
-            buffered += done ? decoder.decode() : decoder.decode(value, { stream: true });
-            let at: number;
-            while ((at = buffered.indexOf('\n')) >= 0) {
-              const line = buffered.slice(0, at).trim();
-              buffered = buffered.slice(at + 1);
-              const last = line ? take(line) : null;
-              if (last) {
-                void reader.cancel().catch(() => undefined);
-                return last;
-              }
-            }
-            if (done) {
-              const last = buffered.trim() ? take(buffered.trim()) : null;
-              return last ?? errorEvent('upstream_error', 'The model call ended without an answer.');
-            }
+          for await (const each of readLines(response.body)) {
+            const line = each.trim();
+            const last = line ? take(line) : null;
+            if (last) return last;
           }
+          return errorEvent('upstream_error', 'The model call ended without an answer.');
         } catch (error) {
           if (abort.signal.aborted) return errorEvent('cancelled', 'The call was cancelled.');
           return errorEvent('upstream_error', `The answer broke off (${(error as Error)?.message ?? error}).`);

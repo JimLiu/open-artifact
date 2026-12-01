@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./workspace-files": "./src/workspace-files.ts",
     "./sample": "./src/sample.ts",
-    "./page-mcp": "./src/page-mcp.ts"
+    "./page-mcp": "./src/page-mcp.ts",
+    "./stream": "./src/stream.ts"
   },
   "license": "Apache-2.0"
 }
