@@ -80,9 +80,10 @@ function view(bytes: Uint8Array): Buffer {
  */
 export function zipEntries(bytes: Uint8Array): ZipDirectory {
   const zip = view(bytes);
+  const minEnd = Math.max(0, zip.length - 22 - 0xffff);
   let end = zip.length - 22;
-  while (end >= 0 && zip.readUInt32LE(end) !== END_SIGNATURE) end--;
-  if (end < 0) throw new ZipError('not_zip', 'This file is not a zip: it has no end of central directory record.');
+  while (end >= minEnd && !(zip.readUInt32LE(end) === END_SIGNATURE && zip.readUInt16LE(end + 20) === zip.length - end - 22)) end--;
+  if (end < minEnd) throw new ZipError('not_zip', 'This file is not a zip: it has no end of central directory record.');
   const declared = zip.readUInt16LE(end + 10);
   const directoryOffset = zip.readUInt32LE(end + 16);
   const entries: ZipEntry[] = [];
@@ -112,6 +113,7 @@ export function entryBytes(bytes: Uint8Array, entry: ZipEntry): { data: Buffer; 
   if (local + 30 > zip.length || zip.readUInt32LE(local) !== LOCAL_SIGNATURE) throw new ZipError('damaged', `The zip is damaged: the data of ${entry.name} is missing.`);
   const nameLength = zip.readUInt16LE(local + 26);
   const start = local + 30 + nameLength + zip.readUInt16LE(local + 28);
+  if (start + entry.packedSize > zip.length) throw new ZipError('damaged', `The zip is damaged: the data of ${entry.name} runs past its end.`);
   return {
     data: zip.subarray(start, start + entry.packedSize),
     start,
@@ -125,17 +127,25 @@ const inflateRaw = promisify(inflateRawCallback);
 
 /**
  * An entry's bytes, unpacked: stored data is copied, anything else is inflated, never past `maxBytes`
- * (zlib refuses with a `RangeError` when the data would grow past it).
+ * (throws a `RangeError` when stored or inflated data would grow past it).
  */
 export async function unpackEntry(bytes: Uint8Array, entry: ZipEntry, maxBytes: number): Promise<Buffer> {
   const { data } = entryBytes(bytes, entry);
-  return entry.method === 0 ? Buffer.from(data) : inflateRaw(data, { maxOutputLength: Math.max(1, maxBytes) });
+  if (entry.method === 0) {
+    if (data.length > maxBytes) throw new RangeError(`Stored entry ${entry.name} is ${data.length} bytes, more than ${maxBytes}.`);
+    return Buffer.from(data);
+  }
+  return inflateRaw(data, { maxOutputLength: Math.max(1, maxBytes) });
 }
 
 /** {@link unpackEntry}, synchronously. */
 export function unpackEntrySync(bytes: Uint8Array, entry: ZipEntry, maxBytes: number): Buffer {
   const { data } = entryBytes(bytes, entry);
-  return entry.method === 0 ? Buffer.from(data) : inflateRawSync(data, { maxOutputLength: Math.max(1, maxBytes) });
+  if (entry.method === 0) {
+    if (data.length > maxBytes) throw new RangeError(`Stored entry ${entry.name} is ${data.length} bytes, more than ${maxBytes}.`);
+    return Buffer.from(data);
+  }
+  return inflateRawSync(data, { maxOutputLength: Math.max(1, maxBytes) });
 }
 
 /**
@@ -562,7 +572,13 @@ export function checkZip(bytes: Uint8Array, rules: ZipRules): { top: string; fil
     if (entry.size > rules.maxFileBytes) throw tooLarge(`${path} unpacks to ${entry.size} bytes, more than ${rules.maxFileBytes}.`);
     declared += entry.size;
     if (declared > rules.maxBytes) throw tooLarge(`${rules.noun} unpacks to more than ${rules.maxBytes} bytes.`);
-    const local = entryBytes(bytes, entry);
+    let local: ReturnType<typeof entryBytes>;
+    try {
+      local = entryBytes(bytes, entry);
+    } catch (error) {
+      if (error instanceof ZipError) throw refuse(error.message);
+      throw error;
+    }
     if (local.start + entry.packedSize > directory.directoryOffset || directory.directoryOffset > bytes.byteLength) throw refuse(`The zip is damaged: the data of ${path} runs past its end.`);
     if (local.localName !== entry.name || local.localMethod !== entry.method || local.localFlags & ENCRYPTED) throw refuse(`The zip is damaged: the local header of ${path} does not match its directory entry.`);
     if (entry.method === 0 && entry.packedSize !== entry.size) throw refuse(`The zip is damaged: ${path} is stored but its sizes differ.`);

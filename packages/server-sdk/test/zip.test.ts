@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { checkZip, moveIntoPlace, unpackZip, ZipRefusal, zipBytes, type ZipRules } from '../src/zip.ts';
+import { checkZip, entryBytes, moveIntoPlace, readZip, unpackEntry, unpackEntrySync, unpackZip, ZipError, ZipRefusal, zipBytes, zipEntries, type ZipRules } from '../src/zip.ts';
 import { rawZip, type RawEntry } from './zip-builder.ts';
 
 const RULES: ZipRules = { noun: 'a test zip', maxFiles: 10, maxBytes: 1 << 20, maxFileBytes: 1 << 19 };
@@ -101,6 +101,40 @@ describe('checkZip', () => {
   it('refuses something that is not a zip, and an empty zip', () => {
     assert.throws(() => checkZip(Buffer.from('not a zip at all, just some text'), RULES), /not a zip/);
     assert.throws(() => checkZip(rawZip([]), RULES), /empty/);
+  });
+
+  it('refuses a damaged local header as ZipRefusal instead of leaking ZipError', () => {
+    const broken = Buffer.from(rawZip([{ name: 'pkg/a.txt', data: 'abc' }]));
+    broken.writeUInt32LE(0, 0);
+    assert.throws(
+      () => checkZip(broken, RULES),
+      (error: unknown) => error instanceof ZipRefusal && error.code === 'invalid' && /damaged/.test(error.message),
+    );
+  });
+
+  it('finds the real end-of-central-directory when the archive comment contains the EOCD signature', () => {
+    const base = rawZip([{ name: 'pkg/a.txt', data: 'hello' }]);
+    const comment = Buffer.from('comment PK\x05\x06 trailing bytes', 'latin1');
+    const withComment = Buffer.concat([base, comment]);
+    withComment.writeUInt16LE(comment.length, base.length - 2);
+    const { top, files } = checkZip(withComment, RULES);
+    assert.equal(top, 'pkg');
+    assert.equal(files.length, 1);
+    assert.equal(files[0]!.path, 'a.txt');
+  });
+
+  it('enforces maxBytes for stored entries and rejects truncated entry data', async () => {
+    const stored = rawZip([{ name: 'pkg/big.txt', data: '0123456789', method: 0 }]);
+    const [entry] = zipEntries(stored).entries;
+    assert.ok(entry);
+    await assert.rejects(unpackEntry(stored, entry, 5), RangeError);
+    assert.throws(() => unpackEntrySync(stored, entry, 5), RangeError);
+    const lazy = readZip(stored, 5);
+    assert.throws(() => lazy.get('pkg/big.txt')!(), RangeError);
+    assert.throws(
+      () => entryBytes(stored, { ...entry, packedSize: stored.length }),
+      (error: unknown) => error instanceof ZipError && error.code === 'damaged',
+    );
   });
 });
 

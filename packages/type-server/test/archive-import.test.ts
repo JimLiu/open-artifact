@@ -280,6 +280,10 @@ describe('importArchive', () => {
     const at = zip.indexOf(Buffer.from('abcd'));
     zip[at] = 0x7a;
     await refused(zip, 'invalid_archive', /CRC/);
+    // A missing/corrupted local header must be refused as HttpError (400), not leak ZipError.
+    const damagedLocal = Buffer.from(hostile());
+    damagedLocal.writeUInt32LE(0, 0);
+    await refused(damagedLocal, 'invalid_archive', /damaged/);
   });
 
   it('enforces the limits on files, total bytes and each file', async () => {
