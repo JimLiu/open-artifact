@@ -801,13 +801,20 @@ export async function main(argv: string[]): Promise<number> {
 
 // Run when executed directly (not when imported by tests or the bundle's importers).
 if (process.argv[1] && resolve(process.argv[1]) === SELF) {
+  // Ends with the code once what the command opened has closed, not by `process.exit()` straight away: on Windows,
+  // Node before 24.20 aborts the process (exit 0xC0000409, nodejs/node#56645) when it exits while a connection the
+  // command made is still closing. Anything that still holds the process a moment later is cut off.
+  const endWith = (code: number): void => {
+    process.exitCode = code;
+    setTimeout(() => process.exit(code), 1_000).unref();
+  };
   main(process.argv.slice(2)).then(
     (code) => {
-      if (code >= 0) process.exit(code);
+      if (code >= 0) endWith(code);
     },
     (error: unknown) => {
       console.error(error instanceof Error ? error.stack : String(error));
-      process.exit(1);
+      endWith(1);
     },
   );
 }
