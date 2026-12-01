@@ -2,8 +2,8 @@
 # unit tests). Some tests read what the build wrote (`dist/server/`, the editors, the Shell, the frame-host), so the
 # build comes first.
 #
-# Node 24, the version the release workflows use, on Ubuntu and on Windows. End-to-end tests (`npm run e2e`) need Chrome
-# and are not run here.
+# Node 24, the version the release workflows use, on Ubuntu; ci-windows.yml runs the same steps on Windows. End-to-end
+# tests (`npm run e2e`) need Chrome and are not run here.
 name: Check
 
 on:
@@ -26,31 +26,6 @@ jobs:
     timeout-minutes: 30
     name: Node 24
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - run: npm ci
-
-      - run: npm run build
-
-      - run: npm run check
-
-  check-windows:
-    runs-on: windows-latest
-    timeout-minutes: 60
-    name: Node 24 (Windows)
-    # Does not block merging until this job has passed on main; then remove this line.
-    continue-on-error: true
-    steps:
-      # Some tests compare generated text with files on disk, so check out with LF line endings, not CRLF.
-      - run: |
-          git config --global core.autocrlf false
-          git config --global core.eol lf
-
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4

@@ -60,10 +60,12 @@ writes into the real `~/OpenArtifact`. Running one test file by hand, pass the s
 (`node --import ./scripts/test-env.mjs --test <file>`), or use `packages/daemon/test/helpers.ts`, which sets it too.
 
 The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` and `npm run check` on Node 24 (the
-release workflows' version) for every pull request and every push to
-`main`, in two jobs: "Node 24" on Ubuntu and "Node 24 (Windows)". The Windows job checks out with LF line endings and
-has `continue-on-error: true` until it has passed on `main`; then that line comes out. The workflow
-does not run the E2E suites, which need Chrome; run those yourself for the types a change touches.
+release workflows' version), on Ubuntu, for every pull request and every push to
+`main`. Check (Windows) (`.github/workflows/ci-windows.yml`) runs the same steps on Windows. It is a workflow of its
+own, with its own concurrency group, so a slow or stuck run there never keeps the next Check run waiting; a new push
+replaces its run in progress, and a run is stopped after 20 minutes. Its job checks out with LF line endings and has
+`continue-on-error: true` until it has passed on `main`; then that line comes out. Neither workflow
+runs the E2E suites, which need Chrome; run those yourself for the types a change touches.
 
 E2E tests copy built `artifact-types/` folders into isolated temporary directories outside the repo and drive them with Node's WebSocket client over Chrome DevTools Protocol (see `e2e/README.md`).
 
