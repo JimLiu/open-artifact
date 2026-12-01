@@ -1,7 +1,8 @@
 /**
  * A small WebSocket server side (RFC 6455) on Node built-ins only: text
  * frames, ping/pong and close. Type servers use it for the event streams of
- * mounted sites and for their own upgrades.
+ * mounted sites and for their own upgrades, and the daemon for the Harness API
+ * (`/__harness`).
  */
 
 import { createHash } from 'node:crypto';

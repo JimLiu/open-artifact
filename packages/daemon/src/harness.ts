@@ -61,7 +61,7 @@ import { EMBED_METHODS, EmbedViews, handleEmbedCall } from './harness-embed.ts';
 import { SKILL_METHODS, handleSkillCall } from './harness-skill.ts';
 import { VIEW_METHODS, ViewContexts, handleViewCall } from './harness-view.ts';
 import { sessionKeyOf } from './store.ts';
-import type { WebSocketConnection } from './ws.ts';
+import type { WebSocketConnection } from '@open-artifact/server-sdk/ws';
 
 /** How long the daemon waits for an adapter to answer a call, ms. */
 const CALL_TIMEOUT_MS = 30_000;

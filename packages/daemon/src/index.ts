@@ -46,6 +46,6 @@ export {
 export { Tools, type ShareAccess, type ToolsOptions } from './tools.ts';
 export { MCP_HEADERS, MCP_PROTOCOL, callerFromRequest, handleMcp, type McpMessage, type McpMeta, type McpReply, type McpTools, type PidLookup } from './mcp.ts';
 export { loadSettings, saveSettings } from './settings.ts';
-export { WebSocketConnection, acceptWebSocket } from './ws.ts';
+export { WebSocketConnection, acceptWebSocket } from '@open-artifact/server-sdk/ws';
 export { ensureDir, expandHome, files, inside, openArtifactHome, readJson, writeFileAtomic, writeJson } from './paths.ts';
 export { HarnessClient, api, defaultDaemonBin, ensureDaemon, readDaemon, type ApiOptions, type EnsureDaemonOptions, type HarnessClientOptions, type HarnessConnectionState } from './client.ts';

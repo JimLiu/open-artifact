@@ -145,7 +145,7 @@ import { Tools, type ShareAccess } from './tools.ts';
 import { BUILTIN_TYPE_IDS, TypeRegistry, isBuiltinPage, isSiteKindType, siteRefusal, typeLocation, type ListedType, type TypeInfo } from './types.ts';
 import { checkType, newType, setProjectTrusted, setTypeEnabled, typeFromPage, typeFromSaved } from './type-authoring.ts';
 import { WakeRouter, type WakeItem, type WakeResult } from './wake.ts';
-import { acceptWebSocket, type WebSocketConnection } from './ws.ts';
+import { acceptWebSocket, type WebSocketConnection } from '@open-artifact/server-sdk/ws';
 import pkg from '../package.json' with { type: 'json' };
 
 /** How long a dashboard's live-data refresh may take on its type server, ms (every live query, one by one). */
