@@ -23,12 +23,13 @@ COPY scripts/ scripts/
 COPY artifact-types/ artifact-types/
 COPY deploy/docker/stage.sh deploy/docker/
 RUN npm ci --no-audit --no-fund
-# What the host serves: the board runtime (dist/server/support.js), the eight editors (dist/server/editors/), and the
-# Shell and home page (dist/daemon/{shell,home}, which the editors build makes when they are missing). The CLI bundle,
-# frame-host and the DSH plugin that a full `npm run build` adds are not used by the host.
+# What the host serves: the board runtime (dist/server/support.js), the eight editors (dist/server/editors/), the
+# Shell and home page (dist/daemon/{shell,home}, which the editors build makes when they are missing), and the frame
+# client (dist/daemon/frame-host/client, for `page` artifacts). The CLI bundle and DSH plugin are not used by the host.
 RUN node scripts/build.mjs --only support \
  && node scripts/build.mjs --only editors \
- && test -f dist/daemon/shell/index.html -a -f dist/daemon/home/index.html -a -f dist/server/support.js
+ && node scripts/build.mjs --only frame \
+ && test -f dist/daemon/shell/index.html -a -f dist/daemon/home/index.html -a -f dist/server/support.js -a -f dist/daemon/frame-host/client/shell.html
 RUN sh deploy/docker/stage.sh /out \
  && cd /out \
  && npm ci --omit=dev --omit=optional --no-audit --no-fund --workspace @open-artifact/host \

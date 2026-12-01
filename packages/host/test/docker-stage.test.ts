@@ -7,7 +7,9 @@
  */
 
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -116,4 +118,27 @@ test('stage.sh copies every workspace package the host imports (and host-plugin,
   assert.deepEqual(missing, [], `add to PACKAGES in deploy/docker/stage.sh: ${missing.join(' ')}`);
   assert.ok(listed.has('host-plugin'), 'host-plugin is staged: plugins import it from the host');
   for (const folder of listed) assert.ok(existsSync(join(REPO, 'packages', folder, 'package.json')), `PACKAGES names packages/${folder}, which is not a workspace`);
+});
+
+test('Dockerfile and stage.sh include frame-host client and artifact-types/page/artifact-type', () => {
+  const dockerfile = readFileSync(join(REPO, 'Dockerfile'), 'utf8');
+  assert.match(dockerfile, /--only\s+frame\b/, 'Dockerfile must build frame-host client');
+  assert.match(dockerfile, /dist\/daemon\/frame-host\/client\/shell\.html/, 'Dockerfile must verify built frame-host client');
+
+  const stage = readFileSync(join(REPO, 'deploy/docker/stage.sh'), 'utf8');
+  assert.match(stage, /frame-host\/client/, 'stage.sh must stage dist/daemon/frame-host/client');
+  assert.match(stage, /artifact-type/, 'stage.sh must stage artifact-types/<type>/artifact-type');
+
+  if (existsSync(join(REPO, 'dist/server/support.js')) && existsSync(join(REPO, 'dist/daemon/frame-host/client/shell.html'))) {
+    const out = mkdtempSync(join(tmpdir(), 'oa-docker-stage-'));
+    try {
+      execFileSync('sh', ['deploy/docker/stage.sh', out], { cwd: REPO, stdio: 'pipe' });
+      for (const file of ['shell.html', 'runtime.js', 'sample.js', 'mcp.js', 'mcp-shell.js', 'imports.js', 'shell.js', 'shell.css', 'comments.js', 'comments.css']) {
+        assert.ok(existsSync(join(out, 'dist/daemon/frame-host/client', file)), `missing staged frame-host client file: ${file}`);
+      }
+      assert.ok(existsSync(join(out, 'artifact-types/page/artifact-type/reference/capabilities.md')), 'missing staged artifact-types/page/artifact-type');
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }
 });
