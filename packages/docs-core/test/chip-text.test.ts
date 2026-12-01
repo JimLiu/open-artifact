@@ -25,6 +25,9 @@ describe('the words a chip shows', () => {
   it('drops a locale or time zone Intl does not know rather than failing', () => {
     assert.equal(shownDate('2031-03-04', { locale: 'en-US', timeZone: 'Nowhere/Else' }, june), 'Mar 4');
     assert.match(shownDate('2031-03-04', { locale: '!!', timeZone: 'UTC' }, june), /4/);
+    // 2026-12-01: a time zone Intl did not know dropped the viewer's locale with it.
+    assert.equal(shownDate('2031-03-04', { locale: 'de-DE', timeZone: 'Nowhere/Else' }, june), '4. März');
+    assert.equal(shownDate('2031-03-04T02:00:00Z', { locale: '!!', timeZone: 'America/New_York' }, june), 'Mar 3');
   });
 
   it('reads a dropdown option by list and index, and nothing when none is picked', () => {

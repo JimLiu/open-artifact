@@ -33,19 +33,20 @@ export function tabOfRef(ref: unknown): string | null {
   return TAB_ID.test(id) ? id : null;
 }
 
-/** `style` as Intl takes it: a locale or time zone it does not know is dropped. */
+/** `style` as Intl takes it: a locale or time zone it does not know is dropped, and the other one kept. */
 function usable(style: DateStyle): DateStyle {
-  try {
-    new Intl.DateTimeFormat(style.locale, { timeZone: style.timeZone });
-    return style;
-  } catch {
+  const known = (locale: string | undefined, timeZone: string | undefined) => {
     try {
-      new Intl.DateTimeFormat(undefined, { timeZone: style.timeZone });
-      return { timeZone: style.timeZone };
+      new Intl.DateTimeFormat(locale, { timeZone });
+      return true;
     } catch {
-      return {};
+      return false;
     }
-  }
+  };
+  const out: DateStyle = {};
+  if (style.locale !== undefined && known(style.locale, undefined)) out.locale = style.locale;
+  if (style.timeZone !== undefined && known(undefined, style.timeZone)) out.timeZone = style.timeZone;
+  return out;
 }
 
 const yearIn = (at: Date, timeZone: string | undefined) => new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone }).format(at);
