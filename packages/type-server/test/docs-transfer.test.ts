@@ -166,6 +166,14 @@ describe('doc import', () => {
     for (const part of ['# Field notes', '**bold**', '[link](https://example.com/a)', '## Risks', '- first', 'apples']) assert.ok(markdown.includes(part), `${part} in ${markdown}`);
   });
 
+  it('reads a Word file with a stray byte after it', async () => {
+    const docx = await exportDocFile(DocStore.open(docDirOf(root)), person, { format: 'docx', tab: host.store.tabIds()[0]! });
+    const answer = await importDocFile(host, new URLSearchParams({ name: 'mailed.docx', tabName: 'Mailed' }), Buffer.concat([docx.bytes, Buffer.from('\n')]));
+    assert.equal(answer.format, 'docx');
+    const markdown = (await exportDocFile(host.store, person, { format: 'markdown', tab: answer.tabs[0]!.id })).bytes.toString('utf8');
+    assert.ok(markdown.includes('# Field notes'), markdown);
+  });
+
   it('refuses what it cannot read', async () => {
     const refused = (code: string, status: number) => (error: unknown) => error instanceof DocTransferError && error.code === code && error.status === status;
     await assert.rejects(importDocFile(host, new URLSearchParams({ name: 'a.md' }), Buffer.alloc(0)), refused('empty', 400));

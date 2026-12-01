@@ -75,15 +75,33 @@ function view(bytes: Uint8Array): Buffer {
 }
 
 /**
+ * Where the end of central directory record starts, or -1. It is looked for where it can be: in the last 22 bytes
+ * plus the longest comment (64 KiB). The record whose comment runs exactly to the end of the file is the one, so the
+ * signature's four bytes inside a comment are passed over. A file with bytes after its zip (a newline a transfer
+ * added, padding) has no such record: there the last record whose comment fits in what follows it is taken, as the
+ * common unzip tools do.
+ */
+function endRecordAt(zip: Buffer): number {
+  const first = Math.max(0, zip.length - 22 - 0xffff);
+  let loose = -1;
+  for (let at = zip.length - 22; at >= first; at--) {
+    if (zip.readUInt32LE(at) !== END_SIGNATURE) continue;
+    const after = zip.length - at - 22;
+    const comment = zip.readUInt16LE(at + 20);
+    if (comment === after) return at;
+    if (comment < after && loose < 0) loose = at;
+  }
+  return loose;
+}
+
+/**
  * The central directory. Reading stops at the first record that is not one (the end record's count is in
  * `declared`, so a strict caller can see a short directory). Throws `not_zip` when there is no end record.
  */
 export function zipEntries(bytes: Uint8Array): ZipDirectory {
   const zip = view(bytes);
-  const minEnd = Math.max(0, zip.length - 22 - 0xffff);
-  let end = zip.length - 22;
-  while (end >= minEnd && !(zip.readUInt32LE(end) === END_SIGNATURE && zip.readUInt16LE(end + 20) === zip.length - end - 22)) end--;
-  if (end < minEnd) throw new ZipError('not_zip', 'This file is not a zip: it has no end of central directory record.');
+  const end = endRecordAt(zip);
+  if (end < 0) throw new ZipError('not_zip', 'This file is not a zip: it has no end of central directory record.');
   const declared = zip.readUInt16LE(end + 10);
   const directoryOffset = zip.readUInt32LE(end + 16);
   const entries: ZipEntry[] = [];

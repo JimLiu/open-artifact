@@ -114,13 +114,47 @@ describe('checkZip', () => {
 
   it('finds the real end-of-central-directory when the archive comment contains the EOCD signature', () => {
     const base = rawZip([{ name: 'pkg/a.txt', data: 'hello' }]);
-    const comment = Buffer.from('comment PK\x05\x06 trailing bytes', 'latin1');
-    const withComment = Buffer.concat([base, comment]);
-    withComment.writeUInt16LE(comment.length, base.length - 2);
-    const { top, files } = checkZip(withComment, RULES);
-    assert.equal(top, 'pkg');
-    assert.equal(files.length, 1);
-    assert.equal(files[0]!.path, 'a.txt');
+    const commented = (comment: Buffer): Buffer => {
+      const zip = Buffer.concat([base, comment]);
+      zip.writeUInt16LE(comment.length, base.length - 2);
+      return zip;
+    };
+    // The signature has to sit 22 bytes or more before the end of the file: nearer than that, the search never
+    // reads it. Followed by text, by zeros (a record with an empty comment, to a loose reader), and by a whole
+    // made-up record that claims 30 000 entries.
+    const fake = Buffer.alloc(22);
+    fake.writeUInt32LE(0x06054b50, 0);
+    fake.writeUInt16LE(30000, 10);
+    fake.writeUInt16LE(8, 20);
+    for (const comment of [
+      Buffer.from(`note PK\x05\x06${'x'.repeat(40)}`, 'latin1'),
+      Buffer.concat([Buffer.from('PK\x05\x06', 'latin1'), Buffer.alloc(40)]),
+      Buffer.concat([Buffer.from('made by hand '), fake, Buffer.alloc(8, 0x20), Buffer.from(' and more')]),
+    ]) {
+      const { top, files } = checkZip(commented(comment), RULES);
+      assert.equal(top, 'pkg');
+      assert.deepEqual(files.map((file) => file.path), ['a.txt']);
+    }
+  });
+
+  it('reads a zip with bytes after its end record, as unzip tools do', () => {
+    const base = rawZip([{ name: 'pkg/a.txt', data: 'hello' }]);
+    // What a transfer leaves behind: a newline, a block of padding.
+    for (const extra of [Buffer.from('\n'), Buffer.from('\r\n'), Buffer.alloc(512)]) {
+      const zip = Buffer.concat([base, extra]);
+      assert.deepEqual(checkZip(zip, RULES).files.map((file) => file.path), ['a.txt']);
+      assert.equal(readZip(zip, 1 << 20).get('pkg/a.txt')!().toString(), 'hello');
+    }
+    // With a comment of its own as well.
+    const comment = Buffer.from('made by hand');
+    const commented = Buffer.concat([base, comment, Buffer.from('\n')]);
+    commented.writeUInt16LE(comment.length, base.length - 2);
+    assert.deepEqual(checkZip(commented, RULES).files.map((file) => file.path), ['a.txt']);
+    // Past the longest comment there is nothing to find, and a comment cut short is no record.
+    assert.throws(() => zipEntries(Buffer.concat([base, Buffer.alloc(0x10000)])), (error: unknown) => error instanceof ZipError && error.code === 'not_zip');
+    const cut = Buffer.from(base);
+    cut.writeUInt16LE(5, base.length - 2);
+    assert.throws(() => zipEntries(cut), (error: unknown) => error instanceof ZipError && error.code === 'not_zip');
   });
 
   it('enforces maxBytes for stored entries and rejects truncated entry data', async () => {
