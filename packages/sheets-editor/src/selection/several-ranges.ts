@@ -285,8 +285,8 @@ export function actOnEveryRange(
       (range) =>
         act({
           ...selection,
-          rangeWalked: null,
           ...range,
+          rangeWalked: range.rangeWalked ?? null,
           otherRanges: NO_OTHER_RANGES,
         }).effects,
     )

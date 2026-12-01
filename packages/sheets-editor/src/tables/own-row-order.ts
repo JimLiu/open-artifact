@@ -42,6 +42,7 @@ import {
   ownRowOrderFrom,
   createLineIndex,
 } from '../model/line-ids.ts';
+import { itemAt } from '../utils/objects.ts';
 /** The first and last row of a run of rows, by id (either may be the upper one). */
 export type RowEnds = readonly [RowId, RowId];
 /** The own row order of a sheet, or `null` where its rows are seen as they are stored. */
@@ -365,7 +366,6 @@ export function editAsStored(edit: Edit, ownRowOrderOf: OwnRowOrderLookup): Edit
     case 'deleteSheet':
     case 'moveSheet':
     case 'renameSheet':
-    case 'reseed':
     case 'writeFromInteractive':
     case 'resetInteractive':
     case 'saveDefaultsOfInteractive':
@@ -780,7 +780,7 @@ export function answerAsSeen(
       let stretchesBySource = answer.stretches.map((stretch) => dropdownStretchAsSeen(order, stretch));
       let stretches = stretchesBySource.flat();
       let cellIndex = 'cell' in request ? order.seen.indexOf(request.cell.r) : null;
-      let stretchWithTheCell = stretchesBySource[answer.indexOfTheStretchWithTheCell]?.find(
+      let stretchWithTheCell = itemAt(stretchesBySource, answer.indexOfTheStretchWithTheCell)?.find(
         ({ top, bottom }: StretchOfADropdown) => {
           let span = spanOfRowEnds(order.seen, [top.r, bottom.r]);
           return span !== null && cellIndex !== null && indexSpansOverlap(span, { firstIndex: cellIndex, count: 1 });

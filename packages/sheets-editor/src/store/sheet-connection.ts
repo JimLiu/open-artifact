@@ -75,7 +75,7 @@ export function describeLoadedSharedCode(sharedCode: SheetsEngineLoad, onFailed:
 export function loadFaultCause(fault: SyncFault): 'pageBehind' | 'storeBehind' | 'storeFailed' | null {
   if (fault === 'unknownFormatVersion') return 'pageBehind';
   if (fault === 'formatVersionNoLongerTaken') return 'storeBehind';
-  return fault === 'unreadableLoad' || fault === 'loadNotUnpacked' ? 'storeFailed' : null;
+  return fault === 'unreadableLoad' ? 'storeFailed' : null;
 }
 
 /** What the page tells of a workbook it opened: the calls it makes to the server, and how it opens another version. */

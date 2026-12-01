@@ -133,6 +133,7 @@ import { findWithinOf, areaFindLooksIn, indexOfActiveFindHit, shortenFoundText, 
 import { cellShownText } from '../clipboard/text-escaping.ts';
 import { shownCellOf } from '../grid/formulas-shown.ts';
 import { customHexColors } from '../model/cell-format.ts';
+import { itemAt } from '../utils/objects.ts';
 export function insertSortedBy<Item>(items: readonly Item[], item: Item, orderOf: (item: Item) => number): Item[] {
   let countBefore = items.filter((other) => orderOf(other) < orderOf(item)).length;
   return [...items.slice(0, countBefore), item, ...items.slice(countBefore)];
@@ -309,7 +310,7 @@ export function dropdownEditorViewOf(state: PageState, areaOfSelection: CellArea
     canAddOption: options.length < MAX_DROPDOWN_OPTIONS,
     colorOfferedForEveryOption: everyOptionColorOffer(dropdownEditor),
     ownRange:
-      stretches[indexOfOwnStretch]?.range ??
+      itemAt(stretches, indexOfOwnStretch)?.range ??
       (areaOfSelection === null ? '' : areaToA1AsStored(areaOfSelection, ownRowOrderOfSheet(reads, state.sheetId))),
     cellsRefused: dropdownEditor.cellsRefused ?? null,
     cellsTyped: dropdownEditor.cellsTyped ?? null,

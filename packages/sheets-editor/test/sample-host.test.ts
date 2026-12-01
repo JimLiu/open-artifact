@@ -39,7 +39,7 @@ test('permissions.request asks the person through sample.request; state never do
 
 /** A sample function over a transport that answers each call with what `reply` says, running its tools first. */
 function fakeSample(reply: (input: string, tools: { name: string }[]) => Promise<SampleEndEvent> | SampleEndEvent, state: 'granted' | 'none' = 'granted') {
-  const asked: { input: string; modelTier: string; options: Record<string, unknown> }[] = [];
+  const asked: { input: string; modelTier: string; options: Parameters<SampleTransport['start']>[3] }[] = [];
   let listener: ((m: { call: string; event: { t: 'tool'; round: number; calls: { id: string; name: string; input: unknown }[] } }) => void) | null = null;
   const results: unknown[] = [];
   let resume: (() => void) | null = null;

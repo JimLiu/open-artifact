@@ -8,6 +8,7 @@ import { useSuggestionLabel, suggestionGoneText, suggestionHeardAs, tabKeyLabel 
 import { OFFER_ANNOUNCE_DELAY_MS } from '../formulas/from-words/offer-list.tsx';
 import { LiveAnnouncer } from '../ui/live-announcer.tsx';
 import { TAP_HOLD_LIMIT_MS } from '../selection/finger-taps.ts';
+import { type EntryEditorElement, isTextInputOrEntryEditor } from '../dom/entry-editor.ts';
 import type { GridOfPage, WordsOfferedShown } from '../view/page-view.ts';
 import type { WordsOffered as WordsOfferedOfPage } from '../state/initial-state.ts';
 import type { SheetController } from '../state/controller.ts';
@@ -216,16 +217,18 @@ export function useCellEntryFieldEvents(store: Pick<SheetController, 'dispatch'>
   let isComposingRef = React.useRef(false);
   return React.useMemo(
     () => ({
-      onKeyDown: ({ nativeEvent, keyCode }: React.KeyboardEvent<EntryTextField>) => {
+      // The same handlers serve a text field and the rich entry editor, a div that carries a field's value and caret.
+      onKeyDown: ({ nativeEvent, keyCode }: React.KeyboardEvent<HTMLElement>) => {
         isComposingRef.current = nativeEvent.isComposing || keyCode === 229;
       },
-      onSelect: ({ currentTarget }: React.SyntheticEvent<EntryTextField>) => {
-        if (!isCaretAtEndOfField(currentTarget))
+      onSelect: ({ currentTarget }: React.SyntheticEvent<HTMLElement>) => {
+        if (isTextInputOrEntryEditor(currentTarget) && !isCaretAtEndOfField(currentTarget))
           store.dispatch({
             kind: 'wordsOfferedWithdrawn',
           });
       },
-      onInput: ({ currentTarget, nativeEvent }: React.FormEvent<EntryTextField>) => {
+      onInput: ({ currentTarget, nativeEvent }: React.FormEvent<HTMLElement>) => {
+        if (!isTextInputOrEntryEditor(currentTarget)) return;
         let isComposing = isComposingRef.current || ('isComposing' in nativeEvent && nativeEvent.isComposing === true);
         let typedEvent: CellEntryTyped = {
           kind: 'cellEntryTyped',
@@ -265,5 +268,5 @@ export const isWordsOfferedTap = (press: WordsOfferedPress | null): boolean =>
   press === null ||
   (press.beganOnButton &&
     (press.cameDownAtMs === null || (press.wasLetGoAtMs !== null && press.wasLetGoAtMs - press.cameDownAtMs <= TAP_HOLD_LIMIT_MS)));
-export const isCaretAtEndOfField = (field: EntryTextField): boolean =>
+export const isCaretAtEndOfField = (field: EntryTextField | EntryEditorElement): boolean =>
   field.selectionStart === field.value.length && field.selectionEnd === field.value.length;

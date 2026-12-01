@@ -12,6 +12,7 @@ import type { WorkbookReads } from '../model/workbook.ts';
 import type { DropdownPresetKey, LocalizedDropdownPreset } from '../i18n/chip-labels.ts';
 import type { DropdownEditorInPane, DropdownReach, OptionOfDropdownInPane, PageState, TypedOptionInPane } from '../state/initial-state.ts';
 import type { PageEffect } from '../state/transitions.ts';
+import { itemAt } from '../utils/objects.ts';
 /** The cells of a dropdown a change of its options goes to, and the options they held before the change when that is not what the sheet holds now. */
 export interface DropdownEditTarget {
   /** `null` while the dropdown is not made yet. */
@@ -145,7 +146,7 @@ export function hasUnsavedSidePaneTyping(state: PageState): boolean {
 }
 export function changedCellsTyped(editor: Pick<DropdownEditor, 'cellsTyped' | 'stretches' | 'indexOfOwnStretch'>): string | null {
   let typedCells = editor.cellsTyped?.trim() ?? '';
-  let ownRange = editor.stretches[editor.indexOfOwnStretch]?.range;
+  let ownRange = itemAt(editor.stretches, editor.indexOfOwnStretch)?.range;
   return typedCells === '' || typedCells.toUpperCase() === ownRange ? null : typedCells;
 }
 export function hasUnsavedDropdownEdits(state: PageState): boolean {
