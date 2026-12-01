@@ -120,8 +120,10 @@ export function createArtifactFiles(rootOf: (artifactId: string) => string, opti
         break;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        if (parent === root) break;
-        parent = dirname(parent);
+        // Up to the folder and no further: a folder that is gone (or a root written another way) ends at the top.
+        const up = dirname(parent);
+        if (parent === root || up === parent) break;
+        parent = up;
       }
     }
     try {
