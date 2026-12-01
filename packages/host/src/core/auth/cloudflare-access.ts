@@ -21,7 +21,7 @@
 
 import type { AuthConfig } from '../types.ts';
 import { fetchJson } from './fetch.ts';
-import { decodeJwt, jwkFits, verifyJws, type JwtAlgorithm, type PublicJwk } from './jwt.ts';
+import { audienceOf, decodeJwt, jwkFits, sameIssuer, timeClaimsProblem, trimSlash, verifyJws, type JwtAlgorithm, type PublicJwk } from './jwt.ts';
 import type { ExternalIdentity, IdentityProvider } from './provider.ts';
 
 /** The request header Access puts its assertion in. */
@@ -30,10 +30,6 @@ export const ACCESS_JWT_HEADER = 'cf-access-jwt-assertion';
 export const CLOUDFLARE_ACCESS_PROVIDER = 'cloudflare-access';
 /** How long the team's keys are kept, ms. */
 export const ACCESS_KEYS_MS = 3600_000;
-/** Allowed clock difference with Access, seconds. */
-const SKEW_SECONDS = 60;
-
-const trimSlash = (url: string): string => url.replace(/\/+$/, '');
 
 export type CloudflareAccessConfig = Extract<AuthConfig, { kind: 'cloudflare-access' }>;
 
@@ -113,11 +109,10 @@ export function cloudflareAccessProvider(config: CloudflareAccessConfig, fetcher
 
     const c = jwt.claims;
     const now = Math.floor(nowMs / 1000);
-    if (typeof c.iss !== 'string' || trimSlash(c.iss) !== trimSlash(config.teamDomain)) return refuse('wrong iss');
-    const aud = typeof c.aud === 'string' ? [c.aud] : Array.isArray(c.aud) && c.aud.every((a): a is string => typeof a === 'string') ? c.aud : [];
-    if (!aud.includes(config.aud)) return refuse('wrong aud');
-    if (typeof c.exp !== 'number' || !Number.isFinite(c.exp) || c.exp + SKEW_SECONDS <= now) return refuse('expired');
-    if (c.nbf !== undefined && (typeof c.nbf !== 'number' || !Number.isFinite(c.nbf) || c.nbf - SKEW_SECONDS > now)) return refuse('not yet valid');
+    if (!sameIssuer(c.iss, config.teamDomain)) return refuse('wrong iss');
+    if (!audienceOf(c).includes(config.aud)) return refuse('wrong aud');
+    const timeProblem = timeClaimsProblem(c, now);
+    if (timeProblem) return refuse(timeProblem);
     if (typeof c.sub !== 'string' || c.sub === '') return refuse('no sub (a service token?)');
     const email = typeof c.email === 'string' && c.email.includes('@') ? c.email.trim().toLowerCase() : undefined;
     if (!email) return refuse('no email');

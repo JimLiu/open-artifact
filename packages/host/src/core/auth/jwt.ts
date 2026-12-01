@@ -1,6 +1,7 @@
 /**
- * Just enough JWS to check an OpenID Connect ID token with WebCrypto:
- * compact serialization, RS256 and ES256, keys from a JWKS.
+ * Just enough JWS to check an OpenID Connect ID token or a Cloudflare Access
+ * assertion with WebCrypto: compact serialization, RS256 and ES256, keys from
+ * a JWKS, and the registered claims both check (`iss`, `aud`, `exp`, `nbf`).
  */
 
 import { base64urlDecode } from '../crypto.ts';
@@ -82,4 +83,32 @@ export async function verifyJws(jwt: DecodedJwt, jwk: PublicJwk): Promise<boolea
   } catch {
     return false;
   }
+}
+
+/** Allowed clock difference with the issuer, seconds. */
+export const JWT_SKEW_SECONDS = 60;
+
+/** `url` without its trailing slashes. */
+export const trimSlash = (url: string): string => url.replace(/\/+$/, '');
+
+/** Whether an `iss` claim names `issuer`, trailing slashes aside. */
+export function sameIssuer(iss: unknown, issuer: string): boolean {
+  return typeof iss === 'string' && trimSlash(iss) === trimSlash(issuer);
+}
+
+/** The `aud` claim as a list: a string, or an array of strings; anything else is empty. */
+export function audienceOf(claims: Record<string, unknown>): string[] {
+  const aud = claims.aud;
+  return typeof aud === 'string' ? [aud] : Array.isArray(aud) && aud.every((a): a is string => typeof a === 'string') ? aud : [];
+}
+
+/**
+ * What is wrong with a token's `exp` and `nbf` at `nowSeconds`, or null: `exp` must be a finite number not
+ * `skewSeconds` or more in the past; `nbf`, when present, a finite number at most `skewSeconds` in the future.
+ */
+export function timeClaimsProblem(claims: Record<string, unknown>, nowSeconds: number, skewSeconds: number = JWT_SKEW_SECONDS): 'expired' | 'not yet valid' | null {
+  const { exp, nbf } = claims;
+  if (typeof exp !== 'number' || !Number.isFinite(exp) || exp + skewSeconds <= nowSeconds) return 'expired';
+  if (nbf !== undefined && (typeof nbf !== 'number' || !Number.isFinite(nbf) || nbf - skewSeconds > nowSeconds)) return 'not yet valid';
+  return null;
 }

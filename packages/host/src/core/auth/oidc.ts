@@ -14,7 +14,7 @@ import type { AuthConfig } from '../types.ts';
 import { SignInError } from './errors.ts';
 import { callbackUrl, fetchJson, stringField } from './fetch.ts';
 import { openFlow, pkceChallenge, redirect, sealFlow } from './flow.ts';
-import { decodeJwt, jwkFits, verifyJws, type JwtAlgorithm, type PublicJwk } from './jwt.ts';
+import { audienceOf, decodeJwt, jwkFits, sameIssuer, timeClaimsProblem, trimSlash, verifyJws, type JwtAlgorithm, type PublicJwk } from './jwt.ts';
 import type { ExternalIdentity, IdentityProvider } from './provider.ts';
 
 type OidcConfig = Extract<AuthConfig, { kind: 'oidc' }>;
@@ -27,10 +27,6 @@ interface Discovery {
 }
 
 const CACHE_MS = 3600_000;
-/** Allowed clock difference with the issuer. */
-const SKEW_SECONDS = 60;
-
-const trimSlash = (url: string): string => url.replace(/\/+$/, '');
 
 export function oidcProvider(config: OidcConfig, fetcher: typeof fetch): IdentityProvider {
   const id = `oidc:${config.id}`;
@@ -46,7 +42,7 @@ export function oidcProvider(config: OidcConfig, fetcher: typeof fetch): Identit
     const tokenEndpoint = stringField(doc, 'token_endpoint');
     const jwksUri = stringField(doc, 'jwks_uri');
     if (!issuer || !authorizationEndpoint || !tokenEndpoint || !jwksUri) throw new Error(`${url} lacks issuer, authorization_endpoint, token_endpoint or jwks_uri`);
-    if (trimSlash(issuer) !== trimSlash(config.issuer)) throw new Error(`${url} names another issuer (${issuer})`);
+    if (!sameIssuer(issuer, config.issuer)) throw new Error(`${url} names another issuer (${issuer})`);
     const value = { issuer, authorizationEndpoint, tokenEndpoint, jwksUri };
     discovery = { value, at: now };
     return value;
@@ -128,12 +124,12 @@ export function oidcProvider(config: OidcConfig, fetcher: typeof fetch): Identit
 
       const c = jwt.claims;
       const now = Math.floor(nowMs / 1000);
-      if (typeof c.iss !== 'string' || trimSlash(c.iss) !== trimSlash(doc.issuer)) throw new SignInError('invalid_token', 'wrong iss');
-      const aud = typeof c.aud === 'string' ? [c.aud] : Array.isArray(c.aud) && c.aud.every((a): a is string => typeof a === 'string') ? c.aud : [];
+      if (!sameIssuer(c.iss, doc.issuer)) throw new SignInError('invalid_token', 'wrong iss');
+      const aud = audienceOf(c);
       if (!aud.includes(config.clientId)) throw new SignInError('invalid_token', 'wrong aud');
       if (aud.length > 1 && c.azp !== config.clientId) throw new SignInError('invalid_token', 'wrong azp');
-      if (typeof c.exp !== 'number' || !Number.isFinite(c.exp) || c.exp + SKEW_SECONDS <= now) throw new SignInError('invalid_token', 'expired');
-      if (c.nbf !== undefined && (typeof c.nbf !== 'number' || !Number.isFinite(c.nbf) || c.nbf - SKEW_SECONDS > now)) throw new SignInError('invalid_token', 'not yet valid');
+      const timeProblem = timeClaimsProblem(c, now);
+      if (timeProblem) throw new SignInError('invalid_token', timeProblem);
       if (typeof c.nonce !== 'string' || c.nonce !== flow.n) throw new SignInError('invalid_token', 'wrong nonce');
       if (typeof c.sub !== 'string' || c.sub === '') throw new SignInError('invalid_token', 'no sub');
 
