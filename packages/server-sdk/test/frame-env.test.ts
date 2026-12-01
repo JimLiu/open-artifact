@@ -12,7 +12,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { FrameCore, mountFrameCore, replyBytes } from '../src/frame/core.ts';
 import type { FrameEnv, FrameEventsAsk, FrameReply, FrameRequest, FrameViewer } from '../src/frame/env.ts';
-import { FrameError, PLAIN_GUARD } from '../src/frame/files.ts';
+import { FrameError, PLAIN_GUARD, under } from '../src/frame/files.ts';
 import type { FrameEvent, FrameSession } from '../src/frame/wire.ts';
 
 const SHELL = 'https://inner.sites.example.test';
@@ -294,6 +294,17 @@ describe('frame core on a site-like environment', () => {
     assert.equal((same([SHELL, PAGE], `${PAGE}/`, true) as FrameError)?.code, 'same_origin', 'any origin the shell is loaded from');
     assert.equal(same([SHELL], PAGE, true), null, 'distinct origins mount');
     assert.equal(same([SHELL], SHELL, false), null, 'an unrestricted page has no sandbox to break');
+  });
+
+  it('reads containment whole: a posix root and a win32 path from node:path meet', () => {
+    // A virtual store keeps a posix root while `node:path` writes this platform's separator: the two meet here.
+    assert.equal(under('/a/one', '/a/one/file'), true);
+    assert.equal(under('/a/one/', '/a/one/file'), true, 'a trailing separator on the root');
+    assert.equal(under('/a/one', '/a/one'), true);
+    assert.equal(under('/a/one', '/a/one-two/file'), false, 'a name that only starts the same');
+    assert.equal(under('/a/one', '\\a\\one\\file'), true, 'what node:path joins on Windows');
+    assert.equal(under('\\a\\one', '/a/one/file'), true, 'and what it resolves to there');
+    assert.equal(under('/a/one', '/a/one/../two/file'), false, 'a path that climbs out');
   });
 });
 
