@@ -442,17 +442,14 @@ export async function reactOnSelection(emoji: string): Promise<boolean> {
 }
 
 /**
- * Saves a reply; resolves whether it was saved. `send` is the reply box's "Send to agent": checked on a reply that
- * would not reach the agent by itself, it goes out addressed to it; unchecked, a reply on a talk with the agent stays
- * with people. Left out, the reply goes where judge.ts says.
+ * Saves a reply. A checked "Send to agent" addresses it to the agent, including when the box started checked.
+ * An unchecked reply stays with people. If the caller omits the choice, judge.ts decides where it goes.
  */
 export async function reply(threadId: string, text: string, send?: boolean, assign: string | null = null): Promise<boolean> {
   const comments = capability();
   const typed = bodyOf(text);
   if (!comments || !typed) return false;
-  const thread = threadById(threadId);
-  const asks = send === true && canAskAgent() && !(thread && replyGoesToAgent(thread, typed));
-  const body = asks ? toAgent(typed) : typed;
+  const body = send === true && canAskAgent() ? toAgent(typed) : typed;
   if (refusedAsTooLong(body)) return false;
   const quiet = send === false;
   const to = addressees(body);

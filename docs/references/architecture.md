@@ -279,7 +279,8 @@ in a tabbed stage and plays the replay of the one on show. See `website/README.m
   `packages/docs-editor/src/comments/send-parts.ts`), `DbHost.sendThread` keeps the words only when `threadUserText`
   finds them in the thread's newest message (the sender's, perhaps after an `@agent` mention), and
   `threadRequestText` then starts the request's `text` with them. The page's broker (`packages/runtime/src/broker.ts`)
-  passes both on to the Shell, which hands them to the type server as they are.
+  passes both on to the Shell, which hands them to the type server as they are. Docs addresses a checked reply
+  to the agent before saving it, so the live send and offline replay both use this path.
 - **Agent apps as model sources** (`packages/daemon/src/models/harness-sources.ts`): `HarnessSources` lists each app
   once (`harness:<name>`), by the best way it has now: `adapter` (a hub connection that declared `caps.sample`; its
   rounds go through `HarnessHub.sampleRound`, `sample.create` with `SAMPLE_ROUND_TIMEOUT_MS`, `sample.cancel` on

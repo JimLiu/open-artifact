@@ -1367,6 +1367,35 @@ describe(`${TYPE} in Chrome: Ask Agent as a comment on an agent chip`, { skip: s
     }
   });
 
+  // #109: the reply box checked "Send to agent" on a follow-up, but the Shell never received a send.
+  it('sends a checked follow-up in an agent thread without a typed mention', T, async () => {
+    const { root } = await make('follow-up', '# Crossing\n\nTickets are sold on board.\n');
+    const { created: id } = await ctx.cli.json(['comment-add', root, 'Tickets cover one crossing.', '--on', 'Tickets']);
+    const waiter = await startWait(ctx, root, 30);
+    const { browser, page } = await opened(root, 'Tickets are sold');
+    try {
+      const card = `document.querySelector('[data-comment-card="${id}"]')`;
+      await clickInEditor(page, `${card}?.querySelector('[data-comment-message]')`);
+      const field = `${card}?.querySelector('textarea')`;
+      await clickInEditor(page, field);
+      const words = 'Does the return trip need another ticket?';
+      await page.cdp('Input.insertText', { text: words });
+      assert.ok(await page.waitFor(`${card}?.querySelector('[data-send-to-agent] input:checked:enabled')`, 10000), 'the follow-up should start checked');
+      await page.press('Enter');
+      assert.ok(await page.waitFor(`${field} && !${field}.value`), 'the reply was not saved');
+      const [thread] = (await ctx.cli.json(['comments', root, '--json'])).threads;
+      assert.deepEqual(thread.messages.at(-1).to, ['agent']);
+      assert.equal((await waiter.done).code, 0, 'the listening session did not receive the reply');
+      const done = path.join(root, '_agent', 'done');
+      const requests = fs.readdirSync(done).map(name => JSON.parse(fs.readFileSync(path.join(done, name), 'utf8')));
+      assert.deepEqual(requests.map(request => [request.context?.comment?.id, request.userText]), [[id, words]]);
+    } finally {
+      await browser.close();
+      waiter.child.kill();
+      await waiter.exited;
+    }
+  });
+
   it('an ask made while the server cannot be reached is kept to send later, with its chip in the text', T, async () => {
     const { root } = await make('offline', '# Bikes\n\nBikes ride free.\n');
     let w = await startWait(ctx, root, 60);
