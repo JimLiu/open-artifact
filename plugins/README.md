@@ -116,8 +116,9 @@ install `omp-open-artifact` from npm directly (`omp plugin install npm:omp-open-
 
 `orca/` is an Orca app plugin, not an agent plugin: `build-plugins.mjs` bundles its worker (`src/main.mjs`, with
 `harness-kit`) into `dist/main.mjs`, copies the manifest, the panel (`panel/index.tsx`, which Orca compiles when it loads)
-and the icon, and adds no skill. Orca installs it from a repository whose root is that folder:
-`node scripts/sync-orca-plugin.mjs <checkout>` copies the build into a checkout of it. Its panel tests run under Orca's own runner, `orca plugin test plugins/orca`; the
+and the icon, and adds no skill. Orca installs it from a repository whose root is that folder, `JimLiu/open-artifact-orca`
+(`orca plugin install JimLiu/open-artifact-orca` takes the newest `vX.Y.Z` tag): each release's Publish to npm run commits the
+build there and tags it, with `scripts/publish-orca-repo.mjs`. Its panel tests run under Orca's own runner, `orca plugin test plugins/orca`; the
 worker's run in `npm test`.
 
 `hermes/` is a Hermes Agent plugin in Python (standard library only) that runs `open-artifact harness --stdio`.

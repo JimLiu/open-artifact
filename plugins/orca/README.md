@@ -16,7 +16,8 @@ It needs **Orca 1.4.276 or later**, **Node.js 22.18+**, and Open Artifact itself
 
 ## Install
 
-In Orca, open Settings → Plugins, add the plugin, and approve it. It is a **full-access plugin**
+In Orca, open Settings → Plugins, add `JimLiu/open-artifact-orca`, and approve it; or run
+`orca plugin install JimLiu/open-artifact-orca` and run it again with the `--approve <fingerprint>` it prints. It is a **full-access plugin**
 (`trusted-worker`): its worker runs in its own Node.js process with your user account's access, which is how it reaches
 the local Open Artifact daemon. Orca shows what it asks for before you approve it:
 

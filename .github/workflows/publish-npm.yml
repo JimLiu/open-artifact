@@ -100,3 +100,15 @@ jobs:
             exit 0
           fi
           node scripts/publish-antigravity-repo.mjs --version "$GITHUB_REF_NAME"
+
+      - name: Sync Orca plugin repo
+        if: github.ref_type == 'tag' && !inputs.dry-run
+        env:
+          ORCA_PLUGIN_DEPLOY_KEY: ${{ secrets.ORCA_PLUGIN_DEPLOY_KEY }}
+          ORCA_PLUGIN_REPO_TOKEN: ${{ secrets.ORCA_PLUGIN_REPO_TOKEN }}
+        run: |
+          if [[ -z "$ORCA_PLUGIN_DEPLOY_KEY" && -z "$ORCA_PLUGIN_REPO_TOKEN" ]]; then
+            echo "::notice::Neither ORCA_PLUGIN_DEPLOY_KEY nor ORCA_PLUGIN_REPO_TOKEN is set; skipping sync to JimLiu/open-artifact-orca."
+            exit 0
+          fi
+          node scripts/publish-orca-repo.mjs --version "$GITHUB_REF_NAME"

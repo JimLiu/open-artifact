@@ -14,7 +14,8 @@ Open Artifact 在 Orca 里接起来：agent 做的幻灯片、设计稿、白板
 
 ## 安装
 
-在 Orca 里打开 设置 → 插件，添加本插件并批准。它是**完全访问插件**（`trusted-worker`）：它的 worker 在独立的
+在 Orca 里打开 设置 → 插件，添加 `JimLiu/open-artifact-orca` 并批准；或者运行
+`orca plugin install JimLiu/open-artifact-orca`，再带上它打印的 `--approve <fingerprint>` 运行一次。它是**完全访问插件**（`trusted-worker`）：它的 worker 在独立的
 Node.js 进程里以你的用户权限运行，这样才能连上本机的 Open Artifact daemon。批准前 Orca 会列出它要的权限：
 
 | 权限 | 用途 |
