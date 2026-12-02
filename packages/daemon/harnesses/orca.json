@@ -4,7 +4,7 @@
   "agentName": "Agent",
   "level": "L1",
   "entry": "mcp",
-  "plugin": "orca-open-artifact",
+  "plugin": "open-artifact-orca",
   "mcp": {
     "command": "open-artifact",
     "args": [
