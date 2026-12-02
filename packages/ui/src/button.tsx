@@ -2,6 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { cn } from './cn.ts';
 import { Tooltip } from './tooltip.tsx';
 import { withRepeatGuard } from './keys.ts';
+import { ariaPressed } from './pressed.ts';
 
 /** Visual weight of a button. */
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -82,7 +83,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       ref={ref}
       type={type}
       aria-label={label}
-      aria-pressed={active === undefined ? undefined : active}
+      aria-pressed={ariaPressed(active, rest['aria-haspopup'])}
       className={cn(
         'inline-flex shrink-0 items-center justify-center rounded-control text-fg-muted transition-colors',
         'hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent',

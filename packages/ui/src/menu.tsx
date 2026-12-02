@@ -1,9 +1,13 @@
 import { Menu as BaseMenu } from '@base-ui/react/menu';
+import type { BaseUIEvent } from '@base-ui/react/types';
 import { Check, ChevronRight } from 'lucide-react';
-import type { ReactElement, ReactNode } from 'react';
+import { createContext, useContext, useId, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { swallowFollowUpClicks } from './clicks.ts';
 import { cn } from './cn.ts';
 import { useEscapeHandoffRef } from './escape-to-popup.ts';
+import { chordAriaKeys, chordLabel, chordSpoken, holdChord, menuTakesChord, onApplePlatform, type KeyChord } from './key-chord.ts';
+import { MENU_SHORTCUT_ATTRIBUTE, MENU_TREE_ATTRIBUTE, pressMenuShortcut } from './menu-shortcuts.ts';
 import { preventRepeatedActivation } from './keys.ts';
 
 /** Shared popup look of menus, popovers and selects. */
@@ -16,6 +20,43 @@ export const MENU_ITEM_CLASS =
 /** A row with a check mark: its label takes up to two lines, the mark stays by the first. */
 const CHECK_ITEM_CLASS =
   'flex min-h-7 min-w-40 cursor-default select-none items-start gap-2 rounded-md px-2 py-1 leading-5 outline-none data-[highlighted]:bg-hover data-[disabled]:opacity-40';
+
+const MenuTreeContext = createContext<string | null>(null);
+
+/** The props of a menu popup that acts on its rows' chords. */
+export interface MenuShortcutPopupProps {
+  [MENU_TREE_ATTRIBUTE]: string;
+  onKeyDown: (event: BaseUIEvent<KeyboardEvent<HTMLDivElement>>) => void;
+}
+
+/** The props a menu popup takes to act on its rows' chords; a submenu joins the tree of the menu it opens from. */
+export function useMenuShortcutPopup(): { tree: string; popupProps: MenuShortcutPopupProps } {
+  const parent = useContext(MenuTreeContext);
+  const own = useId();
+  const tree = parent ?? own;
+  return {
+    tree,
+    popupProps: {
+      [MENU_TREE_ATTRIBUTE]: tree,
+      onKeyDown: (event) => pressMenuShortcut(event, flushSync),
+    },
+  };
+}
+
+/** Provides a menu tree's id to its submenus. */
+export const MenuTreeProvider = MenuTreeContext.Provider;
+
+/**
+ * The chord parts of a menu row: the shown label (hidden from screen readers, which read the chord's words instead),
+ * `aria-keyshortcuts`, and the mark that lets the open menu press the row.
+ */
+export function menuChordParts(keys: KeyChord | undefined): { label: string; spoken: string; rowProps: Record<string, string> } | null {
+  if (keys === undefined) return null;
+  const apple = onApplePlatform();
+  const rowProps: Record<string, string> = { 'aria-keyshortcuts': chordAriaKeys(keys, apple) };
+  if (menuTakesChord(holdChord(keys, apple), apple)) rowProps[MENU_SHORTCUT_ATTRIBUTE] = '';
+  return { label: chordLabel(keys, apple), spoken: chordSpoken(keys, apple), rowProps };
+}
 
 /** Props of {@link Menu}. */
 export interface MenuProps {
@@ -35,12 +76,15 @@ export interface MenuProps {
  */
 export function Menu({ trigger, children, side = 'bottom', align = 'start', open, onOpenChange }: MenuProps) {
   const handoffRef = useEscapeHandoffRef();
+  const { tree, popupProps } = useMenuShortcutPopup();
   return (
     <BaseMenu.Root open={open} onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined}>
       <BaseMenu.Trigger render={trigger} onKeyDown={preventRepeatedActivation} />
       <BaseMenu.Portal>
         <BaseMenu.Positioner side={side} align={align} sideOffset={6} className="z-[1000]">
-          <BaseMenu.Popup ref={handoffRef} className={POPUP_CLASS}>{children}</BaseMenu.Popup>
+          <BaseMenu.Popup ref={handoffRef} className={POPUP_CLASS} {...popupProps}>
+            <MenuTreeProvider value={tree}>{children}</MenuTreeProvider>
+          </BaseMenu.Popup>
         </BaseMenu.Positioner>
       </BaseMenu.Portal>
     </BaseMenu.Root>
@@ -52,7 +96,10 @@ export interface MenuItemProps {
   children: ReactNode;
   onSelect?: () => void;
   icon?: ReactNode;
+  /** Text shown at the end of the row (display only). */
   shortcut?: string;
+  /** The row's key chord: shown at the end of the row, announced, and pressed while the menu is open. */
+  keys?: KeyChord;
   disabled?: boolean;
   danger?: boolean;
   /** Shown on hover: why a disabled row is unavailable, for one. */
@@ -60,7 +107,8 @@ export interface MenuItemProps {
 }
 
 /** One action row. The rest of a double click on it does not reach what the closed menu uncovers. */
-export function MenuItem({ children, onSelect, icon, shortcut, disabled, danger, title }: MenuItemProps) {
+export function MenuItem({ children, onSelect, icon, shortcut, keys, disabled, danger, title }: MenuItemProps) {
+  const chord = menuChordParts(keys);
   return (
     <BaseMenu.Item
       className={cn(MENU_ITEM_CLASS, danger && 'text-danger')}
@@ -71,10 +119,18 @@ export function MenuItem({ children, onSelect, icon, shortcut, disabled, danger,
         onSelect?.();
       }}
       onKeyDown={preventRepeatedActivation}
+      {...chord?.rowProps}
     >
       <span className="flex size-4 items-center justify-center text-fg-muted">{icon}</span>
       <span className="flex-1">{children}</span>
-      {shortcut ? <span className="ml-4 text-xs text-fg-subtle">{shortcut}</span> : null}
+      {chord ? (
+        <span className="ml-4 text-xs text-fg-subtle">
+          <span aria-hidden="true">{chord.label}</span>
+          <span className="sr-only">{chord.spoken}</span>
+        </span>
+      ) : shortcut ? (
+        <span className="ml-4 text-xs text-fg-subtle">{shortcut}</span>
+      ) : null}
     </BaseMenu.Item>
   );
 }
@@ -159,6 +215,7 @@ export function MenuLabel({ children }: { children: ReactNode }) {
 /** A nested menu opened from a row. */
 export function MenuSubmenu({ label, icon, children }: { label: ReactNode; icon?: ReactNode; children: ReactNode }) {
   const handoffRef = useEscapeHandoffRef();
+  const { popupProps } = useMenuShortcutPopup();
   return (
     <BaseMenu.SubmenuRoot>
       <BaseMenu.SubmenuTrigger className={MENU_ITEM_CLASS} onKeyDown={preventRepeatedActivation}>
@@ -168,7 +225,9 @@ export function MenuSubmenu({ label, icon, children }: { label: ReactNode; icon?
       </BaseMenu.SubmenuTrigger>
       <BaseMenu.Portal>
         <BaseMenu.Positioner sideOffset={4} className="z-[1000]">
-          <BaseMenu.Popup ref={handoffRef} className={POPUP_CLASS}>{children}</BaseMenu.Popup>
+          <BaseMenu.Popup ref={handoffRef} className={POPUP_CLASS} {...popupProps}>
+            {children}
+          </BaseMenu.Popup>
         </BaseMenu.Positioner>
       </BaseMenu.Portal>
     </BaseMenu.SubmenuRoot>

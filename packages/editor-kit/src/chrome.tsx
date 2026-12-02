@@ -22,7 +22,18 @@ import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip';
 import { Check, ChevronRight } from 'lucide-react';
 import { forwardRef, useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
 import type { ChromeDraw, ShellConnection } from '@open-artifact/runtime';
-import { cn, keepFocusOnTipPress, swallowFollowUpClicks } from '@open-artifact/ui';
+import {
+  ariaPressed,
+  cn,
+  keepFocusOnTipPress,
+  menuChordParts,
+  MenuTreeProvider,
+  onApplePlatform,
+  spokenShortcut,
+  swallowFollowUpClicks,
+  useMenuShortcutPopup,
+  type KeyChord,
+} from '@open-artifact/ui';
 import { menuFit } from './menu-fit.ts';
 
 /** A floating chrome card. */
@@ -66,7 +77,14 @@ export function Tip({
         <BaseTooltip.Positioner side={side} sideOffset={8} className="z-[1000]">
           <BaseTooltip.Popup onMouseDown={keepFocusOnTipPress} className="flex max-w-80 items-center gap-1.5 rounded-[6px] bg-tip px-2 py-[5px] text-[13px] leading-[18px] text-tip-fg shadow-[0_1px_2px_rgb(11_11_11/0.06),0_2px_8px_rgb(11_11_11/0.08)] transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0">
             <span>{label}</span>
-            {shortcut ? <kbd className="rounded-[4px] bg-white/15 px-1 font-sans text-[12px] leading-4 text-tip-fg/80">{shortcut}</kbd> : null}
+            {shortcut ? (
+              <>
+                <kbd aria-hidden="true" className="rounded-[4px] bg-white/15 px-1 font-sans text-[12px] leading-4 text-tip-fg/80">
+                  {shortcut}
+                </kbd>
+                <span className="sr-only">{spokenShortcut(shortcut, onApplePlatform())}</span>
+              </>
+            ) : null}
           </BaseTooltip.Popup>
         </BaseTooltip.Positioner>
       </BaseTooltip.Portal>
@@ -105,7 +123,7 @@ export const ChromeButton = forwardRef<HTMLButtonElement, ChromeButtonProps>(fun
     <button
       ref={ref}
       type={type}
-      aria-pressed={pressed}
+      aria-pressed={ariaPressed(pressed, rest['aria-haspopup'])}
       className={cn(
         'inline-flex shrink-0 select-none items-center justify-center gap-1 whitespace-nowrap rounded-[8px] text-[14px] font-control leading-5 text-chrome-fg outline-none transition-colors duration-100 ease-out',
         'hover:bg-chrome-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-chrome-focus',
@@ -198,6 +216,7 @@ export function ChromeMenu({
   popupBase?: string;
 }): ReactNode {
   const triggerElement = <BaseMenu.Trigger render={trigger} />;
+  const { tree, popupProps } = useMenuShortcutPopup();
   return (
     <BaseMenu.Root open={open} onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined}>
       {tip ? (
@@ -209,8 +228,8 @@ export function ChromeMenu({
       )}
       <BaseMenu.Portal>
         <BaseMenu.Positioner side={side} align={align} sideOffset={sideOffset} className="z-[1000]">
-          <BaseMenu.Popup {...marked(mark)} className={cn(popupBase, className)} style={menuFit(className)}>
-            {children}
+          <BaseMenu.Popup {...marked(mark)} {...popupProps} className={cn(popupBase, className)} style={menuFit(className)}>
+            <MenuTreeProvider value={tree}>{children}</MenuTreeProvider>
           </BaseMenu.Popup>
         </BaseMenu.Positioner>
       </BaseMenu.Portal>
@@ -226,7 +245,10 @@ export interface ChromeMenuItemProps {
   /** Keep the menu open after a click (default: close). */
   closeOnClick?: boolean;
   onSelect?: () => void;
+  /** Text shown at the end of the row (display only). */
   shortcut?: string;
+  /** The row's key chord: shown at the end of the row, announced, and pressed while the menu is open. */
+  keys?: KeyChord;
   /** Shows a check column; `true` draws the mark. */
   checked?: boolean;
   disabled?: boolean;
@@ -236,7 +258,8 @@ export interface ChromeMenuItemProps {
 }
 
 /** One menu row. A row that closes the menu keeps the rest of a double click from reaching what the menu uncovers. */
-export function ChromeMenuItem({ children, onSelect, shortcut, checked, disabled, danger, icon, title, description, closeOnClick }: ChromeMenuItemProps): ReactNode {
+export function ChromeMenuItem({ children, onSelect, shortcut, keys, checked, disabled, danger, icon, title, description, closeOnClick }: ChromeMenuItemProps): ReactNode {
+  const chord = menuChordParts(keys);
   const wraps = checked !== undefined && description === undefined;
   const cell = wraps ? 'flex h-5 w-4 shrink-0 items-center justify-center' : 'flex size-4 shrink-0 items-center justify-center';
   return (
@@ -254,6 +277,7 @@ export function ChromeMenuItem({ children, onSelect, shortcut, checked, disabled
       }}
       closeOnClick={closeOnClick}
       title={title}
+      {...chord?.rowProps}
     >
       {checked !== undefined ? <span className={cell}>{checked ? <Check className="size-4 text-chrome-accent" strokeWidth={2.25} /> : null}</span> : null}
       {icon ? (
@@ -269,7 +293,14 @@ export function ChromeMenuItem({ children, onSelect, shortcut, checked, disabled
       ) : (
         <span className={cn('min-w-0 flex-1', wraps ? 'line-clamp-2 break-words' : 'truncate')}>{children}</span>
       )}
-      {shortcut ? <span className="ml-6 max-w-40 shrink-0 truncate text-[13px] text-chrome-muted">{shortcut}</span> : null}
+      {chord ? (
+        <span className="ml-6 max-w-40 shrink-0 truncate text-[13px] text-chrome-muted">
+          <span aria-hidden="true">{chord.label}</span>
+          <span className="sr-only">{chord.spoken}</span>
+        </span>
+      ) : shortcut ? (
+        <span className="ml-6 max-w-40 shrink-0 truncate text-[13px] text-chrome-muted">{shortcut}</span>
+      ) : null}
     </BaseMenu.Item>
   );
 }
@@ -295,6 +326,7 @@ export function ChromeSubmenu({
   /** Popup classes in place of {@link POPUP}. */
   popupBase?: string;
 }): ReactNode {
+  const { popupProps } = useMenuShortcutPopup();
   return (
     <BaseMenu.SubmenuRoot>
       <BaseMenu.SubmenuTrigger className={ITEM} disabled={disabled}>
@@ -304,7 +336,7 @@ export function ChromeSubmenu({
       </BaseMenu.SubmenuTrigger>
       <BaseMenu.Portal>
         <BaseMenu.Positioner sideOffset={4} className="z-[1000]">
-          <BaseMenu.Popup {...marked(mark)} className={cn(popupBase, className)} style={menuFit(className)}>
+          <BaseMenu.Popup {...marked(mark)} {...popupProps} className={cn(popupBase, className)} style={menuFit(className)}>
             {children}
           </BaseMenu.Popup>
         </BaseMenu.Positioner>
