@@ -29,6 +29,7 @@ import { useDocument } from '../state/document.ts';
 import { areDraftsFree, useShown } from '../state/shown.ts';
 import { retrySync } from '../sync/index.ts';
 import { pageComments } from './comments.ts';
+import { noteLoadRetry } from './load-retry.ts';
 import type { DashboardData } from './data-view.ts';
 import { togglePanel, usePanel } from './panels.ts';
 import { EditModeSlot } from './slots.tsx';
@@ -78,7 +79,15 @@ function SaveStatus(): ReactElement | null {
   if (message === '') return null;
   if (retryable)
     return (
-      <button type="button" className="min-w-0 truncate text-[13px] text-chrome-muted underline-offset-2 hover:underline" title={hint ?? undefined} onClick={retrySync}>
+      <button
+        type="button"
+        className="min-w-0 truncate text-[13px] text-chrome-muted underline-offset-2 hover:underline"
+        title={hint ?? undefined}
+        onClick={(event) => {
+          if (status !== 'ready') noteLoadRetry(event.currentTarget === document.activeElement);
+          retrySync();
+        }}
+      >
         {message}
       </button>
     );

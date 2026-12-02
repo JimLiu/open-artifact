@@ -10,6 +10,7 @@ import type { ChromeCommand, ChromeReport } from '@open-artifact/runtime';
 import { localStorageCache, LiveWriteError, type LiveSnapshot, type SyncChangeEvent, type SyncTransport } from '@open-artifact/live-store';
 import { toast } from '@open-artifact/ui';
 import type { UnknownRecord } from '@open-artifact/data-core';
+import { noteLoadRetry } from '../app/load-retry.ts';
 import { recordDocumentEdit } from '../platform/edit-count.ts';
 import { session } from '../services/session.ts';
 import { onShellCommand, setShellReport, useShellDraws } from '../services/shell.ts';
@@ -181,6 +182,8 @@ export async function startLiveDocument(): Promise<void> {
   stops.push(
     onShellCommand((command: ChromeCommand) => {
       if (command.cmd !== 'action' || command.id !== 'save_now') return;
+      const { loadState } = doc.store.getSnapshot();
+      if (loadState === 'failed' || loadState === 'cached') noteLoadRetry(false);
       doc.store.retry();
       void doc.flush();
     }),

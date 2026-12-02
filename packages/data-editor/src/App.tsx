@@ -44,6 +44,7 @@ import { useDashboardData, usePageSnapshot, type DashboardData } from './app/dat
 import { askToFixPage, askWhySourcesFailed } from './app/requests.ts';
 import { ReadAloudSlot } from './app/slots.tsx';
 import { useAppPhase } from './app/start.ts';
+import { useLoadRetryFocus } from './app/useLoadRetryFocus.ts';
 import { useViewContext } from './app/view-context.ts';
 import { OPEN_FAILED_TITLE, OPENING_LABEL } from './app/words.ts';
 
@@ -93,6 +94,7 @@ function Dashboard(): ReactElement {
   const pickedForm = useEmptyPage((state) => state.form);
   const view = useViewContext({ data, snapshot, noticeShown: visibleNotice !== null, form: offerForms ? pickedForm : null });
   useToolbarAnnouncements(notice?.text ?? null, data.loadingVisible, data.hasLiveQueries, announced);
+  useLoadRetryFocus();
   useRootClass('dash-no-page', noPage);
 
   const viewingOther = shown.mode !== 'live';
@@ -142,7 +144,11 @@ function Dashboard(): ReactElement {
       {inline ? null : <Toolbar data={data} text={toolbarText} empty={empty} checkWorking={checkWorking} />}
       <div className="dash-body">
         {/* The content takes focus from script only (when a bar it replaced goes away), never from Tab. */}
-        <main className="dash-main outline-none" data-dash-content="" tabIndex={-1}>
+        <main
+          className="dash-main outline-none data-[focus-landed]:focus:outline-solid data-[focus-landed]:focus:outline-2 data-[focus-landed]:focus:-outline-offset-2 data-[focus-landed]:focus:outline-accent"
+          data-dash-content=""
+          tabIndex={-1}
+        >
           {above === null ? null : (
             <div className="dash-above" data-uncommentable="">
               {above}

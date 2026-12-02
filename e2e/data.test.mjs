@@ -1657,4 +1657,48 @@ dash.draw('no-filter', el => { const d = dash.data('signups_count'); el.textCont
       await host.close();
     }
   });
+
+  it('names its toast region, covers the window while the panel edge is dragged, and says when a retried load is in', T, async () => {
+    const { dir } = install(typePath(TYPE), 'data-chrome-type');
+    const chrome = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmpDir('data-chrome-state'), 'state'), OPEN_ARTIFACT_USER: 'E2E' });
+    const root = path.join(tmpDir('data-chrome'), 'dashboard');
+    let page;
+    try {
+      const load = await run(path.join(fixtures, 'data', 'load.mjs'), [chrome.script, root], { env: chrome.env() });
+      assert.equal(load.code, 0, `the fixture did not load: ${load.stderr}`);
+      const opened = await chrome.json(['open', root, '--json']);
+      const sources = "document.querySelector('[data-dash-sources] button')";
+      page = await browser.load(opened.url, { ready: sources, timeout: 60000, settle: 500, ignore: [/\/favicon\.ico$/, /_api\/db\/list/, /ERR_BLOCKED_BY_CLIENT/] });
+      assert.equal(await page.evaluate(`document.querySelector('[role="region"][aria-label="Notifications"]') !== null`), true, 'the toasts have no named region');
+
+      // A drag on the panel's edge puts a see-through layer with the resize cursor over the window, and the release takes it away.
+      await page.evaluate(`${sources}.click()`);
+      assert.ok(await page.waitFor(`document.querySelector('.dash-panel-resizer')`, 10000), 'the Sources panel has no edge');
+      const [x, y] = JSON.parse(await page.evaluate(`JSON.stringify((r => [r.x + r.width / 2, r.y + r.height / 2])(document.querySelector('.dash-panel-resizer').getBoundingClientRect()))`));
+      const mouse = (type, at, buttons) => page.cdp('Input.dispatchMouseEvent', { type, x: at, y, button: 'left', buttons, clickCount: 1 });
+      const cover = `(c => c && JSON.stringify({ cursor: getComputedStyle(c).cursor, hidden: c.getAttribute('aria-hidden') }))(document.querySelector('[data-drag-cover]'))`;
+      await mouse('mouseMoved', x, 0);
+      await mouse('mousePressed', x, 1);
+      assert.equal(await page.evaluate(cover), null, 'the layer is up before the pointer moved');
+      for (let n = 1; n <= 5; n++) await mouse('mouseMoved', x - n * 16, 1);
+      assert.deepEqual(JSON.parse(await page.evaluate(cover)), { cursor: 'col-resize', hidden: 'true' });
+      await mouse('mouseReleased', x - 80, 0);
+      assert.equal(await page.evaluate(cover), null, 'the layer stayed up after the release');
+
+      // The documents do not load: Retry, pressed once they can, says the content is in and leaves focus in it.
+      await page.cdp('Network.setBlockedURLs', { urls: ['*/_api/db/list*'] });
+      await page.evaluate('location.reload()');
+      const retry = `[...document.querySelectorAll('button')].find(b => /^(The latest content failed to load|Showing (your|a) saved copy)/.test(b.textContent.trim()))`;
+      assert.ok(await page.waitFor(retry, 30000), 'a load that failed offers no Retry');
+      await page.cdp('Network.setBlockedURLs', { urls: [] });
+      const [rx, ry] = JSON.parse(await page.evaluate(`JSON.stringify((r => [r.x + 4, r.y + r.height / 2])(${retry}.getBoundingClientRect()))`));
+      await page.click(rx, ry);
+      const announced = `[...document.querySelectorAll('[role="status"][aria-live="polite"]')].some(region => region.textContent === 'The latest content loaded')`;
+      assert.ok(await page.waitFor(announced, 15000), 'nothing said the content loaded');
+      assert.equal(await page.evaluate(`Boolean(document.activeElement?.closest('[data-dash-content]'))`), true, 'focus did not land in the content');
+    } finally {
+      await page?.close();
+      await chrome.run(['stop']).catch(() => {});
+    }
+  });
 });
