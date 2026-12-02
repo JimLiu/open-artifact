@@ -119,7 +119,7 @@ export async function ensureLoaded(path: string): Promise<void> {
     const hash = useFiles.getState().listing[path]?.hash;
     if (hash) useFiles.getState().acknowledge({ [path]: { text, hash } });
   } catch (error) {
-    toast.add({ title: `Could not read ${path}`, description: error instanceof Error ? error.message : String(error) });
+    toast.add({ title: `Could not read ${path}`, description: error instanceof Error ? error.message : String(error), type: 'error' });
   } finally {
     useFiles.getState().setReading(path, false);
   }

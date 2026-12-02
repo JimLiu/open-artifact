@@ -20,7 +20,7 @@ export async function downloadUrl(url: string, name: string): Promise<void> {
       toast.add({ title: `Downloaded ${name}`, description: savedTo });
       return;
     } catch (error) {
-      toast.add({ title: `Could not download ${name}`, description: error instanceof Error ? error.message : String(error) });
+      toast.add({ title: `Could not download ${name}`, description: error instanceof Error ? error.message : String(error), type: 'error' });
       return;
     }
   }
@@ -33,6 +33,6 @@ export async function copyText(text: string, what: string): Promise<void> {
     await writeClipboardText(text, maybeSession()?.shell);
     toast.add({ title: `Copied ${what}` });
   } catch {
-    toast.add({ title: `Could not copy ${what}`, description: text });
+    toast.add({ title: `Could not copy ${what}`, description: text, type: 'error' });
   }
 }

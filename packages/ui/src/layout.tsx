@@ -5,7 +5,7 @@
 import { Collapsible } from '@base-ui/react/collapsible';
 import { Tabs as BaseTabs } from '@base-ui/react/tabs';
 import { Toast } from '@base-ui/react/toast';
-import { ChevronDown, CircleCheck, X } from 'lucide-react';
+import { ChevronDown, CircleAlert, CircleCheck, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from './cn.ts';
 import { scrollStanding } from './focusables.ts';
@@ -146,7 +146,10 @@ export function EmptyState({ icon, title, children }: { icon?: ReactNode; title:
 /**
  * The app-wide toast manager: `toast.add({ title, description })`. A toast
  * with `type: 'success'` says something went through: a check mark, in the
- * success color, on a light tint of it.
+ * success color, on a light tint of it. `type: 'error'` says something
+ * failed and `type: 'warning'` that something is not done yet (an edit not
+ * saved): the same card with a filled alert sign in the danger or warning
+ * color.
  */
 export const toast = Toast.createToastManager();
 
@@ -240,6 +243,14 @@ function useToastFit(viewport: HTMLElement | null, toasts: readonly unknown[]): 
   }, [viewport, toasts]);
 }
 
+/** The sign at the start of a toast of a given `type`; none for a plain toast. */
+function ToastIcon({ type }: { type: string | undefined }) {
+  if (type === 'success') return <CircleCheck aria-hidden="true" className="mt-px size-4 shrink-0 text-success" />;
+  if (type === 'error') return <CircleAlert aria-hidden="true" className="mt-px size-4 shrink-0 fill-danger text-surface" />;
+  if (type === 'warning') return <TriangleAlert aria-hidden="true" className="mt-px size-4 shrink-0 fill-warning text-surface" />;
+  return null;
+}
+
 function ToastList({ viewport }: { viewport: HTMLElement | null }) {
   const { toasts } = Toast.useToastManager();
   useToastFit(viewport, toasts);
@@ -253,7 +264,7 @@ function ToastList({ viewport }: { viewport: HTMLElement | null }) {
         item.type === 'success' && 'bg-[color-mix(in_srgb,var(--color-success)_8%,var(--color-surface))] ring-1 ring-success',
       )}
     >
-      {item.type === 'success' ? <CircleCheck aria-hidden="true" className="mt-px size-4 shrink-0 text-success" /> : null}
+      <ToastIcon type={item.type} />
       <ToastBody>
         <Toast.Title className="text-[13px] font-semibold" />
         <Toast.Description className="text-xs text-fg-muted" />
