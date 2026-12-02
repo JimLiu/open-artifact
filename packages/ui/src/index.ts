@@ -12,6 +12,7 @@ export * from './tab-strip.tsx';
 export * from './tab-strip-layout.ts';
 export * from './overlays.tsx';
 export * from './fields.tsx';
+export * from './text-area-view.tsx';
 export * from './layout.tsx';
 export * from './keys.ts';
 export * from './key-chord.ts';

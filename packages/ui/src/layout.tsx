@@ -11,6 +11,7 @@ import { cn } from './cn.ts';
 import { scrollStanding } from './focusables.ts';
 import { guardHeldActivation } from './keys.ts';
 import { TOAST_TOP_GAP_PX, toastBodyLimit, type ToastExtent } from './toast-fit.ts';
+import { failureTone, troubleToast, type ToastWords } from './toast-tone.ts';
 
 /* ---------------------------------- Tabs ---------------------------------- */
 
@@ -154,6 +155,19 @@ export function EmptyState({ icon, title, children }: { icon?: ReactNode; title:
 export const toast = Toast.createToastManager();
 
 /**
+ * Reports something that failed: the error sign, or the warning sign when it
+ * stays until dismissed (`durationMs` 0). Returns the toast's id.
+ */
+export function errorToast(words: ToastWords, durationMs?: number): string {
+  return toast.add(troubleToast(words, failureTone(durationMs), durationMs));
+}
+
+/** Reports something not done yet, with the warning sign. Returns the toast's id. */
+export function warningToast(words: ToastWords, durationMs?: number): string {
+  return toast.add(troubleToast(words, 'warning', durationMs));
+}
+
+/**
  * Enter or Space on a toast's close button closes it and focus moves on:
  * until the key is released, Enter and Space must not press whatever gets
  * focus next.
@@ -283,7 +297,7 @@ export function Toaster({ children }: { children?: ReactNode }) {
     <Toast.Provider toastManager={toast} timeout={4000}>
       {children}
       <Toast.Portal>
-        <Toast.Viewport ref={setViewport} className="pointer-events-none fixed bottom-4 right-4 z-[1100] flex flex-col gap-2">
+        <Toast.Viewport ref={setViewport} aria-label="Notifications" className="pointer-events-none fixed bottom-4 right-4 z-[1100] flex flex-col gap-2">
           <ToastList viewport={viewport} />
         </Toast.Viewport>
       </Toast.Portal>

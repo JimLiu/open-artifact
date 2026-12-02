@@ -12,6 +12,7 @@
     "./number-entry": "./src/number-entry.ts",
     "./number-limits": "./src/number-limits.ts",
     "./tab-strip": "./src/tab-strip.tsx",
+    "./text-area": "./src/text-area.ts",
     "./styles.css": "./src/styles.css",
     "./theme.css": "./src/theme.css"
   },
