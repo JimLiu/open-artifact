@@ -7,6 +7,7 @@ import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Button } from './button.tsx';
 import { cn } from './cn.ts';
+import { fullyInView } from './focusables.ts';
 import { createEscapeHandoff, EscapeHandoffContext, handEscapeToPopup, useEscapeHandoffRef } from './escape-to-popup.ts';
 import { blocksEarlyPress, guardHeldActivation, isSelectAllLetter, preventRepeatedActivation, type EarlyPressTimes } from './keys.ts';
 import { POPUP_CLASS } from './menu.tsx';
@@ -141,7 +142,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
         <BaseDialog.Popup
           ref={popupMounted}
           className={cn(
-            'fixed left-1/2 top-1/2 z-[901] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl bg-surface p-5 text-fg shadow-popup outline-none',
+            'fixed left-1/2 top-1/2 z-[901] max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-xl bg-surface p-5 text-fg shadow-popup outline-none',
             'transition-[opacity,transform] data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0',
             className,
           )}
@@ -182,17 +183,37 @@ export interface ConfirmDialogProps {
    * Delete) can't also confirm. Pointer clicks and Escape work as usual.
    */
   guardEarlyPress?: boolean;
-  /** The element focused when it opens: `'cancel'` for the Cancel button, else as {@link DialogProps.initialFocus}. */
-  initialFocus?: 'cancel' | DialogProps['initialFocus'];
+  /**
+   * The element focused when it opens: `'cancel'` for the Cancel button; `'confirm'` for the confirm button, or the
+   * dialog itself while that button is scrolled out of view; else as {@link DialogProps.initialFocus}.
+   */
+  initialFocus?: 'cancel' | 'confirm' | DialogProps['initialFocus'];
   /** The element focused when it closes, as {@link DialogProps.finalFocus}. */
   finalFocus?: DialogProps['finalFocus'];
   onConfirm: () => void;
+}
+
+/** The nearest box between `el` and `dialog` (the dialog included) that scrolls up and down. */
+function verticalScroller(el: HTMLElement, dialog: HTMLElement): HTMLElement {
+  for (let at = el.parentElement; at && at !== dialog; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if ((overflowY === 'auto' || overflowY === 'scroll') && at.scrollHeight > at.clientHeight) return at;
+  }
+  return dialog;
+}
+
+/** The confirm button, or its dialog while the button is not wholly in view there (the dialog shows no focus ring). */
+function confirmFocusTarget(button: HTMLElement | null): HTMLElement | true {
+  const dialog = button?.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]');
+  if (!button || !dialog) return true;
+  return fullyInView(button.getBoundingClientRect(), verticalScroller(button, dialog).getBoundingClientRect()) ? button : dialog;
 }
 
 /** A yes/no dialog. */
 export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel = 'Confirm', danger, guardEarlyPress, initialFocus, finalFocus, onConfirm }: ConfirmDialogProps) {
   const times = useRef<EarlyPressTimes | null>(null);
   const cancel = useRef<HTMLButtonElement | null>(null);
+  const confirm = useRef<HTMLButtonElement | null>(null);
   const guarded = Boolean(danger && guardEarlyPress);
   if (!open) times.current = null;
   else if (guarded && !times.current) times.current = { opened: performance.now(), shown: null };
@@ -202,7 +223,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
       onOpenChange={onOpenChange}
       title={title}
       description={description}
-      initialFocus={initialFocus === 'cancel' ? cancel : initialFocus}
+      initialFocus={initialFocus === 'cancel' ? cancel : initialFocus === 'confirm' ? () => confirmFocusTarget(confirm.current) : initialFocus}
       finalFocus={finalFocus}
       onOpenChangeComplete={guarded ? (shown) => {
         if (shown && times.current && times.current.shown === null) times.current = { ...times.current, shown: performance.now() };
@@ -214,6 +235,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
         <>
           <Button ref={cancel} onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button
+            ref={confirm}
             variant={danger ? 'danger' : 'primary'}
             onClick={() => {
               onConfirm();

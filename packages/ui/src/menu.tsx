@@ -50,11 +50,11 @@ export const MenuTreeProvider = MenuTreeContext.Provider;
  * The chord parts of a menu row: the shown label (hidden from screen readers, which read the chord's words instead),
  * `aria-keyshortcuts`, and the mark that lets the open menu press the row.
  */
-export function menuChordParts(keys: KeyChord | undefined): { label: string; spoken: string; rowProps: Record<string, string> } | null {
+export function menuChordParts(keys: KeyChord | undefined, hintOnly = false): { label: string; spoken: string; rowProps: Record<string, string> } | null {
   if (keys === undefined) return null;
   const apple = onApplePlatform();
   const rowProps: Record<string, string> = { 'aria-keyshortcuts': chordAriaKeys(keys, apple) };
-  if (menuTakesChord(holdChord(keys, apple), apple)) rowProps[MENU_SHORTCUT_ATTRIBUTE] = '';
+  if (!hintOnly && menuTakesChord(holdChord(keys, apple), apple)) rowProps[MENU_SHORTCUT_ATTRIBUTE] = '';
   return { label: chordLabel(keys, apple), spoken: chordSpoken(keys, apple), rowProps };
 }
 
@@ -100,6 +100,8 @@ export interface MenuItemProps {
   shortcut?: string;
   /** The row's key chord: shown at the end of the row, announced, and pressed while the menu is open. */
   keys?: KeyChord;
+  /** Shows and announces `keys` without the open menu acting on them: the key goes where the focus was. */
+  hintOnly?: boolean;
   disabled?: boolean;
   danger?: boolean;
   /** Shown on hover: why a disabled row is unavailable, for one. */
@@ -107,8 +109,8 @@ export interface MenuItemProps {
 }
 
 /** One action row. The rest of a double click on it does not reach what the closed menu uncovers. */
-export function MenuItem({ children, onSelect, icon, shortcut, keys, disabled, danger, title }: MenuItemProps) {
-  const chord = menuChordParts(keys);
+export function MenuItem({ children, onSelect, icon, shortcut, keys, hintOnly, disabled, danger, title }: MenuItemProps) {
+  const chord = menuChordParts(keys, hintOnly);
   return (
     <BaseMenu.Item
       className={cn(MENU_ITEM_CLASS, danger && 'text-danger')}
@@ -122,7 +124,7 @@ export function MenuItem({ children, onSelect, icon, shortcut, keys, disabled, d
       {...chord?.rowProps}
     >
       <span className="flex size-4 items-center justify-center text-fg-muted">{icon}</span>
-      <span className="flex-1">{children}</span>
+      <span className="min-w-0 flex-1">{children}</span>
       {chord ? (
         <span className="ml-4 text-xs text-fg-subtle">
           <span aria-hidden="true">{chord.label}</span>

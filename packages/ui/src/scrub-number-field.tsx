@@ -194,7 +194,7 @@ export function ScrubNumberField({
     if (refusesMinus(bounds) && isMinusSign(event.key) && !event.ctrlKey && !event.metaKey && leadsNumber(event.currentTarget.value, event.currentTarget.selectionStart ?? 0)) {
       // Only a leading minus is refused: "10-4" still subtracts.
       event.preventDefault();
-      tell([{ reason: 'no-minus', limit: min ?? 0 }]);
+      if (!event.repeat) tell([{ reason: 'no-minus', limit: min ?? 0 }]);
       return;
     }
     const unitStep = event.shiftKey ? big : event.altKey ? small : step;

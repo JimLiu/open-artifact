@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { endsDrag, largeStepOf, sliderValueText } from '../src/slider-session.ts';
+import { endsDrag, isContextClick, largeStepOf, sliderValueText } from '../src/slider-session.ts';
 
 describe('a slider drag', () => {
   it('ends on a release or cancel of the pointer that started it only', () => {
@@ -28,5 +28,27 @@ describe('slider keys and reading', () => {
     assert.equal(sliderValueText(40, { unit: '%', locale: 'de-DE' }), '40\u00a0%');
     assert.equal(sliderValueText(12.5, { unit: '%', locale: 'en-US' }), '12.5%');
     assert.equal(sliderValueText(40), null);
+  });
+});
+
+describe('a context click on a slider', () => {
+  const press = (pointerType: string, ctrlKey = true, button = 0) => ({ pointerType, ctrlKey, button });
+
+  it('is Control with the main button of a mouse on an Apple platform', () => {
+    assert.equal(isContextClick(press('mouse'), true, 0), true);
+    assert.equal(isContextClick(press('mouse'), true, 5), true);
+    assert.equal(isContextClick(press('mouse', false), true, 0), false);
+    assert.equal(isContextClick(press('mouse', true, 2), true, 0), false);
+  });
+
+  it('counts a pen only on a screen without touch', () => {
+    assert.equal(isContextClick(press('pen'), true, 0), true);
+    assert.equal(isContextClick(press('pen'), true, 5), false);
+    assert.equal(isContextClick(press('touch'), true, 0), false);
+  });
+
+  it('is never one elsewhere, where Control with a click is a click', () => {
+    assert.equal(isContextClick(press('mouse'), false, 0), false);
+    assert.equal(isContextClick(press('pen'), false, 0), false);
   });
 });

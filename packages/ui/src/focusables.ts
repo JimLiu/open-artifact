@@ -77,3 +77,14 @@ export function blurredWithWindow(element: BlurredElement): boolean {
   const doc = element.ownerDocument;
   return !doc.hasFocus() && doc.activeElement === element;
 }
+
+/** The top and bottom edges {@link fullyInView} compares. */
+export interface VerticalEdges {
+  top: number;
+  bottom: number;
+}
+
+/** Whether `inner` lies wholly inside `outer` from top to bottom, with half a pixel of rounding allowed. */
+export function fullyInView(inner: VerticalEdges, outer: VerticalEdges): boolean {
+  return inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5;
+}

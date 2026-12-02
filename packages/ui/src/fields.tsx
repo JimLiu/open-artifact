@@ -19,7 +19,8 @@ import { holdNumberTextOnWheel } from './number-wheel.ts';
 import { useEscapeHandoffRef } from './escape-to-popup.ts';
 import { isMinusSign, limitsKept, numberLimitMessage, refusesMinus, settleTypedText, startsWithMinus, stepTypedText, type NumberLimit } from './number-entry.ts';
 import { createSelectAnnouncer } from './select-announce.ts';
-import { DRAG_ENDS, endsDrag, largeStepOf, sliderValueText } from './slider-session.ts';
+import { DRAG_ENDS, endsDrag, isContextClick, largeStepOf, sliderValueText } from './slider-session.ts';
+import { onApplePlatform } from './key-chord.ts';
 
 /**
  * Shared look of single-line inputs. Every field's box also carries `data-ui-field`, so a page can give the fields
@@ -258,7 +259,7 @@ export function NumberInput({ value, onChange, onCommit, label, unit, min, max, 
           } else if (refusesMinus(bounds) && isMinusSign(event.key) && !event.ctrlKey && !event.metaKey) {
             // The field turns the key down too, except with Alt (which types dashes on a Mac).
             event.preventDefault();
-            tell([{ reason: 'no-minus', limit: min ?? 0 }]);
+            if (!event.repeat) tell([{ reason: 'no-minus', limit: min ?? 0 }]);
           } else if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.ctrlKey && !event.metaKey && typed.current && refusesMinus(bounds) && startsWithMinus(field.value)) {
             // Left to the field, a step from "-5" would start at -5 and stop at the minimum.
             const amount = event.altKey ? SMALL_STEP : event.shiftKey ? LARGE_STEP : step;
@@ -491,10 +492,20 @@ interface SliderDrag {
 export function SliderInput({ value, min, max, step = 1, keyStep, onChange, onCommit, disabled, mixed, unit, look, ...aria }: SliderInputProps): ReactNode {
   const drag = useRef<SliderDrag | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  /** The kind of pointer of the last press that moved the slider. */
+  const pressedWith = useRef<string | null>(null);
   // A mixed slider has no one value to report.
   useEffect(() => {
     if (mixed) root.current?.querySelectorAll('[aria-valuenow]').forEach((node) => node.removeAttribute('aria-valuenow'));
   });
+  // A drag across the slider selects no text around it.
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const prevent = (event: Event): void => event.preventDefault();
+    el.addEventListener('selectstart', prevent);
+    return () => el.removeEventListener('selectstart', prevent);
+  }, []);
   const latest = useRef(onCommit);
   latest.current = onCommit;
   const settle = (final?: number): void => {
@@ -542,7 +553,21 @@ export function SliderInput({ value, min, max, step = 1, keyStep, onChange, onCo
       largeStep={largeStepOf(range.step)}
       ref={root}
       data-mixed={mixed ? '' : undefined}
-      onPointerDownCapture={begin}
+      onPointerDownCapture={(event) => {
+        if (isContextClick(event, onApplePlatform(), navigator.maxTouchPoints)) {
+          // Control-click on a Mac opens the context menu; the slider does not hear it.
+          pressedWith.current = null;
+          event.stopPropagation();
+          return;
+        }
+        pressedWith.current = event.pointerType;
+        begin(event);
+      }}
+      onDragStart={(event) => event.preventDefault()}
+      onContextMenu={(event) => {
+        // A long press with a finger or a pen moves the slider, with no system menu.
+        if (pressedWith.current === 'touch' || pressedWith.current === 'pen') event.preventDefault();
+      }}
       onKeyDownCapture={(event) => {
         const direction = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key];
         if (keyStep === undefined || direction === undefined || disabled) return;
