@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./color": "./src/color.ts",
+    "./drag-cover": "./src/drag-cover.ts",
     "./keys": "./src/keys.ts",
     "./link-card": "./src/link-card.ts",
     "./number-entry": "./src/number-entry.ts",

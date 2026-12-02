@@ -16,7 +16,7 @@ import type { PageSnapshot } from '../page/runtime.ts';
 import { SourcesPanel, type SourcesUsage } from '../sources/SourcesPanel.tsx';
 import { useDatasets } from '../state/datasets.ts';
 import { useShownContent } from '../state/shown.ts';
-import { dragCover, type DragCover } from './drag-cover.ts';
+import { dragCover, type DragCover } from '@open-artifact/ui/drag-cover';
 import {
   clampPanelWidth,
   closePanel,
