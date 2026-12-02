@@ -14,6 +14,7 @@ import { after, before, describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { findChrome, launch } from './lib/browser.mjs';
 import { cli } from './lib/cli.mjs';
+import { clickOn } from './lib/editor.mjs';
 import { until } from './lib/http.mjs';
 import { browserOff, install, removeTmp, tmpDir, typePath } from './lib/target.mjs';
 
@@ -466,13 +467,7 @@ describe(TYPE, { skip: skip() }, () => {
   });
 
   it('reads the film as text from the More menu, saves it, and gives focus back to More when the panel closes', { ...T, skip: browserSkip }, async () => {
-    const centre = async (selector) => {
-      const box = await page.evaluate(`(() => {
-        const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-        return [r.left + r.width / 2, r.top + r.height / 2];
-      })()`);
-      return page.click(box[0], box[1]);
-    };
+    const more = `document.querySelector('[data-video-more]')`;
     const menuItem = (name) => `[...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].find((item) => item.textContent.trim() === ${JSON.stringify(name)})`;
     await page.evaluate(`(() => {
       document.querySelector('[data-video-transport] button[aria-label="Pause"]')?.click();
@@ -488,14 +483,14 @@ describe(TYPE, { skip: skip() }, () => {
     assert.match(await page.evaluate(`document.querySelector('[data-video-scene-words]').textContent`), /Outro.*Closing headline/);
 
     // More opens a menu; Escape closes it and gives focus back to its button.
-    await centre('[data-video-more]');
+    await clickOn(page, more, 'More');
     assert.ok(await page.waitFor(menuItem('Read as text'), 10_000));
     assert.equal(await page.evaluate(`${menuItem('Single-key shortcuts')}?.getAttribute('role')`), 'menuitemcheckbox');
     assert.equal(await page.evaluate(`${menuItem('Single-key shortcuts')}?.getAttribute('aria-checked')`), 'true');
     await page.press('Escape');
     assert.ok(await page.waitFor(`!document.querySelector('[role="menu"]') && document.activeElement?.hasAttribute('data-video-more')`, 10_000));
 
-    await centre('[data-video-more]');
+    await clickOn(page, more, 'More');
     assert.ok(await page.waitFor(menuItem('Read as text'), 10_000));
     await page.evaluate(`${menuItem('Read as text')}.click()`);
     assert.ok(await page.waitFor(`document.querySelector('[data-video-panel] [data-video-read]')`, 10_000));
@@ -523,7 +518,7 @@ describe(TYPE, { skip: skip() }, () => {
     assert.match(text, /^Smoke film\n\nIntro \(from 0:0+\)\nOpening card with headline and badge\.\nOn screen:\n- Hello motion\n/, text);
     assert.match(text, /Outro \(from 0:0?3\)\nClosing headline\.\nOn screen:\n- See you soon\n- Back next week\n/, text);
 
-    await centre('[data-video-panel] button[aria-label="Close panel"]');
+    await clickOn(page, `document.querySelector('[data-video-panel] button[aria-label="Close panel"]')`, 'Close panel');
     assert.ok(await page.waitFor(`!document.querySelector('[data-video-panel]') && document.activeElement?.hasAttribute('data-video-more')`, 10_000));
     assert.ok(await page.waitFor(`document.querySelector('[data-video-scene-words]')`, 10_000));
   });

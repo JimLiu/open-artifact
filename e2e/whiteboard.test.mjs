@@ -934,7 +934,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
       // Copying an element with a card to it: the pasted card points at the pasted element.
       await p.evaluate("history.replaceState(null, '', location.pathname + location.search); 1");
       const mod = process.platform === 'darwin' ? { meta: true } : { ctrl: true };
-      await p.click(...await p.evaluate(centre('[data-wb-id=card]')));
+      await p.evaluate(`document.querySelector('[data-testid="board-surface"]').focus()`);
       await p.press('a', mod);
       assert.ok(await p.waitFor(`${state}.selection.length === 5`, 2000), 'select all');
       const pasted = await p.evaluate(`(() => {
@@ -1452,8 +1452,13 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
   const reference = process.env.E2E_WHITEBOARD_REFERENCE;
   it('exchanges an editable shape in both directions with the reference editor', { skip: noBrowser || !reference }, async () => {
     const referenceRoot = tmpDir('whiteboard-reference-board');
-    fs.cpSync(path.join(root, 'db'), path.join(referenceRoot, 'db'), { recursive: true });
-    fs.cpSync(path.join(root, '_blobs'), path.join(referenceRoot, '_blobs'), { recursive: true });
+    const currentRoot = tmpDir('whiteboard-exchange-board');
+    for (const board of [referenceRoot, currentRoot]) {
+      for (const sub of ['db/board', 'db/elements', '_blobs']) fs.mkdirSync(path.join(board, sub), { recursive: true });
+      fs.writeFileSync(path.join(board, 'db/board/meta.json'), JSON.stringify({ v: 1, title: 'Exchange', order: ['box'] }));
+      fs.writeFileSync(path.join(board, 'db/elements/box.json'), JSON.stringify({ type: 'shape', kind: 'database', x: 0, y: 0, w: 120, h: 90, text: 'Store', color: 'blue' }));
+    }
+    const currentBoard = await run.json(['open', currentRoot, '--type', 'whiteboard', '--json']);
     const env = { ...process.env, HOME: tmpDir('whiteboard-reference-home') };
     const refCli = args => runCli(reference, args, { env, cwd: referenceRoot });
     const opened = await refCli(['open', referenceRoot]);
@@ -1473,8 +1478,8 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
     };
     try {
       original = await browser.load(opened.json.url, { ready });
-      current = await browser.load(url, { ready });
-      await exchange(original, current, path.join(root, 'db/elements'));
+      current = await browser.load(currentBoard.url, { ready });
+      await exchange(original, current, path.join(currentRoot, 'db/elements'));
       await exchange(current, original, path.join(referenceRoot, 'db/elements'));
     } finally { await current?.close(); await original?.close(); await refCli(['stop', referenceRoot]); }
   });

@@ -596,6 +596,21 @@ export class DbHost {
     this.options.emit('comments', this.pageThreads());
   }
 
+  /** A Windows reader can briefly deny replacement. Yield so it can close, then re-read the thread under its lock. */
+  private async writeComment<T>(change: () => T): Promise<T> {
+    for (let delay = 10; ; delay *= 2) {
+      try {
+        return change();
+      } catch (error) {
+        const failure = error as NodeJS.ErrnoException & { dest?: string };
+        const sharingViolation = process.platform === 'win32' && failure?.syscall === 'rename' && failure.dest === this.comments.file &&
+          (failure.code === 'EPERM' || failure.code === 'EACCES' || failure.code === 'EBUSY');
+        if (!sharingViolation || delay > 320) throw toHttpError(error);
+        await new Promise(resolve => setTimeout(resolve, delay));
+      }
+    }
+  }
+
   private viewer(name?: string): Author {
     return { kind: 'user', name: name ?? this.options.viewerName };
   }
@@ -610,7 +625,7 @@ export class DbHost {
    */
   async sendThread(threadId: string, how: SendHow = {}): Promise<Thread> {
     const unasked = how.unasked === true;
-    let thread = guarded(() => this.comments.markSent(threadId, { unasked }));
+    let thread = await this.writeComment(() => this.comments.markSent(threadId, { unasked }));
     this.commentsChanged();
     const userText = unasked ? undefined : threadUserText(thread, how.userText, how.author ?? this.viewer().name);
     const parts = {
@@ -621,7 +636,7 @@ export class DbHost {
     if (outcome === 'failed') throw new HttpError(503, 'unavailable', 'The agent could not be reached; the thread stays marked for it.');
     if ((outcome === 'delivered' || outcome === 'drafted') && !unasked) {
       // `drafted`: in the agent's conversation, waiting for the person to send it there.
-      thread = guarded(() => this.comments.markDelivered(thread.id, outcome === 'drafted' ? 'drafted' : 'hook'));
+      thread = await this.writeComment(() => this.comments.markDelivered(thread.id, outcome === 'drafted' ? 'drafted' : 'hook'));
       this.commentsChanged();
     }
     return thread;
@@ -687,7 +702,7 @@ export class DbHost {
         postOnly();
         const { input } = await readJson<Partial<CommentCreateRequest>>(req, MAX_COMMENT_BODY);
         if (!isPlain(input) || typeof input.anchor !== 'string') throw new HttpError(400, 'invalid', 'input {anchor, label, text} is required.');
-        const thread = guarded(() =>
+        const thread = await this.writeComment(() =>
           this.comments.create({ anchor: input.anchor, label: input.label, detail: input.detail, location: input.location, text: input.text, to: input.to, assignee: input.assignee, author: this.viewer(as?.name) }),
         );
         this.commentsChanged();
@@ -697,7 +712,7 @@ export class DbHost {
       case API.commentsReply: {
         postOnly();
         const body = await readJson<Partial<CommentReplyRequest>>(req, MAX_COMMENT_BODY);
-        const { thread } = guarded(() => this.comments.addMessage(body.threadId, this.viewer(as?.name), body.text, { to: body.to, assignee: body.assignee }));
+        const { thread } = await this.writeComment(() => this.comments.addMessage(body.threadId, this.viewer(as?.name), body.text, { to: body.to, assignee: body.assignee }));
         this.commentsChanged();
         sendJson(res, 200, { thread: pageThread(thread) } satisfies CommentThreadResponse);
         return true;
@@ -705,7 +720,7 @@ export class DbHost {
       case API.commentsEdit: {
         postOnly();
         const body = await readJson<Partial<CommentEditRequest>>(req, MAX_COMMENT_BODY);
-        const thread = guarded(() => this.comments.editMessage(body.threadId, body.messageId, this.viewer(as?.name), body.text, body.to));
+        const thread = await this.writeComment(() => this.comments.editMessage(body.threadId, body.messageId, this.viewer(as?.name), body.text, body.to));
         this.commentsChanged();
         sendJson(res, 200, { thread: pageThread(thread) } satisfies CommentThreadResponse);
         return true;
@@ -713,7 +728,7 @@ export class DbHost {
       case API.commentsReact: {
         postOnly();
         const body = await readJson<Partial<CommentReactRequest>>(req, MAX_COMMENT_BODY);
-        const thread = guarded(() => this.comments.react(body.threadId, body.messageId, this.viewer(as?.name), body.emoji, body.on !== false));
+        const thread = await this.writeComment(() => this.comments.react(body.threadId, body.messageId, this.viewer(as?.name), body.emoji, body.on !== false));
         this.commentsChanged();
         sendJson(res, 200, { thread: pageThread(thread) } satisfies CommentThreadResponse);
         return true;
@@ -721,7 +736,7 @@ export class DbHost {
       case API.commentsResolve: {
         postOnly();
         const body = await readJson<Partial<CommentResolveRequest>>(req, MAX_COMMENT_BODY);
-        const thread = guarded(() => this.comments.setResolved(body.threadId, body.resolved !== false, this.viewer(as?.name)));
+        const thread = await this.writeComment(() => this.comments.setResolved(body.threadId, body.resolved !== false, this.viewer(as?.name)));
         this.commentsChanged();
         sendJson(res, 200, { thread: pageThread(thread) } satisfies CommentThreadResponse);
         return true;
@@ -730,7 +745,7 @@ export class DbHost {
         postOnly();
         const body = await readJson<Partial<CommentMoveRequest>>(req, MAX_COMMENT_BODY);
         if (typeof body.anchor !== 'string') throw new HttpError(400, 'invalid', 'anchor is a string.');
-        const thread = guarded(() => this.comments.move(body.threadId, body.anchor, body.location));
+        const thread = await this.writeComment(() => this.comments.move(body.threadId, body.anchor, body.location));
         this.commentsChanged();
         sendJson(res, 200, { thread: pageThread(thread) } satisfies CommentThreadResponse);
         return true;
@@ -738,7 +753,7 @@ export class DbHost {
       case API.commentsRemove: {
         postOnly();
         const body = await readJson<Partial<CommentRemoveRequest>>(req, MAX_COMMENT_BODY);
-        guarded(() => this.comments.remove(body.threadId, body.messageId));
+        await this.writeComment(() => this.comments.remove(body.threadId, body.messageId));
         this.commentsChanged();
         sendJson(res, 200, { threads: this.pageThreads() } satisfies CommentsResponse);
         return true;
@@ -771,7 +786,7 @@ export class DbHost {
    * daemon's ArtifactData and ArtifactComments tools call). Writes are
    * reported to every open page as the agent's.
    */
-  runReserved(name: string, args: Record<string, unknown>): unknown {
+  async runReserved(name: string, args: Record<string, unknown>): Promise<unknown> {
     if (!this.documents && name.startsWith('open-artifact.db.')) throw new HttpError(404, 'unknown_action', `No action ${name}: this type keeps no document store.`);
     switch (name) {
       case 'open-artifact.db.read':
@@ -811,12 +826,12 @@ export class DbHost {
           sent_tracked: true,
         };
       case 'open-artifact.comments.reply': {
-        const { thread } = guarded(() => this.comments.addMessage(args.thread_id, { ...AGENT_AUTHOR }, args.text, { resolve: !!args.resolve }));
+        const { thread } = await this.writeComment(() => this.comments.addMessage(args.thread_id, { ...AGENT_AUTHOR }, args.text, { resolve: !!args.resolve }));
         this.commentsChanged();
         return { thread: agentView(thread) };
       }
       case 'open-artifact.comments.resolve': {
-        const thread = guarded(() => this.comments.setResolved(args.thread_id, !args.reopen, { ...AGENT_AUTHOR }));
+        const thread = await this.writeComment(() => this.comments.setResolved(args.thread_id, !args.reopen, { ...AGENT_AUTHOR }));
         this.commentsChanged();
         return { thread: agentView(thread) };
       }

@@ -75,7 +75,11 @@ export function guardFollowUpClicks(win: ClickGuardWindow, origin: PressPoint, n
   };
   const onEvent = (event: FollowUpEvent) => {
     const down = event.type === 'pointerdown' || event.type === 'mousedown';
-    if (!(pressed && !down) && !isFollowUpPress(origin, event, now())) return;
+    if (!(pressed && !down) && !isFollowUpPress(origin, event, now())) {
+      // A press elsewhere starts a new gesture (for example, reopening the menu at its trigger).
+      if (down) end();
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
     if (down) pressed = true;

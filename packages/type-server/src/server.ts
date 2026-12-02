@@ -1698,9 +1698,9 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     const args = body.args && typeof body.args === 'object' ? body.args : {};
     const host = open?.db ?? new DbHost({ root, documents: TYPES[type].store === 'db', ...(TYPES[type].writesProblem ? { writesProblem: TYPES[type].writesProblem } : {}), viewerName: ownerOf(open?.id ?? opened?.id).name, commentLock, emit: () => undefined, log });
     if (name === DATA_REFRESH_ACTION) return sendJson(res, 200, await refreshData(type, host, open, args));
-    const run = (): unknown => host.runReserved(name, args);
+    const run = () => host.runReserved(name, args);
     try {
-      return sendJson(res, 200, open ? await open.run(async () => run()) : run());
+      return sendJson(res, 200, await (open ? open.run(run) : run()));
     } catch (error) {
       if (error instanceof HttpError) throw error;
       throw toHttpError(error);
@@ -1716,10 +1716,9 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     if (hosting) throw unsupported('Refreshing live data');
     if (type !== 'data') throw new HttpError(404, 'unknown_action', `No action ${DATA_REFRESH_ACTION}: only a Data dashboard has live data.`);
     const write = async (writes: unknown[]): Promise<void> => {
-      const run = (): unknown => host.runReserved('open-artifact.db.write', { writes });
+      const run = () => host.runReserved('open-artifact.db.write', { writes });
       try {
-        if (open) await open.run(async () => run());
-        else run();
+        await (open ? open.run(run) : run());
       } catch (error) {
         if (error instanceof HttpError) throw error;
         throw toHttpError(error);

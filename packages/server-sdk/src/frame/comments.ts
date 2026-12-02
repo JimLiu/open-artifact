@@ -155,7 +155,12 @@ export class CommentStore {
     if (doc.threads.length || existsSync(this.file)) {
       const tmp = join(this.root, `.${COMMENTS_FILE}.${randomBytes(4).toString('hex')}.tmp`);
       writeFileSync(tmp, `${JSON.stringify({ version: 1, threads: doc.threads }, null, 2)}\n`, { flag: 'wx' });
-      renameSync(tmp, this.file);
+      try {
+        renameSync(tmp, this.file);
+      } catch (error) {
+        rmSync(tmp, { force: true });
+        throw error;
+      }
     }
     return out;
   }

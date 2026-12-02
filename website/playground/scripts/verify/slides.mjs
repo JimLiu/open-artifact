@@ -8,7 +8,8 @@ const order = `JSON.parse(${store}.readText('project/deck.json')).order`;
 const slide = (id) => `${store}.readText('project/slides/${id}.html')`;
 /** The slide on the stage, in the editor's frame. */
 const STAGE = "document.querySelector('[data-open-artifact-mode=edit]')";
-/** The slide on the stage and the count, from the slide rail, as [3, 8]. */
+const stageId = `${STAGE}?.getAttribute('data-open-artifact-slide')`;
+/** The current index and count in the wide editor's slide rail, as [3, 8]. */
 const RAIL_AT = "(() => { const all = [...document.querySelectorAll('[data-open-artifact-thumbs] [role=option]')]; return all.length ? [all.findIndex(o => o.getAttribute('aria-selected') === 'true') + 1, all.length] : []; })()";
 
 export default async function slides(browser) {
@@ -61,7 +62,7 @@ export default async function slides(browser) {
   }
   await replay('slides', {
     // The deck is written and the page is back on the cover, the slide the comment goes on.
-    built: `${STAGE}?.innerText.includes('arriving on the same morning') && ${RAIL_AT}.join('/') === '1/8'`,
+    built: `${STAGE}?.innerText.includes('arriving on the same morning') && ${stageId} === 'cover'`,
     changed: `${slide('cover')}.includes('date-pill')`,
     shows: ANY_TEXT('pre-orders open April 1'),
   });
@@ -82,11 +83,11 @@ async function replayFollows() {
       const seen = { planned: false, following: false, shown: new Set(), last: null };
       const until = Date.now() + 60000;
       while (Date.now() < until) {
-        const now = await page.evaluate(IN_FRAME(`({ planned: document.body.innerText.includes('8 slides planned'), following: /Following .*Esc to stop/.test(document.body.textContent), rail: ${RAIL_AT}, cover: !!${STAGE}?.innerText.includes('arriving on the same morning') })`)).catch(() => null);
+        const now = await page.evaluate(IN_FRAME(`({ planned: document.body.innerText.includes('8 slides planned'), following: /Following .*Esc to stop/.test(document.body.textContent), id: ${stageId}, cover: !!${STAGE}?.innerText.includes('arriving on the same morning') })`)).catch(() => null);
         if (now) {
           seen.planned ||= now.planned;
           seen.following ||= now.following;
-          if (now.rail.length) seen.shown.add(now.rail[0]);
+          if (SLIDES.includes(now.id)) seen.shown.add(now.id);
           seen.last = now;
         }
         // The agent says what it made: the deck is written.
@@ -96,7 +97,7 @@ async function replayFollows() {
       check('the outline shows as planned slides before the first is written', seen.planned);
       check('the page follows the agent', seen.following, seen.following ? '' : `last seen: ${JSON.stringify(seen.last)}`);
       check('each slide shows as the agent writes it', seen.shown.size >= 6, `slides shown: ${[...seen.shown].join(' ')}`);
-      check('the page is back on the cover once the deck is written', await page.waitFor(IN_FRAME(`${RAIL_AT}.join('/') === '1/8' && ${STAGE}.innerText.includes('arriving on the same morning')`), 5000));
+      check('the page is back on the cover once the deck is written', await page.waitFor(IN_FRAME(`${stageId} === 'cover' && ${STAGE}.innerText.includes('arriving on the same morning')`), 5000));
       check('…and no longer follows the agent', await page.waitFor(IN_FRAME("!/Following .*Esc to stop/.test(document.body.textContent)"), 5000));
       check('the properties panel is closed for the replay', await page.evaluate(IN_FRAME("document.querySelector('button[aria-label=\"Properties\"][aria-pressed]')?.getAttribute('aria-pressed') === 'false'")));
       check('…and the editor’s remembered panels are as they were', await page.evaluate("localStorage.getItem('open-artifact-slides:view') === null"));

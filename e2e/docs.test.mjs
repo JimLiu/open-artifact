@@ -508,7 +508,7 @@ describe(TYPE, { skip: skip() }, () => {
       await clickInEditor(page, `document.querySelector('[data-testid="deleted-tab-row"]')`);
       await clickInEditor(page, `document.querySelector('[data-testid="deleted-tab-restore"]:not([disabled])')`);
       assert.ok(await page.waitFor(`!!${toast}`, 10000), 'no toast said the tab was restored');
-      assert.equal(await page.evaluate(`!!${toast}.querySelector('svg.text-success')`), true, 'the toast has no check mark');
+      assert.equal(await page.evaluate(`!!${toast}.querySelector('svg.lucide-circle-check')`), true, 'the toast has no check mark');
       assert.ok((await tabs(root)).some(file => file.name === 'Spare'), 'the tab did not come back');
       assert.deepEqual(page.problems, []);
     } finally { await browser.close(); }
@@ -1412,6 +1412,8 @@ describe(`${TYPE} in Chrome: Ask Agent as a comment on an agent chip`, { skip: s
       await page.evaluateAll('window.__offline = true');
       const reply = '@Agent Is there a bike rack?';
       await page.cdp('Input.insertText', { text: reply });
+      // The second waiter's heartbeat reaches the editor asynchronously. Send once it recognizes the mention.
+      assert.ok(await page.waitFor(`${card}?.querySelector('[data-send-to-agent] input:checked:disabled')`, 10000), 'the reply did not recognize the waiting agent');
       await page.press('Enter');
       assert.ok(await page.waitFor(`${card} && !${box}?.value`));
       assert.equal((await ctx.cli.json(['comments', root, '--json'])).threads[0].messages.length, 1);

@@ -12,7 +12,7 @@ import {
 } from '../src/clicks.ts';
 
 /** A pointer event stand-in that records whether it was swallowed. */
-function pointerEvent(type: string, clientX: number, clientY: number) {
+function pointerEvent<T extends string>(type: T, clientX: number, clientY: number) {
   const event = {
     type,
     clientX,
@@ -96,6 +96,17 @@ describe('follow-up clicks', () => {
     assert.deepEqual([down.swallowed, up.swallowed, click.swallowed], [true, true, true]);
     win.runTimers();
     assert.equal(win.count(), 0);
+  });
+
+  it('allows the same row to be clicked again after a press elsewhere reopens its menu', () => {
+    const win = fakeWindow();
+    guardFollowUpClicks(win, { x: 50, y: 50, at: 1000 }, () => 1100);
+    const reopen = pointerEvent('pointerdown', 50, 120);
+    win.dispatch(reopen);
+    const row = pointerEvent('pointerdown', 50, 50);
+    win.dispatch(row);
+    assert.equal(reopen.swallowed, false);
+    assert.equal(row.swallowed, false);
   });
 
   it('stops listening once the time is up', () => {

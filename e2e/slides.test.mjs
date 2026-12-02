@@ -454,7 +454,7 @@ describe('slides', { skip: skipFor('slides') }, () => {
       assert.ok(sent, 'no request with all the words in _agent/done');
       assert.ok(sent.text.startsWith(words), 'the agent reads every word first');
       assert.match(sent.text, /<<<END-UNTRUSTED-DATA-[0-9a-f]+>>>$/, 'the selected element is fenced to the end, nothing cut');
-      assert.equal(await page.evaluate(`${field}.value`), '', 'a sent Ask clears the field');
+      assert.ok(await page.waitFor(`${field}?.value === ''`, 5000), 'a sent Ask clears the field');
     } finally {
       waiting.child?.kill('SIGTERM');
     }
@@ -2550,9 +2550,10 @@ describe('slides', { skip: skipFor('slides') }, () => {
       fs.writeFileSync(slideFile('two'), two);
       const tab = await browser.load(deckUrl, { ready: `document.querySelectorAll('${rail}').length === 2` });
       const store = stash ? `localStorage.setItem(${stashKey}, ${JSON.stringify(JSON.stringify(stash))});` : `localStorage.removeItem(${stashKey});`;
+      const loadedAt = await tab.evaluate('performance.timeOrigin');
       await tab.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `${store}${script}` });
       await tab.cdp('Page.reload', {});
-      assert.ok(await tab.waitFor(`document.querySelectorAll('${rail}').length === 2 && document.querySelector('[data-open-artifact-mode="edit"] h1')`, 15000), 'the deck did not load');
+      assert.ok(await tab.waitFor(`window === top && performance.timeOrigin !== ${loadedAt} && document.querySelectorAll('${rail}').length === 2 && document.querySelector('[data-open-artifact-mode="edit"] h1')`, 15000), 'the reloaded deck did not draw');
       return tab;
     }
     const stashed = tab => tab.evaluate(`localStorage.getItem(${stashKey}) !== null`);

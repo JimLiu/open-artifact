@@ -1949,14 +1949,17 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       const { url } = await ctx.openNew('wheel-zoom');
       const page = await (await ctx.browser()).load(new URL('index.html', url).href, { ready: textIn('Smoke canvas'), settle: 800 });
       const camera = () => page.evaluate('window.__openArtifactLive().camera');
-      const wheel = deltaY => page.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 720, y: 450, deltaX: 0, deltaY });
+      const wheel = async deltaY => {
+        const { x, y } = await middleOf(page, "document.querySelector('[data-canvas-surface]')");
+        await page.hover(x, y);
+        await page.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
+      };
       const item = `[...document.querySelectorAll('[role^=menuitem]')].find(e => e.textContent.trim().startsWith('Scroll to zoom'))`;
       const toggle = async () => {
-        // The zoom button is on the canvas page itself, not in an artboard's frame (elementAt looks in the frame).
-        await page.click(...await page.evaluate(`(() => { const r = document.querySelector('button[aria-label^="Zoom "]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
-        assert.ok(await page.waitFor(item, 5000), 'the zoom menu has no Scroll to zoom');
-        await page.evaluate(`${item}.click()`);
-        assert.ok(await page.waitFor(`!document.querySelector('[role="menu"]')`, 3000), 'the zoom menu stayed open');
+        await clickOn(page, `document.querySelector('button[aria-label^="Zoom "]')`, 'Zoom');
+        await clickOn(page, item, 'Scroll to zoom');
+        // An artboard frame never has this menu. Wait for the canvas page itself to release it.
+        assert.ok(await until(() => page.evaluate(`!document.querySelector('[role="menu"]')`), 3000), 'the zoom menu stayed open');
       };
       const pans = async () => {
         const before = await camera();
