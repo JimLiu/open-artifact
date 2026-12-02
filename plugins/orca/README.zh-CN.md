@@ -58,13 +58,20 @@ Pi、OMP 和 Hermes 有自己的适配器，插件从不接管它们。
 
 ## 其他 agent
 
-没有 Open Artifact 插件的 agent（OpenCode、Gemini 等）通过本插件添加的 MCP server
-`open-artifact mcp --harness orca --session-env ORCA_PANE_KEY` 使用 Open Artifact，需要 `open-artifact` 命令在
-`PATH` 上。Orca 把它列在 设置 → MCP servers 的 From plugins 下：**只为这些 agent 打开它**（有自己插件的 agent 已经有这些工具），
-并在这里打开 **Other agents**。每个终端是一个会话（Orca 的 pane key）。这类 agent 没有 hook，所以给它输入的那一行会写明
-用哪个工具调用来取消息。
+没有 Open Artifact 插件的 agent（OpenCode、Gemini 等）通过你自己添加的 MCP server 使用 Open Artifact。插件不自带
+MCP server：Orca 会给每个 agent 都打开插件带的 server，已经装了自己 Open Artifact 插件的 agent 就会每个工具都有两份，
+通过第二份做出的 artifact 还会记到错误的会话上。
+
+1. 安装命令行 `npm i -g @open-artifact/cli`，让 `open-artifact` 在 `PATH` 上。
+2. 在 Orca 里打开 设置 → MCP servers，添加一个名为 `open-artifact` 的 command server：命令 `open-artifact`，参数
+   `mcp --harness orca --session-env ORCA_PANE_KEY`。
+3. 在它的 **Agents** 下**只为这些 agent 打开它**。**Share one process across agents** 保持关闭：每个 agent 要有自己的进程，
+   它才知道自己在哪个终端。
+4. 在本插件的设置里打开 **Other agents**。
+
+每个终端是一个会话（Orca 的 pane key）。这类 agent 没有 hook，所以给它输入的那一行会写明用哪个工具调用来取消息。
 
 ## Artifact 放在哪里
 
-和 agent 自己的插件一样：放在 agent 工作的文件夹里，`artifacts/<slug>`；通过 MCP server 接入的 agent 用 `orca`
+和 agent 自己的插件一样：放在 agent 工作的文件夹里，`artifacts/<slug>`；通过这个 MCP server 接入的 agent 用 `orca`
 profile，行为相同。见[设置](https://github.com/JimLiu/open-artifact/blob/main/docs/settings.zh-CN.md)。

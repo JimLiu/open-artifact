@@ -35,7 +35,7 @@ export const NUDGED = new Set(['codex', 'antigravity']);
 /** Harnesses whose agents have hooks: the typed line starts a turn, and the hook hands the agent the messages. */
 export const HOOKED = new Set(['claude-code', 'codex', 'cursor', 'copilot', 'antigravity']);
 
-/** The harness of agents that have no Open Artifact plugin, reached through this plugin's MCP server. */
+/** The harness of agents that have no Open Artifact plugin, reached through an MCP server the person adds in Orca. */
 export const OTHER_HARNESS = 'orca';
 
 /** The agent kinds named in the `agents` setting (a comma- or space-separated list). */

@@ -195,6 +195,6 @@ harness profile 是 daemon 在适配器开口之前（以及之外）对一个 A
 除 `chatgpt` 和 `dsh` 外，每个随附的 profile 都写了 `"open": "browser"`。除 `pi`、`omp` 和 `hermes` 外，每个随附的 profile 都写了
 `"policy": { "artifacts": "workspace" }`。
 
-`orca`（[Orca 插件](../../plugins/orca/README.zh-CN.md)的 MCP server，供没有自己 Open Artifact 插件的 agent 使用）没有 `sessionEnv`：
+`orca`（在 Orca 设置里添加的 MCP server，供没有自己 Open Artifact 插件的 agent 使用；见 [Orca 插件](../../plugins/orca/README.zh-CN.md)）没有 `sessionEnv`：
 Orca 在每个终端里都设置 `ORCA_PANE_KEY`，包括人自己运行的命令，作为 `sessionEnv` 会把这些命令当成 agent 的。它改由 MCP 命令指明：
 `open-artifact mcp --session-env ORCA_PANE_KEY`。

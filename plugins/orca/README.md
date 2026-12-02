@@ -65,13 +65,22 @@ Pi, OMP and Hermes have adapters of their own and are never taken over.
 
 ## Other agents
 
-An agent with no Open Artifact plugin (OpenCode, Gemini and others) reaches Open Artifact through the MCP server this
-plugin adds, `open-artifact mcp --harness orca --session-env ORCA_PANE_KEY`, which needs the `open-artifact` command
-on your `PATH`. Orca lists it under From plugins in Settings → MCP servers: turn it on **only for those agents**, since
-an agent with its own plugin already has the tools, and turn on **Other agents** here. Each terminal is one session
-(Orca's pane key). Such an agent has no hooks, so the line typed for it names the tool call that hands it the messages.
+An agent with no Open Artifact plugin (OpenCode, Gemini and others) reaches Open Artifact through an MCP server you add
+yourself. The plugin does not add one: Orca would turn a plugin's server on for every agent, and an agent with its own
+Open Artifact plugin would then have every tool twice, with artifacts made through the second copy owned by the wrong
+session.
+
+1. Install the command line, `npm i -g @open-artifact/cli`, so that `open-artifact` is on your `PATH`.
+2. In Orca, open Settings → MCP servers and add a command server named `open-artifact`: command `open-artifact`, arguments
+   `mcp --harness orca --session-env ORCA_PANE_KEY`.
+3. Under its **Agents**, turn it on **only for those agents**. Leave **Share one process across agents** off: each agent
+   needs its own process, which is how it learns its terminal.
+4. Turn on **Other agents** in this plugin's settings.
+
+Each terminal is one session (Orca's pane key). Such an agent has no hooks, so the line typed for it names the tool call
+that hands it the messages.
 
 ## Where artifacts go
 
-As for the agent's own plugin: in the folder the agent works in, `artifacts/<slug>`; agents reached through the MCP
+As for the agent's own plugin: in the folder the agent works in, `artifacts/<slug>`; agents reached through that MCP
 server use the `orca` profile, which does the same. See [Settings](https://github.com/JimLiu/open-artifact/blob/main/docs/settings.md).

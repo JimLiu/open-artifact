@@ -225,6 +225,6 @@ mapping, `sessionWorkspace` a known name. A bad field is refused with a sentence
 Every shipped profile but `chatgpt` and `dsh` says `"open": "browser"`. Every shipped profile but `pi`, `omp` and `hermes` says
 `"policy": { "artifacts": "workspace" }`.
 
-`orca` (the [Orca plugin](../../plugins/orca/README.md)'s MCP server, for agents that have no Open Artifact plugin of their own) has no
+`orca` (the MCP server added in Orca's settings for agents that have no Open Artifact plugin of their own; see the [Orca plugin](../../plugins/orca/README.md)) has no
 `sessionEnv`: Orca sets `ORCA_PANE_KEY` in every terminal, the person's own commands included, so as a `sessionEnv` it would mark them as
 an agent's. Its MCP command names it instead, with `open-artifact mcp --session-env ORCA_PANE_KEY`.

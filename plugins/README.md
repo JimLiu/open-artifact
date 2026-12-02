@@ -13,7 +13,7 @@ every type, with each type's own editor and comments inside. `/open-artifact sli
 | [`copilot/`](copilot/README.md) | GitHub Copilot CLI, VS Code agent mode (Copilot harness) | MCP tools, skill, hooks | at session start, with the next message (CLI), at the end of a turn |
 | [`antigravity/`](antigravity/README.md) | Google Antigravity (`agy` CLI, app) | MCP tools, skill, hooks | at session start, before each model call, at the end of a turn (the turn goes on); an idle conversation is started with `agentapi send-message` |
 | [`zcode/`](zcode/README.md) | ZCode | MCP tools, skill, hooks, extension | at session start, with the person's next message, at the end of a turn (the turn goes on), and while the session idles (the extension starts a turn the moment they are sent) |
-| [`orca/`](orca/README.md) | Orca (the agents in its terminals) | pages as tabs in Orca's browser, a sidebar panel, a status bar item; an MCP server for agents with no plugin of their own | through each agent's own plugin; when the agent is done (idle), the plugin also types one fixed line into its terminal so the turn starts (a worker on `harness-kit` that answers `held`) |
+| [`orca/`](orca/README.md) | Orca (the agents in its terminals) | pages as tabs in Orca's browser, a sidebar panel, a status bar item; for agents with no plugin of their own, an MCP server you add in Orca's settings | through each agent's own plugin; when the agent is done (idle), the plugin also types one fixed line into its terminal so the turn starts (a worker on `harness-kit` that answers `held`) |
 | [`dsh/`](dsh/README.md) | DeepSeek Harness | native tools, the Open Artifact sidebar page, comment cards, `/open-artifact` | right away: a new turn when the session idles, added to the running turn otherwise (a full adapter, L3) |
 | [`pi/`](pi/README.md) | Pi (`pi` CLI) | native tools, skill, system prompt section, `/open-artifact` | right away: the owner's words as a user message (a new turn when Pi is idle, steered into the running turn otherwise), anyone else's as a custom message the model reads (a full adapter, L3) |
 | [`omp/`](omp/README.md) | OMP (`omp` CLI) | native tools, skill, system prompt, `/open-artifact` | right away: the owner's words as a user message (a new turn when OMP is idle, steered into the running turn otherwise), anyone else's as a custom message the model reads (a full adapter, L3) |
@@ -191,7 +191,7 @@ A call that names no folder leaves the choice to the daemon. With nothing set, i
 | Codex | `<workspace>/artifacts/<slug>` | `codex --add-dir ~/OpenArtifact`, or `sandbox_workspace_write.writable_roots` in `config.toml` |
 | GitHub Copilot CLI | `<workspace>/artifacts/<slug>` | `copilot --add-dir ~/OpenArtifact` |
 | Cursor | `<workspace>/artifacts/<slug>` | none found for `cursor-agent` short of `--force` |
-| Antigravity, ZCode, DeepSeek Harness, Orca's MCP server | `<workspace>/artifacts/<slug>` | not measured |
+| Antigravity, ZCode, DeepSeek Harness, the `orca` MCP server | `<workspace>/artifacts/<slug>` | not measured |
 | ChatGPT on the web | `<workspace>/artifacts/<slug>` | keep the workspace: the connector knows its artifacts by that path |
 | Pi, the skill's command line, an app without a profile | `~/OpenArtifact/<project>/<slug>` | nothing to set |
 
