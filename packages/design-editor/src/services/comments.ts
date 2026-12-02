@@ -12,7 +12,7 @@
  * to the agent.
  */
 
-import { elementPath, formatAddress } from '@open-artifact/dc';
+import { elementPath, formatAddress, type BoardRect, type PickResult } from '@open-artifact/dc';
 import { boardsOnPage, notesOnPage, type Rect } from '@open-artifact/design-core';
 import { useCapability, type CommentThread, type JsonRecord } from '@open-artifact/runtime';
 import { toast } from '@open-artifact/ui';
@@ -104,6 +104,12 @@ export function resolveNow(anchor: DesignAnchor): ResolvedAnchor {
   const { canvas, boards } = useDocument.getState();
   return resolveAnchor(anchor, {
     canvas,
+    rowRect: (board, tid, layers) => {
+      const api = boardApi(board);
+      if (!api?.rectInRow) return undefined;
+      const rect = api.rectInRow(tid, layers);
+      return rect && designRect(rect);
+    },
     model: (board) => {
       const source = boards[board]?.source;
       if (!source) return null;
@@ -116,13 +122,17 @@ export function resolveNow(anchor: DesignAnchor): ResolvedAnchor {
   });
 }
 
+function designRect(rect: BoardRect): Rect {
+  return { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
+}
+
 /** An element's rendered box in artboard px, from its live frame. */
-export function liveElementRect(board: string, tid: number): Rect | null {
+export function liveElementRect(board: string, tid: number, instance = 0): Rect | null {
   const api = boardApi(board);
   if (!api) return null;
   try {
-    const rect = api.rects([tid])[tid]?.[0];
-    return rect ? { x: rect.x, y: rect.y, w: rect.width, h: rect.height } : null;
+    const rect = api.rects([tid])[tid]?.[instance];
+    return rect ? designRect(rect) : null;
   } catch {
     return null;
   }
@@ -186,20 +196,18 @@ export function anchorAt(world: { x: number; y: number }): DesignAnchor {
     const local = { x: world.x - entry.x, y: world.y - entry.y };
     const api = boardApi(path);
     const source = boards[path]?.source;
-    let tid: number | null = null;
-    let instance = 0;
+    let hit: PickResult | null;
     try {
-      const hit = api?.pick(local.x, local.y);
-      tid = hit?.tid ?? null;
-      instance = hit?.instance ?? 0;
+      hit = api?.pick(local.x, local.y) ?? null;
     } catch {
-      tid = null;
+      hit = null;
     }
-    if (tid !== null && source) {
+    if (hit && source) {
+      const { tid, instance } = hit;
       const model = templateOf(source);
       const element = model.elements[tid];
       if (element) {
-        return elementAnchor({ page, board: path, tid, path: elementPath(model, element), model, box: liveElementRect(path, tid), local, row: rowAt(path, tid, instance) });
+        return elementAnchor({ page, board: path, tid, path: elementPath(model, element), model, box: designRect(hit.rect), local, row: rowAt(path, tid, instance) });
       }
     }
     return boardAnchor(page, path, local);
@@ -222,7 +230,7 @@ export function commentOnSelection(): void {
     const { board, item } = lead;
     const source = boards[board]?.source;
     if (source) {
-      const box = liveElementRect(board, item.tid);
+      const box = liveElementRect(board, item.tid, item.instance);
       anchor = elementAnchor({ page: view.page, board, tid: item.tid, path: item.path, model: templateOf(source), box, row: rowAt(board, item.tid, item.instance) });
     }
   } else if (lead?.kind === 'board' && canvas.boards[lead.board]) anchor = boardAnchor(view.page, lead.board);
