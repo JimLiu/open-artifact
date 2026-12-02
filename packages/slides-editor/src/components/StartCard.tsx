@@ -1,8 +1,7 @@
 /**
- * "+ Add slide" and the View menu. View heads the slide rail; with the rail
- * hidden, and in the grid and canvas views, it sits at the top-left of the
- * stage instead. Add slide sits at the top-right, before Present (see
- * EndCard).
+ * "+ Add slide" and the View menu. They head the slide rail (Add slide as a
+ * bare "+"); with the rail hidden, and in the grid and canvas views, they sit
+ * in a card at the top-left of the stage instead.
  *
  * Add slide opens the layout picker. The View menu switches between one
  * slide, grid and canvas, shows or hides the slide thumbnails and the
@@ -12,9 +11,11 @@
 import { type ReactNode } from 'react';
 import { ChevronDown, Keyboard, Plus } from 'lucide-react';
 import { cn } from '@open-artifact/ui';
+import { useDeck } from '../state/deck.ts';
 import { useUi } from '../state/ui.ts';
 import { railWanted, useView, type ViewMode } from '../state/view.ts';
-import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, MOD, Tip, WheelZoomMenuItem } from '@open-artifact/editor-kit/react';
+import { canChange } from '../services/commands.ts';
+import { Card, ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, MOD, Tip, WheelZoomMenuItem } from '@open-artifact/editor-kit/react';
 
 const VIEWS: [ViewMode, string][] = [
   ['edit', 'One slide'],
@@ -22,14 +23,28 @@ const VIEWS: [ViewMode, string][] = [
   ['canvas', 'Canvas'],
 ];
 
-/** "+ Add slide": opens the layout picker. */
-export function AddSlideButton(): ReactNode {
+/** Whether Add slide shows: the deck can change and has a slide (an empty deck has its own Add slide in the middle of the stage). */
+function useCanAddSlide(): boolean {
+  const readOnly = useDeck((s) => s.readOnly);
+  const hasSlides = useDeck((s) => s.index.order.length > 0);
+  return !readOnly && canChange() && hasSlides;
+}
+
+/** "+ Add slide" (`bare`: just the "+"): opens the layout picker. */
+export function AddSlideButton({ bare = false }: { bare?: boolean }): ReactNode {
+  const open = (): void => useUi.getState().open('newSlide');
   return (
     <Tip label="Add slide" shortcut={`${MOD}M`}>
-      <ChromeButton size="lg" className="gap-1 pl-1.5 pr-2.5" onClick={() => useUi.getState().open('newSlide')}>
-        <Plus className="size-5" strokeWidth={1.5} />
-        Add slide
-      </ChromeButton>
+      {bare ? (
+        <ChromeButton size="lg" square aria-label="Add slide" onClick={open}>
+          <Plus className="size-5" strokeWidth={1.5} />
+        </ChromeButton>
+      ) : (
+        <ChromeButton size="lg" className="gap-1 pl-1.5 pr-2.5" onClick={open}>
+          <Plus className="size-5" strokeWidth={1.5} />
+          Add slide
+        </ChromeButton>
+      )}
     </Tip>
   );
 }
@@ -44,7 +59,7 @@ export function ViewMenu(): ReactNode {
     <ChromeMenu
       tip={{ label: 'Choose what to show' }}
       trigger={
-        <ChromeButton className="gap-0.5 pl-2 pr-1" aria-label="View">
+        <ChromeButton size="lg" className="gap-0.5 pl-2 pr-1" aria-label="View">
           View
           <ChevronDown className="size-4 text-chrome-muted" strokeWidth={1.5} />
         </ChromeButton>
@@ -71,11 +86,29 @@ export function ViewMenu(): ReactNode {
   );
 }
 
-/** View at the top-left: the rail's header, or over the stage when the rail is hidden. */
-export function StartControls({ className }: { className?: string }): ReactNode {
+/** The rail's header: "+" at the start, View at the end. */
+export function RailHeader(): ReactNode {
+  const adding = useCanAddSlide();
   return (
-    <div className={cn('flex h-10 items-center', className)}>
+    <div className={cn('flex shrink-0 items-center px-2 py-4', adding ? 'justify-between' : 'justify-start')}>
+      {adding ? <AddSlideButton bare /> : null}
       <ViewMenu />
     </div>
+  );
+}
+
+/** The top-left card when the rail doesn't show: "+ Add slide" and View. */
+export function StartCard(): ReactNode {
+  const adding = useCanAddSlide();
+  return (
+    <Card data-open-artifact-start-card="" className="h-10 px-1 py-px">
+      {adding ? (
+        <>
+          <AddSlideButton />
+          <ChromeDivider />
+        </>
+      ) : null}
+      <ViewMenu />
+    </Card>
   );
 }

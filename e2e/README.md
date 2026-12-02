@@ -163,19 +163,19 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`) 
 
 **Slides: where the controls sit** (`slides.test.mjs`, the two-slide inline-style deck, Chrome only)
 
-- View heads the rail; the top-right row has Add slide right before Present, and no other Add slide is on the page.
-- The bottom-right card holds the pager and the zoom, right of the insert toolbar and within 16px of the stage's right and bottom edges. It reads `1 / 2` with Previous slide unavailable; Next slide shows the second slide (`2 / 2`) and Previous slide comes back.
+- The rail is a panel of its own (a background other than the stage's and a right edge), headed by a bare "+" Add slide at its start and View at its end; that Add slide opens the layout picker and is the only one on the page.
+- The top-right card (with a shadow, within 16px of the stage's top and right edges) holds Present, Properties and the zoom in that order; there is no pager. The zoom menu opens downward.
 - Video is a button of its own beside Image or video: its menu has Upload video… and Embed a video link…, which opens the video link dialog. On a deck without slides the waiting insert tools are Text, Image or video, Video, Table and Shapes.
 
 **Slides: who else is here** (`slides.test.mjs`, the two-slide inline-style deck in two tabs, Chrome only)
 
-- With a second viewer on the deck, the "People here and following" button shows at the top-right, level with the row of Add slide and Present, and neither it nor anything around it up to that row has a background or a shadow: it is a plain button on the stage, not a floating card.
+- With a second viewer on the deck, the "People here and following" button shows at the top-right, level with the top-right card, and neither it nor anything around it up to that card has a background or a shadow: it is a plain button on the stage, not a floating card.
 
 **Slides: a narrow window and the Comment button** (`slides.test.mjs`, the two-slide inline-style deck in its Shell, Chrome only)
 
-- At 1400px the rail shows and the pager card sits beside the toolbar. The toolbar's Comment button turns comment mode on (pressed) and opens All comments; the stage ends where the panel's reserved room starts, and the properties panel is not shown under it. Comment again closes both.
-- At 900px the rail hides, View moves over the stage, and the toolbar ends left of the pager card. At 640px the pager card goes above the toolbar (`data-open-artifact-corner="above"`) without overlapping it.
-- View › Slide thumbnails shows the rail in the narrow window; back at 1400px the rail shows and the card is beside the toolbar again.
+- At 1400px the rail shows and there is no top-left card. The toolbar's Comment button turns comment mode on (pressed) and opens All comments; the stage ends where the panel's reserved room starts, and the properties panel is not shown under it. Comment again closes both.
+- At 900px the rail hides, and a card at the top-left of the stage holds Add slide and View.
+- View › Slide thumbnails shows the rail in the narrow window; back at 1400px the rail shows and the top-left card goes.
 
 **Slides: videos** (`slides.test.mjs`, a deck of its own with an uploaded clip recorded in the browser and a YouTube video with an uploaded still, Chrome only)
 

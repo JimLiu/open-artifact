@@ -71,8 +71,6 @@ interface ViewState {
   railFits: boolean;
   /** A narrow window shows the rail anyway, until the window changes (View › Slide thumbnails). */
   railPeek: boolean;
-  /** The pager and zoom card sits above the bottom toolbar (no room beside it): the stage keeps room for both. */
-  footStacked: boolean;
   showProperties: boolean;
   showNotes: boolean;
   findOpen: boolean;
@@ -102,7 +100,6 @@ interface ViewState {
   setTool(tool: Tool): void;
   toggle(panel: 'showRail' | 'showProperties' | 'showNotes' | 'findOpen', value?: boolean): void;
   setRailFits(fits: boolean): void;
-  setFootStacked(stacked: boolean): void;
   present(presenting: Presenting | null): void;
   setPresentNotes(on: boolean): void;
   setStyleClipboard(value: ViewState['styleClipboard']): void;
@@ -165,7 +162,6 @@ export const useView = create<ViewState>()((set, get) => ({
   showRail: prefs.showRail ?? true,
   railFits: typeof window === 'undefined' ? true : railFits(null, window.innerWidth),
   railPeek: false,
-  footStacked: false,
   showProperties: prefs.showProperties ?? true,
   showNotes: prefs.showNotes ?? false,
   findOpen: false,
@@ -238,9 +234,6 @@ export const useView = create<ViewState>()((set, get) => ({
   },
   setRailFits(fits) {
     if (fits !== get().railFits) set({ railFits: fits, railPeek: false });
-  },
-  setFootStacked(footStacked) {
-    if (footStacked !== get().footStacked) set({ footStacked });
   },
   present(presenting) {
     set({ presenting, presentRun: get().presentRun + (presenting ? 1 : 0), textEdit: null, cropping: null });

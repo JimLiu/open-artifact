@@ -1505,31 +1505,39 @@ describe('slides', { skip: skipFor('slides') }, () => {
       }
     });
 
-    it('lays the stage out: View over the rail, Add slide by Present, the pager and zoom at the bottom-right, Video beside Image', async () => {
+    it('lays the stage out: Add slide and View head the white rail, Present / Properties / Zoom share the top-right card, Video beside Image', async () => {
       const tab = await openDeck();
       try {
         const box = sel => `(() => { const r = (${sel}).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`;
-        const rail = await tab.evaluate(box(`document.querySelector('aside[aria-label="Slides"]')`));
-        const view = await tab.evaluate(box(`document.querySelector('button[aria-label="View"]')`));
-        assert.ok(view.right <= rail.right && view.top < rail.top + 60, 'View does not head the rail');
-        // Add slide sits in the top-right row, just before Present, and nowhere else.
+        const aside = `document.querySelector('aside[aria-label="Slides"]')`;
+        const rail = await tab.evaluate(box(aside));
+        // The rail is a panel of its own, not the stage's ground.
+        const ground = await tab.evaluate(`[getComputedStyle(${aside}).backgroundColor, getComputedStyle(document.querySelector('main')).backgroundColor]`);
+        assert.notEqual(ground[0], ground[1], 'the rail is on the stage ground');
+        assert.notEqual(await tab.evaluate(`getComputedStyle(${aside}).borderRightWidth`), '0px', 'the rail has no edge');
+        // Its header: a bare "+" (Add slide) at the start, View at the end.
+        const add = await tab.evaluate(box(`${aside}.querySelector('button[aria-label="Add slide"]')`));
+        const view = await tab.evaluate(box(`${aside}.querySelector('button[aria-label="View"]')`));
+        assert.equal(await tab.evaluate(`${aside}.querySelector('button[aria-label="Add slide"]').textContent.trim()`), '');
+        assert.ok(add.left < rail.left + 16 && view.right > rail.right - 16 && Math.abs(add.top - view.top) < 2 && add.top < rail.top + 24, `the rail header is off: ${JSON.stringify({ add, view, rail })}`);
+        assert.equal(await tab.evaluate(`[...document.querySelectorAll('button')].filter(b => b.getAttribute('aria-label') === 'Add slide' || b.textContent.trim() === 'Add slide').length`), 1);
+        await tab.click(...(await middle(tab, `${aside}.querySelector('button[aria-label="Add slide"]')`)));
+        assert.ok(await tab.waitFor(`document.querySelector('[role="dialog"] [role="listbox"][aria-label="Layouts"]')`), 'Add slide in the rail did not open the layout picker');
+        await tab.press('Escape');
+        assert.ok(await tab.waitFor(`!document.querySelector('[role="dialog"]')`), 'the layout picker did not close');
+        // The top-right card: Present, Properties, then the zoom; no pager.
         const row = `document.querySelector('[data-open-artifact-end-row]')`;
-        assert.deepEqual(await tab.evaluate(`[...${row}.querySelectorAll('button')].map(b => b.getAttribute('aria-label') ?? b.textContent.trim()).filter(l => l === 'Add slide' || l === 'Present')`), ['Add slide', 'Present']);
-        assert.equal(await tab.evaluate(`[...document.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Add slide').length`), 1);
-        // The pager and the zoom share the bottom-right card, right of the toolbar and clear of it.
-        const pager = `document.querySelector('[data-open-artifact-pager]')`;
-        const card = await tab.evaluate(box(pager));
-        const toolbar = await tab.evaluate(box(`document.querySelector('[role="toolbar"][aria-label="Insert"]')`));
+        assert.deepEqual(await tab.evaluate(`[...${row}.querySelectorAll('button')].map(b => b.getAttribute('aria-label')).filter(l => ['Present', 'Properties', 'Zoom'].includes(l))`), ['Present', 'Properties', 'Zoom']);
+        assert.notEqual(await tab.evaluate(`getComputedStyle(${row}).boxShadow`), 'none', 'the top-right controls are not on a card');
+        const card = await tab.evaluate(box(row));
         const main = await tab.evaluate(box(`document.querySelector('main')`));
-        assert.ok(card.left >= toolbar.right && main.right - card.right < 16 && main.bottom - card.bottom < 16, `the pager card is not at the bottom-right: ${JSON.stringify({ card, toolbar, main })}`);
-        assert.ok(await tab.evaluate(`!!${pager}.querySelector('button[aria-label="Zoom"]')`), 'the zoom is not in the pager card');
-        const count = `${pager}.querySelector('[data-open-artifact-pager-count]').textContent`;
-        assert.equal(await tab.evaluate(count), '1 / 2');
-        assert.equal(await tab.evaluate(`${pager}.querySelector('button[aria-label="Previous slide"]').getAttribute('aria-disabled')`), 'true');
-        await tab.click(...(await middle(tab, `${pager}.querySelector('button[aria-label="Next slide"]')`)));
-        assert.ok(await tab.waitFor(`${count} === '2 / 2' && document.querySelector('[data-open-artifact-mode="edit"][data-open-artifact-slide="grid"]')`), 'Next slide did not show the second slide');
-        await tab.click(...(await middle(tab, `${pager}.querySelector('button[aria-label="Previous slide"]')`)));
-        assert.ok(await tab.waitFor(`${count} === '1 / 2'`), 'Previous slide did not go back');
+        assert.ok(main.right - card.right < 16 && card.top - main.top < 16, `the card is not at the top-right: ${JSON.stringify({ card, main })}`);
+        assert.equal(await tab.evaluate(`!!document.querySelector('button[aria-label="Next slide"], button[aria-label="Previous slide"]')`), false, 'a pager is still shown');
+        // The zoom menu opens downward from the card.
+        await tab.click(...(await middle(tab, `${row}.querySelector('button[aria-label="Zoom"]')`)));
+        assert.ok(await tab.waitFor(menuItem('Fit the slide')), 'the Zoom menu did not open');
+        assert.ok(await tab.evaluate(`${menuItem('Fit the slide')}.getBoundingClientRect().top > ${card.bottom}`), 'the Zoom menu opened upward');
+        await tab.press('Escape');
         // Video has a menu of its own: a clip from this computer, or a link (which opens the video link dialog).
         await tab.click(...(await middle(tab, `document.querySelector('[role="toolbar"] button[aria-label="Video"]')`)));
         assert.ok(await tab.waitFor(menuItem('Embed a video link')), 'the Video menu did not open');
@@ -1549,7 +1557,7 @@ describe('slides', { skip: skipFor('slides') }, () => {
       try {
         const people = `document.querySelector('[data-open-artifact-presence]')`;
         assert.ok(await tab.waitFor(`${people}?.querySelector('button[aria-label="People here and following"]')`, 8000), 'the second viewer did not show up');
-        // Its own background and shadow, up to the row, are none: it sits on the stage like Add slide and Present.
+        // Its own background and shadow, up to the row, are none: it sits on the stage beside the top-right card.
         const card = await tab.evaluate(`(() => {
           for (let el = ${people}; el && !el.hasAttribute('data-open-artifact-end-row') && el.tagName !== 'MAIN'; el = el.parentElement) {
             const style = getComputedStyle(el);
@@ -1567,12 +1575,12 @@ describe('slides', { skip: skipFor('slides') }, () => {
       }
     });
 
-    it('fits a narrow window: the rail hides, the pager card goes above the toolbar, and Comment opens All comments beside the stage', async () => {
+    it('fits a narrow window: the rail hides, Add slide and View move to a card over the stage, and Comment opens All comments beside the stage', async () => {
       const shell = await browser.load(`${deckPublic}#slide-~shapes`, { ready: "document.querySelector('[data-comments-button]')" });
       const doc = `document.querySelector('iframe[name="open-artifact-shell"]').contentDocument`;
       const box = sel => `(() => { const r = (${sel}).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`;
       const rail = `${doc}.querySelector('aside[aria-label="Slides"]')`;
-      const corner = `${doc}.querySelector('[data-open-artifact-corner]')`;
+      const start = `${doc}.querySelector('[data-open-artifact-start-card]')`;
       const toolbar = `${doc}.querySelector('[role="toolbar"][aria-label="Insert"]')`;
       const comment = `${toolbar}.querySelector('button[aria-label="Comment"]')`;
       const panel = `(${doc}.querySelector('[data-comments-panel-layer]') ?? document.querySelector('[data-comments-panel-layer]'))?.shadowRoot?.querySelector('[data-comments-panel]')`;
@@ -1580,7 +1588,7 @@ describe('slides', { skip: skipFor('slides') }, () => {
       try {
         await size(1400);
         assert.ok(await shell.waitFor(`${doc}?.querySelector('[data-open-artifact-mode="edit"][data-open-artifact-slide="shapes"]') && ${rail} && ${comment}`, 8000), 'the deck did not open with the rail and Comment');
-        assert.equal(await shell.evaluate(`${corner}.dataset.openArtifactCorner`), 'beside');
+        assert.equal(await shell.evaluate(`!!${start}`), false, 'the top-left card shows beside the rail');
         // Comment turns comment mode on and opens the All comments panel; the stage narrows beside it.
         await shell.evaluate(`${comment}.click()`);
         assert.ok(await shell.waitFor(`${comment}.getAttribute('aria-pressed') === 'true' && ${panel}`, 5000), 'Comment did not open All comments');
@@ -1589,19 +1597,14 @@ describe('slides', { skip: skipFor('slides') }, () => {
         assert.equal(await shell.evaluate(`!!${doc}.querySelector('[data-open-artifact-properties]')`), false, 'the properties panel stayed under All comments');
         await shell.evaluate(`${comment}.click()`);
         assert.ok(await shell.waitFor(`${comment}.getAttribute('aria-pressed') !== 'true' && !${panel}`, 5000), 'Comment did not close All comments');
-        // Narrower than 1008px: the rail hides and View moves over the stage; the toolbar moves left of the pager card.
+        // Narrower than 1008px: the rail hides, and Add slide and View move to a card at the top-left of the stage.
         await size(900);
         assert.ok(await shell.waitFor(`!${rail}`), 'the rail did not hide in a narrow window');
-        assert.ok(await shell.evaluate(`!!${doc}.querySelector('main button[aria-label="View"]')`), 'View is not over the stage');
-        const beside = await shell.evaluate(box(corner));
-        const bar = await shell.evaluate(box(toolbar));
-        assert.ok(beside.left >= bar.right, `the toolbar is under the pager card: ${JSON.stringify({ beside, bar })}`);
-        // Narrower still: the pager card sits above the toolbar, at the right.
-        await size(640);
-        assert.ok(await shell.waitFor(`${corner}.dataset.openArtifactCorner === 'above'`), 'the pager card did not go above the toolbar');
-        const above = await shell.evaluate(box(corner));
-        const under = await shell.evaluate(box(toolbar));
-        assert.ok(above.bottom <= under.top, `the pager card overlaps the toolbar: ${JSON.stringify({ above, under })}`);
+        assert.ok(await shell.waitFor(`${start}`), 'the top-left card did not show');
+        assert.deepEqual(await shell.evaluate(`[...${start}.querySelectorAll('button')].map(b => b.getAttribute('aria-label') ?? b.textContent.trim())`), ['Add slide', 'View']);
+        const card = await shell.evaluate(box(start));
+        const stage = await shell.evaluate(box(`${doc}.querySelector('main')`));
+        assert.ok(card.left - stage.left < 16 && card.top - stage.top < 16, `the card is not at the top-left: ${JSON.stringify({ card, stage })}`);
         // View › Slide thumbnails still shows the rail for now; a wide window again shows it as remembered.
         await shell.evaluate(`${doc}.querySelector('button[aria-label="View"]').click()`);
         const thumbs = `[...${doc}.querySelectorAll('[role="menuitemcheckbox"], [role="menuitem"]')].find(el => el.textContent.trim() === 'Slide thumbnails')`;
@@ -1609,7 +1612,7 @@ describe('slides', { skip: skipFor('slides') }, () => {
         await shell.evaluate(`${thumbs}.click()`);
         assert.ok(await shell.waitFor(`${rail}`), 'Slide thumbnails did not show the rail');
         await size(1400);
-        assert.ok(await shell.waitFor(`${rail} && ${corner}.dataset.openArtifactCorner === 'beside'`), 'a wide window did not bring the rail and the row back');
+        assert.ok(await shell.waitFor(`${rail} && !${start}`), 'a wide window did not bring the rail back');
       } finally {
         await shell.cdp('Emulation.clearDeviceMetricsOverride', {});
         await shell.close();
