@@ -76,7 +76,11 @@ the brand's REAL sources (codebase, attached files, decks, guidelines).
   of it: its old file goes aside, then the new one is written at its path.
   In `README.md` repair paths, cut the section a migration appended
   at its end (“## Moved to …” or “## Migrated from …”), and add;
-  cut or reword nothing else. Leave no file that stays linking a path
+  also cut each section titled “… (generated — do not edit)”, together
+  with the `---` line over it: those were written by an older tool, and
+  the usage block takes their place, naming the files where they now
+  are (the page's next save writes it, or `open-artifact generate` when
+  no page is open). Cut or reword nothing else. Leave no file that stays linking a path
   you emptied; a migration's own notes under `assets/notes/` (or
   `docs/`) are neither moved nor re-pointed.
   A file that cannot
