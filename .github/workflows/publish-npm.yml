@@ -88,3 +88,15 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" "$bundle" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
           fi
+
+      - name: Sync Antigravity plugin repo
+        if: github.ref_type == 'tag' && !inputs.dry-run
+        env:
+          ANTIGRAVITY_DEPLOY_KEY: ${{ secrets.ANTIGRAVITY_DEPLOY_KEY }}
+          ANTIGRAVITY_REPO_TOKEN: ${{ secrets.ANTIGRAVITY_REPO_TOKEN }}
+        run: |
+          if [[ -z "$ANTIGRAVITY_DEPLOY_KEY" && -z "$ANTIGRAVITY_REPO_TOKEN" ]]; then
+            echo "::notice::Neither ANTIGRAVITY_DEPLOY_KEY nor ANTIGRAVITY_REPO_TOKEN is set; skipping sync to JimLiu/open-artifact-agy."
+            exit 0
+          fi
+          node scripts/publish-antigravity-repo.mjs --version "$GITHUB_REF_NAME"

@@ -8,8 +8,8 @@
     "name": "Jim Liu 宝玉",
     "url": "https://github.com/JimLiu"
   },
-  "homepage": "https://github.com/JimLiu/open-artifacts",
-  "repository": "https://github.com/JimLiu/open-artifacts",
+  "homepage": "https://github.com/JimLiu/open-artifact",
+  "repository": "https://github.com/JimLiu/open-artifact-agy",
   "license": "Apache-2.0",
   "keywords": [
     "artifacts",

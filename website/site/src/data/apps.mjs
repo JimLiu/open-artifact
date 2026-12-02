@@ -70,12 +70,12 @@ export const APPS = [
     id: 'antigravity',
     name: 'Antigravity',
     sub: { en: 'Plugin', zh: '插件' },
-    zip: true,
+    zip: false,
     steps: {
-      en: ['Install the extracted antigravity/ folder with agy, or copy it to ~/.gemini/config/plugins/open-artifact.', 'Restart the app.'],
-      zh: ['用 agy 安装解压出的 antigravity/，或把它复制到 ~/.gemini/config/plugins/open-artifact。', '重启应用。'],
+      en: ['Install the prebuilt plugin repo with agy, or copy antigravity/ from the release ZIP to ~/.gemini/config/plugins/open-artifact.', 'Restart the app.'],
+      zh: ['用 agy 直接安装预构建插件仓库，或把发行版 ZIP 里的 antigravity/ 复制到 ~/.gemini/config/plugins/open-artifact。', '重启应用。'],
     },
-    code: `agy plugin install "${ZIP}/antigravity"`,
+    code: 'agy plugin install https://github.com/JimLiu/open-artifact-agy',
     guide: ghFile('plugins/antigravity/README.md'),
   },
   {

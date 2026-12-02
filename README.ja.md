@@ -77,7 +77,7 @@ DeepSeek Harness は、ビルド済みのパッケージを npm から直接イ�
 | [Cursor](plugins/cursor/README.md) | 展開した `cursor/` フォルダーを `~/.cursor/plugins/local/open-artifact` にコピーし、**Developer: Reload Window** を実行します。 |
 | [GitHub Copilot](plugins/copilot/README.md) CLI | 展開したルートをマーケットプレイスとして追加し、`open-artifact@open-artifact` をインストールします。 |
 | VS Code の [GitHub Copilot](plugins/copilot/README.md) | **Chat: Install Plugin from Source** を実行し、展開した `copilot/` フォルダーを選びます。 |
-| [Antigravity](plugins/antigravity/README.md) | 展開した `antigravity/` フォルダーを `agy plugin install` でインストールするか、`~/.gemini/config/plugins/open-artifact` にコピーしてから、アプリを再起動します。 |
+| [Antigravity](plugins/antigravity/README.md) | `agy plugin install https://github.com/JimLiu/open-artifact-agy` を実行する（または展開した `antigravity/` フォルダーを `~/.gemini/config/plugins/open-artifact` にコピーする）してから、アプリを再起動します。 |
 | [ZCode](plugins/zcode/README.md) | Plugin Marketplace で、展開した `zcode/` フォルダーをプラグインマーケットプレイスとして追加し、一覧から **Open Artifact** をインストールします。 |
 | [Web 版の ChatGPT](plugins/chatgpt/README.md) | 展開した `chatgpt/` フォルダーにあるビルド済みのコネクターを実行し、HTTPS で接続します。 |
 | [DeepSeek Harness](https://www.npmjs.com/package/dsh-open-artifact) | Plugins で **Add plugin** を選び、npm パッケージとして `dsh-open-artifact` を入力します。CLI では、Web プロファイル向けに `dsh plugin --profile web add dsh-open-artifact` を実行します。 |
