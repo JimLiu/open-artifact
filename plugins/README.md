@@ -21,7 +21,7 @@ every type, with each type's own editor and comments inside. `/open-artifact sli
 | [`../skills/open-artifact/`](../skills/open-artifact/SKILL.md) | any other agent that reads skills | the command line | in the result of any call, or by `wait` |
 
 Whatever the app, comments also come back in the `messages` of any Open Artifact tool result, and an agent can
-wait for them (`ArtifactComments {action: "wait"}`).
+wait for them (`ArtifactComments {action: "wait"}`). A full thread ID and its unique prefix identify the same discussion across adapters.
 
 Comments go to the session that owns the artifact. One the person made on the home page or opened from a folder has
 no owner session: what is sent from it waits, and goes once to the session that becomes its owner, by `adopt`, by

@@ -22,7 +22,7 @@ const SHA_A = 'a'.repeat(64);
 const SHA_STALE = 'b'.repeat(64);
 const THREADS = [
   {
-    id: 't1',
+    id: 't1-sent',
     status: 'open',
     agent: { status: 'replied' },
     messages: [
@@ -30,7 +30,7 @@ const THREADS = [
       { from: 'agent', text: 'Done.', at: '2026-01-02T00:00:00.000Z' },
     ],
   },
-  { id: 't2', status: 'open', messages: [{ from: 'user', text: 'Not for the agent', at: '2026-03-01T00:00:00.000Z' }] },
+  { id: 't2-team', status: 'open', messages: [{ from: 'user', text: 'Not for the agent', at: '2026-03-01T00:00:00.000Z' }] },
   { id: 't3', status: 'resolved', agent: { status: 'replied' }, messages: [{ from: 'user', text: 'Old', at: '2025-12-01T00:00:00.000Z' }] },
 ];
 
@@ -551,29 +551,33 @@ test('ArtifactData passes paging, queries, if_match and str_replace through, and
 
 test('ArtifactComments filters threads and keeps replies to the threads sent to the agent', async () => {
   const url = await createGreeter('Comments');
-  assert.deepEqual(((await tool('ArtifactComments', { action: 'read', url })).threads as Array<{ id: string }>).map((t) => t.id), ['t1', 't2']);
+  assert.deepEqual(((await tool('ArtifactComments', { action: 'read', url })).threads as Array<{ id: string }>).map((t) => t.id), ['t1-sent', 't2-team']);
   assert.deepEqual(((await tool('ArtifactComments', { action: 'read', url, thread_id: 't3' })).threads as Array<{ id: string }>).map((t) => t.id), ['t3']);
-  assert.deepEqual(((await tool('ArtifactComments', { action: 'read', url, since: '2026-02-01T00:00:00Z' })).threads as Array<{ id: string }>).map((t) => t.id), ['t2']);
+  assert.deepEqual(((await tool('ArtifactComments', { action: 'read', url, since: '2026-02-01T00:00:00Z' })).threads as Array<{ id: string }>).map((t) => t.id), ['t2-team']);
   assert.equal((await tool('ArtifactComments', { action: 'read', url, thread_id: 'nope' })).error?.code, 'not_found');
   assert.equal((await tool('ArtifactComments', { action: 'read', url, since: 'yesterday-ish' })).error?.code, 'invalid_argument');
 
-  const notSent = await tool('ArtifactComments', { action: 'reply', url, thread_id: 't2', text: 'Hi' });
+  const selected = await tool('ArtifactComments', { action: 'read', url, thread_id: 't1-' });
+  assert.deepEqual((selected.threads as Array<{ id: string }>).map((thread) => thread.id), ['t1-sent']);
+  assert.equal((await tool('ArtifactComments', { action: 'reply', url, thread_id: 't2-', text: 'Hi' })).replied, false);
+  assert.equal((await tool('ArtifactComments', { action: 'reply', url, thread_id: 't1-', text: 'Done.' })).error?.code, 'duplicate');
+  const notSent = await tool('ArtifactComments', { action: 'reply', url, thread_id: 't2-team', text: 'Hi' });
   assert.equal(notSent.replied, false);
   assert.match(String(notSent.note), /not sent to you/);
-  assert.equal((await tool('ArtifactComments', { action: 'resolve', url, thread_id: 't2' })).changed, false);
+  assert.equal((await tool('ArtifactComments', { action: 'resolve', url, thread_id: 't2-team' })).changed, false);
   assert.equal(seen.replies.length, 0);
 
-  const again = await tool('ArtifactComments', { action: 'reply', url, thread_id: 't1', text: '  Done. ' });
+  const again = await tool('ArtifactComments', { action: 'reply', url, thread_id: 't1-sent', text: '  Done. ' });
   assert.equal(again.error?.code, 'duplicate');
   assert.match(String(again.error?.fix), /acknowledge_duplicate/);
-  const tooLong = await tool('ArtifactComments', { action: 'reply', url, thread_id: 't1', text: 'é'.repeat(2049) });
+  const tooLong = await tool('ArtifactComments', { action: 'reply', url, thread_id: 't1-sent', text: 'é'.repeat(2049) });
   assert.equal(tooLong.error?.code, 'invalid_argument');
   assert.equal(seen.replies.length, 0);
 
-  assert.equal((await tool('ArtifactComments', { action: 'reply', url, thread_id: 't1', text: 'Done.', acknowledge_duplicate: true })).replied, true);
-  assert.equal((await tool('ArtifactComments', { action: 'reply', url, thread_id: 't1', text: 'Shortened the title.', resolve: true })).replied, true);
-  assert.deepEqual(seen.replies.at(-1), { thread_id: 't1', text: 'Shortened the title.', resolve: true });
-  assert.equal((await tool('ArtifactComments', { action: 'resolve', url, thread_id: 't1' })).changed, true);
+  assert.equal((await tool('ArtifactComments', { action: 'reply', url, thread_id: 't1-sent', text: 'Done.', acknowledge_duplicate: true })).replied, true);
+  assert.equal((await tool('ArtifactComments', { action: 'reply', url, thread_id: 't1-', text: 'Shortened the title.', resolve: true })).replied, true);
+  assert.deepEqual(seen.replies.at(-1), { thread_id: 't1-sent', text: 'Shortened the title.', resolve: true });
+  assert.equal((await tool('ArtifactComments', { action: 'resolve', url, thread_id: 't1-sent' })).changed, true);
 });
 
 test('a long action answers with its task; its end comes to the caller as a task message', async () => {

@@ -459,7 +459,7 @@ const COMMENTS_SCHEMA: ToolInputSchema = {
   properties: {
     action: { type: 'string', enum: COMMENTS_ACTIONS, description: 'What to do: read, reply, resolve, reopen or wait.' },
     url: { type: 'string', description: 'The artifact (open-artifact://artifact/<id>). wait: optional.' },
-    thread_id: { type: 'string', description: 'reply / resolve / reopen: the thread (after ";thread=" in the message).' },
+    thread_id: { type: 'string', description: 'read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), or a unique prefix of at least three characters.' },
     text: { type: 'string', description: 'reply: the answer.' },
     resolve: { type: 'boolean', description: 'reply: resolve the thread too.' },
     all: { type: 'boolean', description: 'read: resolved threads too.' },

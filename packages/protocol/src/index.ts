@@ -31,6 +31,7 @@
  */
 export * from './refs.ts';
 export * from './errors.ts';
+export * from './comment-threads.ts';
 export * from './manifest.ts';
 export * from './library.ts';
 export * from './harness.ts';

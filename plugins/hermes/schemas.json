@@ -310,7 +310,7 @@
      },
      "thread_id": {
       "type": "string",
-      "description": "reply / resolve / reopen: the thread (after \";thread=\" in the message)."
+      "description": "read / reply / resolve / reopen: the full thread ID (after \";thread=\" in the message), or a unique prefix of at least three characters."
      },
      "text": {
       "type": "string",

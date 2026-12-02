@@ -105,7 +105,7 @@ node <skill>/scripts/open-artifact.mjs wait --timeout 600000
 在评论框里（新评论、回复或编辑时）可以输入 `@` 点名房间里的人；有会话在等这份作品时也可以点名 agent。点名 agent 的评论会像 **Send to agent** 一样发给你，被点名的人记在消息的 `to` 里。在 Docs 的已有线程里，只要提交时勾选 **Send to agent**，用户直接写下的追问也会发给你。评论可以编辑，每种类型的 All comments 面板里都有 **Add comment** 输入框。
 
 标准处理步骤：
-1. 读取评论线程：`ArtifactComments {action: "read", url}`。
+1. 读取评论线程：`ArtifactComments {action: "read", url}`。指定单条线程时，可以用完整 ID，也可以用至少三个字符的唯一前缀。两种写法遵循相同的回复和状态变更规则。
 2. 如果评论指代当前画面（“这个卡片”“把它加宽”）而锚点不够明确，调用 `Artifact {action: "call", url, name: "context"}` 查看用户当前视角和选中项。
 3. 重新读取作品最新内容（用户可能在留评论的同时手动改了页面）。
 4. 完成修改，必要时运行 `check`。

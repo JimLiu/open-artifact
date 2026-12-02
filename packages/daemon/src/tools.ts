@@ -54,6 +54,7 @@ import {
   PAGE_CONTENT_NOTICE,
   PUBLISH_FILES_FIX,
   publishFilesOfList,
+  findCommentThread,
   restrictedTypeNotice,
 } from '@open-artifact/protocol';
 import { WorkspaceDirectory } from '@open-artifact/protocol/workspace-files';
@@ -169,7 +170,7 @@ const REPLY_TOO_LONG_FIX = 'Answer in one or two lines; put details in the artif
 
 /** A thread as the reserved `open-artifact.comments.read` gives it (the fields the rules use). */
 interface AgentThread {
-  id?: unknown;
+  id: string;
   agent?: unknown;
   messages?: Array<{ from?: unknown; text?: unknown; at?: unknown; editedAt?: unknown }>;
 }
@@ -1849,8 +1850,8 @@ export class Tools {
       return Array.isArray(out.threads) ? (out.threads as AgentThread[]) : null;
     };
     /** The thread, when the type's server lists it; the rules are checked against it. */
-    const threadOf = async (id: string): Promise<AgentThread | null> => (await allThreads())?.find((t) => t.id === id) ?? null;
-    const notSent = (thread: AgentThread | null): boolean => !!thread && tracked && !thread.agent;
+    const threadOf = async (id: string): Promise<AgentThread> => findCommentThread((await allThreads()) ?? [], id);
+    const notSent = (thread: AgentThread): boolean => tracked && !thread.agent;
     switch (args.action) {
       case 'read': {
         // A restricted type's page may have written the threads (its publisher's code): the notice says so.
@@ -1858,12 +1859,9 @@ export class Tools {
         const since = args.since !== undefined && args.since !== '' ? sinceOf(args.since) : null;
         if (!args.thread_id && since === null) return labelled(comments('open-artifact.comments.read', { all: !!args.all }));
         const all = await allThreads();
-        if (!all) return labelled(comments('open-artifact.comments.read', { all: !!args.all }));
-        let threads = all;
-        if (args.thread_id) {
-          threads = threads.filter((t) => t.id === args.thread_id);
-          if (!threads.length) throw new OpenArtifactError('not_found', `No thread ${args.thread_id} on this artifact.`, { fix: 'ArtifactComments {action: "read", url, all: true} lists every thread.' });
-        } else if (!args.all) {
+        if (!all && !args.thread_id) return labelled(comments('open-artifact.comments.read', { all: !!args.all }));
+        let threads = args.thread_id ? [findCommentThread(all ?? [], args.thread_id)] : all ?? [];
+        if (!args.thread_id && !args.all) {
           threads = threads.filter((t) => (t as { status?: unknown }).status !== 'resolved');
         }
         if (since !== null) threads = threads.filter((t) => lastActivity(t) >= since);
@@ -1874,24 +1872,22 @@ export class Tools {
         const bytes = Buffer.byteLength(args.text);
         if (bytes > REPLY_MAX_BYTES) throw new OpenArtifactError('invalid_argument', `A reply is at most ${REPLY_MAX_BYTES} bytes; this one is ${bytes}.`, { fix: REPLY_TOO_LONG_FIX });
         const thread = await threadOf(args.thread_id);
-        if (thread) {
-          // Only a thread the person sent to the agent is the agent's to answer.
-          if (notSent(thread)) return { url, thread_id: args.thread_id, replied: false, note: NOT_SENT_NOTE };
-          const mine = (thread.messages ?? []).filter((m) => m.from === 'agent');
-          const last = mine.at(-1);
-          if (!args.acknowledge_duplicate && typeof last?.text === 'string' && last.text.trim() === args.text.trim()) {
-            throw new OpenArtifactError('duplicate', 'This is the same as your last reply in this thread: nothing was sent.', { fix: DUPLICATE_FIX });
-          }
+        // Only a thread the person sent to the agent is the agent's to answer.
+        if (notSent(thread)) return { url, thread_id: thread.id, replied: false, note: NOT_SENT_NOTE };
+        const mine = (thread.messages ?? []).filter((m) => m.from === 'agent');
+        const last = mine.at(-1);
+        if (!args.acknowledge_duplicate && typeof last?.text === 'string' && last.text.trim() === args.text.trim()) {
+          throw new OpenArtifactError('duplicate', 'This is the same as your last reply in this thread: nothing was sent.', { fix: DUPLICATE_FIX });
         }
-        return { url, replied: true, ...(await comments('open-artifact.comments.reply', { thread_id: args.thread_id, text: args.text, resolve: !!args.resolve })) };
+        return { url, replied: true, ...(await comments('open-artifact.comments.reply', { thread_id: thread.id, text: args.text, resolve: !!args.resolve })) };
       }
       case 'resolve':
       case 'reopen': {
         if (!args.thread_id) throw new OpenArtifactError('invalid_argument', `${args.action} needs thread_id.`);
         const thread = await threadOf(args.thread_id);
         // A thread the person did not send to the agent stays as the person left it.
-        if (notSent(thread)) return { url, thread_id: args.thread_id, changed: false, note: NOT_SENT_NOTE };
-        return { url, changed: true, ...(await comments('open-artifact.comments.resolve', { thread_id: args.thread_id, reopen: args.action === 'reopen' })) };
+        if (notSent(thread)) return { url, thread_id: thread.id, changed: false, note: NOT_SENT_NOTE };
+        return { url, changed: true, ...(await comments('open-artifact.comments.resolve', { thread_id: thread.id, reopen: args.action === 'reopen' })) };
       }
       default:
         throw new OpenArtifactError('invalid_argument', 'action: read, reply, resolve, reopen or wait.');

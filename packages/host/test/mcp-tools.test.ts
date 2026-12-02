@@ -407,6 +407,47 @@ describe('MCP tools', () => {
     assert.equal(resolved.changed, true);
   });
 
+  it('checks the selected thread before dispatching a comment write', async () => {
+    const row = await host.artifact(ada);
+    const url = `open-artifact://artifact/${row.id}`;
+    host.threads.set(row.id, [
+      { id: 'topic-sent', agent: true, status: 'resolved', messages: [{ from: 'agent', text: 'Done.', at: '2026-06-01T00:00:00Z' }] },
+      { id: 'topic-team', status: 'open', messages: [] },
+    ]);
+    const call = (action: string, thread_id: string, extra = {}) =>
+      host.tool(adaToken, 'ArtifactComments', { url, action, thread_id, ...extra });
+    const writes = () => host.actions.filter((a) => a.id === row.id && ['open-artifact.comments.reply', 'open-artifact.comments.resolve'].includes(a.name));
+
+    const read = await call('read', 'topic-s');
+    assert.deepEqual(read.threads, host.threads.get(row.id)!.slice(0, 1));
+    assert.equal((await call('reply', 'topic-t', { text: 'Thanks', acknowledge_duplicate: true })).replied, false);
+    for (const action of ['resolve', 'reopen']) assert.equal((await call(action, 'topic-t')).changed, false);
+    assert.partialDeepStrictEqual(await call('reply', 'topic-s', { text: 'Done.' }), { error: { code: 'duplicate' } });
+    assert.partialDeepStrictEqual(await call('resolve', 'topic'), { error: { code: 'invalid_argument' } });
+    assert.partialDeepStrictEqual(await call('resolve', 'absent'), { error: { code: 'not_found' } });
+    assert.equal(writes().length, 0);
+
+    assert.equal((await call('reply', 'topic-s', { text: 'Done.', acknowledge_duplicate: true })).replied, true);
+    assert.equal((await call('reopen', 'topic-s')).changed, true);
+    assert.deepEqual(writes().map((a) => a.args.thread_id), ['topic-sent', 'topic-sent']);
+  });
+
+  it('uses listed threads from types without delivery tracking and refuses an unverifiable thread', async (t) => {
+    const row = await host.artifact(ada);
+    const url = `open-artifact://artifact/${row.id}`;
+    const thread = { id: 'legacy-thread', status: 'open' as const, messages: [] };
+    host.threads.set(row.id, [thread]);
+    const action = host.services.action.bind(host.services);
+    const listing = t.mock.method(host.services, 'action', async (id: string, name: string, args: Record<string, unknown>) =>
+      name === 'open-artifact.comments.read' ? { threads: [thread] } : action(id, name, args));
+    const resolve = () => host.tool(adaToken, 'ArtifactComments', { url, action: 'resolve', thread_id: thread.id });
+    assert.equal((await resolve()).changed, true);
+    listing.mock.mockImplementation(async (id: string, name: string, args: Record<string, unknown>) =>
+      name === 'open-artifact.comments.read' ? { sent_tracked: true } : action(id, name, args));
+    assert.partialDeepStrictEqual(await resolve(), { error: { code: 'not_found' } });
+    assert.equal(host.actions.filter((a) => a.id === row.id && a.name === 'open-artifact.comments.resolve').length, 1);
+  });
+
   it('hands a wake to one MCP caller once, and never to a Link that comes after', async () => {
     const row = await host.artifact(ada, undefined, { title: 'Wakeful' });
     const url = `open-artifact://artifact/${row.id}`;

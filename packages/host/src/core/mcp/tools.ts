@@ -37,6 +37,7 @@ import {
   PAGE_CONTENT_NOTICE,
   PUBLISH_FILES_FIX,
   publishFilesOfList,
+  findCommentThread,
   requestBlock,
   RESERVED_ACTIONS,
   shellPath,
@@ -244,7 +245,7 @@ function argsShape(schema: Record<string, unknown> | undefined): string {
 
 /** A thread as the reserved `open-artifact.comments.read` gives it (the fields the rules use). */
 interface AgentThread {
-  id?: unknown;
+  id: string;
   agent?: unknown;
   status?: unknown;
   messages?: Array<{ from?: unknown; text?: unknown; at?: unknown; editedAt?: unknown }>;
@@ -1202,19 +1203,16 @@ export class HostTools {
       tracked = out.sent_tracked === true;
       return Array.isArray(out.threads) ? (out.threads as AgentThread[]) : null;
     };
-    const threadOf = async (threadId: string): Promise<AgentThread | null> => (await allThreads())?.find((t) => t.id === threadId) ?? null;
-    const notSent = (thread: AgentThread | null): boolean => !!thread && tracked && !thread.agent;
+    const threadOf = async (id: string): Promise<AgentThread> => findCommentThread((await allThreads()) ?? [], id);
+    const notSent = (thread: AgentThread): boolean => tracked && !thread.agent;
     switch (args.action) {
       case 'read': {
         const since = args.since !== undefined && args.since !== '' ? sinceOf(args.since) : null;
         if (!args.thread_id && since === null) return { url, ...(await comments('open-artifact.comments.read', { all: !!args.all })) };
         const all = await allThreads();
-        if (!all) return comments('open-artifact.comments.read', { all: !!args.all });
-        let threads = all;
-        if (args.thread_id) {
-          threads = threads.filter((t) => t.id === args.thread_id);
-          if (!threads.length) throw httpError('not_found', `No thread ${args.thread_id} on this artifact.`, { fix: 'ArtifactComments {action: "read", url, all: true} lists every thread.' });
-        } else if (!args.all) {
+        if (!all && !args.thread_id) return comments('open-artifact.comments.read', { all: !!args.all });
+        let threads = args.thread_id ? [findCommentThread(all ?? [], args.thread_id)] : all ?? [];
+        if (!args.thread_id && !args.all) {
           threads = threads.filter((t) => t.status !== 'resolved');
         }
         if (since !== null) threads = threads.filter((t) => lastActivity(t) >= since);
@@ -1225,21 +1223,19 @@ export class HostTools {
         const bytes = new TextEncoder().encode(args.text).byteLength;
         if (bytes > REPLY_MAX_BYTES) throw invalid(`A reply is at most ${REPLY_MAX_BYTES} bytes; this one is ${bytes}.`, REPLY_TOO_LONG_FIX);
         const thread = await threadOf(args.thread_id);
-        if (thread) {
-          if (notSent(thread)) return { url, thread_id: args.thread_id, replied: false, note: NOT_SENT_NOTE };
-          const last = (thread.messages ?? []).filter((m) => m.from === 'agent').at(-1);
-          if (!args.acknowledge_duplicate && typeof last?.text === 'string' && last.text.trim() === args.text.trim()) {
-            throw httpError('duplicate', 'This is the same as your last reply in this thread: nothing was sent.', { fix: DUPLICATE_FIX });
-          }
+        if (notSent(thread)) return { url, thread_id: thread.id, replied: false, note: NOT_SENT_NOTE };
+        const last = (thread.messages ?? []).filter((m) => m.from === 'agent').at(-1);
+        if (!args.acknowledge_duplicate && typeof last?.text === 'string' && last.text.trim() === args.text.trim()) {
+          throw httpError('duplicate', 'This is the same as your last reply in this thread: nothing was sent.', { fix: DUPLICATE_FIX });
         }
-        return { url, replied: true, ...(await comments('open-artifact.comments.reply', { thread_id: args.thread_id, text: args.text, resolve: !!args.resolve })) };
+        return { url, replied: true, ...(await comments('open-artifact.comments.reply', { thread_id: thread.id, text: args.text, resolve: !!args.resolve })) };
       }
       case 'resolve':
       case 'reopen': {
         if (!args.thread_id) throw invalid(`${args.action} needs thread_id.`);
         const thread = await threadOf(args.thread_id);
-        if (notSent(thread)) return { url, thread_id: args.thread_id, changed: false, note: NOT_SENT_NOTE };
-        return { url, changed: true, ...(await comments('open-artifact.comments.resolve', { thread_id: args.thread_id, reopen: args.action === 'reopen' })) };
+        if (notSent(thread)) return { url, thread_id: thread.id, changed: false, note: NOT_SENT_NOTE };
+        return { url, changed: true, ...(await comments('open-artifact.comments.resolve', { thread_id: thread.id, reopen: args.action === 'reopen' })) };
       }
       default:
         throw invalid('action: read, reply, resolve, reopen or wait.');

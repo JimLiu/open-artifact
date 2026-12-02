@@ -13,6 +13,7 @@
  * never waits on a file, and removes a lock file a crash left behind.
  */
 
+import { findCommentThread } from '@open-artifact/protocol';
 import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -96,15 +97,7 @@ export class CommentStore {
   }
 
   find(doc: CommentsDoc, idOrPrefix: unknown): Thread {
-    const id = String(idOrPrefix ?? '');
-    const exact = doc.threads.find((t) => t.id === id);
-    if (exact) return exact;
-    if (id.length >= 3) {
-      const hits = doc.threads.filter((t) => t.id.startsWith(id));
-      if (hits.length === 1) return hits[0]!;
-      if (hits.length > 1) throw new FrameError('invalid_argument', `${id} matches ${hits.length} threads.`);
-    }
-    throw new FrameError('not_found', `No comment thread ${id}.`, 404);
+    return findCommentThread(doc.threads, String(idOrPrefix ?? ''), (code, message, status) => new FrameError(code, message, status));
   }
 
   /** Runs `fn(doc)` under the lock and writes the result back. */
