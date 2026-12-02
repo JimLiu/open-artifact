@@ -39,16 +39,18 @@ the one for the part you are changing.
 - List the commands you ran and what they reported. A change people can see comes with a screenshot; a fix, with one
   before and one after.
 - The Check workflow builds and runs `npm run check` on Node 24, on Ubuntu, for every pull request, and the Check
-  (Windows) workflow does the same on Windows. On a first pull request they start once a maintainer approves it. The
-  Windows run does not block merging yet.
+  (Windows) workflow does the same on Windows. On a first pull request they start once a maintainer approves it. A
+  pull request needs both to pass.
 
 ## Windows
 
 Check the repository out with LF line endings (`git config core.autocrlf false` before cloning). Some tests compare
 generated text with files on disk, and a CRLF checkout fails them.
 
-The Check (Windows) workflow runs the same build and tests on Windows. For now a failure there does not block merging,
-but look at it: it is how a problem that only shows on Windows gets caught.
+The Check (Windows) workflow runs the same build and tests on Windows, and they pass there: a failure is a problem
+that only shows on Windows, in the change or in its test. A test that builds a path by hand, checks a file's
+permission bits or imports a file by its path is the usual cause; `docs/references/build-test-release.md` lists what
+to write instead.
 
 When your user folder's name has characters outside ASCII (the temporary folder the tests use is under it), run the
 tests on Node 24.15 or later: before that, Node's `fs.cpSync` fails on such a path on Windows, and some tests copy

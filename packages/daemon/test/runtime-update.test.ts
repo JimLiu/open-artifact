@@ -8,7 +8,7 @@ import { TEST_HOME, tempDir } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, test } from 'node:test';
 import { readRuntimesFile } from '@open-artifact/harness-kit';
@@ -102,9 +102,12 @@ test('a tarball that does not match the registry integrity is refused and nothin
 
 test('malicious tarballs are refused: path traversal, absolute paths, links, entries outside the package', async () => {
   const outside = tempDir('open-artifact-outside-');
+  // A tar path names folders with `/` on every platform: `C:/Users/…` on Windows, `/tmp/…` elsewhere.
+  const outsideInTar = outside.split(sep).join('/');
   const cases: Array<[string, Buffer, RegExp]> = [
-    ['traversal', runtimeTarball('99.1.0', [{ name: `package/../../../../${outside.slice(1)}/evil.txt`, data: 'x' }]), /leaves its folder/],
-    ['absolute', runtimeTarball('99.1.0', [{ name: `${outside}/evil.txt`, data: 'x' }]), /absolute path/],
+    ['traversal', runtimeTarball('99.1.0', [{ name: `package/../../../../${outsideInTar.replace(/^([A-Za-z]:)?\//, '')}/evil.txt`, data: 'x' }]), /leaves its folder/],
+    ['absolute', runtimeTarball('99.1.0', [{ name: `${outsideInTar}/evil.txt`, data: 'x' }]), /absolute path/],
+    ['drive letter', runtimeTarball('99.1.0', [{ name: 'C:/evil.txt', data: 'x' }]), /absolute path/],
     ['symlink', runtimeTarball('99.1.0', [{ name: 'package/vendor/link', type: '2', link: '/etc/passwd' }]), /symbolic link/],
     ['hard link', runtimeTarball('99.1.0', [{ name: 'package/vendor/hard', type: '1', link: 'package/package.json' }]), /hard link/],
     ['other top folder', runtimeTarball('99.1.0', [{ name: 'other/evil.txt', data: 'x' }]), /outside its folder/],

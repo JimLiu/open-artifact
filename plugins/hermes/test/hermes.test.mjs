@@ -85,16 +85,28 @@ print(json.dumps(m.Adapter(object(), data_dir=sys.argv[2]).bridge.command()))
     try {
       const tail = ['harness', '--stdio', '--harness', 'hermes'];
       const onPath = command();
-      assert.match(onPath[0], /open-artifact$/);
+      // On Windows the PATH has npm's open-artifact.cmd.
+      assert.match(onPath[0], process.platform === 'win32' ? /open-artifact(\.cmd)?$/i : /open-artifact$/);
       assert.deepEqual(onPath.slice(1), tail);
       const script = join(folder, 'skills', 'open-artifact', 'scripts', 'open-artifact.mjs');
       mkdirSync(dirname(script), { recursive: true });
       writeFileSync(script, '');
       const carried = command();
-      assert.match(carried[0], /node(\.exe)?$/);
-      assert.equal(realpathSync(carried[1]), realpathSync(script));
+      assert.match(carried[0], /node(\.exe)?$/i);
+      // The system's own answer on both sides: it also writes out a Windows short name (RUNNER~1), as Python does.
+      assert.equal(realpathSync.native(carried[1]), realpathSync.native(script));
       assert.deepEqual(carried.slice(2), tail);
-      assert.deepEqual(command({ OPEN_ARTIFACT_CLI: 'npx @open-artifact/cli' }), ['npx', '@open-artifact/cli', ...tail]);
+      const npx = command({ OPEN_ARTIFACT_CLI: 'npx @open-artifact/cli' });
+      // Windows starts only a program named by its file, so the plugin looks npx up on the PATH (npx.cmd).
+      if (process.platform === 'win32') assert.match(npx[0], /npx(\.cmd)?$/i);
+      else assert.equal(npx[0], 'npx');
+      assert.deepEqual(npx.slice(1), ['@open-artifact/cli', ...tail]);
+      if (process.platform === 'win32') {
+        const node = 'C:\\Program Files\\nodejs\\node.exe';
+        const cli = command({ OPEN_ARTIFACT_CLI: `"${node}" C:\\oa\\open-artifact.mjs` });
+        assert.equal(cli[0].toLowerCase(), node.toLowerCase(), 'a backslash in OPEN_ARTIFACT_CLI is a path separator');
+        assert.deepEqual(cli.slice(1), ['C:\\oa\\open-artifact.mjs', ...tail], 'a backslash in OPEN_ARTIFACT_CLI is a path separator');
+      }
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
@@ -102,10 +114,10 @@ print(json.dumps(m.Adapter(object(), data_dir=sys.argv[2]).bridge.command()))
 });
 
 describe('the Hermes plugin\'s bridge', { skip: skip ?? false }, () => {
-  it('fails only the requests of the process that ended, and gives up a write the child does not take', { timeout: 60_000 }, () => {
+  it('fails only the requests of the process that ended, gives up a write the child does not take, and on Windows ends the bridge below the shell but not the daemon', { timeout: 60_000 }, () => {
     const run = spawnSync('python3', [join(here, 'bridge_cases.py')], { encoding: 'utf8', timeout: 50_000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
-    assert.deepEqual(run.stdout.trim().split('\n'), ['stale-exit ok', 'stuck-write ok']);
+    assert.deepEqual(run.stdout.trim().split(/\r?\n/), ['stale-exit ok', 'stuck-write ok', ...(process.platform === 'win32' ? ['tree-kill ok'] : [])]);
   });
 });
 
@@ -138,7 +150,7 @@ describe('a page\'s model round in the Hermes plugin', { skip: skip ?? false }, 
   it('declares caps.sample with ctx.llm, sends the round alone, maps refusals and the model choice', { timeout: 60_000 }, () => {
     const run = spawnSync('python3', [join(here, 'sample_cases.py')], { encoding: 'utf8', timeout: 50_000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
-    assert.deepEqual(run.stdout.trim().split('\n'), ['caps ok', 'messages ok', 'answer ok', 'model ok', 'refusals ok', 'wire ok']);
+    assert.deepEqual(run.stdout.trim().split(/\r?\n/), ['caps ok', 'messages ok', 'answer ok', 'model ok', 'refusals ok', 'wire ok']);
   });
 
   it('answers through the real stdio bridge: the answer whole, session_expired and prompt_too_large', { timeout: 90_000 }, async () => {
@@ -228,7 +240,7 @@ describe('the Hermes plugin in a fake gateway, against a real daemon', { skip: s
 
   it('registers its tools and hooks, makes an artifact, takes the owner\'s Ask live and hands a refused one over as data', { timeout: 120_000 }, () => {
     const run = spawnSync('python3', [join(here, 'fake_gateway.py')], { env, encoding: 'utf8', timeout: 110_000 });
-    const lines = run.stdout.trim().split('\n');
+    const lines = run.stdout.trim().split(/\r?\n/);
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
     assert.deepEqual(lines.map((line) => line.split(' ')[0]), ['routing', 'failed-call', 'register', 'tools', 'live', 'inbox', 'PASS']);
     assert.match(lines[2], /^register ok daemon=\S+ inbox\.return=True$/);

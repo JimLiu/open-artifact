@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
-import { basename, extname, join } from 'node:path';
+import { extname, join, posix } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { HttpError } from './http.ts';
@@ -32,7 +32,9 @@ const MAX_NAME_BYTES = 230;
  * fits in {@link MAX_NAME_BYTES} beside the extension, which is kept.
  */
 export function downloadName(asked: string | null): string {
-  const name = basename(asked ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
+  // What follows the last `/`, on Windows too (where basename would also cut at a `\` and after `C:`); the
+  // characters a file system refuses then become `_`.
+  const name = posix.basename(asked ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
   const found = extname(name);
   const extension = found.length <= 16 ? found : '';
   const stem = Array.from(name.slice(0, name.length - extension.length)).slice(0, MAX_NAME_CODE_POINTS);

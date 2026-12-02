@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import test from 'node:test';
 import { changeKind, developmentProfile, lockProfile, pinDevelopmentRuntime, sharedRuntimeChange } from './dev-desktop.mjs';
 
 test('Desktop launcher supplies isolated defaults and accepts explicit profile overrides', () => {
   const defaults = developmentProfile();
   assert.equal(defaults.port, 4890);
-  assert.ok(defaults.home.endsWith('/.desktop-dev'));
+  assert.ok(defaults.home.endsWith(`${sep}.desktop-dev`), defaults.home);
   assert.deepEqual(defaults.problems, []);
   const custom = developmentProfile(['--home', '/tmp/oa-desktop-custom', '--port=14901', '--open', 'my-artifact']);
-  assert.equal(custom.home, '/tmp/oa-desktop-custom');
+  assert.equal(custom.home, resolve('/tmp/oa-desktop-custom'));
   assert.equal(custom.port, 14901);
   assert.deepEqual(custom.open, ['my-artifact']);
   assert.throws(() => developmentProfile(['--port', '4800']), /does not use port 4800/);

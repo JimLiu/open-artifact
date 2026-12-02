@@ -30,7 +30,8 @@ import { bootOf, makeApp, OWNER_KEY, type SiteTestApp } from './site-app-fixture
 import { fakeD1 } from './d1-fake.ts';
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
-const hooks = fileURLToPath(new URL('./site-app-hooks.ts', import.meta.url));
+// `--import` takes a URL: a Windows path is not one.
+const hooks = new URL('./site-app-hooks.ts', import.meta.url).href;
 const FAKE_TOKEN_TESTS = ['editor, commenter, viewer: their own role and user', 'link guest: their link role, no user', 'anonymous on a public artifact: viewer, no user'];
 /**
  * Plugin tests that reach past the requests: a removal hook set on the test's context (the Worker's rooms delete the

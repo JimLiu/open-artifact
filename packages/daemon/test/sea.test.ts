@@ -45,7 +45,8 @@ test('sea: the embedded runtime is unpacked once, checked, into the shared folde
   const record = JSON.parse(readFileSync(join(first.dir, '.install.json'), 'utf8'));
   assert.equal(record.integrity, sri(payload));
   assert.equal(record.executable, '/apps/open-artifact');
-  assert.equal(statSync(join(first.dir, 'scripts', 'open-artifact.mjs')).mode & 0o111, 0o111);
+  // Windows keeps no execute bits.
+  if (process.platform !== 'win32') assert.equal(statSync(join(first.dir, 'scripts', 'open-artifact.mjs')).mode & 0o111, 0o111);
   // No staging folder is left; the second run finds it.
   assert.deepEqual(sharedNames(home), ['7.1.0']);
   assert.equal(ensureUnpacked(embedded(payload), { home }).state, 'present');
@@ -98,7 +99,8 @@ test('sea: build-sea packs a folder the runtime reads back, long paths and modes
   const entries = readTarball(packFolder(dir));
   assert.deepEqual(entries.map((e) => e.path).sort(), ['package.json', 'scripts/open-artifact.mjs', long].sort());
   assert.equal(entries.find((e) => e.path === long)?.data.toString(), 'deep');
-  assert.equal(entries.find((e) => e.path === 'scripts/open-artifact.mjs')?.mode, 0o755);
+  // chmod cannot set an execute bit on Windows, so the file is packed as any other there.
+  assert.equal(entries.find((e) => e.path === 'scripts/open-artifact.mjs')?.mode, process.platform === 'win32' ? 0o644 : 0o755);
   assert.equal(entries.find((e) => e.path === 'package.json')?.mode, 0o644);
 });
 
@@ -125,5 +127,6 @@ test('scripts an agent is told to run start with the program actually running: n
   assert.equal(shellWord('C:\\Program Files\\oa.exe', 'win32'), '"C:\\Program Files\\oa.exe"');
   // Under the test's own Node.js, the text stays as it always was.
   assert.equal(scriptRunner(), 'node');
-  assert.match(runtimeCli(fileURLToPath(new URL('../src/bin/open-artifact.ts', import.meta.url))), /^(node .*open-artifact\.mjs|open-artifact)$/);
+  // A path with a backslash (any Windows path) is quoted.
+  assert.match(runtimeCli(fileURLToPath(new URL('../src/bin/open-artifact.ts', import.meta.url))), /^(node (".*open-artifact\.mjs"|.*open-artifact\.mjs)|open-artifact)$/);
 });

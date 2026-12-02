@@ -47,7 +47,8 @@ Node.js **22.18+** is required.
 The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` and `npm run check` on Node 24 (the
 release workflows' version), on Ubuntu, for every pull request and every push to
 `main`; it does not run `npm run e2e`. Check (Windows) (`ci-windows.yml`) runs the same steps on Windows, as a
-workflow of its own that does not block merging yet.
+workflow of its own. Tests must pass on both: see "Tests that also run on Windows" in
+`docs/references/build-test-release.md`.
 
 ## Documentation sync rule (mandatory)
 

@@ -112,7 +112,9 @@ function bytesOf(length: number, seed: number): Buffer {
   return out;
 }
 
-describe('fs differential', () => {
+// The real side is the oracle, and only a POSIX disk is one: Windows answers with its own paths (`\\?\C:\…`, `\`
+// in a listing) and error codes (EPERM for ENOTEMPTY, ENOENT for ENOTDIR).
+describe('fs differential', { skip: process.platform === 'win32' ? 'the SQLite file system answers as a POSIX disk does; a Windows disk is no oracle for it' : false }, () => {
   test('folders', () => {
     same('mkdir', ({ fs }, p) => fs.mkdirSync(p('a')));
     same('mkdir again', ({ fs }, p) => fs.mkdirSync(p('a')));

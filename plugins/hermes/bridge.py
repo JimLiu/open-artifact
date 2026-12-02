@@ -12,6 +12,7 @@ from __future__ import annotations
 import itertools
 import json
 import logging
+import os
 import shlex
 import shutil
 import subprocess
@@ -19,6 +20,137 @@ import threading
 from typing import Any, Callable, Optional
 
 logger = logging.getLogger("open_artifact.bridge")
+
+
+def split_command(line: str) -> list[str]:
+    """A command line as its words. On Windows a backslash is a path separator, not an escape."""
+    if os.name != "nt":
+        return shlex.split(line)
+    lexer = shlex.shlex(line, posix=True)
+    lexer.whitespace_split = True
+    lexer.escape = ""
+    lexer.commenters = ""
+    return list(lexer)
+
+
+def kill_bridge(proc: subprocess.Popen, env: Optional[dict] = None) -> None:
+    """Ends the bridge child; never raises. On Windows the child is usually npm's command shim (`cmd.exe`), and the
+    bridge is a `node` below it that `proc.kill()` alone leaves running, holding the other end of the pipe. So there
+    the processes below the child end too, except the daemon (the ``pid`` in ``daemon.json`` of the home in ``env``)
+    and what it started: the daemon is shared and outlives the bridge, as it does elsewhere."""
+    if os.name == "nt":
+        try:
+            _end_windows_tree(proc, _daemon_pid(os.environ if env is None else env))
+            return
+        except Exception:  # noqa: BLE001 — the child alone, as elsewhere
+            pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def _daemon_pid(env: dict) -> Optional[int]:
+    """The daemon's process id from ``<home>/daemon.json``: the home is ``$OPEN_ARTIFACT_HOME``, else
+    ``~/.agents/open-artifact`` (a leading ``~`` is the home folder). ``None`` when the file cannot be read."""
+    path = env.get("OPEN_ARTIFACT_HOME") or "~/.agents/open-artifact"
+    folder = env.get("USERPROFILE" if os.name == "nt" else "HOME") or os.path.expanduser("~")
+    if path == "~":
+        path = folder
+    elif path.startswith("~/"):
+        path = os.path.join(folder, path[2:])
+    try:
+        with open(os.path.join(os.path.abspath(path), "daemon.json"), encoding="utf-8") as file:
+            pid = json.load(file).get("pid")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return pid if isinstance(pid, int) else None
+
+
+def _end_windows_tree(proc: subprocess.Popen, spare: Optional[int]) -> None:
+    """Ends ``proc``, then every process below it but ``spare`` and its own. A process id can be reused, so a process
+    counts as a child only when it was created at or after its recorded parent."""
+    import ctypes
+    from ctypes import wintypes
+
+    class ProcessEntry(ctypes.Structure):  # PROCESSENTRY32W
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", wintypes.WCHAR * 260)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle, dword, boolean, filetime = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL, ctypes.POINTER(wintypes.FILETIME)
+    for name, restype, argtypes in (
+            ("CreateToolhelp32Snapshot", handle, [dword, dword]),
+            ("Process32FirstW", boolean, [handle, ctypes.POINTER(ProcessEntry)]),
+            ("Process32NextW", boolean, [handle, ctypes.POINTER(ProcessEntry)]),
+            ("OpenProcess", handle, [dword, boolean, dword]),
+            ("GetProcessTimes", boolean, [handle, filetime, filetime, filetime, filetime]),
+            ("TerminateProcess", boolean, [handle, wintypes.UINT]),
+            ("CloseHandle", boolean, [handle])):
+        function = getattr(kernel, name)
+        function.restype, function.argtypes = restype, argtypes
+    query, terminate = 0x1000, 0x0001  # PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE
+
+    def created(process) -> Optional[int]:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel.GetProcessTimes(process, *(ctypes.byref(t) for t in times)):
+            return None
+        return times[0].dwHighDateTime << 32 | times[0].dwLowDateTime
+
+    # The child's creation time first: Popen holds a handle to it, so its id is not reused while we look.
+    root = kernel.OpenProcess(query, False, proc.pid)
+    if not root:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        born = created(root)
+    finally:
+        kernel.CloseHandle(root)
+    if born is None:
+        raise ctypes.WinError(ctypes.get_last_error())
+    proc.kill()  # first, so a launcher starts nothing new; its children still name it as their parent
+
+    snapshot = kernel.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snapshot or snapshot == ctypes.c_void_p(-1).value:  # NULL or INVALID_HANDLE_VALUE
+        raise ctypes.WinError(ctypes.get_last_error())
+    children: dict[int, list[int]] = {}
+    try:
+        entry = ProcessEntry()
+        entry.dwSize = ctypes.sizeof(ProcessEntry)
+        if not kernel.Process32FirstW(snapshot, ctypes.byref(entry)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        while True:
+            if entry.th32ProcessID != entry.th32ParentProcessID:
+                children.setdefault(entry.th32ParentProcessID, []).append(entry.th32ProcessID)
+            if not kernel.Process32NextW(snapshot, ctypes.byref(entry)):
+                break
+    finally:
+        kernel.CloseHandle(snapshot)
+
+    found, seen, todo = [], {proc.pid}, [(proc.pid, born)]
+    try:
+        while todo:
+            parent, parent_born = todo.pop(0)
+            for pid in children.get(parent, ()):
+                if pid in seen or pid == spare:
+                    continue
+                process = kernel.OpenProcess(query | terminate, False, pid)
+                if not process:
+                    continue
+                when = created(process)
+                if when is None or when < parent_born:
+                    kernel.CloseHandle(process)
+                    continue
+                seen.add(pid)
+                found.append(process)
+                todo.append((pid, when))
+        for process in found:
+            kernel.TerminateProcess(process, 1)
+    finally:
+        for process in found:
+            kernel.CloseHandle(process)
 
 
 class RpcError(Exception):
@@ -73,7 +205,10 @@ class Bridge:
 
     def command(self) -> list[str]:
         if isinstance(self._cli, str):
-            base = shlex.split(self._cli)  # OPEN_ARTIFACT_CLI: a command line
+            base = split_command(self._cli)  # OPEN_ARTIFACT_CLI: a command line
+            if base and os.name == "nt":
+                # Windows starts only a program it is given the file of: `npx` is found as npx.cmd by the PATH search.
+                base[0] = shutil.which(base[0]) or base[0]
         elif self._cli:
             base = list(self._cli)  # the runtime the plugin folder carries: [node, script]
         else:
@@ -116,14 +251,10 @@ class Bridge:
         try:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            proc.kill()
+            self._kill(proc)
 
-    @staticmethod
-    def _kill(proc: subprocess.Popen) -> None:
-        try:
-            proc.kill()
-        except OSError:
-            pass
+    def _kill(self, proc: subprocess.Popen) -> None:
+        kill_bridge(proc, self._env)
 
     @property
     def features(self) -> list[str]:

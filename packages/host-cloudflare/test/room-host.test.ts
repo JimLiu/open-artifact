@@ -19,12 +19,18 @@ import { fakeD1 } from './d1-fake.ts';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const repo = join(here, '../../..');
 const fsDir = join(repo, 'packages/host-cloudflare/src/fs/');
+const repoUrl = pathToFileURL(repo).href;
+const fsDirUrl = pathToFileURL(fsDir).href;
 const editors = join(repo, 'dist/server');
+
+/** Why the room's scenarios do not run here, or false. */
+const POSIX_ROOM = process.platform === 'win32' ? "the room's file system is POSIX, as in workerd, while the host code it runs (files.ts, the type server, the archive) joins paths with node:path, which is win32 on Windows" : false;
 
 registerHooks({
   resolve(specifier, context, next) {
-    const parent = context.parentURL ? fileURLToPath(context.parentURL) : '';
-    const aliased = parent.startsWith(repo) && !parent.startsWith(fsDir) && !parent.includes('/node_modules/') && !parent.includes('/packages/wasm-sheets/') && !parent.includes('/host-cloudflare/test/');
+    // Matched on URLs, whose separator is `/` on every platform.
+    const parent = context.parentURL ?? '';
+    const aliased = parent.startsWith(repoUrl) && !parent.startsWith(fsDirUrl) && !parent.includes('/node_modules/') && !parent.includes('/packages/wasm-sheets/') && !parent.includes('/host-cloudflare/test/');
     if (aliased && (specifier === 'node:fs' || specifier === 'fs')) return { url: pathToFileURL(join(fsDir, 'index.ts')).href, shortCircuit: true };
     if (aliased && (specifier === 'node:fs/promises' || specifier === 'fs/promises')) return { url: pathToFileURL(join(fsDir, 'promises.ts')).href, shortCircuit: true };
     return next(specifier, context);
@@ -447,7 +453,7 @@ describe('the product room host', () => {
     await until(() => emitted.some((e) => e.name === 'artifact-touched'), 5000);
   });
 
-  it("follows a doc's own title when a touch reports none (a folder published under its folder name)", async () => {
+  it("follows a doc's own title when a touch reports none (a folder published under its folder name)", { skip: POSIX_ROOM }, async () => {
     const doc = await catalog.createArtifact({ type: 'docs', title: 'docs-browser-qa', ownerUser: ada.id });
     const api = (await objectOf(doc, folderFiles(join(repo, 'test-artifacts/docs/browser-qa')))).host.host.typeApi;
     emitted.length = 0;
@@ -467,7 +473,7 @@ describe('the product room host', () => {
     assert.equal((await at(board, 'POST', `${path}_api/db/write`, { origin: 'http://evil.test' }, write)).status, 403);
   });
 
-  it('lets the owner, editors and commenters export a doc, and a viewer only while the owner allows it', async () => {
+  it('lets the owner, editors and commenters export a doc, and a viewer only while the owner allows it', { skip: POSIX_ROOM }, async () => {
     const vic = await catalog.createUser({ name: 'Vic' });
     let plan = await catalog.createArtifact({ type: 'docs', title: 'Plan', ownerUser: ada.id });
     for (const [subject, role] of [[eve.id, 'editor'], [cam.id, 'commenter'], [vic.id, 'viewer']] as const)

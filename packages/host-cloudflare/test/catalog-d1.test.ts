@@ -12,7 +12,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
-const hooks = fileURLToPath(new URL('./catalog-d1-hooks.ts', import.meta.url));
+// `--import` takes a URL: a Windows path is not one.
+const hooks = new URL('./catalog-d1-hooks.ts', import.meta.url).href;
 const catalogTests = join(repo, 'packages/host/test/catalog.test.ts');
 const SQLITE_ONLY = ['migrations are idempotent and recorded', 'no secret is stored in clear'];
 

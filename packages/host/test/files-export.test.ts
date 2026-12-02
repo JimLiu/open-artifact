@@ -36,7 +36,7 @@ test('the Node rooms close an idle artifact by default', () => {
 
 // A Link push carries every file in the working copy, and one refused path fails the whole batch: names that
 // Artifact.publish refuses (quotes, control characters) must still sync, or the artifact stops syncing altogether.
-test('a Link push writes a file whose name has quotes, with the rest of its batch', async () => {
+test('a Link push writes a file whose name has quotes, with the rest of its batch', { skip: process.platform === 'win32' ? 'a Windows file name cannot hold a double quote' : false }, async () => {
   assert.equal(linkWriteRefusal('notes/say "hi".txt'), null);
   const dir = await mkdtemp(join(tmpdir(), 'open-artifact-files-quoted-'));
   try {

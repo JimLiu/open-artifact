@@ -35,14 +35,16 @@ npm run check
 - 先说用的人或 Agent 会看到什么变化，再说改了什么。
 - 列出你跑了哪些命令、结果是什么。看得见的改动附截图；修 bug 的附修之前和修之后各一张。
 - Check 工作流会在每个 PR 上、在 Node 24 上用 Ubuntu 构建并跑 `npm run check`，Check (Windows) 工作流在 Windows 上做同样
-  的事。第一次提 PR 时，要等维护者批准后才会开始跑。Windows 上的结果暂时不挡合并。
+  的事。第一次提 PR 时，要等维护者批准后才会开始跑。PR 需要两个都通过。
 
 ## Windows
 
 用 LF 换行检出仓库（克隆前先 `git config core.autocrlf false`）。有些测试拿生成的文本和磁盘上的文件比对，CRLF 检出
 会让它们失败。
 
-Check (Windows) 工作流会在 Windows 上跑同样的构建和测试。目前那里失败不挡合并，但请看一眼：只在 Windows 上出现的问题就靠它发现。
+Check (Windows) 工作流会在 Windows 上跑同样的构建和测试，而且它们在那里是通过的：失败就说明改动或它的测试有只在 Windows
+上出现的问题。最常见的原因是测试里手拼路径、检查文件权限位、按路径而不是 URL 导入文件；该怎么写见
+`docs/references/build-test-release.md`。
 
 用户文件夹的名字里有非 ASCII 字符（比如中文）时，用 Node 24.15 或更新的版本跑测试：测试用的临时目录在用户文件夹下，
 更早的版本里 Node 的 `fs.cpSync` 在 Windows 上遇到这样的路径会出错，而有些测试用它复制文件夹。

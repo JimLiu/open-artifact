@@ -331,8 +331,11 @@ export function localFrameEnv(root: string, ctx: SiteContext, options: LocalFram
     watch: (on) => {
       const watchers: { close(): void }[] = [];
       try {
-        const w = watch(root, { recursive: true }, (_event, name) => {
+        const w = watch(root, { recursive: true }, (event, name) => {
           if (!name) return;
+          // A folder's own 'change' is its times or attributes (Windows reports one when the folder is only listed);
+          // what changed in it comes by its own name.
+          if (event === 'change' && isFolder(join(root, String(name)))) return;
           on.artifact(String(name).split(sep).join('/'));
         });
         w.on('error', () => {});
@@ -391,6 +394,15 @@ export async function mountFrameSite(root: string, ctx: FrameSiteContext): Promi
     allowedNetworkOrigins: ctx.allowedNetworkOrigins,
   }, type);
   return new FrameSite(resolve(root), typeDir, declaration, env);
+}
+
+/** Whether `path` is a folder now (false when it is gone). */
+function isFolder(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 // ---- the Node HTTP adapter -----------------------------------------------------------------------------------------

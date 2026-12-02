@@ -32,11 +32,11 @@ function noPython() {
 const skip = noPython();
 if (skip) console.log(`# harness-stdio: skipped: ${skip}`);
 
-/** Runs a Python snippet next to host.py and returns its stdout lines. */
+/** Runs a Python snippet next to host.py and returns its stdout lines (Python ends them with \r\n on Windows). */
 function python(code) {
   const run = spawnSync('python3', ['-c', code], { cwd: here, encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
   assert.equal(run.status, 0, run.stderr);
-  return run.stdout.trim().split('\n');
+  return run.stdout.trim().split(/\r?\n/);
 }
 
 describe('the Python host on its own', { skip: skip ?? false }, () => {
@@ -174,7 +174,7 @@ describe('the Python host against a real daemon', { skip: skip ?? false }, () =>
     let buffer = '';
     child.stdout.on('data', (chunk) => {
       buffer += chunk;
-      const parts = buffer.split('\n');
+      const parts = buffer.split(/\r?\n/);
       buffer = parts.pop();
       lines.push(...parts);
     });

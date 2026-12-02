@@ -15,7 +15,7 @@ import { createServer, request, type IncomingMessage, type Server, type ServerRe
 import { stripTypeScriptTypes } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { after, afterEach, before, describe, it, mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -325,7 +325,7 @@ describe('frame-host sample routes, in front of the daemon', () => {
   });
 
   it('a snapshot visit may read the limits but not call', async () => {
-    const site = sites.get([...sites.keys()].find((k) => k.endsWith('/plain'))!)!;
+    const site = sites.get([...sites.keys()].find((k) => basename(k) === 'plain')!)!;
     const visit = site.beginSnapshot();
     try {
       const base = new URL(visit.url).pathname;
