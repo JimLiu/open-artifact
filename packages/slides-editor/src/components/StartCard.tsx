@@ -36,8 +36,8 @@ export function AddSlideButton({ bare = false }: { bare?: boolean }): ReactNode 
   return (
     <Tip label="Add slide" shortcut={`${MOD}M`}>
       {bare ? (
-        <ChromeButton size="lg" square aria-label="Add slide" onClick={open}>
-          <Plus className="size-5" strokeWidth={1.5} />
+        <ChromeButton square aria-label="Add slide" onClick={open}>
+          <Plus className="size-4" strokeWidth={1.5} />
         </ChromeButton>
       ) : (
         <ChromeButton size="lg" className="gap-1 pl-1.5 pr-2.5" onClick={open}>
@@ -50,7 +50,7 @@ export function AddSlideButton({ bare = false }: { bare?: boolean }): ReactNode 
 }
 
 /** "View ⌄": one slide, grid or canvas, and what shows. */
-export function ViewMenu(): ReactNode {
+export function ViewMenu({ inRail = false }: { inRail?: boolean }): ReactNode {
   const mode = useView((s) => s.mode);
   const showRail = useView(railWanted);
   const showNotes = useView((s) => s.showNotes);
@@ -59,7 +59,7 @@ export function ViewMenu(): ReactNode {
     <ChromeMenu
       tip={{ label: 'Choose what to show' }}
       trigger={
-        <ChromeButton size="lg" className="gap-0.5 pl-2 pr-1" aria-label="View">
+        <ChromeButton size={inRail ? 'md' : 'lg'} className="gap-0.5 pl-2 pr-1" aria-label="View">
           View
           <ChevronDown className="size-4 text-chrome-muted" strokeWidth={1.5} />
         </ChromeButton>
@@ -90,9 +90,9 @@ export function ViewMenu(): ReactNode {
 export function RailHeader(): ReactNode {
   const adding = useCanAddSlide();
   return (
-    <div className={cn('flex shrink-0 items-center px-2 py-4', adding ? 'justify-between' : 'justify-start')}>
+    <div className={cn('flex shrink-0 items-center border-b border-chrome-sep px-2 py-4', adding ? 'justify-between' : 'justify-start')}>
       {adding ? <AddSlideButton bare /> : null}
-      <ViewMenu />
+      <ViewMenu inRail />
     </div>
   );
 }

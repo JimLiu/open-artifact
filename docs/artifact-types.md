@@ -8,7 +8,7 @@ Open Artifact ships with **9 built-in artifact types**. Each type combines a pla
 
 | Type ID | Guide | Best for | Storage & folder marker | Imports | Exports | Uses Design System |
 | --- | --- | --- | --- | --- | --- | --- |
-| `slides` | [Slides](types/slides.md) | Presentations, pitch decks, talks, review decks | Project files (`project/deck.json`) | Images, video, fonts | PDF, PPTX, HTML, PNG | Yes |
+| `slides` | [Slides](types/slides.md) | Presentations, pitch decks, talks, review decks | Project files (`project/deck.json`) | Images, video, fonts | PDF, PPTX, HTML, PNG from **Download** | Yes |
 | `design` | [Design](types/design.md) | UI screens, landing pages, app mockups, clickable prototypes, posters, print pieces | Project files (`project/canvas.json`) | Images, video, fonts, CSS/JS | PNG, JPEG, PDF, HTML (+ Figma capture, Entire project (.zip), split into numbered zips when large) | Yes |
 | `design-system` | [Design System](types/design-system.md) | Brand books, design tokens, typography, live component previews, asset libraries | Project files (`project/design-system.json`) | Codebases, design files, brand assets | Installed by other types (auto-generates `tokens.css`, `manifest.json`, `api/`) | — (is the source) |
 | `whiteboard` | [Whiteboard](types/whiteboard.md) | Brainstorms, retros, flowcharts, architecture diagrams, mind maps, workshops | Live doc store (`db/board/meta.json`) | Images, SVGs, embeds | PNG, animated GIF and MP4 video of flowing arrows (+ `.zip` archive) | No |

@@ -1,7 +1,7 @@
 /**
  * The controls floating over the stage (or the grid and canvas views): a card
  * with Add slide and View at the top-left when the rail does not show them,
- * a card with Present, properties and zoom at the top-right, and, while a
+ * a card with Download, Present, properties and zoom at the top-right, and, while a
  * slide is on stage, the insert toolbar at the bottom (with Comment) and the
  * text format strip next to the selected text. A deck without slides keeps
  * the bottom toolbar where one can be added: the Ask field, and the insert

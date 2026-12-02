@@ -17,7 +17,7 @@
 - **Custom fonts & media**: Load Google Fonts or uploaded font files (`.woff2`, `.woff`, `.ttf`, `.otf`), plus uploaded images and video clips (`.mp4`/`.webm`).
 - **Polygon clipping** supports arbitrary polygons on panels and photos with px, percentage and mixed `calc()` coordinates. Simple panels and photos export as editable PowerPoint shapes and pictures.
 - **Collaboration & history**: Pin comments directly onto slides, send threads back to your agent, and browse/restore version history.
-- **Exports**: Export to **PDF**, **PowerPoint (`.pptx`)**, standalone **HTML**, or **PNG** images from **Share → Export**.
+- **Exports**: Export to **PDF**, **PowerPoint (`.pptx`)**, standalone **HTML**, or **PNG** images from **Download** or **Share → Export**.
 
 ## How to use (for users)
 
@@ -31,14 +31,15 @@ Or start with no agent: on the home page, click **New artifact**, pick **Slides*
 
 ### Edit, review & export
 - **Direct edits**: Click text to edit inline, rearrange slides in the left rail or section overview, and open speaker notes at the bottom.
-- **Where things are**: the left rail is headed by **+** (Add slide) and **View**; **Present**, the properties toggle and the zoom share a card at the top-right. The bottom toolbar inserts text, an image or video from your computer, a **Video** (upload a clip or embed a video link), a table or a shape, and its **Comment** button (or **C**) turns comment mode on with the **All comments** panel at the right, the stage narrowing beside it. The arrow keys step to the previous or next slide.
+- **Where things are**: the left rail is headed by **+** (Add slide) and **View**; **Download**, **Present**, the properties toggle and the zoom share a card at the top-right. The bottom toolbar inserts text, an image or video from your computer, a **Video** (upload a clip or embed a video link), a table or a shape, and its **Comment** button (or **C**) turns comment mode on with the **All comments** panel at the right, the stage narrowing beside it. The arrow keys step to the previous or next slide.
 - **Narrow windows**: under about 1000px wide the slide rail hides and **Add slide** and **View** move to a card at the top-left of the stage (**View › Slide thumbnails** still shows the rail).
 - **Present**: Use the presenter button in the toolbar for full-screen delivery.
 - **Videos**: a round play button marks a video on the stage and in the thumbnails. While presenting, an uploaded clip starts with its slide; move over it for a bar at its bottom-left (restart, play or pause, sound), and click it to pause or play without turning the slide. A YouTube, Vimeo, Loom or Google Drive video shows its still and a play button, and its player loads, playing, once you click it.
 - **Request changes from your agent**: Pin a comment on a slide (e.g. *"simplify this comparison table into 3 bullets"*), then click **Send to agent**.
 - **Live updates**: Slides your agent writes appear in place. If the connection drops, what changed meanwhile is merged once it is back.
 - **Link to a specific slide**: Add `#slide-<number>` to the artifact URL (e.g. `#slide-3`).
-- **Export**: Open **Share → Export** to download PDF, PPTX, HTML, or PNG.
+- Click the zoom percentage to fit the slide or choose a preset. The menu shows the current percentage and disables presets outside the slide’s zoom range.
+- **Download** opens the format menu. Choose PDF, PowerPoint or HTML for the deck, or PNG for the current slide.
 
 ## How to use (for agents)
 

@@ -214,6 +214,22 @@ describe('slides', { skip: skipFor('slides') }, () => {
     return saved;
   }
 
+  it('downloads the current slide as PNG from the editor toolbar', { skip: browserSkip }, async () => {
+    const tab = await browser.load(url + '#slide-~plan', { ready: `document.querySelector('[data-open-artifact-mode="edit"][data-open-artifact-slide="plan"]')` });
+    try {
+      const before = new Set(fs.existsSync(downloads) ? fs.readdirSync(downloads) : []);
+      await tab.click(...await middle(tab, `document.querySelector('button[aria-label="Download"]')`));
+      const png = menuItem('Current slide as image');
+      assert.ok(await tab.waitFor(png), 'the toolbar did not offer a PNG download');
+      await tab.click(...await middle(tab, png));
+      const saved = () => fs.existsSync(downloads) && fs.readdirSync(downloads).find(name => !before.has(name) && name.endsWith('.png'));
+      assert.ok(await until(saved, 30000), 'the selected PNG did not download');
+      assert.equal(fs.readFileSync(path.join(downloads, saved())).subarray(1, 4).toString(), 'PNG');
+    } finally {
+      await tab.close();
+    }
+  });
+
   it('returns cancellation to the global export menu for both option dialogs', { skip: browserSkip }, async () => {
     for (const item of ['PDF', 'Web page']) {
       await chooseExport(item);
@@ -1505,7 +1521,7 @@ describe('slides', { skip: skipFor('slides') }, () => {
       }
     });
 
-    it('lays the stage out: Add slide and View head the white rail, Present / Properties / Zoom share the top-right card, Video beside Image', async () => {
+    it('lays the stage out: Add slide and View head the white rail, Download / Present / Properties / Zoom share the top-right card, Video beside Image', async () => {
       const tab = await openDeck();
       try {
         const box = sel => `(() => { const r = (${sel}).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`;
@@ -1515,6 +1531,7 @@ describe('slides', { skip: skipFor('slides') }, () => {
         const ground = await tab.evaluate(`[getComputedStyle(${aside}).backgroundColor, getComputedStyle(document.querySelector('main')).backgroundColor]`);
         assert.notEqual(ground[0], ground[1], 'the rail is on the stage ground');
         assert.notEqual(await tab.evaluate(`getComputedStyle(${aside}).borderRightWidth`), '0px', 'the rail has no edge');
+        assert.equal(await tab.evaluate(`getComputedStyle(${aside}.firstElementChild).borderBottomWidth`), '1px', 'the thumbnail rail header has no divider');
         // Its header: a bare "+" (Add slide) at the start, View at the end.
         const add = await tab.evaluate(box(`${aside}.querySelector('button[aria-label="Add slide"]')`));
         const view = await tab.evaluate(box(`${aside}.querySelector('button[aria-label="View"]')`));
@@ -1525,9 +1542,9 @@ describe('slides', { skip: skipFor('slides') }, () => {
         assert.ok(await tab.waitFor(`document.querySelector('[role="dialog"] [role="listbox"][aria-label="Layouts"]')`), 'Add slide in the rail did not open the layout picker');
         await tab.press('Escape');
         assert.ok(await tab.waitFor(`!document.querySelector('[role="dialog"]')`), 'the layout picker did not close');
-        // The top-right card: Present, Properties, then the zoom; no pager.
+        // The download button sits before Present, Properties and Zoom.
         const row = `document.querySelector('[data-open-artifact-end-row]')`;
-        assert.deepEqual(await tab.evaluate(`[...${row}.querySelectorAll('button')].map(b => b.getAttribute('aria-label')).filter(l => ['Present', 'Properties', 'Zoom'].includes(l))`), ['Present', 'Properties', 'Zoom']);
+        assert.deepEqual(await tab.evaluate(`[...${row}.querySelectorAll('button')].map(b => b.getAttribute('aria-label')).filter(l => ['Download', 'Present', 'Properties', 'Zoom'].includes(l))`), ['Download', 'Present', 'Properties', 'Zoom']);
         assert.notEqual(await tab.evaluate(`getComputedStyle(${row}).boxShadow`), 'none', 'the top-right controls are not on a card');
         const card = await tab.evaluate(box(row));
         const main = await tab.evaluate(box(`document.querySelector('main')`));
@@ -3018,6 +3035,12 @@ describe('slides', { skip: skipFor('slides') }, () => {
         const fit = await tab.evaluate(readout);
         await tab.click(...(await middle(tab, zoomButton)));
         assert.ok(await tab.waitFor(`${fitRow} && ${inMenu}`), 'the zoom menu did not take the focus');
+        assert.equal(await tab.evaluate(`${menuItem('Zoom out')}.getAttribute('aria-disabled')`), 'true');
+        const presets = await tab.evaluate(`[...document.querySelectorAll('[role="menuitemradio"]')].map(row => [parseInt(row.textContent), row.getAttribute('aria-disabled') === 'true'])`);
+        assert.deepEqual(presets, [25, 50, 75, 100, 150, 200].map(n => [n, n < parseInt(fit)]));
+        if (!presets.some(([n]) => n === parseInt(fit))) {
+          assert.ok(await tab.evaluate(`document.querySelector('[role="menu"]').innerText.includes('Now ' + ${JSON.stringify(fit)})`));
+        }
         assert.match(await tab.evaluate(`${fitRow}.getAttribute('aria-keyshortcuts')`), /\+0$/);
         await chord(tab, '=', 'Equal', 187, { mod: true, mac });
         assert.ok(await tab.waitFor(`${readout} !== ${JSON.stringify(fit)}`, 3000), 'the menu did not zoom in');

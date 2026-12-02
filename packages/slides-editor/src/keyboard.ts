@@ -40,7 +40,8 @@
 
 import { useDeck } from './state/deck.ts';
 import { useUi } from './state/ui.ts';
-import { stageScale, useView } from './state/view.ts';
+import { nextZoomStep } from '@open-artifact/canvas-engine/camera';
+import { maxStageScale, stageScale, useView } from './state/view.ts';
 import { clipboardRegion } from './services/clipboard.ts';
 import {
   alignEdgeForKey,
@@ -131,15 +132,12 @@ function spaceIsElsewhere(event: KeyboardEvent): boolean {
   return !(el === null || el === document.body || el === document.documentElement || el.tagName === 'MAIN' || el.closest('[data-open-artifact-stage]'));
 }
 
-/** Zoom steps of ⌘= / ⌘-. */
-const ZOOMS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4];
-
 /** Zooms the stage one step in (1) or out (-1); what was in view stays in view. */
 export function zoomStep(direction: 1 | -1): void {
   const view = useView.getState();
   const current = stageScale(view);
-  const next = direction > 0 ? ZOOMS.find((z) => z > current + 0.001) : [...ZOOMS].reverse().find((z) => z < current - 0.001);
-  if (!next) return;
+  const next = nextZoomStep(current, direction, view.fitScale, maxStageScale(view.fitScale));
+  if (next === current) return;
   window.dispatchEvent(new Event(ZOOM_STEP_EVENT));
   view.setZoom(next);
 }

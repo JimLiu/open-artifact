@@ -6,7 +6,7 @@
  * reloads the frame under the viewer.
  */
 
-import type { ChromeReport } from '@open-artifact/runtime';
+import type { ChromeExportState, ChromeReport } from '@open-artifact/runtime';
 import { slideHistory } from './history.ts';
 import { agentChrome, chromeReporter, mayExportHere, openMessageCount } from '@open-artifact/editor-kit';
 import { create } from 'zustand';
@@ -26,20 +26,23 @@ import { flush, retryNow } from './sync.ts';
 type ChromeAction = NonNullable<ChromeReport['actions']>[number];
 type ChromeFormat = NonNullable<ChromeReport['formats']>[number];
 
-/** Format-specific options for exports requested by the Shell. */
+/** Only Shell-initiated downloads have a request to answer. */
+type ExportReporter = (state: ChromeExportState, reason?: string) => void;
+
+/** Options and progress shared by the toolbar and Shell downloads. */
 interface ExportUi {
-  /** The Shell request awaiting PDF options. */
-  pdf: { request: string } | null;
+  /** A download awaiting PDF options. */
+  pdf: { report?: ExportReporter } | null;
   /** A pending web page request, the same way. */
-  html: { request: string } | null;
+  html: { report?: ExportReporter } | null;
   /** The last run: what the export could not do. */
   notes: { name: string; notes: string[] } | null;
   /** An export asked for while the agent is still writing the deck, waiting for "Download anyway". */
-  partial: { request: ExportRequest; shellRequest: string; progress: WritingProgress } | null;
+  partial: { request: ExportRequest; report?: ExportReporter; progress: WritingProgress } | null;
   running: boolean;
-  openPdf(request: string): void;
+  openPdf(report?: ExportReporter): void;
   closePdf(): void;
-  openHtml(request: string): void;
+  openHtml(report?: ExportReporter): void;
   closeHtml(): void;
   setNotes(notes: ExportUi['notes']): void;
 }
@@ -65,14 +68,14 @@ export const useExportUi = create<ExportUi>()((set) => ({
   notes: null,
   partial: null,
   running: false,
-  openPdf(request) {
-    set({ pdf: { request } });
+  openPdf(report) {
+    set({ pdf: { report } });
   },
   closePdf() {
     set({ pdf: null });
   },
-  openHtml(request) {
-    set({ html: { request } });
+  openHtml(report) {
+    set({ html: { report } });
   },
   closeHtml() {
     set({ html: null });
@@ -82,12 +85,14 @@ export const useExportUi = create<ExportUi>()((set) => ({
   },
 }));
 
-/** The export formats offered. */
-export function exportFormats(): ChromeFormat[] {
+export function hasSlidesToExport(state = useDeck.getState()): boolean {
+  return state.status === 'ready' && playableSlides(state).length > 0;
+}
+
+/** The same formats and availability in the toolbar and Share → Export. */
+export function exportFormats(hasSlides: boolean, hasCurrent: boolean, running: boolean): ChromeFormat[] {
   if (!mayExportHere(session().viewer.role, session().downloads)) return [];
-  const deck = useDeck.getState();
-  const empty = deck.status !== 'ready' || playableSlides().length === 0;
-  const disabled = empty || exportBusy();
+  const disabled = !hasSlides || running;
   return [
     { format: 'pdf', label: 'PDF', description: 'One page per slide, with selectable text', interactive: true, disabled },
     {
@@ -102,7 +107,7 @@ export function exportFormats(): ChromeFormat[] {
       ],
     },
     { format: 'html', label: 'Web page (.html)', interactive: true, description: 'A self-contained page that presents the deck', disabled },
-    { format: 'png', label: 'Current slide as image (.png)', disabled: disabled || !useView.getState().current },
+    { format: 'png', label: 'Current slide as image (.png)', disabled: disabled || !hasCurrent },
   ];
 }
 
@@ -120,30 +125,29 @@ function actions(): ChromeAction[] {
 }
 
 /**
- * Runs an export the Shell asked for. While the agent is
+ * Runs the selected export. While the agent is
  * still writing the deck, the person is first asked whether to download the
  * slides written so far (`confirmed` skips the question).
  */
-export async function startExport(request: ExportRequest, shellRequest: string, confirmed = false): Promise<void> {
-  const shell = session().shell;
+export async function startExport(request: ExportRequest, report?: ExportReporter, confirmed = false): Promise<void> {
   if (exportBusy()) {
-    shell?.exportState(shellRequest, 'busy');
+    report?.('busy');
     return;
   }
   const writing = writingShortfall();
   if (writing && !confirmed) {
-    useExportUi.setState({ partial: { request, shellRequest, progress: writing } });
+    useExportUi.setState({ partial: { request, report, progress: writing } });
     return;
   }
-  shell?.exportState(shellRequest, 'started');
+  report?.('started');
   useExportUi.setState({ running: true });
   try {
     const result = await runExport(request, undefined, { writing: writing ?? undefined });
-    shell?.exportState(shellRequest, 'done');
+    report?.('done');
     useExportUi.getState().setNotes(result.notes.length ? { name: result.name, notes: result.notes } : null);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    shell?.exportState(shellRequest, 'failed', reason);
+    report?.('failed', reason);
     useExportUi.getState().setNotes({ name: 'Download failed', notes: [reason] });
   } finally {
     useExportUi.setState({ running: false });
@@ -155,8 +159,32 @@ export function answerPartialExport(download: boolean): void {
   const waiting = useExportUi.getState().partial;
   if (!waiting) return;
   useExportUi.setState({ partial: null });
-  if (download) void startExport(waiting.request, waiting.shellRequest, true);
-  else session().shell?.exportState(waiting.shellRequest, 'declined', 'The deck is still being written.');
+  if (download) void startExport(waiting.request, waiting.report, true);
+  else waiting.report?.('declined', 'The deck is still being written.');
+}
+
+/** Routes a format choice to its options dialog or directly to the exporter. */
+export function requestExport(format: string, variant?: string, report?: ExportReporter): void {
+  if (!mayExportHere(session().viewer.role, session().downloads)) {
+    report?.('unsupported');
+    return;
+  }
+  const ui = useExportUi.getState();
+  if (ui.running || exportBusy() || ui.pdf || ui.html || ui.partial) {
+    report?.('busy');
+    return;
+  }
+  ui.setNotes(null);
+  switch (format) {
+    case 'pdf': return ui.openPdf(report);
+    case 'html': return ui.openHtml(report);
+    case 'pptx': return void startExport(pptxRequest(variant), report);
+    case 'png': {
+      const id = useView.getState().current;
+      if (id) return void startExport({ format, slideId: id }, report);
+    }
+  }
+  report?.('unsupported');
 }
 
 /** Starts reporting to the Shell, if there is one. */
@@ -173,7 +201,7 @@ export function startShellBridge(): void {
       ...(deck.status === 'ready' ? { saved: shellSaved(deck.save) } : {}),
       leaveLosesWork: isDirty(deck) && deck.save !== 'saved',
       actions: actions(),
-      formats: exportFormats(),
+      formats: exportFormats(hasSlidesToExport(deck), !!useView.getState().current, useExportUi.getState().running),
       ...(comments.available
         ? { comments: { available: true, on: comments.on, open: comments.listOpen, count: openMessageCount(comments.threads), pageButton: false } }
         : {}),
@@ -243,32 +271,9 @@ export function startShellBridge(): void {
         comments.setListOpen(command.open ?? !comments.listOpen);
         return;
       }
-      case 'export_format': {
-        const { request, format, variant } = command;
-        if (!mayExportHere(session().viewer.role, session().downloads)) {
-          shell.exportState(request, 'unsupported');
-          return;
-        }
-        const ui = useExportUi.getState();
-        if (exportBusy() || ui.pdf || ui.html || ui.partial) {
-          shell.exportState(request, 'busy');
-          return;
-        }
-        // A new download replaces the notes of the last one (the Shell's menu stays usable while they show).
-        ui.setNotes(null);
-        if (format === 'pdf' || format === 'html') {
-          if (format === 'pdf') ui.openPdf(request);
-          else ui.openHtml(request);
-          return;
-        }
-        if (format === 'pptx') void startExport(pptxRequest(variant), request);
-        else if (format === 'png') {
-          const id = useView.getState().current;
-          if (id) void startExport({ format: 'png', slideId: id }, request);
-          else shell.exportState(request, 'unsupported');
-        } else shell.exportState(request, 'unsupported');
+      case 'export_format':
+        requestExport(command.format, command.variant, (state, reason) => shell.exportState(command.request, state, reason));
         return;
-      }
       default:
         return;
     }

@@ -108,6 +108,17 @@ body {
   background: var(--color-stage);
 }
 
+/* Keep the stage zoom menu compact. Longer platform shortcuts can widen it. */
+.slides-zoom-menu {
+  min-width: 150px;
+  font-size: 13px;
+  font-weight: normal;
+}
+
+.slides-zoom-menu [aria-keyshortcuts] > :last-child {
+  margin-inline-start: 0;
+}
+
 /* Creation progress: slides arriving while the agent writes, skeleton cells, rotating tips. */
 @keyframes oa-arrive {
   from {

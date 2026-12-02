@@ -19,7 +19,6 @@ import { useAgent } from '../services/agent.ts';
 import { useCreation, writingShortfall } from '../services/creation.ts';
 import { heldSlideNumbers, type HtmlQuality, type PdfQuality } from '../services/exports.ts';
 import { clearedLine, exportWarning, warningSpeech, type WarningPart } from '../services/export/warning.ts';
-import { session } from '../services/session.ts';
 import { answerPartialExport, startExport, useExportUi } from '../services/shell.ts';
 import { SlideThumb } from './SlideThumb.tsx';
 import { MOD } from '@open-artifact/editor-kit';
@@ -380,7 +379,7 @@ function PdfDialog(): ReactNode {
   const warning = useDownloadWarning(pdf !== null);
   const cancel = useRef<HTMLButtonElement>(null);
   const close = (): void => {
-    if (pdf) session().shell?.exportState(pdf.request, 'declined');
+    pdf?.report?.('declined');
     useExportUi.getState().closePdf();
   };
   return (
@@ -400,9 +399,9 @@ function PdfDialog(): ReactNode {
             variant="primary"
             onClick={() => {
               if (!pdf) return;
-              const { request } = pdf;
+              const { report } = pdf;
               useExportUi.getState().closePdf();
-              void startExport({ format: 'pdf', quality, notes }, request, warnedOfWriting(warning));
+              void startExport({ format: 'pdf', quality, notes }, report, warnedOfWriting(warning));
             }}
           >
             {warning.parts.length ? 'Download anyway' : 'Download'}
@@ -441,7 +440,7 @@ function HtmlDialog(): ReactNode {
   const warning = useDownloadWarning(html !== null);
   const cancel = useRef<HTMLButtonElement>(null);
   const close = (): void => {
-    if (html) session().shell?.exportState(html.request, 'declined');
+    html?.report?.('declined');
     useExportUi.getState().closeHtml();
   };
   return (
@@ -460,9 +459,9 @@ function HtmlDialog(): ReactNode {
             variant="primary"
             onClick={() => {
               if (!html) return;
-              const { request } = html;
+              const { report } = html;
               useExportUi.getState().closeHtml();
-              void startExport({ format: 'html', quality }, request, warnedOfWriting(warning));
+              void startExport({ format: 'html', quality }, report, warnedOfWriting(warning));
             }}
           >
             {warning.parts.length ? 'Download anyway' : 'Download'}

@@ -32,8 +32,7 @@ export interface BuildStep {
 export const TRANSITION_MS: Record<Transition, number> = { fade: 320, push: 420, magic: 480 };
 
 /** The slides that play, in order: not skipped, not held, not in conflict. */
-export function playableSlides(): string[] {
-  const state = useDeck.getState();
+export function playableSlides(state = useDeck.getState()): string[] {
   return deckOrder(state).filter((id) => {
     const entry = state.slides[id];
     return entry && !entry.slide.hidden;

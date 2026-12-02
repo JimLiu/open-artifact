@@ -1,28 +1,67 @@
 /**
- * The top-right card: Present, the properties-panel toggle, the zoom readout
+ * The top-right card: Download, Present, the properties-panel toggle, the zoom readout
  * with its menu (which also holds undo and redo) while a slide is on stage,
  * and the sync dot.
  */
 
-import { type ReactNode } from 'react';
-import { AppWindow, ChevronDown, History, Maximize, Play, Rewind, SlidersHorizontal, SquareArrowOutUpRight } from 'lucide-react';
+import { Fragment, type ReactNode } from 'react';
+import { Menu } from '@base-ui/react/menu';
+import { AppWindow, ArrowDownToLine, Check, ChevronDown, History, Maximize, Play, Rewind, SlidersHorizontal, SquareArrowOutUpRight } from 'lucide-react';
 import { ZOOM_PRESETS } from '@open-artifact/canvas-engine/camera';
-import { cn } from '@open-artifact/ui';
+import { cn, swallowFollowUpClicks } from '@open-artifact/ui';
 import { zoomStep } from '../keyboard.ts';
 import { playableSlides } from '../services/present.ts';
 import { deckHasNotes, fullscreenAvailable, startShow } from '../services/show.ts';
 import { useCoarsePointer } from '../services/pointer.ts';
 import { ALL_SKIPPED, PRESENT_TIP, notesUnavailable, touchPresentTip } from '../lib/present-start.ts';
 import { useDeck } from '../state/deck.ts';
-import { stageScale, useView } from '../state/view.ts';
+import { maxStageScale, stageScale, useView } from '../state/view.ts';
 import { redo, undo } from '../services/commands.ts';
 import { slideHistory } from '../services/history.ts';
 import { retryNow } from '../services/sync.ts';
 import { Card, ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuCheckboxItem, ChromeMenuItem, ChromeMenuLabel, ChromeMenuSeparator, MOD, SHIFT, Tip, TipButton, useShellDraw } from '@open-artifact/editor-kit/react';
 import { session } from '../services/session.ts';
+import { exportFormats, hasSlidesToExport, requestExport, useExportUi } from '../services/shell.ts';
 
-const ICON = { className: 'size-5', strokeWidth: 1.5 } as const;
-const SMALL = { className: 'size-4', strokeWidth: 1.5 } as const;
+const ICON = { className: 'size-4', strokeWidth: 1.5 } as const;
+
+/** Choose a download format from the stage, including when opened on its own. */
+function DownloadMenu(): ReactNode {
+  const hasSlides = useDeck(hasSlidesToExport);
+  const hasCurrent = useView((s) => !!s.current);
+  const running = useExportUi((s) => s.running);
+  const formats = exportFormats(hasSlides, hasCurrent, running);
+  if (!formats.length) return null;
+  if (formats.every((item) => item.disabled)) {
+    return (
+      <TipButton tip={running ? 'Exporting…' : 'Nothing to export yet'} square aria-label="Download" disabled>
+        <ArrowDownToLine {...ICON} />
+      </TipButton>
+    );
+  }
+  return (
+    <ChromeMenu
+      tip={{ label: 'Download' }}
+      trigger={<ChromeButton square aria-label="Download"><ArrowDownToLine {...ICON} /></ChromeButton>}
+    >
+      {formats.filter((item) => !item.variants).map((item) => (
+        <ChromeMenuItem key={item.format} disabled={item.disabled} onSelect={() => requestExport(item.format)}>
+          {item.label}
+        </ChromeMenuItem>
+      ))}
+      {formats.filter((item) => item.variants).map((item) => (
+        <Fragment key={item.format}>
+          <ChromeMenuSeparator />
+          {item.variants?.map((variant) => (
+            <ChromeMenuItem key={variant.id} disabled={item.disabled || variant.disabled} onSelect={() => requestExport(item.format, variant.id)}>
+              {variant.label}
+            </ChromeMenuItem>
+          ))}
+        </Fragment>
+      ))}
+    </ChromeMenu>
+  );
+}
 
 /**
  * ▷ Present: full screen, in this window or in a new one (and from the
@@ -43,7 +82,7 @@ function PresentMenu(): ReactNode {
   // Touch screens get one button; a disabled one keeps its tip (the reason) without a menu.
   if (coarse || disabled) {
     return (
-      <TipButton tip={tip} size="lg" square aria-label="Present" disabled={disabled} onClick={() => startShow('current', 'screen', true)}>
+      <TipButton tip={tip} square aria-label="Present" disabled={disabled} onClick={() => startShow('current', 'screen', true)}>
         <Play {...ICON} />
       </TipButton>
     );
@@ -53,7 +92,7 @@ function PresentMenu(): ReactNode {
       align="end"
       tip={{ label: tip, shortcut: `${MOD}↵` }}
       trigger={
-        <ChromeButton size="lg" square aria-label="Present">
+        <ChromeButton square aria-label="Present">
           <Play {...ICON} />
         </ChromeButton>
       }
@@ -61,17 +100,17 @@ function PresentMenu(): ReactNode {
       <div role="group" aria-label="Present">
         <ChromeMenuLabel>Present</ChromeMenuLabel>
         {fullscreen ? (
-          <ChromeMenuItem icon={<Maximize {...SMALL} />} shortcut={`${MOD}↵`} onSelect={() => startShow('current', 'screen')}>
+          <ChromeMenuItem icon={<Maximize {...ICON} />} shortcut={`${MOD}↵`} onSelect={() => startShow('current', 'screen')}>
             Full screen
           </ChromeMenuItem>
         ) : null}
-        <ChromeMenuItem icon={<AppWindow {...SMALL} />} shortcut={fullscreen ? undefined : `${MOD}↵`} onSelect={() => startShow('current', 'page')}>
+        <ChromeMenuItem icon={<AppWindow {...ICON} />} shortcut={fullscreen ? undefined : `${MOD}↵`} onSelect={() => startShow('current', 'page')}>
           This window
         </ChromeMenuItem>
-        <ChromeMenuItem icon={<SquareArrowOutUpRight {...SMALL} />} onSelect={() => startShow('current', 'window')}>
+        <ChromeMenuItem icon={<SquareArrowOutUpRight {...ICON} />} onSelect={() => startShow('current', 'window')}>
           New window
         </ChromeMenuItem>
-        <ChromeMenuItem icon={<Rewind {...SMALL} />} shortcut={`${SHIFT}${MOD}↵`} onSelect={() => startShow('start', 'screen')}>
+        <ChromeMenuItem icon={<Rewind {...ICON} />} shortcut={`${SHIFT}${MOD}↵`} onSelect={() => startShow('start', 'screen')}>
           From the start
         </ChromeMenuItem>
       </div>
@@ -90,48 +129,65 @@ function PresentMenu(): ReactNode {
 
 /** "32% ⌄": the zoom readout and its menu (with undo and redo). */
 function ZoomMenu(): ReactNode {
-  const zoom = useView((s) => s.zoom);
+  const scale = useView(stageScale);
   const fitScale = useView((s) => s.fitScale);
   const setZoom = useView((s) => s.setZoom);
   const canUndo = useDeck((s) => s.undo.length > 0 && !s.readOnly);
   const canRedo = useDeck((s) => s.redo.length > 0 && !s.readOnly);
-  const scale = stageScale({ zoom, fitScale });
+  const readOnly = useDeck((s) => s.readOnly);
+  const minPercent = Math.round(fitScale * 100);
+  const maxPercent = Math.round(maxStageScale(fitScale) * 100);
   const percent = Math.round(scale * 100);
-  const preset = ZOOM_PRESETS.find((z) => zoom === z);
+  const preset = ZOOM_PRESETS.find((z) => z * 100 === percent);
   return (
     <ChromeMenu
       align="end"
+      className="slides-zoom-menu"
       tip={{ label: 'Zoom', shortcut: `${MOD}+ / ${MOD}− / ${MOD}0` }}
       trigger={
-        <ChromeButton aria-label="Zoom" size="lg" className="min-w-[68px] justify-between gap-0.5 pl-2 pr-1 tabular-nums">
-          {percent}%
-          <ChevronDown className="size-4 text-chrome-muted" strokeWidth={1.5} />
+        <ChromeButton aria-label="Zoom" className="w-[66px] gap-1 aria-expanded:bg-chrome-selected">
+          <span className="min-w-[4ch] text-center text-[13px] tabular-nums">{percent}%</span>
+          <ChevronDown className="size-3 shrink-0 text-chrome-muted" strokeWidth={2} />
         </ChromeButton>
       }
     >
-      <ChromeMenuItem keys={{ mod: true, key: '+' }} closeOnClick={false} onSelect={() => zoomStep(1)}>
+      <ChromeMenuItem keys={{ mod: true, key: '+' }} disabled={percent >= maxPercent} closeOnClick={false} onSelect={() => zoomStep(1)}>
         Zoom in
       </ChromeMenuItem>
-      <ChromeMenuItem keys={{ mod: true, key: '-' }} closeOnClick={false} onSelect={() => zoomStep(-1)}>
+      <ChromeMenuItem keys={{ mod: true, key: '-' }} disabled={percent <= minPercent} closeOnClick={false} onSelect={() => zoomStep(-1)}>
         Zoom out
       </ChromeMenuItem>
-      <ChromeMenuItem checked={zoom === 'fit'} keys={{ mod: true, key: '0' }} onSelect={() => setZoom('fit')}>
+      <ChromeMenuItem keys={{ mod: true, key: '0' }} onSelect={() => setZoom('fit')}>
         Fit the slide
       </ChromeMenuItem>
       <ChromeMenuSeparator />
-      {zoom !== 'fit' && preset === undefined ? <ChromeMenuLabel>Now {percent}%</ChromeMenuLabel> : null}
-      {ZOOM_PRESETS.map((z) => (
-        <ChromeMenuItem key={z} checked={zoom === z} onSelect={() => setZoom(z)}>
-          {z * 100}%
-        </ChromeMenuItem>
-      ))}
-      <ChromeMenuSeparator />
-      <ChromeMenuItem keys={{ mod: true, key: 'Z' }} disabled={!canUndo} closeOnClick={false} onSelect={undo}>
-        Undo
-      </ChromeMenuItem>
-      <ChromeMenuItem keys={{ mod: true, shift: true, key: 'Z' }} disabled={!canRedo} closeOnClick={false} onSelect={redo}>
-        Redo
-      </ChromeMenuItem>
+      <Menu.RadioGroup aria-label="Zoom level" value={preset ?? null} onValueChange={setZoom}>
+        {preset === undefined ? <div className="px-2.5 py-0.5 text-chrome-muted tabular-nums">Now {percent}%</div> : null}
+        {ZOOM_PRESETS.map((z) => (
+          <Menu.RadioItem
+            key={z}
+            value={z}
+            disabled={z * 100 < minPercent || z * 100 > maxPercent}
+            closeOnClick
+            onClick={(event) => swallowFollowUpClicks(event.nativeEvent)}
+            className="flex h-7 cursor-default select-none items-center justify-between rounded-[8px] px-2.5 tabular-nums outline-none data-[highlighted]:bg-chrome-hover data-[disabled]:opacity-40"
+          >
+            {z * 100}%
+            <Menu.RadioItemIndicator><Check {...ICON} /></Menu.RadioItemIndicator>
+          </Menu.RadioItem>
+        ))}
+      </Menu.RadioGroup>
+      {!readOnly && (
+        <>
+          <ChromeMenuSeparator />
+          <ChromeMenuItem keys={{ mod: true, key: 'Z' }} disabled={!canUndo} closeOnClick={false} onSelect={undo}>
+            Undo
+          </ChromeMenuItem>
+          <ChromeMenuItem keys={{ mod: true, shift: true, key: 'Z' }} disabled={!canRedo} closeOnClick={false} onSelect={redo}>
+            Redo
+          </ChromeMenuItem>
+        </>
+      )}
     </ChromeMenu>
   );
 }
@@ -178,16 +234,17 @@ export function EndCard({ onStage }: EndCardProps): ReactNode {
   // In a Shell its Share panel's Export tab lists the formats and its bar shows the save state.
   const shellSaved = useShellDraw(session().shell, 'saved');
   return (
-    <Card data-open-artifact-end-row="" className="h-10 px-1 py-px">
+    <Card data-open-artifact-end-row="" className="h-9 px-1">
       {!session().shell && historyAvailable ? <Tip label="Version history">
-        <ChromeButton size="lg" square aria-label="Version history" onClick={() => slideHistory.toggle(true)}><History {...ICON} /></ChromeButton>
+        <ChromeButton square aria-label="Version history" onClick={() => slideHistory.toggle(true)}><History {...ICON} /></ChromeButton>
       </Tip> : null}
+      <DownloadMenu />
       <PresentMenu />
       {!readOnly ? (
         <>
           <ChromeDivider />
           <Tip label={onStage ? label : 'Open a slide to edit its properties'} shortcut={onStage ? `${MOD}\\` : undefined}>
-            <ChromeButton size="lg" square pressed={showProperties && onStage} disabled={!onStage} aria-label="Properties" onClick={() => useView.getState().toggle('showProperties')}>
+            <ChromeButton square pressed={showProperties && onStage} disabled={!onStage} aria-label="Properties" onClick={() => useView.getState().toggle('showProperties')}>
               <SlidersHorizontal {...ICON} />
             </ChromeButton>
           </Tip>

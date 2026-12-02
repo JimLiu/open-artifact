@@ -51,7 +51,7 @@ them edit; plus `sections`, `slideSections`, `selectedCount` and `editingSection
   grid (the one Present starts from). It changes as this viewer moves through their own show; no other
   viewer's page moves with it. It is null on an empty deck, and otherwise matches
   `^[A-Za-z0-9_-]{1,64}$`; anything else, discard the whole record. Address the slide by this id: its
-  file is `project/slides/<slideId>.html`.
+  file is `project/slides/<slideId>.html`. **Download → Current slide as image (.png)** uses this same slide ID.
 - `slideTitle`: that slide's first heading (else its first text) cut to about 60 characters; absent on
   a slide with no words. Say "the 'Q3 plan' slide" from it; it is not the slide's content.
 - `slideIndex`, `slideCount`: that slide's 1-based position and the deck's length as the viewer's

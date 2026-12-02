@@ -4,6 +4,7 @@
  */
 
 import { create } from 'zustand';
+import { clampZoom } from '@open-artifact/canvas-engine/camera';
 import type { NodePath, ShapeKind, StyleMap } from '@open-artifact/slides-core';
 import { railFits } from '../lib/narrow.ts';
 import { readNotesChoice, writeNotesChoice, type PresentMode } from '../lib/present-start.ts';
@@ -215,10 +216,10 @@ export const useView = create<ViewState>()((set, get) => ({
     set({ cropping: path, textEdit: null });
   },
   setZoom(zoom) {
-    set({ zoom: typeof zoom === 'number' ? Math.min(4, Math.max(0.1, zoom)) : zoom });
+    set({ zoom: boundedZoom(zoom, get().fitScale) });
   },
   setFitScale(scale) {
-    if (Math.abs(get().fitScale - scale) > 1e-4) set({ fitScale: scale });
+    if (Math.abs(get().fitScale - scale) > 1e-4) set({ fitScale: scale, zoom: boundedZoom(get().zoom, scale) });
   },
   setTool(tool) {
     set({ tool, textEdit: tool === 'select' ? get().textEdit : null });
@@ -249,6 +250,15 @@ export const useView = create<ViewState>()((set, get) => ({
     if (get().dropGap !== gap) set({ dropGap: gap });
   },
 }));
+
+/** The stage can magnify the fitted slide sixteenfold and always reach actual size. */
+export function maxStageScale(fit: number): number {
+  return Math.max(1, fit * 16);
+}
+
+function boundedZoom(zoom: Zoom, fit: number): Zoom {
+  return zoom === 'fit' || zoom <= fit ? 'fit' : clampZoom(zoom, fit, maxStageScale(fit));
+}
 
 /** The stage scale in effect. */
 export function stageScale(state: Pick<ViewState, 'zoom' | 'fitScale'>): number {
