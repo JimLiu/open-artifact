@@ -2,8 +2,10 @@
  * Loading, autosave, generated files and changes made elsewhere.
  *
  * - Load: the listing, then the text files every view needs (index, tokens,
- *   READMEs, previews, type declarations, generated files). Everything else
- *   (component sources, libraries, archived files) is read when opened.
+ *   READMEs, previews, type declarations, generated files), a limited number
+ *   at a time, each tried again while the server fails or the connection
+ *   drops. Everything else (component sources, libraries, archived files) is
+ *   read when opened.
  * - Save: shortly after a change, one batch with only the paths that differ
  *   from the server, each guarded by `ifMatch`, plus the generated files
  *   (`tokens.css`, `manifest.json`, `api/**`, the README's usage block) when
@@ -22,6 +24,7 @@ import { dirtyPaths, fromDisk, isDirty, toDisk, useFiles, type AckFile, type Fil
 import { deriveModel } from '../state/model.ts';
 import { startRecovery } from './recovery.ts';
 import { autoMerge } from '../lib/merge.ts';
+import { createFileReader } from '../lib/read-retry.ts';
 import { artifactPath, projectPath, session } from './session.ts';
 
 /** Delay between the last change and the save, ms. */
@@ -64,11 +67,12 @@ export async function loadSystem(): Promise<void> {
       if (project && !project.startsWith('_blobs/')) listing[project] = { hash: entry.sha256, size: entry.size };
     }
     const server: Record<string, string> = {};
+    const read = createFileReader({ transient: (error) => isArtifactError(error, 'unavailable') });
     await Promise.all(
       Object.keys(listing)
         .filter(isEager)
         .map(async (path) => {
-          server[path] = await artifact.readText(artifactPath(path));
+          server[path] = await read(() => artifact.readText(artifactPath(path)));
         }),
     );
     const mode = editingMode(server[INDEX]);
