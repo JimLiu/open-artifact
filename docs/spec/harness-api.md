@@ -45,6 +45,7 @@ an `### Integrators` section in [CHANGELOG.md](../../CHANGELOG.md) saying what c
 | `view.context` | answers `view.context` and sends `view/context` events |
 | `session.may` | enforces `session.attach`'s `may` and `role` |
 | `wake.drafted` | takes the answer `drafted` |
+| `wake.held` | takes the answer `held`: the message waits in the session's inbox, and the profile's nudge is not run |
 | `wake.session` | takes `{ status, session }` and moves ownership to that session |
 | `wake.from` | puts `reason` and `from` in a wake's `source` |
 | `tools.actions` | gives each tool's `actions` (action → kind) in `tools.list` |
@@ -143,7 +144,7 @@ ticketed `embed_url`; any other gets `embed_url` without a ticket. The daemon sh
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `wake.deliver` | `session`, `workspace`, `artifact`, `artifactId`, `text`, `source` | `{ status, session? }`; `status` is `delivered`, `resumed`, `queued`, `drafted` or `failed` |
+| `wake.deliver` | `session`, `workspace`, `artifact`, `artifactId`, `text`, `source` | `{ status, session? }`; `status` is `delivered`, `resumed`, `queued`, `drafted`, `held` or `failed` |
 | `host.open` | `session`, `url`, `view_url`, `title?`, `view?`, `embed_url?`, `remote?` (`{ type, origins }`) | `{ opened }` |
 | `shell.event` | `view`, `session`, `event` (a Shell message) | `{ ok }` |
 | `sample.create` | `id`, `session?`, `workspace?`, `artifactId`, `artifact`, `system`, `turns`, `tier`, `model?`, `effort?`, `maxOutputTokens`, `tools?`, `lastRound?` | `{ text, stop, toolCalls?, model?, usage? }`; feature `sample.create`, [below](#samplecreate) |
@@ -155,8 +156,8 @@ when they have `open`. Without them you get no such call;
 the daemon does not send it, and one that came anyway is answered `method_not_found` by the bridge. It forwards
 `sample.create` and `sample.cancel` only when your caps have `sample`, and passes your `sample.delta` on. It forwards `mcp.listTools`, `mcp.callTool` and `mcp.cancel` only when your caps have `mcp`.
 
-The daemon waits 30 seconds for an answer (`sample.create`: longer, below). No answer, an error or `failed` keeps a
-wake in the inbox ([wake](../integrating/wake.md)).
+The daemon waits 30 seconds for an answer (`sample.create`: longer, below). No answer, an error, `failed` or `held` keeps a
+wake in the inbox ([wake](../integrating/wake.md)); only `held` skips the profile's nudge.
 
 ### `sample.create`
 

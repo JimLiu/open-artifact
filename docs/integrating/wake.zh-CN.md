@@ -119,7 +119,8 @@ export function routeOf(params) {
 | `resumed` | 你恢复了一个没有实时 Agent 的会话，并把消息交给了它 | 结束 |
 | `drafted` | 你把它放进了会话的输入框，等人来发送（`caps.wake.mode: 'draft'`） | 结束；不会另外排队 |
 | `queued` | 你在自己的应用里排队了（HTTP 轮询适配器会这样回答） | 结束 |
-| `failed` | 你接不住 | 把它留在会话的收件箱里 |
+| `held` | 你把它留在收件箱里，自己让会话开始新一轮，由那一轮取走（比如往 agent 终端里输入的应用） | 把它留在会话的收件箱里，不运行 profile 的 nudge（功能 `wake.held`；daemon 没有这个功能时 kit 改答 `failed`） |
+| `failed` | 你接不住 | 把它留在会话的收件箱里；profile 有 nudge 时运行它 |
 
 回调抛出异常或超过 `wakeTimeoutMs`（默认 25 秒），都按 `failed` 回答。daemon 自己最多等适配器 30 秒。
 

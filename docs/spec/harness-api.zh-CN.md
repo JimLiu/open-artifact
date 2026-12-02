@@ -39,6 +39,7 @@
 | `view.context` | 回答 `view.context` 并发送 `view/context` 事件 |
 | `session.may` | 执行 `session.attach` 的 `may` 和 `role` |
 | `wake.drafted` | 接受回答 `drafted` |
+| `wake.held` | 接受回答 `held`：消息留在会话收件箱里，不运行 profile 的 nudge |
 | `wake.session` | 接受 `{ status, session }`，并把归属转到那个会话 |
 | `wake.from` | 在唤醒的 `source` 里放入 `reason` 和 `from` |
 | `tools.actions` | 在 `tools.list` 里给出每个工具的 `actions`（操作 → 类别） |
@@ -121,7 +122,7 @@
 
 | 方法 | 参数 | 结果 |
 | --- | --- | --- |
-| `wake.deliver` | `session`、`workspace`、`artifact`、`artifactId`、`text`、`source` | `{ status, session? }`；`status` 是 `delivered`、`resumed`、`queued`、`drafted` 或 `failed` |
+| `wake.deliver` | `session`、`workspace`、`artifact`、`artifactId`、`text`、`source` | `{ status, session? }`；`status` 是 `delivered`、`resumed`、`queued`、`drafted`、`held` 或 `failed` |
 | `host.open` | `session`、`url`、`view_url`、`title?`、`view?`、`embed_url?`、`remote?`（`{ type, origins }`） | `{ opened }` |
 | `shell.event` | `view`、`session`、`event`（一条 Shell 消息） | `{ ok }` |
 | `sample.create` | `id`、`session?`、`workspace?`、`artifactId`、`artifact`、`system`、`turns`、`tier`、`model?`、`effort?`、`maxOutputTokens`、`tools?`、`lastRound?` | `{ text, stop, toolCalls?, model?, usage? }`；功能名 `sample.create`，[见下文](#samplecreate) |
@@ -130,7 +131,7 @@
 
 在 stdio 上，桥只在你的 caps 有 `wake` 时转发 `wake.deliver`，只在有 `open` 时转发 `host.open` 和 `shell.event`。没有就收不到这些调用；守护进程不会发，万一来了，桥会回答 `method_not_found`。只在你的 caps 有 `sample` 时转发 `sample.create` 和 `sample.cancel`，并把你发的 `sample.delta` 传给 daemon。只在你的 caps 有 `mcp` 时转发 `mcp.listTools`、`mcp.callTool` 和 `mcp.cancel`。
 
-daemon 等待回答 30 秒（`sample.create` 更长，见下文）。没有回答、出错或 `failed` 都会让唤醒留在收件箱里（[唤醒](../integrating/wake.zh-CN.md)）。
+daemon 等待回答 30 秒（`sample.create` 更长，见下文）。没有回答、出错、`failed` 或 `held` 都会让唤醒留在收件箱里（[唤醒](../integrating/wake.zh-CN.md)）；只有 `held` 不运行 profile 的 nudge。
 
 ### `sample.create`
 

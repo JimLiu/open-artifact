@@ -75,6 +75,7 @@ Sheets 帮你写公式），用的是你选定并允许的来源：你自己的 
 | VS Code 里的 [GitHub Copilot](plugins/copilot/README.md) | 运行 **Chat: Install Plugin from Source**，选择解压出的 `copilot/`。 |
 | [Antigravity](plugins/antigravity/README.md) | 运行 `agy plugin install https://github.com/JimLiu/open-artifact-agy`（或把解压出的 `antigravity/` 复制到 `~/.gemini/config/plugins/open-artifact`），然后重启应用。 |
 | [ZCode](plugins/zcode/README.md) | 在插件市场里把解压出的 `zcode/` 添加为插件市场，再从列表安装 **Open Artifact**。 |
+| [Orca](plugins/orca/README.zh-CN.md)（1.4.276+） | 与各 agent 自己的插件一起用：对解压出的 `orca/` 运行 `orca plugin install`，并批准它列出的权限。 |
 | [网页版 ChatGPT](plugins/chatgpt/README.md) | 从解压出的 `chatgpt/` 运行预构建连接器，再通过 HTTPS 接入。 |
 | [DeepSeek Harness](https://www.npmjs.com/package/dsh-open-artifact) | 在插件页面选择「添加插件」，输入 npm 包名 `dsh-open-artifact`。CLI 的 web profile 可用 `dsh plugin --profile web add dsh-open-artifact`。 |
 | [Pi](plugins/pi/README.zh-CN.md) | 运行 `pi install npm:pi-open-artifact`，再开一个新的 Pi 会话。 |

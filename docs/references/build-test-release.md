@@ -30,14 +30,14 @@ node scripts/build-plugins.mjs # Build unified skill + dist/plugins/<name>/ + ma
   - `frame` — builds `dist/daemon/frame-host/`; its `client/` holds `runtime.js`, `shell.js` and `imports.js`, plus `sample.js`, `mcp.js` and `mcp-shell.js`, which a page loads only on its first `use("sample")` or `use("mcp")`
   - `dsh` — builds `plugins/dsh/` (`lib/`, the vendored daemon in `vendor/`, and the launcher `scripts/open-artifact.mjs` that makes the folder a runtime folder); `lib/client.js` bundles the library page from `packages/library-page`, with React left to DSH's loader
   - `sea` — the single executable `dist/sea/open-artifact-<platform>-<arch>` for this platform (`scripts/build-sea.mjs`; `--node <file>` or `OPEN_ARTIFACT_SEA_NODE` picks the Node to embed, an official build of Node 25.5+). Never part of the full build; needs `npm run build` and `node scripts/build-skill.mjs` first.
-- `node scripts/build-plugins.mjs --only <app>` — builds one plugin (`claude-code`, `codex`, `cursor`, `copilot`, `antigravity`, `zcode`, `chatgpt`). Pass `--no-skill` to reuse an already-built skill.
+- `node scripts/build-plugins.mjs --only <app>` — builds one plugin (`claude-code`, `codex`, `cursor`, `copilot`, `antigravity`, `zcode`, `chatgpt`, `orca`). Pass `--no-skill` to reuse an already-built skill. `orca` carries no skill: its worker is bundled to `dist/main.mjs`.
 - `node scripts/build-wasm.mjs` — compiles Rust crates under `crates/` and updates committed output under `packages/wasm-*/generated/`.
 
 ## Testing & verification
 
 ```bash
 npm run typecheck                     # tsc -p tsconfig.json
-npm test                              # node --test across packages/*, plugins/dsh, plugins/pi, plugins/omp, plugins/hermes, plugins/zcode, examples/host-plugins, examples/harness-node, examples/harness-stdio, scripts
+npm test                              # node --test across packages/*, plugins/dsh, plugins/pi, plugins/omp, plugins/hermes, plugins/zcode, plugins/orca, examples/host-plugins, examples/harness-node, examples/harness-stdio, scripts
 npm run check                         # typecheck + unit tests
 npm run e2e                           # Full E2E suite (requires npm run build first)
 npm run e2e -- --only slides,docs     # Run selected E2E suites
@@ -49,6 +49,9 @@ npm run e2e -- --only type-packages   # Two daemons in two temporary homes: pack
 npm run e2e -- --only page-sample,page-sample-harness,page-sample-usage,sheets-sample,page-mcp,host-sample   # Model calls and connectors: fake model endpoints and fake apps, no real model
 npm run test:sea                      # Build and run the single executable with no node on PATH (not in npm test or e2e)
 ```
+
+The Orca plugin's panel tests (`plugins/orca/test/panel.test.tsx`) need Orca installed and run under its own runner,
+`orca plugin test plugins/orca`; they are not in `npm test`.
 
 `examples/harness-node` and `examples/harness-stdio` (Python; skipped without `python3`) run against a real daemon in a
 temporary home as part of `npm test`. `open-artifact doctor --harness <name> --session <id> --json` is the conformance
@@ -196,7 +199,7 @@ one file of checks per demo in `scripts/verify/`, each demo's replay included). 
 `@open-artifact/cli` is the skill folder: its `files` are `scripts/`, `vendor/`, `reference/` (the skill's guides, such as `new-type.md`) and `SKILL.md`.
 The libraries are compiled with `tsc` (`rewriteRelativeImportExtensions`, which fixes `./x.ts` imports in the emitted JavaScript only); the script then rewrites relative `.ts`/`.tsx`/`.mts`/`.cts` specifiers in every staged `.d.ts` (compiled or authored) to `.js`/`.js`/`.mjs`/`.cjs` (`scripts/declaration-specifiers.mjs`, tested by `scripts/declaration-specifiers.test.mjs`) and fails the build if one is left.
 
-1. **Bump versions in lockstep**: every `@open-artifact/*` package, `plugins/dsh`, `plugins/pi`, `plugins/omp`, `plugins/hermes/plugin.yaml` (the plugin reads its version there; its test checks it against the release), every plugin manifest, and marketplace manifests share one version.
+1. **Bump versions in lockstep**: every `@open-artifact/*` package, `plugins/dsh`, `plugins/pi`, `plugins/omp`, `plugins/hermes/plugin.yaml` (the plugin reads its version there; its test checks it against the release), every plugin manifest (`plugins/orca/orca-plugin.json` included), and marketplace manifests share one version.
 2. **Gather commits**: run `node scripts/changelog.mjs` (lists commits since last `v*` tag; pass `<from> <to>` for a custom range).
 3. **Update `CHANGELOG.md`**: add `## [x.y.z] - YYYY-MM-DD` at the top with a one-line summary and user-facing `### Added`, `### Changed`, `### Fixed` (and `### Removed` when applicable) sections. Merge related commits; omit release bookkeeping and purely internal refactors. Add the compare link at the bottom:
    `[x.y.z]: https://github.com/JimLiu/open-artifact/compare/v<prev>...vx.y.z`

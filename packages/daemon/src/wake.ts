@@ -10,8 +10,9 @@
  *    session whose harness hands over its inbox only while a turn runs is then
  *    nudged (`nudge`), which starts a turn there.
  *
- * An adapter's answer counts as delivered unless it is `failed`: `drafted` (put in the session's draft for the person
- * to send) too, so it never also goes to the inbox. When the answer names another session that took it (a thread that
+ * An adapter's answer counts as delivered unless it is `failed` or `held`: `drafted` (put in the session's draft for
+ * the person to send) too, so it never also goes to the inbox. `held` goes to the inbox like `failed`, without the
+ * nudge: the adapter starts the session's turn itself. When the answer names another session that took it (a thread that
  * ended handed it to its coordinator), that session of the same harness becomes the artifact's owner (`handOver` in
  * `ownership.ts`), and later wakes go straight to it.
  *
@@ -69,7 +70,10 @@ export interface LiveDelivery {
   deliver(ref: SessionRef, payload: WakePayload): Promise<WakeDeliverResult | WakeDeliverStatus | null>;
 }
 
-const STATUSES = new Set<WakeDeliverStatus>(['delivered', 'resumed', 'queued', 'drafted', 'failed']);
+/** {@link WakeRouter}'s mark for an answer of `held`: to the inbox, without a nudge. */
+const HELD = Symbol('held');
+
+const STATUSES = new Set<WakeDeliverStatus>(['delivered', 'resumed', 'queued', 'drafted', 'held', 'failed']);
 
 /** An adapter's answer, checked: a known status, and a session id when it names one. */
 export function deliverAnswer(answer: unknown): WakeDeliverResult | null {
@@ -190,11 +194,15 @@ export class WakeRouter {
    * started it.
    */
   async send(target: SessionRef | null, payload: WakePayload): Promise<WakeResult> {
-    return (await this.live(target, payload)) ?? this.inboxed(target, { kind: 'wake', ...payload }, payload);
+    const live = await this.live(target, payload);
+    return live === HELD || !live ? this.inboxed(target, { kind: 'wake', ...payload }, payload, { nudge: live !== HELD }) : live;
   }
 
-  /** Delivers a message live when `target`'s adapter takes it (any answer but `failed`); `null` when none did. */
-  private async live(target: SessionRef | null, payload: WakePayload): Promise<WakeResult | null> {
+  /**
+   * Delivers a message live when `target`'s adapter takes it (any answer but `failed` or `held`); `null` when none did,
+   * {@link HELD} when the adapter left it in the inbox and starts the turn itself.
+   */
+  private async live(target: SessionRef | null, payload: WakePayload): Promise<WakeResult | typeof HELD | null> {
     const { log, emit } = this.options;
     const id = payload.artifactId;
     const live = this.options.live();
@@ -206,6 +214,10 @@ export class WakeRouter {
       }),
     );
     const status = answer?.status;
+    if (status === 'held') {
+      log(`wake ${id} -> ${sessionKeyOf(target)} held: its adapter starts the turn`);
+      return HELD;
+    }
     if (!status || status === 'failed') return null;
     const session = answer.session && answer.session !== target.session ? answer.session : undefined;
     log(`wake ${id} -> ${sessionKeyOf(target)} (${status}${session ? `, taken by ${session}` : ''})`);
@@ -216,16 +228,17 @@ export class WakeRouter {
 
   /**
    * Puts a message in `target`'s inbox (the unowned inbox when `target` is `null`), where an open wait takes it at
-   * once, and nudges the session when its harness needs that. `item` keeps its `at` when it has one.
+   * once, and nudges the session when its harness needs that (not when its adapter held it: `nudge: false`). `item`
+   * keeps its `at` when it has one.
    */
-  private inboxed(target: SessionRef | null, item: InboxItem, payload: WakePayload): WakeResult {
+  private inboxed(target: SessionRef | null, item: InboxItem, payload: WakePayload, how: { nudge?: boolean } = {}): WakeResult {
     const { inbox, log, emit } = this.options;
     const id = payload.artifactId;
     const key = (target && sessionKeyOf(target)) || UNOWNED_KEY;
     const waiting = inbox.count(key) > 0;
     const { taken } = inbox.append(key, item);
     log(`wake ${id} -> inbox ${key}${taken ? ' (taken by a wait)' : ''}`);
-    if (!taken && target && this.options.nudge) {
+    if (!taken && target && this.options.nudge && how.nudge !== false) {
       // A nudge still on its way starts a turn that takes this message too; a second one would only queue an empty turn.
       const last = this.nudged.get(key);
       if (waiting && last !== undefined && Date.now() - last < NUDGE_REPEAT_MS) {
@@ -294,11 +307,14 @@ export class WakeRouter {
       if (!message) continue;
       const payload: WakePayload = { artifact: message.artifact ?? artifactUrl(id), artifactId: id, text: message.text, source: message.source! };
       let result: WakeResult | null = null;
+      let held = false;
       try {
-        result = await this.live(owner, payload);
+        const live = await this.live(owner, payload);
+        held = live === HELD;
+        result = live === HELD ? null : live;
       } finally {
         // Not taken live (or the delivery threw): back in the inbox as it was.
-        if (!result) result = this.inboxed(owner, message, payload);
+        if (!result) result = this.inboxed(owner, message, payload, { nudge: !held });
       }
       results.push(result);
     }

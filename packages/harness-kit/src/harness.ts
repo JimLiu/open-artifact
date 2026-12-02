@@ -469,8 +469,9 @@ function inboxWake(message: InboxMessage, ref: SessionParams): WakeDeliverParams
  * `agentName`, `commands`, `policy`, `rules`, the caps and `options.profile`.
  *
  * `wake` answers how it handed the message over: `resumed` (started a turn), `delivered` (put it into the running
- * turn), `drafted` (put it in the session's draft, for a harness whose `caps.wake.mode` is `draft`) or `failed` (the
- * daemon keeps it for later). It may name the session that took it instead: `{ status, session }`. A callback that
+ * turn), `drafted` (put it in the session's draft, for a harness whose `caps.wake.mode` is `draft`), `held` (left in
+ * the inbox: the app starts the session's turn itself, so the daemon does not nudge it; sent as `failed` to a daemon
+ * without the `wake.held` feature) or `failed` (the daemon keeps it for later). It may name the session that took it instead: `{ status, session }`. A callback that
  * throws, or takes longer than `wakeTimeoutMs`, answers `failed`.
  */
 export async function createHarness(options: HarnessOptions): Promise<Harness> {
@@ -524,6 +525,8 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
       });
       const result = typeof answer === 'string' ? { status: answer } : answer;
       if (!result || typeof result.status !== 'string') return { status: 'failed' };
+      // A daemon without `wake.held` would not know the answer: `failed` keeps the message in the inbox there too.
+      if (result.status === 'held' && !client.features.includes('wake.held')) return { status: 'failed' };
       return { status: result.status, ...(typeof result.session === 'string' && result.session ? { session: result.session } : {}) };
     } catch (error) {
       log(`open-artifact wake for ${params.session ?? params.workspace}: ${(error as Error)?.message ?? error}`);
@@ -536,7 +539,9 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
     const left: InboxMessage[] = [];
     for (const message of inbox ?? []) {
       const params = options.wake ? inboxWake(message, ref) : null;
-      if (!params || (await wake(params)).status === 'failed') left.push(message);
+      const status = params ? (await wake(params)).status : 'failed';
+      // `held`: the app starts the session's turn itself, which takes the inbox; the message goes back there.
+      if (status === 'failed' || status === 'held') left.push(message);
     }
     return left;
   };

@@ -71,6 +71,9 @@ export const PROTOCOL_MAX = 1;
  * - `mcp.proxy`: a page's call of `host:<name>` goes to an adapter whose caps declare `mcp` and whose `mcp.listTools`
  *   lists `<name>` (the artifact owner's app first): the daemon calls `mcp.listTools` and `mcp.callTool`, and sends
  *   `mcp.cancel`.
+ * - `wake.held`: `wake.deliver` takes `held`: the message stays in the session's inbox, as for `failed`, but the daemon
+ *   does not nudge the session (the adapter starts its turn itself, as an app plugin that types into the agent's
+ *   terminal does). A daemon without it takes `held` as an unknown answer, so the kit sends `failed` there.
  */
 export type HarnessFeature =
   | 'hello.profile'
@@ -94,14 +97,15 @@ export type HarnessFeature =
   | 'inbox.return'
   | 'wake.request.parts'
   | 'sample.create'
-  | 'mcp.proxy';
+  | 'mcp.proxy'
+  | 'wake.held';
 
 /**
  * The features this release's daemon implements, the `features` its `hello` answers. Kept here, not in the daemon, so
  * the kit's fake daemon (`@open-artifact/harness-kit/testing`) answers the same list. A name goes in when the code
  * that answers it lands, never before, so an adapter can trust every name it reads.
  */
-export const HARNESS_FEATURES: readonly HarnessFeature[] = Object.freeze(['hello.profile', 'embed.origins', 'shell.command', 'shell.event', 'view.context', 'wake.from', 'wake.drafted', 'wake.session', 'skill.get', 'commands.list', 'session.may', 'tools.actions', 'quickstart.steps', 'types.remote', 'hello.runtime', 'runtime.update', 'types.source', 'view.open', 'inbox.return', 'wake.request.parts', 'sample.create', 'mcp.proxy'] as const);
+export const HARNESS_FEATURES: readonly HarnessFeature[] = Object.freeze(['hello.profile', 'embed.origins', 'shell.command', 'shell.event', 'view.context', 'wake.from', 'wake.drafted', 'wake.session', 'skill.get', 'commands.list', 'session.may', 'tools.actions', 'quickstart.steps', 'types.remote', 'hello.runtime', 'runtime.update', 'types.source', 'view.open', 'inbox.return', 'wake.request.parts', 'sample.create', 'mcp.proxy', 'wake.held'] as const);
 
 /** How a harness shows pages in its own UI: in a frame of its page, or in a top-level view (a webview). */
 export interface AdapterOpenCaps {

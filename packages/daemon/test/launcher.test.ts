@@ -94,6 +94,12 @@ test('launcher: without --harness it goes by the variables', () => {
   });
 });
 
+test('launcher: Orca\u2019s pane key is no agent marker; the orca MCP server leaves it to the command (--session-env)', () => {
+  const orca = { ORCA_PANE_KEY: 'pane-1' };
+  assert.deepEqual(caller(['artifact', '{}'], orca), { harness: null, session: null }, 'a person\u2019s own command in an Orca terminal');
+  assert.deepEqual(caller(['mcp', '--harness', 'orca', '--session-env', 'ORCA_PANE_KEY'], { ...orca, ...claudeCode, ...codex }), { harness: 'orca', session: null });
+});
+
 test('launcher: names the plugin it came in, whose folder is never the workspace', () => {
   assert.equal(run(pluginSkill, ['mcp', '--harness', 'codex']).plugin, plugin);
   assert.equal(run(skill, ['mcp', '--harness', 'codex']).plugin, null, 'a skill folder on its own is no plugin');

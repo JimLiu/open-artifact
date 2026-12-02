@@ -554,9 +554,11 @@ export type WakeVia = 'live' | 'wait' | 'inbox' | 'link' | 'dropped' | 'failed';
 /**
  * What an adapter answers to `wake.deliver`: put into the running turn (`delivered`), started a turn (`resumed`),
  * kept for the session's next poll (`queued`), put into the session's draft for the person to send (`drafted`, for a
- * harness whose `caps.wake.mode` is `draft`), or could not take it (`failed`: the daemon keeps it in the inbox).
+ * harness whose `caps.wake.mode` is `draft`), left it in the inbox and will start a turn itself (`held`: the daemon
+ * keeps it in the inbox and does not run the profile's `nudge`; daemons with the `wake.held` feature only), or could not
+ * take it (`failed`: the daemon keeps it in the inbox and nudges the session when its profile says how).
  */
-export type WakeDeliverStatus = 'delivered' | 'resumed' | 'queued' | 'drafted' | 'failed';
+export type WakeDeliverStatus = 'delivered' | 'resumed' | 'queued' | 'drafted' | 'held' | 'failed';
 
 /** A finished long action, as {@link taskMessage} renders it. */
 export interface TaskOutcome {

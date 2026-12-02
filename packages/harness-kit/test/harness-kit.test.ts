@@ -274,6 +274,28 @@ test('wake: the callback answers the daemon; a slow or throwing one answers fail
   assert.deepEqual(await daemon.wake({ session: 's1', text: 'hi' }), { status: 'failed' });
 });
 
+test('wake: held goes to a daemon with wake.held as is, and as failed to one without it', async () => {
+  const current = await fake();
+  await harness(current, { wake: () => 'held' });
+  assert.deepEqual(await current.wake({ session: 's1', text: 'hi' }), { status: 'held' });
+
+  const older = await fake({ features: [] });
+  await harness(older, { wake: () => 'held' });
+  assert.deepEqual(await older.wake({ session: 's1', text: 'hi' }), { status: 'failed' }, 'an older daemon would not know held');
+});
+
+test('wake: what wake held on a re-attach goes back to the inbox', async () => {
+  const daemon = await fake();
+  const seen: string[] = [];
+  const h = await harness(daemon, { wake: (params) => (seen.push(params.text), 'held') });
+  await h.attach({ session: 's1', workspace: '/w' });
+  daemon.drop();
+  daemon.queueInbox('s1', { text: 'Held while away', source: source('a1') });
+  const returned = (await daemon.waitFor('inbox.return')).params as { messages: Array<{ text: string }> };
+  assert.deepEqual(seen, ['Held while away']);
+  assert.deepEqual(returned.messages.map((m) => m.text), ['Held while away']);
+});
+
 test('open: host.open goes to the open callback', async () => {
   const daemon = await fake();
   const asked: unknown[] = [];

@@ -3,7 +3,7 @@
  * `open-artifact`: the Open Artifact command line.
  *
  *   open-artifact daemon run [--port <n>] | ensure | status | stop | restart
- *   open-artifact mcp [--harness <name>] [--channel]     stdio MCP server, bridged to the daemon (--channel: push comment notices, claude/channel)
+ *   open-artifact mcp [--harness <name>] [--session-env <VAR>] [--channel]   stdio MCP server, bridged to the daemon (--session-env: the variable holding the session id; --channel: push comment notices, claude/channel)
  *   open-artifact types [list] [--workspace <dir>]
  *   open-artifact types new <id> [--scope user|project] [--template page|data] [--name <name>] | check <id|dir> [--for-share]
  *   open-artifact types from <page artifact | saved page folder|.html> --id <id> [--scope user|project] | enable|disable <id> | trust|untrust [<dir>]
@@ -59,7 +59,8 @@ import pkg from '../../package.json' with { type: 'json' };
 const argv = process.argv.slice(2);
 
 const USAGE = `open-artifact daemon run [--port <n>] | ensure | status | stop | restart
-open-artifact mcp [--harness <name>] [--channel]     stdio MCP server, bridged to the daemon (--channel: push comment notices, claude/channel)
+open-artifact mcp [--harness <name>] [--session-env <VAR>] [--channel]   stdio MCP server, bridged to the daemon
+                                                     (--session-env: the variable that holds the session id; --channel: push comment notices, claude/channel)
 open-artifact types [list] [--workspace <dir>]   the types here (JSON): scope, source (builtin | local | installed), version, uid…
 open-artifact types new <id> [--scope user|project] [--template page|data] [--name <name>]
                                                      make a starter type (default: in the user root, the page template)
@@ -158,7 +159,11 @@ function die(message: string, code = 1): never {
 
 /** The session id from the harness profile's own environment variable, if it names one. */
 function sessionFromEnv(harness: string): string | undefined {
-  const variable = harnessProfile(harness).sessionEnv;
+  // `--session-env <VAR>`: the variable that holds the session id here, for an app whose variable is in every one of
+  // its terminals (Orca's ORCA_PANE_KEY), so it cannot be a profile's `sessionEnv`: that would mark the person's own
+  // commands as an agent's.
+  const named = flag('session-env');
+  const variable = named && /^[A-Z_][A-Z0-9_]*$/.test(named) ? named : harnessProfile(harness).sessionEnv;
   return process.env.OPEN_ARTIFACT_SESSION ?? (variable ? process.env[variable] : undefined);
 }
 
