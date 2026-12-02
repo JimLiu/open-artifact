@@ -51,8 +51,12 @@ export function shareConnector(connector: string): Promise<void> {
         await writeSettingsRead({ shared: { [connector]: { id: viewer.id, name: viewer.name, at: Date.now() } } });
       } catch (error) {
         const said = error instanceof Error ? error.message : '';
-        toast.add({ title: said === '' ? SETTING_NOT_SAVED_MESSAGE : joinSentences(SETTING_NOT_SAVED_MESSAGE, said) });
-        await maybeDataEngine()?.sharedAccess.share(connector, []).catch(() => undefined);
+        toast.add({ title: said === '' ? SETTING_NOT_SAVED_MESSAGE : joinSentences(SETTING_NOT_SAVED_MESSAGE, said), type: 'error' });
+        await maybeDataEngine()
+          ?.sharedAccess.share(connector, [])
+          .catch(() => {
+            toast.add({ title: unshareFailedMessage(connector), type: 'error', timeout: 15_000 });
+          });
         return;
       }
       maybeDataEngine()?.retry(connector);
@@ -75,7 +79,7 @@ export function stopSharingConnector(connector: string): Promise<void> {
         await writeSettingsRead({ shared: { [connector]: DELETE_FIELD } });
       } catch (error) {
         const said = error instanceof Error ? error.message : '';
-        toast.add({ title: said === '' ? SETTING_NOT_SAVED_MESSAGE : joinSentences(SETTING_NOT_SAVED_MESSAGE, said) });
+        toast.add({ title: said === '' ? SETTING_NOT_SAVED_MESSAGE : joinSentences(SETTING_NOT_SAVED_MESSAGE, said), type: 'error' });
         return;
       }
       maybeDataEngine()?.retry(connector);
@@ -110,7 +114,7 @@ export async function reshareAfterSave(connector: string): Promise<void> {
       if (viewer === undefined) return;
       await writeSettingsRead({ shared: { [connector]: { id: viewer.id, name: viewer.name, at: Date.now() } } }).catch((error: unknown) => {
         const said = error instanceof Error ? error.message : '';
-        toast.add({ title: said === '' ? SETTING_NOT_SAVED_MESSAGE : joinSentences(SETTING_NOT_SAVED_MESSAGE, said) });
+        toast.add({ title: said === '' ? SETTING_NOT_SAVED_MESSAGE : joinSentences(SETTING_NOT_SAVED_MESSAGE, said), type: 'error' });
       });
     })(),
   );

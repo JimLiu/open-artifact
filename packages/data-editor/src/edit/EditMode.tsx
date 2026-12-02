@@ -211,7 +211,7 @@ async function copyLink(href: string): Promise<boolean> {
     announce(LINK_COPIED_MESSAGE);
     return true;
   } catch {
-    toast.add({ title: LINK_COPY_FAILED_MESSAGE });
+    toast.add({ title: LINK_COPY_FAILED_MESSAGE, type: 'error' });
     return false;
   }
 }

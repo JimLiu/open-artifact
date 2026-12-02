@@ -22,7 +22,7 @@ import {
 export function saveRefreshSetting(updates: DashboardUpdateSetting): Promise<void> {
   return writeSettingsRead({ updates }).catch((error: unknown) => {
     const said = error instanceof Error ? error.message : '';
-    toast.add({ title: said === '' ? SETTING_NOT_SAVED_MESSAGE : joinSentences(SETTING_NOT_SAVED_MESSAGE, said) });
+    toast.add({ title: said === '' ? SETTING_NOT_SAVED_MESSAGE : joinSentences(SETTING_NOT_SAVED_MESSAGE, said), type: 'error' });
   });
 }
 

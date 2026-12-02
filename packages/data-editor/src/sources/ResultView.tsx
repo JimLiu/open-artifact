@@ -56,7 +56,7 @@ export async function downloadCsv(filename: string, text: string): Promise<void>
     await saveFile(maybeSession()?.downloads, filename, new Blob([text], { type: 'text/csv;charset=utf-8' }));
     toast.add({ title: DOWNLOADED_MESSAGE });
   } catch {
-    toast.add({ title: DOWNLOAD_FAILED_MESSAGE });
+    toast.add({ title: DOWNLOAD_FAILED_MESSAGE, type: 'error' });
   }
 }
 
