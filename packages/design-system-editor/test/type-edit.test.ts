@@ -4,6 +4,7 @@ import {
   addFontFiles,
   addTypeGroup,
   addTypeStyle,
+  boundLineHeight,
   firstFamily,
   freeFamilyKey,
   guessFontFace,
@@ -105,5 +106,19 @@ describe('ensureFamily', () => {
     const added = ensureFamily(raw(), 'Playfair Display', '"Playfair Display", serif');
     assert.equal(added.key, 'playfair-display');
     assert.equal((added.raw.type as { families: Record<string, string> }).families['playfair-display'], '"Playfair Display", serif');
+  });
+});
+
+describe('boundLineHeight', () => {
+  it('holds a unitless line height between 0.5 and 4', () => {
+    assert.deepEqual(boundLineHeight(10), { value: 4, limit: 'max' });
+    assert.deepEqual(boundLineHeight(0.2), { value: 0.5, limit: 'min' });
+    assert.deepEqual(boundLineHeight(1.4), { value: 1.4 });
+    assert.deepEqual(boundLineHeight(4), { value: 4 });
+  });
+
+  it('leaves lengths and keywords alone', () => {
+    assert.deepEqual(boundLineHeight('48px'), { value: '48px' });
+    assert.deepEqual(boundLineHeight('normal'), { value: 'normal' });
   });
 });

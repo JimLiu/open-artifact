@@ -9,11 +9,11 @@
 import { FolderPlus, Plus, Trash2, Upload } from 'lucide-react';
 import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { compileTokensCss, updateStyle, type NormalizedStyle, type NormalizedTokens, type RawTokens } from '@open-artifact/design-system-core';
-import { Button, CommitInput, Dialog, FontPicker, IconButton, TextInput, type DesignSystemFont, type FontPick, isComposingKey } from '@open-artifact/ui';
+import { announceFromField, Button, prepareFieldAnnounce, CommitInput, Dialog, FontPicker, heldAtLimitMessage, IconButton, TextInput, type DesignSystemFont, type FontPick, isComposingKey } from '@open-artifact/ui';
 import { useModel } from '../state/model.ts';
 import { anchorId, useView } from '../state/view.ts';
 import { projectUrl } from '../lib/color.ts';
-import { addTypeGroup, addTypeStyle, addFontFiles, ensureFamily, guessFontFace, firstFamily, removeFontFile, removeTypeGroup, removeTypeStyle, setFamilyStack, updateTypeGroup } from '../lib/type-edit.ts';
+import { addTypeGroup, addTypeStyle, addFontFiles, boundLineHeight, ensureFamily, guessFontFace, firstFamily, removeFontFile, removeTypeGroup, removeTypeStyle, setFamilyStack, updateTypeGroup } from '../lib/type-edit.ts';
 import { editTokens, uploadFonts } from '../services/edit.ts';
 import { linkStylesheet } from '../services/fonts.ts';
 import { CommentBadge } from '../components/Comments.tsx';
@@ -70,12 +70,17 @@ function pickFamily(pick: FontPick, apply: (raw: RawTokens, key: string) => RawT
   });
 }
 
-/** A field of a style. */
-function StyleField({ label, value, editable, onCommit }: { label: string; value: string; editable: boolean; onCommit(value: string): void }) {
+/** A field of a style; `onCommit` may answer with what the field says it did (a value held at its limit). */
+function StyleField({ label, value, editable, onCommit }: { label: string; value: string; editable: boolean; onCommit(value: string): string | void }) {
+  const ref = useRef<HTMLLabelElement>(null);
+  const commit = (next: string): void => {
+    const said = onCommit(next);
+    if (said && ref.current) announceFromField<HTMLSpanElement>(ref.current, said);
+  };
   return (
-    <label className="flex min-w-0 flex-col gap-0.5">
+    <label ref={ref} onFocus={(event) => prepareFieldAnnounce<HTMLSpanElement>(event.currentTarget)} className="flex min-w-0 flex-col gap-0.5">
       <span className="text-[10px] uppercase tracking-wide text-fg-subtle">{label}</span>
-      {editable ? <CommitInput value={value} onCommit={onCommit} className="h-6 font-mono text-[11px]" /> : <span className="min-h-6 py-1 font-mono text-[11px] leading-4 text-fg-muted wrap-anywhere">{value || '—'}</span>}
+      {editable ? <CommitInput value={value} onCommit={commit} className="h-6 font-mono text-[11px]" /> : <span className="min-h-6 py-1 font-mono text-[11px] leading-4 text-fg-muted wrap-anywhere">{value || '—'}</span>}
     </label>
   );
 }
@@ -83,11 +88,13 @@ function StyleField({ label, value, editable, onCommit }: { label: string; value
 function StyleRow({ style, families, editable }: { style: NormalizedStyle; families: Record<string, string>; editable: boolean }) {
   const focus = useFocusProps({ kind: 'style', name: style.name });
   const systemFonts = useSystemFonts();
-  const set = (field: string) => (value: string) => {
+  const set = (field: string, name?: string) => (value: string): string | void => {
     const trimmed = value.trim();
     // Numbers stay numbers (`16`, `1.4`, `600`), as agents write them.
     const parsed = /^-?\d+(\.\d+)?$/.test(trimmed) ? Number(trimmed) : trimmed;
-    editTokens((raw) => updateStyle(raw, style.name, { [field]: trimmed ? parsed : undefined }));
+    const bound = field === 'lineHeight' ? boundLineHeight(parsed) : { value: parsed };
+    editTokens((raw) => updateStyle(raw, style.name, { [field]: trimmed ? bound.value : undefined }));
+    if (trimmed && bound.limit) return heldAtLimitMessage(bound.limit, String(bound.value), name);
   };
   const stack = style.familyKey ? families[style.familyKey] : style.family;
   return (
@@ -152,7 +159,7 @@ function StyleRow({ style, families, editable }: { style: NormalizedStyle; famil
           )}
         </div>
         <StyleField label="Size" value={style.fontSize} editable={editable} onCommit={set('fontSize')} />
-        <StyleField label="Line height" value={style.lineHeight ?? ''} editable={editable} onCommit={set('lineHeight')} />
+        <StyleField label="Line height" value={style.lineHeight ?? ''} editable={editable} onCommit={set('lineHeight', 'Line height')} />
         <StyleField label="Weight" value={style.fontWeight ?? ''} editable={editable} onCommit={set('fontWeight')} />
         <StyleField label="Tracking" value={style.letterSpacing ?? ''} editable={editable} onCommit={set('letterSpacing')} />
       </div>

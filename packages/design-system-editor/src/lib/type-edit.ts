@@ -236,3 +236,17 @@ export function ensureFamily(raw: RawTokens, family: string, css: string): { raw
   const key = freeFamilyKey(raw, family);
   return { raw: setFamilyStack(raw, key, css), key };
 }
+
+/** The range a unitless line height is kept in. */
+export const LINE_HEIGHT_RANGE = { min: 0.5, max: 4 } as const;
+
+/**
+ * A typed line height held to its range when it has no unit (`10` → `4`),
+ * with the bound it was held at. Lengths (`24px`) and keywords pass through.
+ */
+export function boundLineHeight(value: string | number): { value: string | number; limit?: 'max' | 'min' } {
+  if (typeof value !== 'number') return { value };
+  if (value > LINE_HEIGHT_RANGE.max) return { value: LINE_HEIGHT_RANGE.max, limit: 'max' };
+  if (value < LINE_HEIGHT_RANGE.min) return { value: LINE_HEIGHT_RANGE.min, limit: 'min' };
+  return { value };
+}

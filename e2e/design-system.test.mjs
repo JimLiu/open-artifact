@@ -800,6 +800,27 @@ editorSuite({
       }
     });
 
+    it('a unitless line height above 4 is kept at 4, and the field says so', T, async () => {
+      const { root, url } = await ctx.openNew('line-height-max');
+      const file = path.join(root, 'project', 'tokens.json');
+      const saved = () => JSON.parse(fs.readFileSync(file, 'utf8')).type.groups[0].styles[0].lineHeight;
+      const page = await (await ctx.browser()).load(url, { ready: textIn('Warm paper surfaces') });
+      const field = `[...document.querySelectorAll('label')].find(l => l.firstElementChild?.textContent === 'Line height')?.querySelector('input')`;
+      const said = `[...document.querySelectorAll('[aria-live="polite"]')].map(region => region.textContent).join(' | ')`;
+      try {
+        await clickOn(page, `[...document.querySelectorAll('nav button')].find(b => b.textContent.startsWith('Typography'))`, 'Typography');
+        assert.ok(await page.waitFor(`!!(${field})`, 5000), 'no line height field');
+        await page.evaluate(`(() => { const input = ${field}; input.focus(); input.select(); })()`);
+        await page.type('10');
+        await page.press('Enter');
+        assert.ok(await until(() => saved() === 4, 10000), `saved ${saved()}`);
+        assert.ok(await page.waitFor(`(${said}).includes('Changed to 4. Line height can’t go higher.')`, 3000), `said: ${await page.evaluate(said)}`);
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+      }
+    });
+
     it('starting a scrub commits the number typed into another field first', T, async () => {
       const { root, url } = await ctx.openNew('scrub-commit', (c, dir) => {
         copyFixture('design-system', dir);

@@ -27,6 +27,7 @@ export * from './effects.ts';
 export * from './effect-editors.tsx';
 export * from './numbers.ts';
 export * from './number-entry.ts';
+export { announceFromField, prepareFieldAnnounce } from './field-announce.ts';
 export * from './slider-session.ts';
 export * from './scrub-number-field.tsx';
 export * from './fonts.ts';
