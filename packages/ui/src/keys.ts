@@ -181,6 +181,27 @@ export function shortcutLetter(event: ShortcutKeyLike): string {
   return event.key.toLowerCase();
 }
 
+/** The fields of a keydown {@link isSelectAllLetter} reads. */
+export interface SelectAllKeyLike {
+  key: string;
+  code?: string;
+}
+
+/**
+ * True when the key is the A of Select All (with ⌘ or Ctrl, which the caller checks): an ASCII key must be "a"; a
+ * layout that types another single character there (Cyrillic ф), or a key the browser can't name (`Dead`,
+ * `Unidentified`), counts by the physical KeyA. Named keys (`Enter`…) never do.
+ */
+export function isSelectAllLetter(event: SelectAllKeyLike): boolean {
+  const { key, code } = event;
+  if (typeof key !== 'string') return false;
+  const ascii = key.length === 1 && key.charCodeAt(0) >= 0x20 && key.charCodeAt(0) <= 0x7e;
+  if (ascii) return key === 'a' || key === 'A';
+  // Another layout's letter, or a key that names no character: the physical A key.
+  const notNamed = Array.from(key).length === 1 || key === 'Dead' || key === 'Unidentified';
+  return notNamed && code === 'KeyA';
+}
+
 /**
  * A dangerous confirmation ignores Enter and Space while it appears, so the
  * press that opened it (a held Enter or Delete) can't confirm it too. The

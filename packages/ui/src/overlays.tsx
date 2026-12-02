@@ -4,11 +4,11 @@
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { X } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Button } from './button.tsx';
 import { cn } from './cn.ts';
 import { createEscapeHandoff, EscapeHandoffContext, handEscapeToPopup, useEscapeHandoffRef } from './escape-to-popup.ts';
-import { blocksEarlyPress, guardHeldActivation, preventRepeatedActivation, type EarlyPressTimes } from './keys.ts';
+import { blocksEarlyPress, guardHeldActivation, isSelectAllLetter, preventRepeatedActivation, type EarlyPressTimes } from './keys.ts';
 import { POPUP_CLASS } from './menu.tsx';
 
 /** Props of {@link Popover}. */
@@ -46,6 +46,41 @@ function PopoverPopup({ className, children }: { className?: string; children: R
   );
 }
 
+/** Marks the part of a dialog that Select All selects (the whole dialog when none does). */
+export const SELECT_ALL_ATTRIBUTE = 'data-select-all';
+
+/**
+ * Select All in an open dialog selects the dialog, not the page behind it: a selection that would start on the page
+ * body is replaced by the dialog's `[data-select-all]` part (or all of it), and a selection left outside the dialog
+ * is cleared before ⌘A / Ctrl+A. Only the topmost dialog (no nested one open over it) does this.
+ */
+function useDialogSelectAll(popupRef: RefObject<HTMLElement | null>, open: boolean): void {
+  useEffect(() => {
+    const popup = popupRef.current;
+    if (!open || popup === null) return;
+    const doc = popup.ownerDocument;
+    const topmost = (): boolean => popup.isConnected && popup.hasAttribute('data-open') && !popup.hasAttribute('data-nested-dialog-open');
+    const onSelectStart = (event: Event): void => {
+      if (event.target !== doc.body || !topmost()) return;
+      event.preventDefault();
+      doc.getSelection()?.selectAllChildren(popup.querySelector(`[${SELECT_ALL_ATTRIBUTE}]`) ?? popup);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (!(event.metaKey || event.ctrlKey) || !isSelectAllLetter(event) || !topmost()) return;
+      const selection = doc.getSelection();
+      const anchor = selection?.anchorNode ?? null;
+      const anchorElement = anchor === null ? null : anchor.nodeType === Node.ELEMENT_NODE ? (anchor as Element) : anchor.parentElement;
+      if (anchorElement !== null && !popup.contains(anchorElement)) selection?.removeAllRanges();
+    };
+    doc.addEventListener('selectstart', onSelectStart);
+    doc.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      doc.removeEventListener('selectstart', onSelectStart);
+      doc.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [popupRef, open]);
+}
+
 /** Props of {@link Dialog}. */
 export interface DialogProps {
   open: boolean;
@@ -75,6 +110,13 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
   const enterHeld = useRef(false);
   const wasOpen = useRef(open);
   const [handoff] = useState(createEscapeHandoff);
+  const popupRef = useRef<HTMLDivElement | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const popupMounted = useCallback((element: HTMLDivElement | null) => {
+    popupRef.current = element;
+    setMounted(element !== null);
+  }, []);
+  useDialogSelectAll(popupRef, open && mounted);
   useEffect(() => {
     if (open === wasOpen.current) return;
     wasOpen.current = open;
@@ -97,6 +139,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className="fixed inset-0 z-[900] bg-black/30 transition-opacity data-[starting-style]:opacity-0 data-[ending-style]:opacity-0" />
         <BaseDialog.Popup
+          ref={popupMounted}
           className={cn(
             'fixed left-1/2 top-1/2 z-[901] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl bg-surface p-5 text-fg shadow-popup outline-none',
             'transition-[opacity,transform] data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0',

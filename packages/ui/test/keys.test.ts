@@ -280,3 +280,19 @@ describe('composing key guard', () => {
     assert.equal(press('Enter', { isComposing: true }), false);
   });
 });
+
+describe('isSelectAllLetter', () => {
+  it('takes an ASCII a as typed, and another character or an unnamed key on the A key', async () => {
+    const { isSelectAllLetter } = await import('../src/keys.ts');
+    assert.equal(isSelectAllLetter({ key: 'a', code: 'KeyA' }), true);
+    assert.equal(isSelectAllLetter({ key: 'A', code: 'KeyA' }), true);
+    // AZERTY: the A is on the Q key.
+    assert.equal(isSelectAllLetter({ key: 'a', code: 'KeyQ' }), true);
+    assert.equal(isSelectAllLetter({ key: 'q', code: 'KeyA' }), false);
+    assert.equal(isSelectAllLetter({ key: 'ф', code: 'KeyA' }), true);
+    assert.equal(isSelectAllLetter({ key: 'ф', code: 'KeyF' }), false);
+    assert.equal(isSelectAllLetter({ key: 'Dead', code: 'KeyA' }), true);
+    assert.equal(isSelectAllLetter({ key: 'Unidentified', code: 'KeyA' }), true);
+    assert.equal(isSelectAllLetter({ key: 'Enter', code: 'KeyA' }), false);
+  });
+});
