@@ -5,7 +5,7 @@
  * the piece's box that fits and covers neither the pointer nor other words.
  */
 
-import { ArrowUpRight, Bold, EllipsisVertical, Italic, Link, MessagesSquare, Trash2, X } from 'lucide-react';
+import { ArrowUpRight, Bold, Ellipsis, Italic, Link, MessagesSquare, Trash2, X } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { announce, isApplePlatform, MOD } from '@open-artifact/editor-kit';
 import { Card, ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuItem, Tip } from '@open-artifact/editor-kit/react';
@@ -285,7 +285,7 @@ export function PieceToolbar({ piece, box, room, visit, onAsk, pressed, rows }: 
         tip={{ label: MORE_ACTIONS }}
         trigger={
           <ChromeButton square aria-label={MORE_ACTIONS} data-mc-more="">
-            <EllipsisVertical className="size-4" />
+            <Ellipsis className="size-4" />
           </ChromeButton>
         }
       >
