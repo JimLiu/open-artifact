@@ -41,7 +41,7 @@ export function Timeline(): ReactElement | null {
   const spans = useMemo(() => partSpans(parts, total, width), [parts, total, width]);
   const context: LaneContext = useMemo(() => ({ total, width, spans }), [total, width, spans]);
   return (
-    <div ref={ref} role="group" aria-label={words.TIMELINE} className="relative flex shrink-0 flex-col gap-1.5 px-3 pb-2" data-video-timeline="">
+    <div ref={ref} role="group" aria-label={words.TIMELINE} className="relative flex shrink-0 flex-col gap-1.5 px-3 pt-1 pb-3" data-video-timeline="">
       {total > 0 && width > 0 ? (
         <>
           <ScrubTrack total={total} fps={fps} width={width} />

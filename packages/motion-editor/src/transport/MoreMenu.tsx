@@ -13,7 +13,7 @@ export function MoreMenu(): ReactElement | null {
   if (items.length === 0) return null;
   const groups = moreGroups(items);
   return (
-    <Menu side={side} align="end" trigger={<ToolButton label={words.MORE} size="lg" icon={<Ellipsis />} data-video-more="" />}>
+    <Menu side={side} align="end" trigger={<ToolButton label={words.MORE} size="lg" tipSide={side} icon={<Ellipsis />} data-video-more="" />}>
       {groups.map((rows, index) => (
         <Fragment key={rows[0]!.id}>
           {index > 0 ? <MenuSeparator /> : null}

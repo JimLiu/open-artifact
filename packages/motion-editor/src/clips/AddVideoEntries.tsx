@@ -4,6 +4,7 @@ import { ToolButton } from '@open-artifact/editor-kit/react';
 import { MenuItem } from '@open-artifact/ui';
 import type { SceneMenuContext } from '../timeline/scene-menu.ts';
 import { useWorking } from '../stores/working.ts';
+import { usePopupSide } from '../transport/placement.ts';
 import { addVideoAvailable, filmIsBlank, openAddVideo } from './add-video.ts';
 import { AddVideoDialog } from './AddVideoDialog.tsx';
 import { canRemoveVideo, removeVideo } from './remove-video.ts';
@@ -14,10 +15,11 @@ import * as words from './words.ts';
 export function AddVideoToolbar(): ReactElement {
   const documents = useFilmDocuments();
   useWorking((s) => s.readOnlyReason);
+  const tipSide = usePopupSide();
   const offer = addVideoAvailable() && filmIsBlank(documents);
   return (
     <>
-      {offer ? <ToolButton label={words.ADD_VIDEO} size="lg" icon={<Film />} onClick={() => openAddVideo(null)} /> : null}
+      {offer ? <ToolButton label={words.ADD_VIDEO} size="lg" tipSide={tipSide} icon={<Film />} onClick={() => openAddVideo(null)} /> : null}
       <AddVideoDialog />
     </>
   );

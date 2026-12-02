@@ -13,7 +13,8 @@ import { TimeDisplay } from './TimeDisplay.tsx';
 import { VolumeControl } from './VolumeControl.tsx';
 import * as words from './words.ts';
 
-const BAR_CLASS = 'flex h-10 shrink-0 items-center gap-0.5 rounded-xl border border-chrome-line bg-chrome px-1 shadow-chrome';
+const BAR_CLASS =
+  'flex h-9 pointer-coarse:h-10 shrink-0 items-center gap-1 rounded-xl bg-chrome px-1 shadow-chrome [&_button]:size-7! pointer-coarse:[&_button]:size-8! [&_button_svg]:size-4!';
 
 export function useToolbarPlace(): ToolbarPlace {
   const fullscreen = useUi((s) => s.fullscreen);
@@ -122,7 +123,7 @@ function MeasuredTopBars(): ReactElement {
   useBarWidth(actions, 'actions');
   return (
     <ToolbarPlaceContext.Provider value="top">
-      <div className="flex shrink-0 items-start justify-between gap-2 px-3 pt-3">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-3">
         <div ref={playback} role="toolbar" aria-label={words.PLAYBACK} className={BAR_CLASS} data-video-transport="">
           <PlaybackControls divided />
         </div>

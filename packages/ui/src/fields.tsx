@@ -432,6 +432,7 @@ export function SwitchInput({ checked, onChange, disabled, ...aria }: SwitchInpu
 /** Class names for the parts of a {@link SliderInput}, for an editor with its own look. */
 export interface SliderLook {
   root?: string;
+  control?: string;
   track?: string;
   indicator?: string;
   thumb?: string;
@@ -439,6 +440,7 @@ export interface SliderLook {
 
 const SLIDER_LOOK: Required<SliderLook> = {
   root: 'flex h-7 w-full items-center data-[disabled]:opacity-40',
+  control: 'flex h-4 w-full items-center',
   track: 'h-1 w-full rounded-full bg-line-strong',
   indicator: 'rounded-full bg-accent',
   thumb: 'size-3.5 rounded-full border border-line-strong bg-white shadow outline-none focus-visible:outline-2 focus-visible:outline-accent',
@@ -465,6 +467,7 @@ export interface SliderInputProps {
   mixed?: boolean;
   /** "%": the value reads as a percentage. */
   unit?: string;
+  thumbAlignment?: 'center' | 'edge' | 'edge-client-only';
   look?: SliderLook;
   'aria-label'?: string;
 }
@@ -489,7 +492,7 @@ interface SliderDrag {
  * step, PageUp and PageDown ten, Home and End go to the ends; Space does not
  * scroll the page.
  */
-export function SliderInput({ value, min, max, step = 1, keyStep, onChange, onCommit, disabled, mixed, unit, look, ...aria }: SliderInputProps): ReactNode {
+export function SliderInput({ value, min, max, step = 1, keyStep, onChange, onCommit, disabled, mixed, unit, thumbAlignment, look, ...aria }: SliderInputProps): ReactNode {
   const drag = useRef<SliderDrag | null>(null);
   const root = useRef<HTMLDivElement>(null);
   /** The kind of pointer of the last press that moved the slider. */
@@ -551,6 +554,7 @@ export function SliderInput({ value, min, max, step = 1, keyStep, onChange, onCo
       max={range.max}
       step={range.step}
       largeStep={largeStepOf(range.step)}
+      thumbAlignment={thumbAlignment}
       ref={root}
       data-mixed={mixed ? '' : undefined}
       onPointerDownCapture={(event) => {
@@ -603,7 +607,7 @@ export function SliderInput({ value, min, max, step = 1, keyStep, onChange, onCo
       }}
       className={parts.root}
     >
-      <BaseSlider.Control className="flex h-4 w-full items-center">
+      <BaseSlider.Control className={parts.control}>
         <BaseSlider.Track className={parts.track}>
           {mixed ? null : <BaseSlider.Indicator className={parts.indicator} />}
           <BaseSlider.Thumb aria-label={aria['aria-label']} getAriaValueText={valueText} data-mixed={mixed ? '' : undefined} className={cn(parts.thumb, mixed && 'opacity-0 focus-visible:opacity-100')} />

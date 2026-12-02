@@ -8,7 +8,7 @@ export function TimeDisplay(): ReactElement {
   const shown = usePlayback((s) => formatPlaybackTime(s.time));
   const total = useFilm((s) => formatPlaybackTime(selectDuration(s)));
   return (
-    <span aria-hidden="true" className="shrink-0 px-1 text-[12px] tabular-nums text-chrome-muted">
+    <span aria-hidden="true" className="shrink-0 whitespace-pre px-1.5 text-[13px] tabular-nums text-chrome-muted">
       <span className="text-chrome-fg">{shown}</span>
       <span className="@max-[24rem]:hidden"> / {total}</span>
     </span>

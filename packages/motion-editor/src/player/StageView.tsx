@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type ReactElement, type ReactNode }
 import { filmEngine } from '../engine/engine-context.ts';
 import { useFilm } from '../stores/film.ts';
 import { useUi } from '../stores/ui.ts';
+import { useToolbarPlace } from '../transport/Transport.tsx';
 import { fitBox, type Size } from './fit.ts';
 import { useStageOverlays } from './overlays.ts';
 
@@ -25,6 +26,8 @@ export function StageView({ under, children }: { under?: ReactNode; children?: R
   const film = useFilmSize();
   const playerSize = useUi((s) => s.playerSize);
   const box = useUi((s) => s.stageBox);
+  const fullscreen = useUi((s) => s.fullscreen);
+  const toolbarPlace = useToolbarPlace();
   const background = useFilm((s) => s.meta?.background[0] ?? s.scenes?.background ?? 'transparent');
   const overlays = useStageOverlays((s) => s.overlays);
 
@@ -56,16 +59,21 @@ export function StageView({ under, children }: { under?: ReactNode; children?: R
 
   const placed = box ?? { left: 0, top: 0, width: 0, height: 0 };
   const scale = film.width > 0 ? placed.width / film.width : 1;
+  const roomClass = fullscreen
+    ? 'absolute inset-0'
+    : `absolute inset-x-2 bottom-2 sm:inset-x-3 sm:bottom-3 ${toolbarPlace === 'top' ? 'top-0' : 'top-2 sm:top-3'}`;
   return (
-    <div ref={area} className="absolute inset-0 overflow-hidden bg-stage-ground" data-video-player-area="">
-      <div ref={frames} className="absolute" style={{ ...placed, background }} data-video-stage="" />
-      {under}
-      {overlays.map((overlay) => (
-        <div key={overlay.id} className="pointer-events-none absolute *:pointer-events-auto" style={placed} data-video-stage-overlay="">
-          {overlay.render({ box: placed, scale, filmWidth: film.width, filmHeight: film.height })}
-        </div>
-      ))}
-      {children}
+    <div className={`absolute inset-0 overflow-hidden ${fullscreen ? 'bg-black' : 'bg-stage-ground'}`}>
+      <div ref={area} className={roomClass} data-video-player-area="">
+        <div ref={frames} className={`absolute ${fullscreen ? '' : 'shadow-stage'}`} style={{ ...placed, background }} data-video-stage="" />
+        {under}
+        {overlays.map((overlay) => (
+          <div key={overlay.id} className="pointer-events-none absolute *:pointer-events-auto" style={placed} data-video-stage-overlay="">
+            {overlay.render({ box: placed, scale, filmWidth: film.width, filmHeight: film.height })}
+          </div>
+        ))}
+        {children}
+      </div>
     </div>
   );
 }
