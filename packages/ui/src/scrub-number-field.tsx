@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEve
 import { cn } from './cn.ts';
 import { isComposingKey, shortcutLetter } from './keys.ts';
 import { announceFromField, prepareFieldAnnounce } from './field-announce.ts';
-import { isMinusSign, leadsNumber, limitsKept, numberLimitMessage, refusesMinus, settleNumber, startsWithMinus, type NumberLimit } from './number-entry.ts';
+import { isMinusSign, leadsNumber, limitsKept, notANumberMessage, numberLimitMessage, refusesMinus, settleNumber, startsWithMinus, type NumberLimit } from './number-entry.ts';
 import { clampNumber, evaluateNumberInput, formatNumber, roundTo, snapToStep, stepDecimals, stepStart } from './numbers.ts';
 
 /** Props of {@link ScrubNumberField}. */
@@ -54,6 +54,13 @@ export interface ScrubNumberFieldProps {
    * the field saying it.
    */
   onLimit?: (limits: readonly NumberLimit[]) => void;
+  /**
+   * Typed text that is no number, or carries a unit the field does not take,
+   * changes nothing and the field says so ("takes a number in px", naming
+   * `unit` or else the first of `units`). Without it such text is put back
+   * silently.
+   */
+  strict?: boolean;
 }
 
 /**
@@ -95,6 +102,7 @@ export function ScrubNumberField({
   className,
   title,
   onLimit,
+  strict = false,
   ...aria
 }: ScrubNumberFieldProps) {
   const big = largeStep ?? step * 10;
@@ -136,6 +144,7 @@ export function ScrubNumberField({
     const allowed = typedUnit === undefined || typedUnit === unit?.toLowerCase() || units?.some((u) => u.toLowerCase() === typedUnit);
     if (!typed || !allowed) {
       setDraft(shown(value));
+      if (strict && typedByUser && inputRef.current) announceFromField<HTMLSpanElement>(inputRef.current, notANumberMessage(aria['aria-label'], unit ?? units?.[0]));
       return;
     }
     const settled = settleNumber(typed.value, typedByUser && startsWithMinus(text), bounds);

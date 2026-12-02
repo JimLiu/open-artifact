@@ -800,6 +800,40 @@ editorSuite({
       }
     });
 
+    it('a shadow field takes a number in px and refuses another unit, saying so', T, async () => {
+      const { root, url } = await ctx.openNew('shadow-px', (c, dir) => {
+        copyFixture('design-system', dir);
+        const file = path.join(dir, 'project', 'tokens.json');
+        const tokens = JSON.parse(fs.readFileSync(file, 'utf8'));
+        tokens.shadow = { tokens: [{ name: 'shadow-sm', value: '0 1px 2px #00000033', usage: 'Cards.' }] };
+        fs.writeFileSync(file, JSON.stringify(tokens));
+      });
+      const file = path.join(root, 'project', 'tokens.json');
+      const saved = () => JSON.parse(fs.readFileSync(file, 'utf8')).shadow.tokens[0].value;
+      const page = await (await ctx.browser()).load(url, { ready: `document.querySelector('button[aria-label^="Edit shadow-sm"]')` });
+      const blur = `document.querySelector('input[aria-label="Shadow 1 blur"]')`;
+      const said = `[...document.querySelectorAll('[aria-live="polite"]')].map(region => region.textContent).join(' | ')`;
+      const enter = async (text) => {
+        await page.evaluate(`(() => { const input = ${blur}; input.focus(); input.select(); })()`);
+        await page.type(text);
+        await page.press('Enter');
+      };
+      try {
+        await page.evaluate(`document.querySelector('button[aria-label^="Edit shadow-sm"]').scrollIntoView({ block: 'center' })`);
+        await clickOn(page, `document.querySelector('button[aria-label^="Edit shadow-sm"]')`, 'the shadow');
+        assert.ok(await page.waitFor(blur, 5000), 'no shadow editor');
+        await enter('10px');
+        assert.ok(await until(() => /^0(?:px)? 1px 10px /.test(saved()), 10000), `saved ${saved()}`);
+        await enter('3em');
+        assert.ok(await page.waitFor(`(${said}).includes('Nothing changed. Shadow 1 blur takes a number in px.')`, 3000), `said: ${await page.evaluate(said)}`);
+        assert.equal(await page.evaluate(`${blur}.value`), '10');
+        assert.match(saved(), /^0(?:px)? 1px 10px /);
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+      }
+    });
+
     it('a unitless line height above 4 is kept at 4, and the field says so', T, async () => {
       const { root, url } = await ctx.openNew('line-height-max');
       const file = path.join(root, 'project', 'tokens.json');

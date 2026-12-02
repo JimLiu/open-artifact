@@ -454,6 +454,8 @@ export function ShadowEditor({ value, onChange, onCommit, swatches, className, .
                 title={key === 'blur' ? 'Blur' : key === 'spread' ? 'Spread' : undefined}
                 value={layer[key]}
                 min={key === 'blur' ? 0 : undefined}
+                units={['px']}
+                strict
                 onChange={(n) => patch(layer.id, { [key]: n }, false)}
                 onCommit={(n) => patch(layer.id, { [key]: n })}
               />
