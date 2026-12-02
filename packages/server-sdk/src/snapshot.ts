@@ -95,6 +95,13 @@ const DEFAULT_READY =
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
+/**
+ * How long to wait for Chrome to print its DevTools address. A cold start on a loaded CI runner can take 20 s or more
+ * (the Linux runner also logs a D-Bus warning while it starts), so 20 s failed intermittently. A real failure still
+ * shows up: a Chrome that exits is reported at once, and the whole picture stays under the 45 s budget.
+ */
+const CHROME_START_MS = 40_000;
+
 interface CdpMessage {
   id?: number;
   method?: string;
@@ -167,7 +174,7 @@ export async function snapshotPage(chrome: string, request: SnapshotRequest): Pr
         if (found) {
           clearInterval(poll);
           resolveEndpoint(found[1]!);
-        } else if (child.exitCode !== null || Date.now() - started > 20_000) {
+        } else if (child.exitCode !== null || Date.now() - started > CHROME_START_MS) {
           clearInterval(poll);
           reject(new Error(`Chrome did not start: ${text.slice(-300)}`));
         }
