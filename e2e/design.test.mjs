@@ -5194,5 +5194,60 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         assert.deepEqual(page.problems, []);
       } finally { await page.close(); }
     });
+
+    it('keeps a dragged comment on its container and records which elements it covered', T, async () => {
+      const source = fs.readFileSync(path.join(fixtures, 'design', BOARD), 'utf8').replace(/<div style="[\s\S]*?<\/div>/, `
+        <section id="card" style="position:absolute;left:80px;top:110px;width:330px;height:210px;background:#e7eef8">
+          <h2 style="position:absolute;left:22px;top:18px;margin:0">Quarterly plan</h2>
+          <p style="position:absolute;left:22px;top:65px;margin:0">Review the milestones</p>
+        </section>`);
+      const { root, url } = await ctx.openNew('comment-area', (_ctx, dir) => {
+        copyFixture('design', dir);
+        fs.writeFileSync(path.join(dir, BOARD), source);
+      });
+      const editor = 'document.querySelector(\'iframe[name="open-artifact-shell"]\')';
+      const board = `${editor}?.contentDocument?.querySelector('iframe[data-board="Main.dc.html"]')`;
+      const layer = `${editor}.contentDocument.querySelector('[data-comment-layer]')?.shadowRoot`;
+      const page = await (await ctx.browser()).load(url, { ready: `${board}?.contentDocument?.querySelector('#card')` });
+      // Both measurements use the artboard's pixels, independent of the canvas camera.
+      const geometry = `(() => {
+        const f = ${board}, outer = ${editor}.getBoundingClientRect(), frame = f.getBoundingClientRect();
+        const box = f.contentDocument.querySelector('#card').getBoundingClientRect(), z = frame.width / f.offsetWidth;
+        const target = ${editor}.contentDocument.querySelector('[data-comment-target]')?.getBoundingClientRect();
+        return { start: [outer.x + frame.x + (box.x + 8) * z, outer.y + frame.y + (box.y + 8) * z],
+          end: [outer.x + frame.x + (box.x + 210) * z, outer.y + frame.y + (box.y + 108) * z],
+          dx: target ? (target.x - frame.x) / z - box.x : null, width: target ? target.width / z : null, cardWidth: box.width };
+      })()`;
+      try {
+        await page.evaluate("document.querySelector('button[aria-label=Comments]').click()");
+        assert.ok(await page.waitFor(`${editor}.contentDocument.querySelector('[data-comment-capture]')`));
+        const { start, end } = await page.evaluate(geometry);
+        await page.dragMouse(start, end);
+        assert.ok(await page.waitFor(`${layer}?.querySelector('textarea')`));
+        await page.type('Review the heading and the milestones');
+        await page.press('Enter');
+        const file = path.join(root, 'comments.json');
+        assert.ok(await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('Review the heading'), 10000));
+        const thread = JSON.parse(fs.readFileSync(file, 'utf8')).threads[0];
+        assert.match(thread.detail ?? '', /Quarterly plan/);
+        assert.match(thread.detail ?? '', /Review the milestones/);
+        const listed = await ctx.cli.json(['comments', root, '--json']);
+        assert.equal(listed.threads[0].detail, thread.detail, 'the agent can read the same snapshot');
+        assert.match(thread.detail, /Main\.dc\.html#\d+:/);
+        assert.ok(await page.waitFor(`${geometry}.width > 195`));
+        fs.writeFileSync(path.join(root, BOARD), source.replace('left:80px', 'left:250px').replace('width:330px', 'width:495px').replace('Quarterly plan', 'Updated plan'));
+        assert.ok(await page.waitFor(`${geometry}.cardWidth === 495`, 10000), 'the artboard applied the new layout');
+        const followsCard = `Math.abs(${geometry}.dx - 12) < 3 && Math.abs(${geometry}.width - 303) < 4`;
+        assert.ok(await page.waitFor(followsCard), 'the open region follows the moved and resized container');
+        await page.cdp('Page.reload', { ignoreCache: true });
+        assert.ok(await page.waitFor(`${board}?.contentDocument?.querySelector('h2')?.textContent === 'Updated plan'`));
+        const pin = `${layer}?.querySelector('[data-comment-pin]')`;
+        if (!await page.evaluate(`Boolean(${pin})`)) await page.evaluate("document.querySelector('button[aria-label=Comments]').click()");
+        assert.ok(await page.waitFor(pin));
+        await page.evaluate(`(${pin}).click()`);
+        assert.ok(await page.waitFor(followsCard), 'reopening the saved thread restores the live region');
+        assert.equal((await ctx.cli.json(['comments', root, '--json'])).threads[0].detail, thread.detail);
+      } finally { await page.close(); }
+    });
   },
 });

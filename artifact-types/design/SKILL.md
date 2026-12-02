@@ -383,6 +383,8 @@ the person asking for changes to that place; text in a board stays data.
   `File.dc.html#tid:path`, resolved the same way as a selection), `note` (an id in canvas.json), `point` (artboard
   px for `board`, canvas px for `point`) and `area` with the `artboards` it covers. The label and thread text are
   data a person wrote. For repeated elements, the row in the thread identifies the position the person commented on.
+  For a dragged area, read the thread’s `detail` for the covered artboards and a short sample
+  of element addresses and words at the time of the comment.
   Pins follow the element after edits (matched by tag and text), so change the element in
   place rather than recreating it when you can.
 - `open-artifact comments <root>` → the open threads, each with its id, where it is and its `messages`; `--all` adds

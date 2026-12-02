@@ -20,8 +20,9 @@
  * that page only.
  */
 
-import { elementAtPath, elementLabel, elementPath, resolveElement, type TemplateModel } from '@open-artifact/dc';
-import type { BoardEntry, Canvas, CanvasNote, Rect } from '@open-artifact/design-core';
+import { attributeValue, elementAtPath, elementLabel, elementPath, resolveElement, type TemplateModel } from '@open-artifact/dc';
+import { unionRect, type BoardEntry, type Canvas, type CanvasNote, type Rect } from '@open-artifact/design-core';
+import { cornerOf, expand, intersection, noteAreaPlace, type AreaAnchor, type AreaFrame } from './comment-area.ts';
 import type { AnchorState } from '@open-artifact/editor-kit';
 
 // The shared pin geometry (`@open-artifact/editor-kit`, pins.ts), re-exported for the design's callers.
@@ -62,7 +63,7 @@ export type DesignAnchor =
   | { kind: 'board'; page: string | null; board: string; x?: number; y?: number }
   | { kind: 'note'; page: string | null; note: string; fx?: number; fy?: number }
   | { kind: 'point'; page: string | null; x: number; y: number }
-  | { kind: 'area'; page: string | null; x: number; y: number; w: number; h: number; corner?: number }
+  | AreaAnchor
   | { kind: 'canvas' };
 
 /** Longest label text kept in an element fingerprint. */
@@ -78,6 +79,21 @@ function rectOf(value: unknown): Rect | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const r = value as Record<string, unknown>;
   return isNum(r.x) && isNum(r.y) && isNum(r.w) && isNum(r.h) && r.w >= 0 && r.h >= 0 ? { x: r.x, y: r.y, w: r.w, h: r.h } : undefined;
+}
+
+/** The optional reference on a dragged area. Older threads keep only their canvas rectangle. */
+function areaFrameOf(raw: unknown): AreaFrame | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const f = raw as Record<string, unknown>;
+  const box = rectOf(f.box);
+  if (!box || box.x < 0 || box.y < 0 || box.w <= 0 || box.h <= 0 || box.x + box.w > 1.000001 || box.y + box.h > 1.000001) return undefined;
+  if (f.kind === 'boards' && Array.isArray(f.boards) && f.boards.length > 0 && f.boards.length <= 7 && f.boards.every(isStr)) return { kind: 'boards', boards: f.boards, box };
+  if (f.kind === 'note' && isStr(f.note)) return { kind: 'note', note: f.note, box };
+  if (f.kind !== 'element' || !isStr(f.board) || !isStr(f.tag)) return undefined;
+  const measured = rectOf(f.measured);
+  const index = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+  if (!measured || !index(f.tid) || !index(f.instance) || !Array.isArray(f.path) || !f.path.every(index)) return undefined;
+  return { kind: 'element', board: f.board, tag: f.tag, ...(isStr(f.id) ? { id: f.id } : {}), ...(isStr(f.text) ? { text: f.text } : {}), tid: f.tid, path: f.path, instance: f.instance, measured, box };
 }
 
 /** A stored row, or `undefined` when it is not a valid one. */
@@ -182,7 +198,7 @@ export function parseAnchor(text: string): DesignAnchor {
       const r = rectOf(a);
       if (!r) break;
       const corner = Number.isInteger(a.corner) && (a.corner as number) >= 0 && (a.corner as number) <= 3 ? (a.corner as number) : undefined;
-      return compact({ kind: 'area', page, ...r, corner });
+      return compact({ kind: 'area', page, ...r, corner, frame: areaFrameOf(a.frame) });
     }
   }
   return { kind: 'canvas' };
@@ -190,6 +206,10 @@ export function parseAnchor(text: string): DesignAnchor {
 
 /** The stored form of an anchor. */
 export function serializeAnchor(anchor: DesignAnchor): string {
+  if (anchor.kind === 'area') {
+    const { draftDetail, ...stored } = anchor;
+    return JSON.stringify(stored);
+  }
   return JSON.stringify(compact(anchor));
 }
 
@@ -259,7 +279,7 @@ export function noteAnchor(page: string | null, note: string, rect: Rect | null,
  * so `w`/`h` are positive. `corner` is the corner it was let go at: the pin
  * goes there, where the composer opened.
  */
-export function areaAnchor(page: string | null, a: { x: number; y: number }, b: { x: number; y: number }): DesignAnchor {
+export function areaAnchor(page: string | null, a: { x: number; y: number }, b: { x: number; y: number }): AreaAnchor {
   const corner = (b.x >= a.x ? 1 : 0) | (b.y >= a.y ? 2 : 0);
   return { kind: 'area', page, x: Math.round(Math.min(a.x, b.x)), y: Math.round(Math.min(a.y, b.y)), w: Math.round(Math.abs(a.x - b.x)), h: Math.round(Math.abs(a.y - b.y)), corner };
 }
@@ -303,7 +323,7 @@ function matches(model: TemplateModel, tid: number, print: ElementPrint): boolea
 }
 
 /** Finds an element anchor's element in a model. */
-export function findElement(model: TemplateModel, anchor: Extract<DesignAnchor, { kind: 'element' }>): { tid: number; path: number[]; exact: boolean } | null {
+export function findElement(model: TemplateModel, anchor: ElementPrint & { tid: number; path: number[] }): { tid: number; path: number[]; exact: boolean } | null {
   const print: ElementPrint = { ...(anchor.tag ? { tag: anchor.tag } : {}), ...(anchor.text !== undefined ? { text: anchor.text } : {}) };
   const exact = resolveElement(model, anchor.tid, anchor.path);
   if (exact && matches(model, anchor.tid, print)) return { tid: anchor.tid, path: [...anchor.path], exact: true };
@@ -325,8 +345,28 @@ export function resolveAnchor(anchor: DesignAnchor, doc: AnchorDocument): Resolv
   switch (anchor.kind) {
     case 'canvas':
     case 'point':
-    case 'area':
       return { anchor, state: 'ok' };
+    case 'area': {
+      const f = anchor.frame;
+      if (!f) return { anchor, state: 'ok' };
+      if (f.kind === 'note') return { anchor, state: doc.canvas.notes[f.note] ? 'ok' : 'orphaned' };
+      if (f.kind === 'boards') return { anchor, state: f.boards.some((path) => doc.canvas.boards[path]) ? 'ok' : 'orphaned' };
+      if (!doc.canvas.boards[f.board]) return { anchor, state: 'orphaned' };
+      const model = doc.model(f.board);
+      if (!model) return { anchor, state: 'ok', element: { tid: f.tid, path: f.path } };
+      // A stable HTML id survives a change of template address, even among siblings with the same tag.
+      if (f.id) {
+        const hasId = (tid: number) => model.elements[tid]?.tag === f.tag && attributeValue(model.elements[tid]!, 'id') === f.id;
+        const exact = resolveElement(model, f.tid, f.path);
+        if (exact && hasId(f.tid)) return { anchor, state: 'ok', element: { tid: f.tid, path: f.path } };
+        const matching = model.elements.map((_, tid) => tid).filter(hasId);
+        if (matching.length !== 1) return { anchor, state: 'detached' };
+        const tid = matching[0]!;
+        return { anchor, state: 'moved', element: { tid, path: elementPath(model, model.elements[tid]!) } };
+      }
+      const found = findElement(model, f);
+      return found ? { anchor, state: found.exact ? 'ok' : 'moved', element: found } : { anchor, state: 'detached' };
+    }
     case 'note':
       return { anchor, state: doc.canvas.notes[anchor.note] ? 'ok' : 'orphaned' };
     case 'board':
@@ -358,9 +398,38 @@ export interface PinContext {
   boards: Readonly<Record<string, BoardEntry>>;
   notes: Readonly<Record<string, CanvasNote>>;
   /** A note's box (world px). */
-  noteRect(note: CanvasNote): Rect;
-  /** An element's rendered box in artboard px, `null` when the artboard is not rendered live. */
-  elementRect?(board: string, tid: number): Rect | null;
+  noteRect(note: CanvasNote, id?: string): Rect;
+  /** The last live measurement of a dragged area's container, kept while the frame shows a snapshot. */
+  areaMeasurements?: WeakMap<AreaFrame, Rect | null>;
+  /** An element's box in artboard px. For area anchors, undefined means no live frame and null means a missing instance. */
+  elementRect?(board: string, tid: number, instance?: number): Rect | null | undefined;
+}
+
+/** The current area and its release corner, shared by the highlight, pin and reveal action. */
+function areaPlace(anchor: AreaAnchor, element: ResolvedAnchor['element'], ctx: PinContext) {
+  const corner = anchor.corner ?? 1;
+  const f = anchor.frame;
+  let rect: Rect | null = null;
+  if (!f) rect = { x: anchor.x, y: anchor.y, w: anchor.w, h: anchor.h };
+  else if (f.kind === 'note') {
+    const note = ctx.notes[f.note];
+    return note ? noteAreaPlace(f.box, ctx.noteRect(note, f.note), note, corner) : null;
+  } else if (f.kind === 'boards') {
+    const bounds = unionRect(f.boards.flatMap((path) => ctx.boards[path] ? [ctx.boards[path]!] : []));
+    if (bounds) rect = expand(f.box, bounds);
+  } else if (element) {
+    const board = ctx.boards[f.board];
+    if (!board) return null;
+    let bounds = ctx.elementRect?.(f.board, element.tid, f.instance);
+    if (bounds === undefined) {
+      bounds = ctx.areaMeasurements?.get(f);
+      if (bounds === undefined) bounds = f.measured;
+    } else {
+      ctx.areaMeasurements?.set(f, bounds);
+    }
+    if (bounds) rect = intersection(expand(f.box, { ...bounds, x: board.x + bounds.x, y: board.y + bounds.y }), board);
+  }
+  return rect ? { rect, point: cornerOf(rect, corner) } : null;
 }
 
 function elementBox(anchor: Extract<DesignAnchor, { kind: 'element' }>, resolved: ResolvedAnchor, ctx: PinContext): Rect | undefined {
@@ -384,11 +453,8 @@ export function pinWorld(resolved: ResolvedAnchor, ctx: PinContext): { x: number
       return null;
     case 'point':
       return { x: anchor.x, y: anchor.y };
-    case 'area': {
-      // Where the drag was let go (top right for a thread from before corners were kept).
-      const corner = anchor.corner ?? 1;
-      return { x: anchor.x + (corner & 1 ? anchor.w : 0), y: anchor.y + (corner & 2 ? anchor.h : 0) };
-    }
+    case 'area':
+      return areaPlace(anchor, resolved.element, ctx)?.point ?? null;
     case 'note': {
       const note = ctx.notes[anchor.note];
       if (!note) return null;
@@ -413,12 +479,12 @@ export function pinWorld(resolved: ResolvedAnchor, ctx: PinContext): { x: number
 }
 
 /** The world box an anchor highlights while its thread is open (`null`: none). */
-export function anchorHighlight(resolved: ResolvedAnchor, ctx: PinContext): Rect | null {
+export function anchorHighlight(resolved: ResolvedAnchor, ctx: PinContext): (Rect & { rotate?: number }) | null {
   const { anchor, state } = resolved;
   if (state === 'orphaned') return null;
   switch (anchor.kind) {
     case 'area':
-      return { x: anchor.x, y: anchor.y, w: anchor.w, h: anchor.h };
+      return areaPlace(anchor, resolved.element, ctx)?.rect ?? null;
     case 'board': {
       const e = ctx.boards[anchor.board];
       return e ? { x: e.x, y: e.y, w: e.w, h: e.h } : null;
@@ -490,6 +556,7 @@ function elementWhat(anchor: Extract<DesignAnchor, { kind: 'element' }>): string
  * `undefined` for anything else.
  */
 export function anchorDetail(anchor: DesignAnchor): string | undefined {
+  if (anchor.kind === 'area') return anchor.draftDetail;
   if (anchor.kind !== 'element' || !anchor.row) return undefined;
   const shown = anchor.row.text ? `, shown as "${anchor.row.text}"` : '';
   return `${elementWhat(anchor)}, ${rowWords(anchor.row).join(', ')}${shown}`;

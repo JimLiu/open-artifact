@@ -18,6 +18,7 @@ import type {
   BoardMode,
   BoardRect,
   BoardSize,
+  CommentAreaPick,
   BorderContext,
   ElementInspection,
   MeasuredBox,
@@ -450,6 +451,39 @@ class Board implements BoardApi {
   pick(x: number, y: number): PickResult | null {
     const element = this.owner(document.elementFromPoint(x, y));
     return element ? this.toPick(element) : null;
+  }
+
+  pickCommentArea(area: BoardRect): CommentAreaPick {
+    const covered = new Set<HTMLElement>();
+    const containers: { node: HTMLElement; size: number }[] = [];
+    for (const node of document.querySelectorAll<HTMLElement>(`[${TID_ATTRIBUTE}]`)) {
+      const box = this.rectOf(node);
+      const width = Math.min(area.x + area.width, box.x + box.width) - Math.max(area.x, box.x);
+      const height = Math.min(area.y + area.height, box.y + box.height) - Math.max(area.y, box.y);
+      if (width <= 0 || height <= 0) continue;
+      const overlap = width * height;
+      const size = box.width * box.height;
+      if (overlap >= 0.7 * size) covered.add(node);
+      if (overlap >= 0.85 * area.width * area.height) containers.push({ node, size });
+    }
+    const nodes = [...covered];
+    const enclosing = containers.sort((a, b) => a.size - b.size)
+      .find(({ node }) => nodes.every((hit) => node.contains(hit) || hit.contains(node)))?.node;
+    // A covered group describes its contents once. Its children count separately if the group is the anchor.
+    const top = nodes.filter((node) => {
+      if (enclosing && (node === enclosing || !enclosing.contains(node))) return false;
+      for (let parent = node.parentElement; parent && parent !== enclosing; parent = parent.parentElement) {
+        if (covered.has(parent)) return false;
+      }
+      return true;
+    });
+    if (!top.length && enclosing && covered.has(enclosing)) top.push(enclosing);
+    const hits = top.slice(0, 8).map((node) => {
+      const text = node.getAttribute('alt') || node.innerText || node.textContent || '';
+      const words = text.trim().replace(/\s+/g, ' ').slice(0, 120);
+      return { tid: Number(node.getAttribute(TID_ATTRIBUTE)), tag: node.localName, words };
+    });
+    return { enclosing: enclosing ? this.toPick(enclosing) : null, hits, total: top.length };
   }
 
   pickAll(x: number, y: number, skip?: readonly number[]): PickResult[] {

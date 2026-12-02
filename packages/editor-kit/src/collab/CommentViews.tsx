@@ -484,8 +484,8 @@ export interface CommentPinsProps<A> {
   viewport: Size;
   /** Where an anchor's pin sits on the surface shown now; `null`: not here (another page, no pin, orphaned). */
   place(anchor: A): PinPlace | null;
-  /** The world box an open thread highlights. */
-  highlight?(anchor: A): Box | null;
+  /** The world box an open thread highlights, optionally rotated about its center. */
+  highlight?(anchor: A): (Box & { rotate?: number }) | null;
   /** What lies under a world point (where a dragged pin lands); without it (and {@link onMove}) pins are not dragged. */
   anchorAt?(world: Point): A;
   /** Pins can be dragged to move their thread (default: when {@link anchorAt} or {@link onMove} is given). */
@@ -593,7 +593,7 @@ export function CommentPins<A>({ comments, camera, viewport, place, highlight, a
         <div
           data-comment-target=""
           className={cn('pointer-events-none absolute', !lit.area && 'rounded')}
-          style={{ ...screenBox(camera, lit), border: lit.area ? `1px dashed ${COMMENT_TARGET}` : `1.5px solid ${COMMENT_TARGET}` }}
+          style={{ ...screenBox(camera, lit), transform: lit.rotate ? `rotate(${lit.rotate}deg)` : undefined, border: lit.area ? `1px dashed ${COMMENT_TARGET}` : `1.5px solid ${COMMENT_TARGET}` }}
         />
       ) : null}
       <CommentsLayer

@@ -134,6 +134,13 @@ export interface BoardRect {
   height: number;
 }
 
+/** Template content covered by a comment drag, in the artboard's coordinate space. */
+export interface CommentAreaPick {
+  enclosing: PickResult | null;
+  hits: { tid: number; tag: string; words: string }[];
+  total: number;
+}
+
 /** What a pick at a point found. */
 export interface PickResult {
   tid: number;
@@ -246,6 +253,8 @@ export interface BoardApi {
   restart(): void;
   /** The template node under a point, honoring import boundaries; `null` on empty space. */
   pick(x: number, y: number): PickResult | null;
+  /** Smallest enclosing template element and a bounded sample of the covered contents. */
+  pickCommentArea(area: BoardRect): CommentAreaPick;
   /**
    * Every element under a point, innermost first (for deep select). With
    * `skip`, the chain starts at the topmost element under the point whose
