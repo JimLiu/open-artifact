@@ -16,6 +16,7 @@ import type { PageSnapshot } from '../page/runtime.ts';
 import { SourcesPanel, type SourcesUsage } from '../sources/SourcesPanel.tsx';
 import { useDatasets } from '../state/datasets.ts';
 import { useShownContent } from '../state/shown.ts';
+import { dragCover, type DragCover } from './drag-cover.ts';
 import {
   clampPanelWidth,
   closePanel,
@@ -74,6 +75,7 @@ function Resizer(): ReactElement {
   const handle = useRef<HTMLDivElement>(null);
   const press = useRef<{ x: number; y: number; width: number; dragging: boolean } | null>(null);
   const clickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cover = useRef<DragCover | null>(null);
   const [max, setMax] = useState(PANEL_MAX_WIDTH);
 
   // The room beside the page changes with the window: the widest stop follows, and a wider panel comes back in.
@@ -91,7 +93,13 @@ function Resizer(): ReactElement {
     observer.observe(container);
     return () => observer.disconnect();
   }, []);
-  useEffect(() => () => clearTimeout(clickTimer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(clickTimer.current);
+      cover.current?.hide();
+    },
+    [],
+  );
 
   const cancelClick = (): void => {
     clearTimeout(clickTimer.current);
@@ -107,13 +115,18 @@ function Resizer(): ReactElement {
     const pressed = press.current;
     if (pressed === null) return;
     if (!pressed.dragging && resizePress(event.clientX - pressed.x, event.clientY - pressed.y) !== 'drag') return;
-    if (!pressed.dragging) cancelClick();
+    if (!pressed.dragging) {
+      cancelClick();
+      cover.current ??= dragCover(event.currentTarget.ownerDocument, 'col-resize');
+      cover.current.show();
+    }
     pressed.dragging = true;
     setPanelWidth(Math.min(max, pressed.width + (pressed.x - event.clientX)));
   };
   const up = (event: PointerEvent<HTMLDivElement>): void => {
     const pressed = press.current;
     press.current = null;
+    cover.current?.hide();
     if (pressed === null) return;
     if (pressed.dragging) {
       const own = ownPanelWidth(usePanels.getState().width, stops);
