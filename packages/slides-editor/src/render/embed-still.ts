@@ -126,7 +126,7 @@ export function mountEmbedStill(holder: HTMLElement, node: EmbedNode): () => voi
     }));
   }
   update();
-  const observer = new ResizeObserver(update);
+  const observer = new (holder.ownerDocument.defaultView?.ResizeObserver ?? ResizeObserver)(update);
   observer.observe(holder);
   return () => {
     request++;

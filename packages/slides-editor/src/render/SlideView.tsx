@@ -95,9 +95,16 @@ export interface RenderOptions {
   startedClips?: ReadonlySet<string>;
   /** Present mode: called when a click-to-start clip is clicked. */
   onStartClip?: (key: string) => void;
+  /** Present mode in a show window of its own: links stay inert and embeds draw as stills. */
+  showWindow?: boolean;
 }
 
 const identity = (src: string): string => src;
+
+/** Links follow when clicked: while presenting in this page. */
+function linksLive(options: RenderOptions): boolean {
+  return options.mode === 'present' && options.showWindow !== true;
+}
 const DEFAULT_OPTIONS: RenderOptions = { mode: 'edit', resolveSrc: identity };
 const OptionsContext = createContext<RenderOptions>(DEFAULT_OPTIONS);
 
@@ -193,8 +200,10 @@ export function useElementSize(ref: RefObject<Element | null>): { w: number; h: 
       setSize((prev) => (prev && prev.w === w && prev.h === h ? prev : { w, h }));
     };
     read();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(read);
+    // An element drawn into another window is watched by that window's observer.
+    const Observer = el.ownerDocument.defaultView?.ResizeObserver ?? (typeof ResizeObserver === 'undefined' ? undefined : ResizeObserver);
+    if (!Observer) return;
+    const observer = new Observer(read);
     observer.observe(el);
     return () => observer.disconnect();
   }, [el]);
@@ -309,7 +318,7 @@ function TextView({ node, path }: NodeProps<TextNode>): ReactNode {
   if (node.fit === 'grow') style.flexShrink = 0;
   return (
     <Tag ref={ref as RefObject<HTMLHeadingElement>} {...frameOf(node, path, 'open-artifact-text', options.builds?.get(path[0]!))} style={style}>
-      <RunsView runs={node.runs} linkable={options.mode === 'present'} />
+      <RunsView runs={node.runs} linkable={linksLive(options)} />
     </Tag>
   );
 }
@@ -323,7 +332,7 @@ function ListView({ node, path, inBox }: NodeProps<ListNode> & { inBox?: boolean
   if (node.fit === 'grow') style.flexShrink = 0;
   return (
     <Tag ref={ref as RefObject<never>} {...frameOf(node, path, 'open-artifact-list', options.builds?.get(path[0]!))} style={style} start={node.start} reversed={node.reversed}>
-      {listLevel(node.items, 0, 0, Tag, options.mode === 'present', node.levels).nodes}
+      {listLevel(node.items, 0, 0, Tag, linksLive(options), node.levels).nodes}
     </Tag>
   );
 }
@@ -391,7 +400,7 @@ function TextBoxView({ node, path }: NodeProps<TextBoxNode>): ReactNode {
           const Tag = block.tag;
           return (
             <Tag key={i} data-open-artifact-block={i} style={blockStyle}>
-              <RunsView runs={block.runs} linkable={options.mode === 'present'} />
+              <RunsView runs={block.runs} linkable={linksLive(options)} />
             </Tag>
           );
         }
@@ -400,7 +409,7 @@ function TextBoxView({ node, path }: NodeProps<TextBoxNode>): ReactNode {
           <Tag key={i} data-open-artifact-block={i} style={blockStyle}>
             {block.items.map((item, j) => (
               <li key={j} data-open-artifact-item={firstItem[i]! + j}>
-                <RunsView runs={item.runs} linkable={options.mode === 'present'} />
+                <RunsView runs={item.runs} linkable={linksLive(options)} />
               </li>
             ))}
           </Tag>
@@ -558,7 +567,7 @@ function TableView({ node, path }: NodeProps<TableNode>): ReactNode {
                 const Cell = cell.tag;
                 return (
                   <Cell key={c} data-open-artifact-cell={`${r}:${c}`} style={toReactStyle(cell.style)}>
-                    <RunsView runs={cell.runs} linkable={options.mode === 'present'} />
+                    <RunsView runs={cell.runs} linkable={linksLive(options)} />
                   </Cell>
                 );
               })}
@@ -684,11 +693,12 @@ function EmbedView({ node, path }: NodeProps<EmbedNode>): ReactNode {
   const frame = frameOf(node, path, 'open-artifact-embed', options.builds?.get(path[0]!));
   const style = toReactStyle(node.style);
   const holder = useRef<HTMLDivElement>(null);
-  const capture = options.mode === 'thumb' || options.captureEmbeds === true;
+  const still = options.mode === 'thumb' || options.mode === 'export' || options.showWindow === true;
+  const capture = options.mode === 'thumb' || options.captureEmbeds === true || options.showWindow === true;
   useLayoutEffect(() => {
     if (capture && holder.current) return mountEmbedStill(holder.current, node);
   }, [capture, node]);
-  if (options.mode === 'thumb' || options.mode === 'export') {
+  if (still) {
     return <div ref={holder} {...frame} style={style} className={`${frame.className ?? ''} open-artifact-embed-still`} />;
   }
   return (

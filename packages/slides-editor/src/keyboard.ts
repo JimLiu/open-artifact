@@ -75,6 +75,7 @@ import { COMMENT_TARGET } from './lib/comment-targets.ts';
 import { useFind } from './services/find.ts';
 import { scaleKey, startScale } from './services/scale.ts';
 import { playableSlides } from './services/present.ts';
+import { startShow } from './services/show.ts';
 import { nudgeCrop } from './components/stage/gestures.ts';
 import { undoesScrub } from './lib/number-scrub.ts';
 import { keepsOwnUndo } from './lib/typed-in.ts';
@@ -154,13 +155,9 @@ function gridColumns(): number {
   return value > 0 ? value : 1;
 }
 
-/** Starts presenting from a slide (default: the current one). */
-export function present(from: 'current' | 'start', speaker = false): void {
-  const slides = playableSlides();
-  if (slides.length === 0) return;
-  const view = useView.getState();
-  const start = from === 'start' ? slides[0]! : view.current && slides.includes(view.current) ? view.current : (slides.find((id) => id === view.current) ?? slides[0]!);
-  view.present({ start, speaker });
+/** Starts presenting full screen from the current slide or the first, with speaker notes as the Present menu has them. */
+export function present(from: 'current' | 'start'): void {
+  startShow(from, 'screen');
 }
 
 /** Installs the editor's shortcuts. Returns the uninstaller. */

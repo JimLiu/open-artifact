@@ -19,19 +19,18 @@ const DECK_STYLE_ID = 'open-artifact-deck-motion';
 
 let readRules: { rules: readonly string[]; read: ReturnType<typeof readMotionRules> } | undefined;
 
-/** The deck's motion rules, read once per sheet, and put into the page. */
-function deckMotion(): ReturnType<typeof readMotionRules> {
+/** The deck's motion rules, read once per sheet, and put into `doc` (this page, or a show window). */
+function deckMotion(doc: Document): ReturnType<typeof readMotionRules> {
   const rules = currentSourceDeck()?.sheet.motion ?? [];
-  if (readRules?.rules !== rules) {
-    readRules = { rules, read: readMotionRules(rules) };
-    let style = document.getElementById(DECK_STYLE_ID) as HTMLStyleElement | null;
-    if (!style) {
-      style = document.createElement('style');
-      style.id = DECK_STYLE_ID;
-      document.head.append(style);
-    }
-    style.textContent = rules.join('\n');
+  if (readRules?.rules !== rules) readRules = { rules, read: readMotionRules(rules) };
+  let style = doc.getElementById(DECK_STYLE_ID) as HTMLStyleElement | null;
+  if (!style) {
+    style = doc.createElement('style');
+    style.id = DECK_STYLE_ID;
+    doc.head.append(style);
   }
+  const text = rules.join('\n');
+  if (style.textContent !== text) style.textContent = text;
   return readRules.read;
 }
 
@@ -66,7 +65,8 @@ export function useSlideMotion(box: RefObject<HTMLElement | null>, slide: Slide,
   useLayoutEffect(() => {
     const container = box.current;
     if (!play || !motion || !container || prefersReducedMotion()) return;
-    const rules = deckMotion();
+    const doc = container.ownerDocument;
+    const rules = deckMotion(doc);
     const elements = elementsByOrigin(container, slide);
     const stops: Array<() => void> = [];
     let entranceCss = '';
@@ -91,9 +91,9 @@ export function useSlideMotion(box: RefObject<HTMLElement | null>, slide: Slide,
     }
     let style: HTMLStyleElement | undefined;
     if (entranceCss) {
-      style = document.createElement('style');
+      style = doc.createElement('style');
       style.textContent = entranceCss;
-      document.head.append(style);
+      doc.head.append(style);
     }
     return () => {
       for (const stop of stops) stop();

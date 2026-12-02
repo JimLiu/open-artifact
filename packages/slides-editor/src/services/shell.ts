@@ -18,6 +18,7 @@ import { canComment, elementAnchor, parseAnchor, useComments } from './comments.
 import { writingShortfall, type WritingProgress } from './creation.ts';
 import { exportBusy, runExport, type ExportRequest } from './exports.ts';
 import { playableSlides } from './present.ts';
+import { startShow } from './show.ts';
 import { shellSaved } from './save-state.ts';
 import { session } from './session.ts';
 import { flush, retryNow } from './sync.ts';
@@ -221,11 +222,9 @@ export function startShellBridge(): void {
             retryNow();
             void flush();
             break;
-          case 'present': {
-            const start = useView.getState().current ?? playableSlides()[0];
-            if (start) useView.getState().present({ start, speaker: false });
+          case 'present':
+            startShow('current', 'screen');
             break;
-          }
         }
         return;
       case 'comments_mode': {

@@ -5,11 +5,16 @@
  * readout with its menu (which also holds undo and redo).
  */
 
-import { type ReactNode } from 'react';
-import { BookText, ChevronDown, ChevronLeft, ChevronRight, History, Play, SlidersHorizontal } from 'lucide-react';
+import { useEffect, type ReactNode } from 'react';
+import { AppWindow, ChevronDown, ChevronLeft, ChevronRight, History, Maximize, Play, Rewind, SlidersHorizontal, SquareArrowOutUpRight } from 'lucide-react';
 import { ZOOM_PRESETS } from '@open-artifact/canvas-engine/camera';
 import { cn } from '@open-artifact/ui';
-import { present, zoomStep } from '../keyboard.ts';
+import { zoomStep } from '../keyboard.ts';
+import { playableSlides } from '../services/present.ts';
+import { deckHasNotes, fullscreenAvailable, startShow } from '../services/show.ts';
+import { useCoarsePointer } from '../services/pointer.ts';
+import { watchDraftHere } from '../services/draft-here.ts';
+import { ALL_SKIPPED, PRESENT_TIP, notesUnavailable, touchPresentTip } from '../lib/present-start.ts';
 import { useDeck } from '../state/deck.ts';
 import { stageScale, useView } from '../state/view.ts';
 import { canChange, redo, stepSlide, undo } from '../services/commands.ts';
@@ -17,40 +22,72 @@ import { useOrder } from '../state/outline.ts';
 import { AddSlideButton } from './StartCard.tsx';
 import { slideHistory } from '../services/history.ts';
 import { retryNow } from '../services/sync.ts';
-import { Card, ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuItem, ChromeMenuLabel, ChromeMenuSeparator, MOD, SHIFT, Tip, useShellDraw } from '@open-artifact/editor-kit/react';
+import { Card, ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuCheckboxItem, ChromeMenuItem, ChromeMenuLabel, ChromeMenuSeparator, MOD, SHIFT, Tip, TipButton, useShellDraw } from '@open-artifact/editor-kit/react';
 import { session } from '../services/session.ts';
 
 const ICON = { className: 'size-5', strokeWidth: 1.5 } as const;
 const SMALL = { className: 'size-4', strokeWidth: 1.5 } as const;
 
-/** ▷ Present: from this slide, from the start, or with the speaker window. */
+/**
+ * ▷ Present: full screen, in this window or in a new one (and from the
+ * start), plus the remembered "Speaker notes" box. On a touch screen it is
+ * one Play button: full screen where it can, with notes when there are some.
+ */
 function PresentMenu(): ReactNode {
   const hasSlides = useDeck((s) => s.index.order.length > 0);
-  const hasNotes = useDeck((s) => Object.values(s.slides).some((entry) => Boolean(entry.slide.notes.trim())));
+  const canPlay = useDeck(() => playableSlides().length > 0);
+  const hasNotes = useDeck(deckHasNotes);
+  const readOnly = useDeck((s) => s.readOnly);
+  const presenting = useView((s) => s.presenting !== null);
+  const notesOn = useView((s) => s.presentNotes);
+  const coarse = useCoarsePointer();
+  const fullscreen = fullscreenAvailable();
+  const tip = hasSlides && !canPlay ? ALL_SKIPPED : coarse ? touchPresentTip(fullscreen, hasNotes) : PRESENT_TIP;
+  const disabled = !canPlay || presenting;
+  // Touch screens get one button; a disabled one keeps its tip (the reason) without a menu.
+  if (coarse || disabled) {
+    return (
+      <TipButton tip={tip} size="lg" square aria-label="Present" disabled={disabled} onClick={() => startShow('current', 'screen', true)}>
+        <Play {...ICON} />
+      </TipButton>
+    );
+  }
   return (
     <ChromeMenu
       align="end"
-      tip={{ label: 'Present', shortcut: `${MOD}↵` }}
+      tip={{ label: tip, shortcut: `${MOD}↵` }}
       trigger={
-        <ChromeButton size="lg" square aria-label="Present" disabled={!hasSlides}>
+        <ChromeButton size="lg" square aria-label="Present">
           <Play {...ICON} />
         </ChromeButton>
       }
     >
-      <ChromeMenuItem icon={<Play {...SMALL} />} shortcut={`${MOD}↵`} onSelect={() => present('current')}>
-        Present
-      </ChromeMenuItem>
-      <ChromeMenuItem shortcut={`${SHIFT}${MOD}↵`} onSelect={() => present('start')}>
-        From the start
-      </ChromeMenuItem>
-      <ChromeMenuItem
-        icon={<BookText {...SMALL} />}
+      <div role="group" aria-label="Present">
+        <ChromeMenuLabel>Present</ChromeMenuLabel>
+        {fullscreen ? (
+          <ChromeMenuItem icon={<Maximize {...SMALL} />} shortcut={`${MOD}↵`} onSelect={() => startShow('current', 'screen')}>
+            Full screen
+          </ChromeMenuItem>
+        ) : null}
+        <ChromeMenuItem icon={<AppWindow {...SMALL} />} shortcut={fullscreen ? undefined : `${MOD}↵`} onSelect={() => startShow('current', 'page')}>
+          This window
+        </ChromeMenuItem>
+        <ChromeMenuItem icon={<SquareArrowOutUpRight {...SMALL} />} onSelect={() => startShow('current', 'window')}>
+          New window
+        </ChromeMenuItem>
+        <ChromeMenuItem icon={<Rewind {...SMALL} />} shortcut={`${SHIFT}${MOD}↵`} onSelect={() => startShow('start', 'screen')}>
+          From the start
+        </ChromeMenuItem>
+      </div>
+      <ChromeMenuSeparator />
+      <ChromeMenuCheckboxItem
+        checked={notesOn && hasNotes}
         disabled={!hasNotes}
-        title={hasNotes ? undefined : 'No slide has speaker notes. Add some under View › Speaker notes.'}
-        onSelect={() => present('current', true)}
+        title={hasNotes ? undefined : notesUnavailable(readOnly)}
+        onCheckedChange={(on) => useView.getState().setPresentNotes(on)}
       >
-        Present with speaker notes
-      </ChromeMenuItem>
+        Speaker notes
+      </ChromeMenuCheckboxItem>
     </ChromeMenu>
   );
 }
@@ -172,6 +209,8 @@ function Pager(): ReactNode {
   const order = useOrder();
   const current = useView((s) => s.current);
   const at = current ? order.indexOf(current) : -1;
+  // Landing on the slide that holds the unsent comment says so.
+  useEffect(() => watchDraftHere(), []);
   const first = at <= 0;
   const last = at < 0 || at >= order.length - 1;
   return (

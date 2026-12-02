@@ -9,9 +9,16 @@
  *   it by itself); going back to a slide shows it with all builds done.
  * - Transitions: fade, push and magic move (see transitions.ts).
  * - Clips start with the slide or on a click, at most four at once.
- * - The control bar hides after 3 s without pointer movement.
- * - With speaker notes, a popup shows notes, the next step and a timer; if
- *   the popup is blocked the notes show under the slide instead.
+ * - Three ways to play (`PresentMode`): full screen; filling this window
+ *   (no full-screen request); or in a window of its own, while this page
+ *   shows the speaker view (SpeakerPage.tsx). Closing that window ends the
+ *   show; ending the show closes it.
+ * - The control bar hides 1.8 s after the last pointer move, and stays at
+ *   least 6 s after a start without full screen or a return from it. A
+ *   mouse press that only focuses the window shows it instead of advancing.
+ * - With speaker notes, a popup shows notes, the next step and a timer. A
+ *   full-screen show docks the notes under the slide when it is blocked;
+ *   any other plays without them and says why.
  * - Opened from a `.only` link, one slide shows on its own on its own
  *   background: every build done, arrows page whole slides, no control bar,
  *   no full screen; Escape returns to the editor at that slide.
@@ -19,10 +26,11 @@
 
 import { reportSlide } from '../../services/location.ts';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import { ChevronLeft, ChevronRight, Maximize, Minimize, StickyNote, X } from 'lucide-react';
 import { SLIDE_HEIGHT, SLIDE_WIDTH, slideTitle, type Slide } from '@open-artifact/slides-core';
-import { IconButton, cn, shortcutLetter, toast } from '@open-artifact/ui';
+import { Button, IconButton, cn, shortcutLetter, toast } from '@open-artifact/ui';
 import { useDeck } from '../../state/deck.ts';
 import { useView } from '../../state/view.ts';
 import { buildPhases, buildSteps, hiddenFragments, playableSlides } from '../../services/present.ts';
@@ -30,13 +38,28 @@ import { resolveSrc } from '../../services/session.ts';
 import { BUILD_MS } from '../../render/css.ts';
 import { SlideView, type RenderOptions } from '../../render/SlideView.tsx';
 import { NotesEditor } from '../NotesPane.tsx';
-import { SpeakerWindow, openSpeakerPopup, type ShowClock } from './SpeakerWindow.tsx';
+import { SpeakerWindow, openSpeakerPopup, usePopupClosed, usePopupStyles, type ShowClock } from './SpeakerWindow.tsx';
+import { SpeakerPage } from './SpeakerPage.tsx';
+import { popupRoot } from '../../services/popups.ts';
+import { deckHasNotes, showWindowOpen } from '../../services/show.ts';
+import { useCoarsePointer } from '../../services/pointer.ts';
+import type { PresentMode } from '../../lib/present-start.ts';
+import {
+  CONTROLS_IDLE_MS,
+  CONTROLS_LINGER_MS,
+  EXIT_LABEL,
+  controlsHideAt,
+  fullscreenLabel,
+  isFocusingPress,
+  notesAtStart,
+  notesBlocked,
+  notesToggle,
+  notesToggleLabel,
+  type NotesPlace,
+} from '../../lib/present-controls.ts';
 import { prefersReducedMotion, runTransition, transitionBetween } from './transitions.ts';
 import { useSlideMotion } from './motion.ts';
 import { pagerText } from '../../lib/inline-view.ts';
-
-/** Idle time before the control bar hides, ms. */
-const CONTROLS_HIDE_MS = 3000;
 
 /** Where the show is. */
 export interface ShowPosition {
@@ -67,6 +90,7 @@ function ShowSlide({
   onStartClip,
   className,
   motion = false,
+  showWindow = false,
 }: {
   slide: Slide;
   done: number;
@@ -78,11 +102,13 @@ function ShowSlide({
   className?: string;
   /** Play the slide's motion as it appears (the slide shown, not the one leaving). */
   motion?: boolean;
+  /** Drawn in a show window of its own (links inert, embeds still). */
+  showWindow?: boolean;
 }): ReactNode {
   const steps = useMemo(() => buildSteps(slide), [slide]);
   const builds = useMemo(() => buildPhases(slide, steps, done, animate), [slide, steps, done, animate]);
   const hidden = useMemo(() => hiddenFragments(slide, steps, done), [slide, steps, done]);
-  const options = useMemo<RenderOptions>(() => ({ mode: 'present', resolveSrc, builds, startedClips, onStartClip }), [builds, startedClips, onStartClip]);
+  const options = useMemo<RenderOptions>(() => ({ mode: 'present', resolveSrc, builds, startedClips, onStartClip, showWindow }), [builds, startedClips, onStartClip, showWindow]);
   const box = useRef<HTMLDivElement>(null);
   useSlideMotion(box, slide, hidden, motion);
   return (
@@ -100,7 +126,7 @@ export function Presenter(): ReactNode {
   const run = useView((s) => s.presentRun);
   if (!presenting) return null;
   const only = presenting.only === true;
-  return <Show key={run} start={presenting.start} speaker={presenting.speaker && !only} only={only} />;
+  return <Show key={run} start={presenting.start} speaker={presenting.speaker && !only} only={only} mode={only ? 'page' : (presenting.mode ?? 'screen')} />;
 }
 
 /** Build steps of a slide in the deck (0 when it is gone). */
@@ -115,7 +141,7 @@ function backdrop(slide: Slide): string | undefined {
   return value && !value.includes('url(') ? value : undefined;
 }
 
-function Show({ start, speaker, only }: { start: string; speaker: boolean; only: boolean }): ReactNode {
+function Show({ start, speaker, only, mode }: { start: string; speaker: boolean; only: boolean; mode: PresentMode }): ReactNode {
   const playable = useDeck(useShallow(() => playableSlides()));
   const [position, setPosition] = useState<ShowPosition>(() => ({ id: start, done: only ? stepCount(start) : 0, animate: false }));
   const index = Math.max(0, playable.indexOf(position.id));
@@ -125,8 +151,17 @@ function Show({ start, speaker, only }: { start: string; speaker: boolean; only:
   const [startedClips, setStartedClips] = useState<ReadonlySet<string>>(() => new Set());
   const [controls, setControls] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
-  const [popupBlocked, setPopupBlocked] = useState(false);
+  /** The browser refused full screen. */
+  const [denied, setDenied] = useState(false);
+  /** Speaker notes docked under the slide. */
+  const [panel, setPanel] = useState(false);
+  /** A notes popup was blocked earlier in this show. */
+  const [blockedBefore, setBlockedBefore] = useState(false);
   const [speakerWindow, setSpeakerWindow] = useState<Window | null>(null);
+  /** The window of its own a "New window" show plays in. */
+  const [showWindow] = useState(() => (mode === 'window' ? showWindowOpen() : null));
+  const coarse = useCoarsePointer();
+  const hasNotes = useDeck(deckHasNotes);
   const [clock, setClock] = useState<ShowClock>(() => ({ startedAt: Date.now(), pausedAt: null }));
   const root = useRef<HTMLDivElement>(null);
   const currentRoot = useRef<HTMLDivElement>(null);
@@ -134,8 +169,11 @@ function Show({ start, speaker, only }: { start: string; speaker: boolean; only:
   const finishTransition = useRef<(() => void) | null>(null);
   /** Where a touch began (swipes turn slides on touch screens). */
   const swipe = useRef<{ x: number; y: number } | null>(null);
-  const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
-  const notesUnder = speaker && popupBlocked;
+  const host = showWindow ?? window;
+  const [size, setSize] = useState({ w: host.innerWidth, h: host.innerHeight });
+  const screenStarted = mode === 'screen';
+  const notes: NotesPlace = speakerWindow ? 'window' : panel ? 'panel' : 'off';
+  const notesUnder = panel;
   const stageH = notesUnder ? size.h * 0.72 : size.h;
   const scale = Math.min(size.w / SLIDE_WIDTH, stageH / SLIDE_HEIGHT);
 
@@ -241,6 +279,40 @@ function Show({ start, speaker, only }: { start: string; speaker: boolean; only:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leaving]);
 
+  /* ----- Controls and full screen ----- */
+
+  // The control bar hides at `hideAt`: CONTROLS_IDLE_MS after the last move, never before a linger ends.
+  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hideAt = useRef(0);
+  const wake = useCallback((delay: number = CONTROLS_IDLE_MS) => {
+    setControls(true);
+    const now = performance.now();
+    hideAt.current = controlsHideAt(hideAt.current, now, delay);
+    if (idle.current) clearTimeout(idle.current);
+    idle.current = setTimeout(() => setControls(false), hideAt.current - now);
+  }, []);
+
+  /** Full screen was asked for and has not come yet. */
+  const entering = useRef(false);
+  const enterFullscreen = useCallback(() => {
+    const el = root.current;
+    if (!el?.requestFullscreen) return;
+    entering.current = true;
+    el.requestFullscreen().then(
+      () => {
+        entering.current = false;
+      },
+      () => {
+        entering.current = false;
+        setDenied(true);
+      },
+    );
+  }, []);
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    else enterFullscreen();
+  }, [enterFullscreen]);
+
   /* ----- Input ----- */
 
   const digits = useRef<{ text: string; timer: ReturnType<typeof setTimeout> | null }>({ text: '', timer: null });
@@ -288,9 +360,9 @@ function Show({ start, speaker, only }: { start: string; speaker: boolean; only:
           go(playableSlides().length - 1, 1, { cut: true, allDone: true });
           return;
         case 'f':
-          if (only) return;
+          if (only || showWindow) return;
           event.preventDefault();
-          toggleFullscreen(root.current);
+          toggleFullscreen();
           return;
         case 'Escape':
           event.preventDefault();
@@ -298,67 +370,111 @@ function Show({ start, speaker, only }: { start: string; speaker: boolean; only:
           return;
       }
     },
-    [next, previous, go, exit, index, only],
+    [next, previous, go, exit, index, only, showWindow, toggleFullscreen],
   );
 
   useEffect(() => {
     window.addEventListener('keydown', onKey);
     speakerWindow?.addEventListener('keydown', onKey);
+    showWindow?.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
       speakerWindow?.removeEventListener('keydown', onKey);
+      showWindow?.removeEventListener('keydown', onKey);
     };
-  }, [onKey, speakerWindow]);
+  }, [onKey, speakerWindow, showWindow]);
 
-  // Size, full screen, and the control bar's idle timer.
+  // Size, full screen, and the control bar's first showing.
   useEffect(() => {
-    const onResize = (): void => setSize({ w: window.innerWidth, h: window.innerHeight });
-    const onFullscreen = (): void => setFullscreen(Boolean(document.fullscreenElement));
-    window.addEventListener('resize', onResize);
+    const onResize = (): void => setSize({ w: host.innerWidth, h: host.innerHeight });
+    const onFullscreen = (): void => {
+      const on = Boolean(document.fullscreenElement);
+      setFullscreen(on);
+      // Back from full screen with the show still on: the controls stay up a while.
+      if (!on) wake(CONTROLS_LINGER_MS);
+    };
+    host.addEventListener('resize', onResize);
     document.addEventListener('fullscreenchange', onFullscreen);
-    // Full screen right away (the Present click is still a user gesture).
-    if (!only && root.current?.requestFullscreen && !document.fullscreenElement) void root.current.requestFullscreen().catch(() => undefined);
+    // Full screen right away (the Present click is still a user gesture); a show without it keeps its controls up longer.
+    if (screenStarted && !only && root.current?.requestFullscreen && !document.fullscreenElement) {
+      wake();
+      enterFullscreen();
+    } else wake(CONTROLS_LINGER_MS);
     return () => {
-      window.removeEventListener('resize', onResize);
+      host.removeEventListener('resize', onResize);
       document.removeEventListener('fullscreenchange', onFullscreen);
-    };
-  }, [only]);
-
-  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const wake = useCallback(() => {
-    setControls(true);
-    if (idle.current) clearTimeout(idle.current);
-    idle.current = setTimeout(() => setControls(false), CONTROLS_HIDE_MS);
-  }, []);
-  useEffect(() => {
-    wake();
-    return () => {
       if (idle.current) clearTimeout(idle.current);
     };
-  }, [wake]);
+  }, [only, host, screenStarted, wake, enterFullscreen]);
 
-  /* ----- Speaker window ----- */
+  // When this window last gained focus: a press right after only focuses it.
+  const focusedAt = useRef(-Infinity);
+  const focusing = useRef(false);
+  /** Opening the notes left full screen: the next click on the slide goes back to it. */
+  const returnToFullscreen = useRef(false);
+  useEffect(() => {
+    const onFocus = (event: FocusEvent): void => {
+      focusedAt.current = event.timeStamp;
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
 
-  const openSpeaker = useCallback(() => {
-    if (speakerWindow && !speakerWindow.closed) {
-      speakerWindow.focus();
-      return;
+  /* ----- Speaker notes ----- */
+
+  /** Opens the notes popup; when it can't open, docks the notes or says why. */
+  const openNotesWindow = useCallback(
+    (atStart: boolean) => {
+      const wasFullscreen = Boolean(document.fullscreenElement);
+      const popup = openSpeakerPopup();
+      if (!popup) {
+        const fallback = notesBlocked(screenStarted, atStart);
+        returnToFullscreen.current = false;
+        setBlockedBefore(true);
+        setPanel(fallback.notes === 'panel');
+        if (fallback.toast) toast.add({ title: fallback.toast });
+        return;
+      }
+      returnToFullscreen.current = wasFullscreen;
+      setPanel(false);
+      setSpeakerWindow(popup);
+    },
+    [screenStarted],
+  );
+
+  const toggleNotes = useCallback(() => {
+    wake();
+    switch (notesToggle({ notes, screenStarted, fullscreen: Boolean(document.fullscreenElement), enteringFullscreen: entering.current, coarse })) {
+      case 'close-window':
+        speakerWindow?.close();
+        setSpeakerWindow(null);
+        return;
+      case 'hide-panel':
+        setPanel(false);
+        return;
+      case 'show-panel':
+        setPanel(true);
+        return;
+      case 'open-window':
+        openNotesWindow(false);
+        return;
+      case 'none':
+        return;
     }
-    const popup = openSpeakerPopup();
-    if (!popup) {
-      setPopupBlocked(true);
-      toast.add({ title: 'The speaker window was blocked', description: 'Speaker notes show under the slide instead. Allow pop-ups for this site to open them in their own window.' });
-      return;
-    }
-    setPopupBlocked(false);
-    setSpeakerWindow(popup);
-  }, [speakerWindow]);
+  }, [wake, notes, screenStarted, coarse, speakerWindow, openNotesWindow]);
 
   useEffect(() => {
-    if (speaker) openSpeaker();
+    if (!speaker || showWindow) return;
+    const step = notesAtStart(screenStarted, coarse);
+    if (step === 'show-panel') setPanel(true);
+    else if (step === 'open-window') openNotesWindow(true);
     // Only when the show starts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The show's own window: the deck's typefaces and late styles follow it, and closing it ends the show.
+  usePopupStyles(showWindow);
+  usePopupClosed(showWindow, exit);
 
   // The show ends: the popup closes with it.
   useEffect(() => () => speakerWindow?.close(), [speakerWindow]);
@@ -367,6 +483,48 @@ function Show({ start, speaker, only }: { start: string; speaker: boolean; only:
 
   if (!slide) return null;
   const nextId = playable[index + 1] ?? null;
+
+  const stage = (
+    <div className="absolute inset-x-0 top-0" style={{ height: stageH }}>
+      {leaving ? <ShowSlide slide={leaving.slide} done={leaving.done} animate={false} scale={scale} rootRef={leavingRoot} className="z-[1]" showWindow={showWindow !== null} /> : null}
+      <ShowSlide
+        key={position.id}
+        slide={slide}
+        done={position.done}
+        animate={position.animate}
+        scale={scale}
+        rootRef={currentRoot}
+        startedClips={startedClips}
+        onStartClip={onStartClip}
+        className="z-[2]"
+        motion
+        showWindow={showWindow !== null}
+      />
+    </div>
+  );
+
+  if (showWindow) {
+    const target = popupRoot(showWindow);
+    return (
+      <>
+        {target ? createPortal(<div className="relative h-full select-none overflow-hidden bg-black">{stage}</div>, target) : null}
+        <SpeakerPage
+          position={position}
+          index={index}
+          count={playable.length}
+          steps={steps.length}
+          previousId={playable[index - 1] ?? null}
+          nextId={nextId}
+          notes={speaker}
+          clock={clock}
+          onClock={setClock}
+          onNext={next}
+          onPrevious={previous}
+          onExit={exit}
+        />
+      </>
+    );
+  }
 
   return (
     <div
@@ -382,9 +540,15 @@ function Show({ start, speaker, only }: { start: string; speaker: boolean; only:
         !controls && !only && 'cursor-none',
       )}
       style={only ? { background: backdrop(slide) ?? '#000' } : undefined}
-      onPointerMove={only ? undefined : wake}
+      onPointerMove={only ? undefined : () => wake()}
       onPointerDown={(event) => {
         swipe.current = { x: event.clientX, y: event.clientY };
+        focusing.current = isFocusingPress({
+          pointerType: event.pointerType,
+          fullscreen: Boolean(document.fullscreenElement),
+          hasFocus: document.hasFocus(),
+          sinceFocus: event.timeStamp - focusedAt.current,
+        });
       }}
       onPointerUp={(event) => {
         const startAt = swipe.current;
@@ -400,6 +564,16 @@ function Show({ start, speaker, only }: { start: string; speaker: boolean; only:
         const target = event.target as HTMLElement;
         if (target.closest('a, button, video, iframe, [data-presenter-controls], [data-presenter-notes]')) return;
         if (event.detail > 1) return;
+        if (focusing.current) {
+          focusing.current = false;
+          wake();
+          return;
+        }
+        if (returnToFullscreen.current && !document.fullscreenElement) {
+          returnToFullscreen.current = false;
+          enterFullscreen();
+          return;
+        }
         next();
       }}
       onContextMenu={(event) => {
@@ -407,21 +581,7 @@ function Show({ start, speaker, only }: { start: string; speaker: boolean; only:
         previous();
       }}
     >
-      <div className="absolute inset-x-0 top-0" style={{ height: stageH }}>
-        {leaving ? <ShowSlide slide={leaving.slide} done={leaving.done} animate={false} scale={scale} rootRef={leavingRoot} className="z-[1]" /> : null}
-        <ShowSlide
-          key={position.id}
-          slide={slide}
-          done={position.done}
-          animate={position.animate}
-          scale={scale}
-          rootRef={currentRoot}
-          startedClips={startedClips}
-          onStartClip={onStartClip}
-          className="z-[2]"
-          motion
-        />
-      </div>
+      {stage}
 
       {notesUnder ? (
         <div data-presenter-notes className="absolute inset-x-0 bottom-0 flex flex-col border-t border-white/15 bg-neutral-950 text-white" style={{ height: size.h - stageH }}>
@@ -435,14 +595,15 @@ function Show({ start, speaker, only }: { start: string; speaker: boolean; only:
       {only ? null : <div
         data-presenter-controls
         className={cn(
-          'absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-neutral-900/85 px-2 py-1 text-white shadow-lg backdrop-blur transition-opacity duration-300',
+          'absolute bottom-4 left-1/2 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-[1.75rem] bg-neutral-900/85 px-2 py-1 text-white shadow-lg backdrop-blur transition-opacity duration-300',
           controls ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
         style={notesUnder ? { bottom: size.h - stageH + 16 } : undefined}
       >
         <IconButton label="Previous" shortcut="←" icon={<ChevronLeft className="size-4" />} className="text-white hover:bg-white/15 hover:text-white" disabled={index === 0 && position.done === 0} onClick={previous} />
         <span className="min-w-16 text-center text-xs tabular-nums text-white/80">
-          {index + 1} / {playable.length}
+          {index + 1}
+          <span className="text-white/50"> / {playable.length}</span>
         </span>
         <IconButton
           label="Next"
@@ -453,15 +614,34 @@ function Show({ start, speaker, only }: { start: string; speaker: boolean; only:
           onClick={next}
         />
         <span className="mx-1 h-4 w-px bg-white/20" />
-        <IconButton label="Speaker notes" icon={<StickyNote className="size-4" />} className="text-white hover:bg-white/15 hover:text-white" onClick={openSpeaker} />
-        <IconButton
-          label={fullscreen ? 'Exit full screen' : 'Full screen'}
-          shortcut="F"
-          icon={fullscreen ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
-          className="text-white hover:bg-white/15 hover:text-white"
-          onClick={() => toggleFullscreen(root.current)}
-        />
-        <IconButton label="Stop presenting" shortcut="Esc" icon={<X className="size-4" />} className="text-white hover:bg-white/15 hover:text-white" onClick={exit} />
+        {hasNotes || notes !== 'off' ? (
+          <IconButton
+            label={notesToggleLabel({ notes, fullscreen, coarse, blockedBefore })}
+            active={notes !== 'off'}
+            icon={<StickyNote className="size-4" />}
+            className={cn('text-white hover:bg-white/15 hover:text-white', notes !== 'off' && 'bg-white/20 text-white hover:bg-white/25')}
+            onClick={toggleNotes}
+          />
+        ) : null}
+        {document.fullscreenEnabled ? (
+          <IconButton
+            label={fullscreenLabel({ fullscreen, denied })}
+            aria-keyshortcuts="F"
+            aria-disabled={denied && !fullscreen ? true : undefined}
+            icon={fullscreen ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
+            className="text-white hover:bg-white/15 hover:text-white aria-disabled:opacity-40"
+            onClick={() => {
+              if (!denied || fullscreen) toggleFullscreen();
+            }}
+          />
+        ) : null}
+        {coarse ? (
+          <IconButton label={EXIT_LABEL} icon={<X className="size-4" />} className="text-white hover:bg-white/15 hover:text-white" onClick={exit} />
+        ) : (
+          <Button size="sm" variant="ghost" icon={<X className="size-4" />} className="gap-1 text-white hover:bg-white/15 hover:text-white" onClick={exit}>
+            {EXIT_LABEL}
+          </Button>
+        )}
       </div>}
 
       {speakerWindow ? (
@@ -481,10 +661,4 @@ function Show({ start, speaker, only }: { start: string; speaker: boolean; only:
       ) : null}
     </div>
   );
-}
-
-/** Enters or leaves full screen. */
-function toggleFullscreen(el: HTMLElement | null): void {
-  if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-  else void el?.requestFullscreen?.().catch(() => undefined);
 }

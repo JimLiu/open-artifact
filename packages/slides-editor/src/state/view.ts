@@ -6,6 +6,9 @@
 import { create } from 'zustand';
 import type { NodePath, ShapeKind, StyleMap } from '@open-artifact/slides-core';
 import { railFits } from '../lib/narrow.ts';
+import { readNotesChoice, writeNotesChoice, type PresentMode } from '../lib/present-start.ts';
+
+export type { PresentMode } from '../lib/present-start.ts';
 
 /** The editor's faces. */
 export type ViewMode = 'edit' | 'grid' | 'canvas';
@@ -27,6 +30,8 @@ export interface Presenting {
   start: string;
   /** Open the speaker window too. */
   speaker: boolean;
+  /** Where it plays (default full screen). */
+  mode?: PresentMode;
   /**
    * One slide on its own, from a link: every build shown, arrows page whole
    * slides, no control bar or full screen.
@@ -74,6 +79,8 @@ interface ViewState {
   presenting: Presenting | null;
   /** Counts shows started, so following the same link again starts afresh. */
   presentRun: number;
+  /** The Present menu's "Speaker notes" box, remembered in this browser. */
+  presentNotes: boolean;
   /** Copied style (Copy style / Paste style). */
   styleClipboard: { style: StyleMap; kind: string } | null;
   /** Slide hovered in the rail / grid by a drag (insertion gap). */
@@ -97,6 +104,7 @@ interface ViewState {
   setRailFits(fits: boolean): void;
   setFootStacked(stacked: boolean): void;
   present(presenting: Presenting | null): void;
+  setPresentNotes(on: boolean): void;
   setStyleClipboard(value: ViewState['styleClipboard']): void;
   setDropGap(gap: number | null): void;
 }
@@ -123,6 +131,24 @@ function writePrefs(state: Pick<ViewState, 'showRail' | 'showProperties' | 'show
 
 const prefs = typeof window === 'undefined' ? {} : readPrefs();
 
+const NOTES_KEY = 'open-artifact.slides.speakerNotes';
+
+function readPresentNotes(): boolean {
+  try {
+    return readNotesChoice(localStorage.getItem(NOTES_KEY));
+  } catch {
+    return false;
+  }
+}
+
+function writePresentNotes(on: boolean): void {
+  try {
+    localStorage.setItem(NOTES_KEY, writeNotesChoice(on));
+  } catch {
+    // Storage unavailable: the choice lasts for this visit only.
+  }
+}
+
 export const useView = create<ViewState>()((set, get) => ({
   mode: 'edit',
   canvasEdit: false,
@@ -145,6 +171,7 @@ export const useView = create<ViewState>()((set, get) => ({
   findOpen: false,
   presenting: null,
   presentRun: 0,
+  presentNotes: typeof window === 'undefined' ? false : readPresentNotes(),
   styleClipboard: null,
   dropGap: null,
 
@@ -217,6 +244,10 @@ export const useView = create<ViewState>()((set, get) => ({
   },
   present(presenting) {
     set({ presenting, presentRun: get().presentRun + (presenting ? 1 : 0), textEdit: null, cropping: null });
+  },
+  setPresentNotes(on) {
+    set({ presentNotes: on });
+    writePresentNotes(on);
   },
   setStyleClipboard(value) {
     set({ styleClipboard: value });

@@ -3028,4 +3028,276 @@ describe('slides', { skip: skipFor('slides') }, () => {
       }
     });
   });
+
+  describe('presenting', { skip: browserSkip }, () => {
+    const NOTES_KEY = 'open-artifact.slides.speakerNotes';
+    const presentButton = `document.querySelector('[data-open-artifact-end-row] button[aria-label="Present"]')`;
+    const show = `document.querySelector('[role="dialog"][aria-label="Presentation"]')`;
+    const controls = `document.querySelector('[data-presenter-controls]')`;
+    const controlsUp = `${controls}?.classList.contains('opacity-100')`;
+    // waitFor asks every frame (the deck's embeds too): a negation holds only in the page itself.
+    const not = expression => `window === top && !(${expression})`;
+    const notesItem = `[...document.querySelectorAll('[role="menuitemcheckbox"]')].find(el => el.querySelector('.flex-1')?.textContent === 'Speaker notes')`;
+    const checked = `${notesItem}?.getAttribute('aria-checked') === 'true' && Boolean(${notesItem}.querySelector('.lucide-check'))`;
+    const tipSaying = text => `[...document.querySelectorAll('[data-side]')].some(el => el.textContent.startsWith(${JSON.stringify(text)}))`;
+    const toastSaying = text => `[...document.querySelectorAll('[data-toast]')].some(t => t.textContent.includes(${JSON.stringify(text)}))`;
+    const onShow = id => `document.querySelector('[role="dialog"][aria-label="Presentation"] [data-open-artifact-mode="present"][data-open-artifact-slide="${id}"]')`;
+    /** Counts full-screen requests and keeps the windows the page opens (`window.__opened`, `window.__openArgs`). */
+    const watch = `(() => {
+      window.__fullscreenAsks = 0;
+      const ask = Element.prototype.requestFullscreen;
+      Element.prototype.requestFullscreen = function (...args) { window.__fullscreenAsks++; return ask.apply(this, args); };
+      const open = window.open;
+      window.open = function (...args) { window.__openArgs = args; return (window.__opened = open.apply(window, args)); };
+    })()`;
+    // Decks of its own: earlier cases change the suite's deck and stop its server.
+    let url, publicUrl, bareUrl, skippedUrl;
+
+    before(async () => {
+      const deckWith = async (name, sections, extra = {}) => {
+        const deck = tmpDir(name);
+        fs.mkdirSync(path.join(deck, 'project/slides'), { recursive: true });
+        fs.writeFileSync(path.join(deck, 'project/deck.json'), JSON.stringify({
+          v: 5, lists: 'css', title: name, order: Object.keys(sections), cover: Object.keys(sections)[0],
+          createdOnFiles: { v: 1, at: '2026-11-15T00:00:00Z' }, sections: {}, faces: {}, designSystems: [], ...extra,
+        }));
+        for (const [id, html] of Object.entries(sections)) fs.writeFileSync(path.join(deck, 'project/slides', id + '.html'), `<section id="${id}"${html}</section>`);
+        if (extra.format) fs.writeFileSync(path.join(deck, 'project/deck.css'), 'section { background: #ffffff; padding: 128px; }');
+        const opened = (await run.json(['open', deck, '--json'])).url;
+        return [new URL('index.html', opened).href, opened];
+      };
+      [url, publicUrl] = await deckWith('slides-presenting', {
+        cover: '><h1>Quarterly review</h1><div><p class="fragment">Details after a click</p></div><aside>Opening notes</aside>',
+        plan: '><h1>Plan</h1>',
+        end: '><h1>Close</h1>',
+        // A shared-CSS deck: its in-flow builds step in while presenting.
+      }, { size: '4:3', title: 'Quarterly review', format: { v: 1, shared: ['project/deck.css'] } });
+      [bareUrl] = await deckWith('slides-bare', { a: '><h1>First</h1>', b: '><h1>Second</h1>' });
+      [skippedUrl] = await deckWith('slides-skipped', { a: ' hidden><h1>First</h1>', b: ' hidden><h1>Second</h1>' });
+    });
+
+    const ready = (slides = 3) => `document.querySelectorAll('${rail}').length === ${slides} && ${presentButton}`;
+    /** Reloads `tab` and waits for the new page (the old one stays ready until it goes). */
+    async function reload(tab, slides = 3) {
+      await tab.evaluate('window.__before = true');
+      await tab.cdp('Page.reload', {});
+      assert.ok(await tab.waitFor(`!window.__before && ${ready(slides)}`), 'the page did not come back');
+    }
+    /** A fresh tab on `target`, with the notes choice forgotten and `watch` installed. */
+    async function openTab(target = url, slides = 3) {
+      const tab = await browser.load(target, { ready: ready(slides) });
+      assert.deepEqual(tab.problems, []);
+      if (await tab.evaluate(`localStorage.getItem('${NOTES_KEY}') !== null`)) {
+        await tab.evaluate(`localStorage.removeItem('${NOTES_KEY}')`);
+        await reload(tab, slides);
+      }
+      await tab.evaluate(watch);
+      return tab;
+    }
+    async function openMenu(tab) {
+      await tab.click(...(await middle(tab, presentButton)));
+      assert.ok(await tab.waitFor(notesItem, 4000), 'the Present menu did not open');
+    }
+    async function choose(tab, label) {
+      await openMenu(tab);
+      await tab.click(...(await middle(tab, menuItem(label))));
+    }
+    async function exitShow(tab) {
+      await tab.press('Escape');
+      assert.ok(await tab.waitFor(not(show), 4000), 'Escape did not end the show');
+    }
+
+    it('offers full screen, this window and a new window, then a Speaker notes box it remembers', async () => {
+      const tab = await openTab();
+      try {
+        await tab.hover(...(await middle(tab, presentButton)));
+        assert.ok(await tab.waitFor(tipSaying('Present from the current slide'), 4000), 'no tip on Present');
+        await openMenu(tab);
+        const rows = await tab.evaluate(`[...document.querySelectorAll('[role="menu"] [role^="menuitem"], [role="menu"] [role="separator"]')].map(el => el.getAttribute('role') === 'separator' ? '—' : el.querySelector('.flex-1').textContent)`);
+        assert.deepEqual(rows, ['Full screen', 'This window', 'New window', 'From the start', '—', 'Speaker notes']);
+        assert.deepEqual(
+          await tab.evaluate(`[...document.querySelectorAll('[role="menu"] [role="group"][aria-label="Present"] [role="menuitem"]')].map(el => el.querySelector('.flex-1').textContent)`),
+          ['Full screen', 'This window', 'New window', 'From the start'],
+        );
+        assert.equal(await tab.evaluate(checked), false, 'Speaker notes starts on');
+        await tab.click(...(await middle(tab, notesItem)));
+        assert.ok(await tab.waitFor(checked, 3000), 'Speaker notes did not turn on');
+        assert.ok(await tab.evaluate(`Boolean(${notesItem})`), 'the menu closed');
+        assert.equal(await tab.evaluate(`localStorage.getItem('${NOTES_KEY}')`), '1');
+        await tab.press('Escape');
+        await reload(tab);
+        await openMenu(tab);
+        assert.equal(await tab.evaluate(checked), true, 'the choice was not remembered');
+        await tab.click(...(await middle(tab, notesItem)));
+        assert.ok(await tab.waitFor(not(checked), 3000));
+        assert.equal(await tab.evaluate(`localStorage.getItem('${NOTES_KEY}')`), '0');
+        assert.deepEqual(tab.problems, []);
+      } finally { await tab.close(); }
+    });
+
+    it('says why Speaker notes is off without notes, and why Present is off when every slide is skipped', async () => {
+      const bare = await openTab(bareUrl, 2);
+      try {
+        await openMenu(bare);
+        assert.equal(await bare.evaluate(`${notesItem}.hasAttribute('data-disabled')`), true, 'Speaker notes is on without notes');
+        assert.equal(
+          await bare.evaluate(`${notesItem}.getAttribute('title')`),
+          'No speaker notes in this presentation yet—to add them, open the View menu and choose Speaker notes',
+        );
+      } finally { await bare.close(); }
+      const skipped = await openTab(skippedUrl, 2);
+      try {
+        assert.equal(await skipped.evaluate(`${presentButton}.disabled`), true, 'Present is on with every slide skipped');
+        await skipped.hover(...(await middle(skipped, presentButton)));
+        assert.ok(await skipped.waitFor(tipSaying('Every slide is skipped — unskip one to present'), 4000), 'no reason on Present');
+      } finally { await skipped.close(); }
+    });
+
+    it('plays This window without full screen, its pill in order, the controls up at least 6 s', async () => {
+      const tab = await openTab();
+      try {
+        await tab.evaluate('window.__startedAt = performance.now()');
+        await choose(tab, 'This window');
+        assert.ok(await tab.waitFor(onShow('cover'), 4000), 'the show did not start');
+        assert.equal(await tab.evaluate('window.__fullscreenAsks'), 0, 'This window asked for full screen');
+        assert.equal(await tab.evaluate('Boolean(document.fullscreenElement)'), false);
+        assert.deepEqual(
+          await tab.evaluate(`[...${controls}.children].map(el => el.tagName === 'BUTTON' ? el.getAttribute('aria-label') ?? el.textContent.trim() : el.textContent.trim() || '|')`),
+          ['Previous', '1 / 3', 'Next', '|', 'Show speaker notes', 'Full screen (F)', 'Exit (Esc)'],
+        );
+        assert.equal(await tab.evaluate(`${controls}.querySelector('button:last-child').textContent.trim()`), 'Exit (Esc)', 'Exit is not worded');
+        // A move during the linger does not cut it short.
+        await new Promise(resolve => setTimeout(resolve, 2500));
+        await tab.hover(20, 20);
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        assert.equal(await tab.evaluate(controlsUp), true, 'the controls hid during the linger');
+        assert.ok(await tab.waitFor(not(controlsUp), 6000), 'the controls never hid');
+        const hidden = await tab.evaluate('performance.now() - window.__startedAt');
+        assert.ok(hidden >= 5800 && hidden < 7600, `the controls hid after ${Math.round(hidden)} ms`);
+        await exitShow(tab);
+        assert.deepEqual(tab.problems, []);
+      } finally { await tab.close(); }
+    });
+
+    it('asks for full screen from Full screen and hides the controls 1.8 s after the last move', async () => {
+      const tab = await openTab();
+      try {
+        await choose(tab, 'Full screen');
+        assert.ok(await tab.waitFor(onShow('cover'), 4000), 'the show did not start');
+        assert.equal(await tab.evaluate('window.__fullscreenAsks'), 1);
+        await tab.hover(30, 30);
+        await tab.evaluate('window.__movedAt = performance.now()');
+        assert.ok(await tab.waitFor(not(controlsUp), 5000), 'the controls never hid');
+        const hidden = await tab.evaluate('performance.now() - window.__movedAt');
+        assert.ok(hidden >= 1600 && hidden < 3200, `the controls hid after ${Math.round(hidden)} ms`);
+        await exitShow(tab);
+      } finally { await tab.close(); }
+    });
+
+    it('takes a press that only focuses the window as a wake-up, not a step', async () => {
+      const tab = await openTab();
+      try {
+        await choose(tab, 'This window');
+        assert.ok(await tab.waitFor(onShow('cover'), 4000), 'the show did not start');
+        const step = `[...(${show}?.querySelectorAll('p') ?? [])].some(p => p.textContent === 'Details after a click' && getComputedStyle(p).opacity === '1' && getComputedStyle(p).visibility === 'visible')`;
+        const waiting = `[...(${show}?.querySelectorAll('p') ?? [])].some(p => p.textContent === 'Details after a click' && getComputedStyle(p).opacity === '0')`;
+        assert.ok(await tab.waitFor(waiting, 3000), 'the build shows before any press');
+        await tab.evaluate("window.dispatchEvent(new FocusEvent('focus'))");
+        await tab.click(400, 300);
+        await new Promise(resolve => setTimeout(resolve, 600));
+        assert.equal(await tab.evaluate(step), false, 'the focusing press played a step');
+        await tab.click(400, 300);
+        assert.ok(await tab.waitFor(step, 3000), 'a later press did not play the step');
+        await exitShow(tab);
+      } finally { await tab.close(); }
+    });
+
+    it('plays here with a toast when a new window cannot open, and says when notes cannot open', async () => {
+      const tab = await openTab();
+      try {
+        await tab.evaluate('window.open = () => null');
+        await choose(tab, 'New window');
+        assert.ok(await tab.waitFor(toastSaying('Couldn’t open a new window, so the presentation is playing in this one. Pop-ups are blocked or not supported here.'), 4000), 'no toast for the blocked window');
+        assert.ok(await tab.waitFor(onShow('cover'), 4000), 'the show did not play here');
+        assert.equal(await tab.evaluate('window.__fullscreenAsks'), 0, 'the fallback asked for full screen');
+        await exitShow(tab);
+
+        await tab.evaluate(`localStorage.setItem('${NOTES_KEY}', '1')`);
+        await reload(tab);
+        await tab.evaluate(`${watch}; window.open = () => null`);
+        await choose(tab, 'New window');
+        assert.ok(await tab.waitFor(toastSaying('Couldn’t open a new window, so the presentation is playing in this one without speaker notes. Pop-ups are blocked or not supported here.'), 4000), 'no toast for the blocked window with notes');
+        assert.ok(await tab.waitFor(onShow('cover'), 4000));
+        assert.equal(await tab.evaluate(`Boolean(document.querySelector('[data-presenter-notes]'))`), false, 'notes docked after the window fallback');
+        await exitShow(tab);
+
+        await choose(tab, 'This window');
+        assert.ok(await tab.waitFor(toastSaying('Couldn’t open speaker notes. Pop-ups are blocked or not supported here.'), 4000), 'no toast for blocked notes in This window');
+        assert.ok(await tab.waitFor(onShow('cover'), 4000));
+        assert.equal(await tab.evaluate(`Boolean(document.querySelector('[data-presenter-notes]'))`), false, 'This window docked the notes');
+        await exitShow(tab);
+
+        await choose(tab, 'Full screen');
+        assert.ok(await tab.waitFor(toastSaying('Couldn’t open a notes window here (no pop-ups, or one was blocked), so the notes are below the slide.'), 4000), 'no toast for docked notes');
+        assert.ok(await tab.waitFor(`document.querySelector('[data-presenter-notes] textarea')?.value === 'Opening notes'`, 4000), 'a full-screen show did not dock the notes');
+        await exitShow(tab);
+      } finally { await tab.close(); }
+    });
+
+    it('plays a New window show in its own window, with this page as the speaker view', async () => {
+      const tab = await openTab();
+      const speaker = `document.querySelector('[role="dialog"][aria-label="Slide presentation"]')`;
+      const inWindow = id => `window.__opened?.document.querySelector('[data-open-artifact-mode="present"][data-open-artifact-slide="${id}"]')`;
+      try {
+        await choose(tab, 'New window');
+        assert.ok(await tab.waitFor(`${speaker} && ${inWindow('cover')}`, 5000), 'no speaker view here and show there');
+        assert.equal(await tab.evaluate('window.__openArgs[2]'), 'popup,width=1280,height=960');
+        assert.equal(await tab.evaluate('window.__opened.document.title'), 'Quarterly review');
+        assert.equal(await tab.evaluate(`Boolean(${show})`), false, 'the show also plays here');
+        assert.equal(await tab.evaluate('window.__fullscreenAsks'), 0);
+        assert.equal(await tab.evaluate(`${speaker}.contains(document.activeElement)`), true, 'the speaker view did not take focus');
+        assert.ok(await tab.evaluate(`[...${speaker}.querySelectorAll('button')].some(b => b.textContent.trim() === 'Exit (Esc)')`), 'no Exit pill');
+        assert.equal(await tab.evaluate(`Boolean(${speaker}.querySelector('textarea'))`), false, 'notes shown with Speaker notes off');
+        // Keys here and in the show window drive the show; closing the show window ends it.
+        await tab.press('End');
+        assert.ok(await tab.waitFor(inWindow('end'), 3000), 'End here did not reach the show window');
+        await tab.evaluate("window.__opened.document.body.dispatchEvent(new window.__opened.KeyboardEvent('keydown', { key: 'Home', bubbles: true }))");
+        assert.ok(await tab.waitFor(inWindow('cover'), 3000), 'Home in the show window did nothing');
+        await tab.evaluate('window.__opened.close()');
+        assert.ok(await tab.waitFor(not(speaker), 4000), 'closing the show window did not end the show');
+
+        // Ending the show closes its window.
+        await choose(tab, 'New window');
+        assert.ok(await tab.waitFor(`${speaker} && ${inWindow('cover')}`, 5000));
+        await tab.press('Escape');
+        assert.ok(await tab.waitFor(`${not(speaker)} && window.__opened.closed`, 4000), 'Escape did not close the show window');
+        assert.deepEqual(tab.problems, []);
+      } finally { await tab.close(); }
+    });
+
+    it('says the draft comment is here on landing on its slide', async () => {
+      const shell = await browser.load(`${publicUrl}#slide-~plan`, { ready: "document.querySelector('[data-comments-button]')", ignore: [/\/favicon\.ico$/] });
+      const doc = `document.querySelector('iframe[name="open-artifact-shell"]').contentDocument`;
+      const fields = `[...${doc}.querySelectorAll('[data-comment-layer]'), ...document.querySelectorAll('[data-comment-layer]')].flatMap((l) => [...(l.shadowRoot?.querySelectorAll('textarea') ?? [])])`;
+      const comment = `${doc}.querySelector('[role="toolbar"][aria-label="Insert"] button[aria-label="Comment"]')`;
+      const heard = `${doc}.querySelector('[role="status"][aria-atomic="true"]')?.textContent`;
+      const go = hash => shell.evaluate(`document.querySelector('iframe[name="open-artifact-shell"]').contentWindow.location.hash = ${JSON.stringify(hash)}`);
+      try {
+        const heading = `${doc}?.querySelector('[data-open-artifact-mode="edit"][data-open-artifact-slide="plan"] h1')`;
+        assert.ok(await shell.waitFor(`${heading} && ${comment}`, 8000), 'the deck did not open with Comment');
+        await shell.evaluate(`${comment}.click()`);
+        const point = await shell.evaluate(`(() => {
+          const outer = document.querySelector('iframe[name="open-artifact-shell"]').getBoundingClientRect(), r = (${heading}).getBoundingClientRect();
+          return [outer.left + r.left + r.width / 2, outer.top + r.top + r.height / 2];
+        })()`);
+        await shell.click(...point);
+        assert.ok(await shell.waitFor(`${fields}.length === 1`, 4000), 'no comment field after the click');
+        await go('#slide-~end');
+        assert.ok(await shell.waitFor(`${doc}.querySelector('[data-open-artifact-mode="edit"][data-open-artifact-slide="end"]')`, 4000));
+        assert.notEqual(await shell.evaluate(heard), 'Slide 3 of 3: Close. Your draft comment is here.');
+        await go('#slide-~plan');
+        assert.ok(await shell.waitFor(`${heard} === 'Slide 2 of 3: Plan. Your draft comment is here.'`, 4000), `heard: ${await shell.evaluate(heard)}`);
+      } finally { await shell.close(); }
+    });
+  });
 });

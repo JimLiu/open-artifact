@@ -16,8 +16,9 @@ import { Button, IconButton, cn } from '@open-artifact/ui';
 import { useDeck } from '../../state/deck.ts';
 import { buildPhases, buildSteps } from '../../services/present.ts';
 import { resolveSrc } from '../../services/session.ts';
-import { installSlideStyles } from '../../render/css.ts';
 import { syncDeckFonts } from '../../render/fonts.ts';
+import { COPIED_HEAD, openPopup, popupRoot } from '../../services/popups.ts';
+import { resetClock, toggleClock } from '../../lib/present-controls.ts';
 import { SlideView, type RenderOptions } from '../../render/SlideView.tsx';
 import { NotesEditor } from '../NotesPane.tsx';
 import type { ShowPosition } from './Presenter.tsx';
@@ -28,42 +29,47 @@ export interface ShowClock {
   pausedAt: number | null;
 }
 
-const POPUP_NAME = 'open-artifact-slides-speaker';
-const ROOT_ID = 'open-artifact-speaker-root';
-
-/** Head elements carried over to the popup. */
-const COPIED = 'style, link[rel="stylesheet"]';
-
 /**
  * Opens (or reuses) the speaker popup and prepares its document. Returns
  * null when the browser blocked it.
  */
 export function openSpeakerPopup(): Window | null {
-  const popup = window.open('', POPUP_NAME, 'popup,width=1100,height=720');
-  if (!popup) return null;
-  const doc = popup.document;
-  doc.title = 'Speaker notes';
-  // Start from a clean document (a reused popup keeps its old content).
-  doc.head.replaceChildren();
-  doc.body.replaceChildren();
-  const meta = doc.createElement('meta');
-  meta.setAttribute('charset', 'utf-8');
-  doc.head.appendChild(meta);
-  for (const el of document.head.querySelectorAll(COPIED)) doc.head.appendChild(doc.importNode(el, true));
-  installSlideStyles(doc);
-  const theme = document.documentElement.getAttribute('data-theme');
-  if (theme) doc.documentElement.setAttribute('data-theme', theme);
-  else doc.documentElement.removeAttribute('data-theme');
-  doc.body.className = 'm-0 bg-canvas text-fg antialiased';
-  const root = doc.createElement('div');
-  root.id = ROOT_ID;
-  root.className = 'h-screen';
-  doc.body.appendChild(root);
-  return popup;
+  return openPopup({ name: 'open-artifact-slides-speaker', features: 'popup,width=1100,height=720', title: 'Speaker notes', bodyClass: 'm-0 bg-canvas text-fg antialiased' });
+}
+
+/** Keeps a pop-up's typefaces in step with the deck, and copies styles the editor adds later (lazy CSS) into it. */
+export function usePopupStyles(popup: Window | null): void {
+  const faces = useDeck((s) => s.index.faces);
+  useEffect(() => {
+    if (popup) syncDeckFonts(faces, resolveSrc, popup.document);
+  }, [faces, popup]);
+  useEffect(() => {
+    if (!popup) return;
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node instanceof Element && node.matches(COPIED_HEAD) && !node.hasAttribute('data-open-artifact-face')) popup.document.head.appendChild(popup.document.importNode(node, true));
+        }
+      }
+    });
+    observer.observe(document.head, { childList: true });
+    return () => observer.disconnect();
+  }, [popup]);
+}
+
+/** Calls `onClosed` once the person closes a pop-up. */
+export function usePopupClosed(popup: Window | null, onClosed: () => void): void {
+  useEffect(() => {
+    if (!popup) return;
+    const check = setInterval(() => {
+      if (popup.closed) onClosed();
+    }, 500);
+    return () => clearInterval(check);
+  }, [popup, onClosed]);
 }
 
 /** Elapsed time as m:ss or h:mm:ss. */
-function formatElapsed(ms: number): string {
+export function formatElapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
@@ -72,7 +78,7 @@ function formatElapsed(ms: number): string {
 }
 
 /** A slide at a given width, with builds shown up to `done` steps. */
-function Preview({ slide, done, width }: { slide: Slide; done: number; width: number }): ReactNode {
+export function Preview({ slide, done, width }: { slide: Slide; done: number; width: number }): ReactNode {
   const steps = useMemo(() => buildSteps(slide), [slide]);
   const builds = useMemo(() => buildPhases(slide, steps, done, false), [slide, steps, done]);
   // Thumb mode: builds are drawn, clips stay still.
@@ -109,33 +115,10 @@ export interface SpeakerWindowProps {
 
 /** Renders the speaker view into the popup. */
 export function SpeakerWindow({ popup, onClosed, ...props }: SpeakerWindowProps): ReactNode {
-  const container = popup.document.getElementById(ROOT_ID);
-  const faces = useDeck((s) => s.index.faces);
-
-  // Typefaces follow the deck; styles added to the editor later (lazy CSS) follow too.
-  useEffect(() => {
-    syncDeckFonts(faces, resolveSrc, popup.document);
-  }, [faces, popup]);
-  useEffect(() => {
-    const observer = new MutationObserver((records) => {
-      for (const record of records) {
-        for (const node of record.addedNodes) {
-          if (node instanceof Element && node.matches(COPIED) && !node.hasAttribute('data-open-artifact-face')) popup.document.head.appendChild(popup.document.importNode(node, true));
-        }
-      }
-    });
-    observer.observe(document.head, { childList: true });
-    return () => observer.disconnect();
-  }, [popup]);
-
+  const container = popupRoot(popup);
+  usePopupStyles(popup);
   // Closing the popup ends the speaker view (the show goes on).
-  useEffect(() => {
-    const check = setInterval(() => {
-      if (popup.closed) onClosed();
-    }, 500);
-    return () => clearInterval(check);
-  }, [popup, onClosed]);
-
+  usePopupClosed(popup, onClosed);
   if (!container) return null;
   return createPortal(<SpeakerView popup={popup} {...props} />, container);
 }
@@ -180,11 +163,9 @@ function SpeakerView({ popup, position, index, count, steps, nextId, clock, onCl
           noTooltip
           label={paused ? 'Resume timer' : 'Pause timer'}
           icon={paused ? <Play className="size-4" /> : <Pause className="size-4" />}
-          onClick={() =>
-            onClock(paused ? { startedAt: clock.startedAt + (Date.now() - clock.pausedAt!), pausedAt: null } : { startedAt: clock.startedAt, pausedAt: Date.now() })
-          }
+          onClick={() => onClock(toggleClock(clock, Date.now()))}
         />
-        <IconButton noTooltip label="Reset timer" icon={<RotateCcw className="size-4" />} onClick={() => onClock({ startedAt: Date.now(), pausedAt: paused ? Date.now() : null })} />
+        <IconButton noTooltip label="Reset timer" icon={<RotateCcw className="size-4" />} onClick={() => onClock(resetClock(clock, Date.now()))} />
       </header>
 
       <div className="flex min-h-0 flex-1 gap-6">
