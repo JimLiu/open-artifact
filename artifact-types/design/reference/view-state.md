@@ -128,3 +128,5 @@ node: an element inside `<sc-for>` is one entry however many times it
 renders (no `@k` instance suffix is written today), and a click inside
 a `<dc-import>` selects the `<dc-import>` element of the importing
 file, not the imported file's internals.
+
+For a dragged comment, the thread’s `location.area` records the original canvas rectangle. Its `detail` describes the covered area at the time of the drag. Element addresses in that description use the format above.

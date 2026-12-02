@@ -7,11 +7,11 @@
 
 import { useCallback, useEffect, type ReactNode } from 'react';
 import { CommentCapture as SharedCapture, CommentPins as SharedPins } from '@open-artifact/editor-kit/react';
-import { areaAnchor, type DesignAnchor } from '../../lib/comment-anchors.ts';
+import type { DesignAnchor } from '../../lib/comment-anchors.ts';
 import { useDocument } from '../../state/document.ts';
 import { useView } from '../../state/view.ts';
 import { useAgent } from '../../services/agent.ts';
-import { anchorAt, designComments, highlightOf, pinContext, placeOnPage } from '../../services/comments.ts';
+import { anchorAt, designComments, draggedArea, highlightOf, pinContext, placeOnPage } from '../../services/comments.ts';
 import { liveCamera } from '../../services/engine.ts';
 import { useLiveCamera } from '../../services/camera-frame.ts';
 import { viewportSize } from '../../services/viewport.ts';
@@ -40,7 +40,7 @@ export function CommentCapture(): ReactNode {
       panning={spacePan}
       camera={liveCamera}
       anchorAt={anchorAt}
-      areaAnchor={(a, b) => areaAnchor(useView.getState().page, a, b)}
+      areaAnchor={draggedArea}
       highlight={highlightOf}
       onHover={(anchor) => {
         // Kept until another artboard is pointed at: passing over the gap between two does not reload either.

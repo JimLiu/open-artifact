@@ -12,8 +12,8 @@
  * to the agent.
  */
 
-import { elementPath, formatAddress, type BoardRect, type PickResult } from '@open-artifact/dc';
-import { boardsOnPage, notesOnPage, type Rect } from '@open-artifact/design-core';
+import { attributeValue, elementPath, formatAddress, type BoardRect, type PickResult } from '@open-artifact/dc';
+import { boardsOnPage, notesOnPage, unionRect, type Rect } from '@open-artifact/design-core';
 import { useCapability, type CommentThread, type JsonRecord } from '@open-artifact/runtime';
 import { toast } from '@open-artifact/ui';
 import { createComments, openCount } from '@open-artifact/editor-kit';
@@ -22,22 +22,27 @@ import {
   anchorHighlight,
   anchorDetail,
   anchorLabel,
+  areaAnchor,
   anchorLocation,
   boardAnchor,
   boardsInArea,
   elementAnchor,
   keepRow,
   noteAnchor,
+  noteName,
   onPage,
   parseAnchor,
   rowOf,
   pinWorld,
+  printOf,
   resolveAnchor,
   serializeAnchor,
   type DesignAnchor,
   type PinContext,
   type ResolvedAnchor,
 } from '../lib/comment-anchors.ts';
+import { coveredBoards, coveredNote, describeArea, fractions, intersection, type AreaContents, type AreaFrame } from '../lib/comment-area.ts';
+import { measuredNoteSize } from './engine.ts';
 import { noteRect } from '../lib/scene.ts';
 import { useDocument } from '../state/document.ts';
 import { useView } from '../state/view.ts';
@@ -138,10 +143,16 @@ export function liveElementRect(board: string, tid: number, instance = 0): Rect 
   }
 }
 
+const areaMeasurements = new WeakMap<AreaFrame, Rect | null>();
+
 /** The pin context of the current document. */
 export function pinContext(): PinContext {
   const { canvas } = useDocument.getState();
-  return { boards: canvas.boards, notes: canvas.notes, noteRect: (note) => noteRect(note), elementRect: liveElementRect };
+  return {
+    boards: canvas.boards, notes: canvas.notes, areaMeasurements,
+    noteRect: (note, id) => noteRect(note, id ? measuredNoteSize(id) : undefined),
+    elementRect: (board, tid, instance) => boardApi(board) ? liveElementRect(board, tid, instance) : undefined,
+  };
 }
 
 /** A short label of an anchor. */
@@ -215,6 +226,57 @@ export function anchorAt(world: { x: number; y: number }): DesignAnchor {
   return { kind: 'point', page, x: Math.round(world.x), y: Math.round(world.y) };
 }
 
+/** Capture the geometry and description at release; a later layout only moves the pin and outline. */
+export function draggedArea(start: { x: number; y: number }, end: { x: number; y: number }): DesignAnchor {
+  const { canvas, boards } = useDocument.getState();
+  const page = useView.getState().page;
+  const area = areaAnchor(page, start, end);
+  if (area.w <= 0 || area.h <= 0) return area;
+  const covered = coveredBoards(area, canvas.boards, boardsOnPage(canvas, page));
+  const notes = notesOnPage(canvas, page).map((id) => {
+    const note = canvas.notes[id]!;
+    return { id, note, rect: noteRect(note, measuredNoteSize(id)) };
+  });
+  const onNote = coveredNote(area, notes, covered.length > 0);
+  if (onNote) return { ...area, ...onNote, draftDetail: noteName(canvas.notes[onNote.frame.note]) };
+  if (!covered.length) return area;
+
+  const bounds = unionRect(covered.map((hit) => hit.board))!;
+  let frame: AreaFrame = { kind: 'boards', boards: covered.map((hit) => hit.path), box: fractions(intersection(area, bounds)!, bounds) };
+  const groups: AreaContents[] = [];
+  for (const { path, board, clip, coverage } of covered) {
+    const group: AreaContents = { board: path, whole: coverage >= 0.85, hits: [], total: 0 };
+    groups.push(group);
+    const api = boardApi(path);
+    const source = boards[path]?.source;
+    if (group.whole || !api || !source) continue;
+    const local = { x: clip.x - board.x, y: clip.y - board.y, w: clip.w, h: clip.h };
+    const pick = api.pickCommentArea?.({ x: local.x, y: local.y, width: local.w, height: local.h });
+    if (!pick) continue;
+    const model = templateOf(source);
+    group.total = pick.total;
+    for (const hit of pick.hits) {
+      const node = model.elements[hit.tid];
+      if (!node) continue;
+      const address = formatAddress(path, hit.tid, elementPath(model, node));
+      group.hits.push({ ...hit, address: address ?? '' });
+    }
+    const parent = pick.enclosing;
+    const node = parent && model.elements[parent.tid];
+    if (covered.length === 1 && parent && node) {
+      const measured = designRect(parent.rect);
+      const clipped = intersection(local, measured);
+      if (!clipped) continue;
+      const id = attributeValue(node, 'id');
+      frame = {
+        kind: 'element', board: path, tid: parent.tid, path: elementPath(model, node), tag: node.tag,
+        ...(id ? { id } : printOf(model, parent.tid)), instance: parent.instance, measured, box: fractions(clipped, measured),
+      };
+    }
+  }
+  return { ...area, frame, draftDetail: describeArea(groups) };
+}
+
 /** Starts a thread on the selection when requested by the global frame shell. */
 export function commentOnSelection(): void {
   if (!canComment()) {
@@ -253,8 +315,14 @@ function locationOf(anchor: DesignAnchor): JsonRecord {
   const { canvas } = useDocument.getState();
   const location = anchorLocation(liveRow(anchor), (board, tid, path) => formatAddress(board, tid, path)) as JsonRecord;
   if (anchor.kind === 'area') {
-    const covered = boardsInArea(anchor, canvas.boards, boardsOnPage(canvas, anchor.page));
-    if (covered.length) location.artboards = covered.slice(0, 20);
+    const f = anchor.frame;
+    if (f?.kind === 'note') location.note = f.note;
+    else if (f?.kind === 'boards') location.artboards = f.boards;
+    else if (f?.kind === 'element') location.artboards = [f.board];
+    else {
+      const covered = boardsInArea(anchor, canvas.boards, boardsOnPage(canvas, anchor.page));
+      if (covered.length) location.artboards = covered.slice(0, 20);
+    }
   }
   const page = anchor.kind !== 'canvas' ? canvas.pages.find((p) => p.id === anchor.page) : undefined;
   if (page) location.pageName = page.name;
