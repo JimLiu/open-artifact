@@ -237,6 +237,8 @@ export interface BoardApi {
   setSource(source: string): void;
   /** Other artboards changed: imported children with these paths reload. */
   invalidate(paths: readonly string[]): void;
+  /** An imported component is still loading, so a snapshot would contain its placeholder. */
+  importsPending?(): boolean;
   /** Replace the tweak overrides. */
   setProps(props: Record<string, unknown>): void;
   setMode(mode: BoardMode): void;

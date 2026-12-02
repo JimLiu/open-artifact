@@ -11,7 +11,7 @@ import path from 'node:path';
 import { it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { createTypeServer } from '../packages/type-server/src/server.ts';
-import { buttonNamed, checkFoldCard, clickOn, editorSuite, middleOf, startWait, textIn, typeInto } from './lib/editor.mjs';
+import { buttonNamed, checkFoldCard, clickOn, editorSuite, middleOf, publish, startWait, textIn, typeInto } from './lib/editor.mjs';
 import { blockFont } from './lib/font.mjs';
 import { zipNames } from './lib/downloads.mjs';
 import { png, until } from './lib/http.mjs';
@@ -1017,6 +1017,59 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         assert.deepEqual(page.problems, []);
       } finally { await page.close(); }
     });
+
+    // A component-only publish used to leave both its direct and nested importers showing old snapshots.
+    for (const frames of ['resting', 'unmounted']) {
+      it(`refreshes direct and nested component snapshots at overview zoom with ${frames} frames`, T, async () => {
+        const names = ['Main', 'Wrapper', 'Page', 'Control'];
+        const { url, root } = await ctx.openNew('overview-imports', (_ctx, root) => {
+          copyFixture('design', root);
+          const index = canvasOf(root);
+          const original = fs.readFileSync(path.join(root, BOARD), 'utf8');
+          const swatch = colour => `<div style="width:420px;height:240px;background:${colour}"></div>`;
+          const imported = name => `<dc-import name="${name}" hint-size="420,240"></dc-import>`;
+          const bodies = [swatch('#aa3300'), imported('Main'), imported('Wrapper'), swatch('#335588')];
+          for (const [i, name] of names.entries()) {
+            const file = name + '.dc.html';
+            index.boards[file] = { x: (i % 2) * 480, y: Math.floor(i / 2) * 300, w: 420, h: 240 };
+            fs.writeFileSync(path.join(root, 'project', file), original.replace(/<x-dc>[\s\S]*?<\/x-dc>/, `<x-dc>${bodies[i]}</x-dc>`));
+          }
+          // Fitting a wide canvas starts below the live threshold, so even the first snapshots release their frames.
+          if (frames === 'unmounted') index.boards['Control.dc.html'].x = 8000;
+          index.order = Object.keys(index.boards);
+          fs.writeFileSync(path.join(root, 'project/canvas.json'), JSON.stringify(index));
+        });
+        const page = await (await ctx.browser()).load(new URL('index.html?open_artifact_engine=off', url).href, { ready: 'window.__openArtifactLive', settle: 0 });
+        const live = 'window.__openArtifactLive()';
+        const image = name => `document.querySelector('[data-board="${name}.dc.html"] img[data-board-snapshot]')`;
+        const swatches = async () => {
+          const colours = [];
+          for (const name of names) colours.push((await pixelsOf(page, image(name), [[100, 100]])).pixels[0]);
+          return colours;
+        };
+        try {
+          assert.ok(await page.waitFor(`${live}.snapshots === 4`, 20000));
+          const zoom = await page.evaluate(`${live}.camera.zoom`);
+          await page.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 720, y: 450, deltaX: 0, deltaY: Math.log(zoom / 0.2) / 0.0025, modifiers: 2 });
+          assert.ok(await page.waitFor(names.map(name => `${image(name)}?.complete`).join(' && ')));
+          const settled = frames === 'unmounted' ? `${live}.live.length === 0` : `${live}.resting.length === 4`;
+          assert.ok(await page.waitFor(settled));
+          const before = await swatches();
+          assert.ok(before.slice(0, 3).every(pixel => near(pixel, [170, 51, 0])), JSON.stringify(before));
+          const urls = await page.evaluate(`[${names.map(name => image(name) + '.src').join(',')}]`);
+          const source = fs.readFileSync(path.join(root, BOARD), 'utf8');
+          assert.equal((await publish(url, { [BOARD]: source.replace('#aa3300', '#008844') })).status, 200);
+          const refreshed = names.slice(0, 3).map((name, i) =>
+            `(${image(name)}?.complete && ${image(name)}.src !== ${JSON.stringify(urls[i])})`);
+          assert.ok(await page.waitFor([settled, ...refreshed].join(' && '), 10000), 'all three affected snapshots must refresh at 20%');
+          const after = await swatches();
+          assert.ok(after.slice(0, 3).every(pixel => near(pixel, [0, 136, 68])), JSON.stringify(after));
+          assert.equal(await page.evaluate(`${image('Control')}.src`), urls[3], 'the unrelated snapshot was reused');
+          assert.ok(Math.abs(await page.evaluate(`${live}.camera.zoom`) - 0.2) < 0.002);
+          assert.deepEqual(page.problems, []);
+        } finally { await page.close(); }
+      });
+    }
 
     it('zoomed out, an artboard set in a big CJK web font shows its snapshot in a subset of the font', T, async () => {
       const { url } = await ctx.openNew('web-font-subset', (_ctx, root) => webFontBoard(root, {}, { han: true }));

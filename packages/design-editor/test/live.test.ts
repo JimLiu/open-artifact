@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { emptyCanvas } from '@open-artifact/design-core';
+import { snapshotSourceKey } from '../src/lib/snapshot-sources.ts';
 import { liveViewportEnabled, nearbyLiveBoards } from '../src/lib/scene.ts';
 
 it('keeps the live view through ordinary zoom and the overview through small reversals at its cutoff', () => {
@@ -21,4 +22,25 @@ it('admits only the 16 nearest artboards on the current page of a 100-board canv
 
   assert.deepEqual(nearbyLiveBoards(canvas, 'main', { x: 0, y: 0, w: 1000, h: 1000 }), boardPaths.slice(0, 16));
   assert.deepEqual(nearbyLiveBoards(canvas, 'main', { x: 0, y: 0, w: 400, h: 400 }), boardPaths.slice(0, 10));
+});
+
+it('tracks sibling imports through a cycle, removal and restoration without a mounted frame', () => {
+  const leaf = 'cards/Leaf.dc.html';
+  const page = 'cards/Page.dc.html';
+  const board = (body: string) => ({ source: `<x-dc>${body}</x-dc>` });
+  const boards = {
+    [page]: board('<dc-import name="Wrapper"></dc-import>'),
+    'cards/Wrapper.dc.html': board('<dc-import name="Leaf"></dc-import><dc-import name="Page"></dc-import>'),
+    [leaf]: board('Original'),
+    'Leaf.dc.html': board('Outside this folder'),
+  };
+  const key = snapshotSourceKey(boards, page);
+  assert.notEqual(key, null);
+  assert.equal(snapshotSourceKey({ ...boards, 'Leaf.dc.html': board('Changed') }, page), key);
+  const missing = { ...boards, [leaf]: { source: null } };
+  assert.notEqual(snapshotSourceKey(missing, page), key);
+  assert.notEqual(snapshotSourceKey({ ...missing, [leaf]: board('Updated') }, page), key);
+  assert.equal(snapshotSourceKey({ ...missing, [leaf]: board('Original') }, page), key);
+  const detached = { ...boards, 'cards/Wrapper.dc.html': board('No component') };
+  assert.equal(snapshotSourceKey(detached, page), snapshotSourceKey({ ...detached, [leaf]: board('Changed') }, page));
 });

@@ -288,10 +288,12 @@ class Board implements BoardApi {
     if (entry?.status === 'ready') return entry.Component;
     if (entry?.status === 'error') return null;
     if (!entry) {
-      this.children.set(path, { status: 'loading' });
+      const loading = { status: 'loading' } as const;
+      this.children.set(path, loading);
       this.boot
         .load(path)
         .then((source) => {
+          if (this.children.get(path) !== loading) return; // invalidated while this read was in flight
           const unit = this.buildUnit(path, source, null, depth + 1);
           const Component = (props: Record<string, unknown>): ReactNode => (
             <ErrorBoundary resetKey={unit.logicVersion} onError={(error) => this.addRenderError('import', error, name)}>
@@ -303,6 +305,7 @@ class Board implements BoardApi {
           for (const error of unit.errors) this.addError({ source: 'import', message: `${name}: ${error.message}` });
         })
         .catch((error: unknown) => {
+          if (this.children.get(path) !== loading) return;
           this.children.set(path, { status: 'error', message: String(error) });
           this.addError({ source: 'import', message: `${name}: could not load ${path}` });
         })
@@ -370,6 +373,11 @@ class Board implements BoardApi {
       this.renderErrors = this.renderErrors.filter((error) => error.source !== 'import');
       this.render();
     }
+  }
+
+  importsPending(): boolean {
+    for (const child of this.children.values()) if (child.status === 'loading') return true;
+    return false;
   }
 
   setProps(props: Record<string, unknown>): void {

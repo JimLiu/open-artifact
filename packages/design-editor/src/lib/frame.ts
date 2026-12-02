@@ -3,7 +3,7 @@
  * artboard.
  */
 
-import { SUPPORT_SCRIPT_TAG, supportScriptTag, escapeAttribute, escapeText } from '@open-artifact/dc';
+import { attributeValue, parseDcDocument, parseTemplate, SUPPORT_SCRIPT_TAG, supportScriptTag, escapeAttribute, escapeText } from '@open-artifact/dc';
 
 /** URLs the frame document needs. */
 export interface FrameUrls {
@@ -20,6 +20,21 @@ const CANVAS_FRAME = '<style>html[data-dc-canvas]{overflow:hidden}</style><scrip
 export function dirOf(path: string): string {
   const slash = path.lastIndexOf('/');
   return slash < 0 ? '' : path.slice(0, slash + 1);
+}
+
+/** Sibling component files used by the artboard template, in document order. */
+export function componentFiles(source: string): string[] {
+  if (!/<dc-import\b/i.test(source)) return [];
+  const template = parseDcDocument(source).template;
+  const files = new Set<string>();
+  if (template) {
+    for (const element of parseTemplate(template.text).elements) {
+      if (element.tag !== 'dc-import') continue;
+      const name = attributeValue(element, 'name');
+      if (name && /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(name)) files.add(name + '.dc.html');
+    }
+  }
+  return [...files];
 }
 
 /**
