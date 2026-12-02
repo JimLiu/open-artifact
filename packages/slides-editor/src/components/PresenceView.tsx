@@ -8,7 +8,7 @@
 import type { ReactNode } from 'react';
 import { Eye, MousePointer2, Radio, Sparkles, X } from 'lucide-react';
 import { cn } from '@open-artifact/ui';
-import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuLabel, ChromeMenuSeparator } from '@open-artifact/editor-kit/react';
+import { Card, ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuLabel, ChromeMenuSeparator } from '@open-artifact/editor-kit/react';
 import { landAfterDismissPress } from '../lib/focus-landing.ts';
 
 /** A peer as these components draw it. */
@@ -47,18 +47,23 @@ export interface PresenceMenuProps {
   onFollowAgent(on: boolean): void;
 }
 
-/** The avatars (an eye when no one else is here) with the follow menu, a plain button like the rest of the top-right row. Hidden when no one else is here and there is no agent. */
+/** The follow menu in its own toolbar card. Avatars replace the eye when peers join. */
 export function PresenceMenu({ peers, following, leading, followers, agent, onFollow, onLead, onFollowAgent }: PresenceMenuProps): ReactNode {
   const people = peers.filter((p) => p.kind === 'person');
   if (peers.length === 0 && !agent) return null;
   const shown = peers.slice(0, 3);
+  const eyeOnly = !shown.length && !leading && !followers;
   return (
-    <div data-open-artifact-presence="" className="pointer-events-auto flex h-10 items-center">
+    <Card data-open-artifact-presence="" className="h-9 px-1">
       <ChromeMenu
         align="end"
         tip={{ label: followers ? `${followers} following you` : 'People here' }}
         trigger={
-          <ChromeButton size="lg" square={!shown.length && !leading && !followers} aria-label="People here and following" className={shown.length || leading || followers ? 'gap-1.5 px-1.5' : undefined}>
+          <ChromeButton
+            square={eyeOnly}
+            aria-label="People here and following"
+            className={cn('aria-expanded:bg-chrome-selected', !eyeOnly && 'gap-1.5 px-1.5')}
+          >
             {shown.length ? (
               <span className="flex -space-x-1.5">
                 {shown.map((peer) => (
@@ -66,7 +71,7 @@ export function PresenceMenu({ peers, following, leading, followers, agent, onFo
                 ))}
               </span>
             ) : (
-              <Eye className="size-5" strokeWidth={1.5} />
+              <Eye className="size-4" strokeWidth={1.5} />
             )}
             {peers.length > 3 ? <span className="text-xs text-chrome-muted">+{peers.length - 3}</span> : null}
             {leading || followers ? (
@@ -115,7 +120,7 @@ export function PresenceMenu({ peers, following, leading, followers, agent, onFo
           </>
         ) : null}
       </ChromeMenu>
-    </div>
+    </Card>
   );
 }
 

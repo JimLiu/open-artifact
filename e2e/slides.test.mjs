@@ -1568,23 +1568,23 @@ describe('slides', { skip: skipFor('slides') }, () => {
       }
     });
 
-    it('shows who else is here as a plain button in the top-right row, not a floating card', async () => {
-      const tab = await openDeck();
-      const other = await browser.load(`${deckUrl}#slide-~shapes`, { ready: `document.querySelector('[data-open-artifact-mode="edit"]')` });
+    it('shows People here in a floating card matching the adjacent toolbar', async () => {
+      const other = await openDeck();
+      const tab = await browser.load(`${deckUrl}#slide-~shapes`, { ready: `document.querySelector('[data-open-artifact-mode="edit"]')` });
       try {
         const people = `document.querySelector('[data-open-artifact-presence]')`;
         assert.ok(await tab.waitFor(`${people}?.querySelector('button[aria-label="People here and following"]')`, 8000), 'the second viewer did not show up');
-        // Its own background and shadow, up to the row, are none: it sits on the stage beside the top-right card.
-        const card = await tab.evaluate(`(() => {
-          for (let el = ${people}; el && !el.hasAttribute('data-open-artifact-end-row') && el.tagName !== 'MAIN'; el = el.parentElement) {
-            const style = getComputedStyle(el);
-            if (style.boxShadow !== 'none' || style.backgroundColor !== 'rgba(0, 0, 0, 0)') return el.outerHTML.slice(0, 120);
-          }
-          return null;
+        const toolbar = `document.querySelector('[data-open-artifact-end-row]')`;
+        const appearance = selector => tab.evaluate(`(() => {
+          const el = ${selector}, style = getComputedStyle(el), box = el.getBoundingClientRect();
+          return [style.backgroundColor, style.boxShadow, style.borderRadius, box.top, box.height];
         })()`);
-        assert.equal(card, null, 'the people button is still on a card');
-        const top = sel => tab.evaluate(`Math.round((${sel}).getBoundingClientRect().top)`);
-        assert.equal(await top(people), await top(`document.querySelector('[data-open-artifact-end-row]')`));
+        assert.deepEqual(await appearance(people), await appearance(toolbar));
+        const trigger = `${people}.querySelector('button')`;
+        await tab.click(...await middle(tab, trigger));
+        assert.ok(await tab.waitFor(menuItem('Follow me'), 5000), await tab.evaluate('document.body.innerText'));
+        await tab.press('Escape');
+        assert.ok(await tab.waitFor(`document.activeElement === ${trigger} && ${trigger}.getAttribute('aria-expanded') === 'false'`));
         assert.deepEqual(tab.problems, []);
       } finally {
         await other.close();

@@ -16,7 +16,7 @@
 - **Design System integration**: Install a [Design System](design-system.md) artifact so its brand colors, text styles, and font files appear in the editor pickers and slides stay on-brand.
 - **Custom fonts & media**: Load Google Fonts or uploaded font files (`.woff2`, `.woff`, `.ttf`, `.otf`), plus uploaded images and video clips (`.mp4`/`.webm`).
 - **Polygon clipping** supports arbitrary polygons on panels and photos with px, percentage and mixed `calc()` coordinates. Simple panels and photos export as editable PowerPoint shapes and pictures.
-- **Collaboration & history**: Pin comments directly onto slides, send threads back to your agent, and browse/restore version history.
+- **Collaboration & history**: Pin comments directly onto slides, send threads back to your agent, and browse/restore version history. When a collaborator or agent is available, the **People here** card beside **Download** opens the follow menu.
 - **Exports**: Export to **PDF**, **PowerPoint (`.pptx`)**, standalone **HTML**, or **PNG** images from **Download** or **Share → Export**.
 
 ## How to use (for users)
