@@ -29,7 +29,7 @@ import { useDeck } from '../../state/deck.ts';
 import { useView } from '../../state/view.ts';
 import { useDesignSystems } from '../../services/design-systems.ts';
 import { TypeScaleIcon } from './icons.tsx';
-import { Button, CommitInput, FIELD, NumberInput, Row, Segmented, TextInput, type Option } from './kit.tsx';
+import { Button, CommitInput, FIELD, NumberInput, Row, Segmented, TextInput, usePropertyPopover, type Option } from './kit.tsx';
 
 /* -------------------------------------------------------------------------- */
 /* Theme colors                                                                */
@@ -239,8 +239,9 @@ export function ColorField(props: ColorFieldProps): ReactNode {
   const color = value ?? effective ?? null;
   const swatchBackground = mixed ? MIXED_SWATCH : preview ? preview.swatch : color ? `linear-gradient(${color}, ${color}), ${CHECKER}` : CHECKER;
   const alpha = !mixed && !preview && rgba && rgba.a < 1 ? `${Math.round(rgba.a * 100)}%` : null;
+  const popover = usePropertyPopover(open, setOpen);
   return (
-    <BasePopover.Root open={open} onOpenChange={setOpen}>
+    <BasePopover.Root open={open} onOpenChange={popover.onOpenChange}>
       <BasePopover.Trigger
         disabled={disabled}
         title={title}
@@ -253,7 +254,7 @@ export function ColorField(props: ColorFieldProps): ReactNode {
       </BasePopover.Trigger>
       <BasePopover.Portal>
         <BasePopover.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-[1000]">
-          <BasePopover.Popup className="w-64 rounded-[14px] bg-chrome p-4 text-chrome-fg shadow-chrome-popup outline-none origin-[var(--transform-origin)] transition-[opacity,transform] duration-100 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0">
+          <BasePopover.Popup {...popover.popup} className="w-64 rounded-[14px] bg-chrome p-4 text-chrome-fg shadow-chrome-popup outline-none origin-[var(--transform-origin)] transition-[opacity,transform] duration-100 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0">
             <ColorPanel
               value={mixed || preview ? null : value}
               fallback={effective ?? null}
@@ -510,6 +511,7 @@ function Picker({ value, fallback, opaque, contrast, onPick }: { value: string |
         ) : null}
         <CommitInput
           aria-label="Hex color"
+          staysOnCommit
           value={hex}
           className="min-w-0 flex-1 font-mono text-[12px] uppercase"
           onCommit={(text) => {
@@ -521,6 +523,7 @@ function Picker({ value, fallback, opaque, contrast, onPick }: { value: string |
         {!opaque ? (
           <NumberInput
             aria-label="Opacity percent"
+            staysOnCommit
             className="w-[64px] shrink-0"
             value={Math.round(hsva.a * 100)}
             unit="%"

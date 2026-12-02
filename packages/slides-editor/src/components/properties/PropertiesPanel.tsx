@@ -27,6 +27,7 @@ import { TextSection } from './TextSection.tsx';
 import type { Target } from './shared.tsx';
 import { landAfterRowPress } from '../../lib/focus-landing.ts';
 import { holdHandle, isHandlePress, moveHandle, PANEL_PRESS_DELAY, pressedWidth, type HandlePointer } from '../../lib/panel-width.ts';
+import { dragCover, type DragCover } from '@open-artifact/ui/drag-cover';
 
 /* -------------------------------------------------------------------------- */
 /* Width                                                                       */
@@ -72,12 +73,14 @@ function usePanelWidth(): { width: number; handle: ReactNode } {
   // Only a drag sets this (not Home, End, arrows or a press); it lasts while the page is open.
   const dragged = useRef<number | null>(null);
   const pressTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cover = useRef<DragCover | null>(null);
   useEffect(() => {
     const onResize = (): void => setWidth((w) => clampWidth(w));
     window.addEventListener('resize', onResize);
     return () => {
       window.removeEventListener('resize', onResize);
       clearTimeout(pressTimer.current);
+      cover.current?.hide();
     };
   }, []);
 
@@ -106,12 +109,16 @@ function usePanelWidth(): { width: number; handle: ReactNode } {
     const held = drag.current;
     if (!held) return;
     held.pointer = moveHandle(held.pointer, event.clientX, event.clientY);
-    if (held.pointer.dragging) setWidth(clampWidth(held.width + held.pointer.x - event.clientX));
+    if (!held.pointer.dragging) return;
+    // Over the stage's frames the drag would select or lose the pointer; the cover keeps it, and the cursor.
+    (cover.current ??= dragCover(event.currentTarget.ownerDocument, 'col-resize')).show();
+    setWidth(clampWidth(held.width + held.pointer.x - event.clientX));
   };
   const onPointerUp = (event: PointerEvent<HTMLDivElement>): void => {
     const held = drag.current;
     if (!held) return;
     drag.current = null;
+    cover.current?.hide();
     held.pointer = moveHandle(held.pointer, event.clientX, event.clientY);
     if (held.pointer.dragging) {
       dragged.current = commit(held.width + held.pointer.x - event.clientX);
@@ -125,6 +132,7 @@ function usePanelWidth(): { width: number; handle: ReactNode } {
     const held = drag.current;
     if (!held) return;
     drag.current = null;
+    cover.current?.hide();
     if (held.pointer.dragging) dragged.current = commit(latest.current);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {

@@ -2651,4 +2651,155 @@ describe('slides', { skip: skipFor('slides') }, () => {
       }
     });
   });
+
+  describe('properties panel', { skip: browserSkip }, () => {
+    const BOXES = '<section id="boxes" style="background:#ffffff">\n' +
+      '  <div id="shade" style="position:absolute;left:200px;top:200px;width:400px;height:300px;background:#cc3333;box-shadow:0px 4px 12px rgba(0,0,0,0.25)"></div>\n' +
+      '  <div id="tint" style="position:absolute;left:800px;top:200px;width:400px;height:300px;background:linear-gradient(90deg, #ff0000, #0000ff)"></div>\n</section>\n';
+    let deck, deckUrl, mac;
+    const boxesFile = () => path.join(deck, 'project/slides/boxes.html');
+    const boxes = () => fs.readFileSync(boxesFile(), 'utf8');
+    const panel = `document.querySelector('[data-open-artifact-properties]')`;
+    const active = 'document.activeElement';
+    const shadowField = `${panel}?.querySelector('button[aria-label*="shadow: "]')`;
+    const shadowPopup = `document.querySelector('[role="dialog"]:has(input[aria-label="Horizontal offset"])')`;
+    const fillField = `${panel}?.querySelector('button[aria-label^="Fill: "]')`;
+    const gradientPopup = `document.querySelector('[role="dialog"]:has([aria-label="Gradient style"])')`;
+
+    before(async () => {
+      deck = tmpDir('slides-properties');
+      fs.mkdirSync(path.join(deck, 'project/slides'), { recursive: true });
+      fs.writeFileSync(path.join(deck, 'project/deck.json'), JSON.stringify({
+        v: 5, lists: 'css', title: 'Properties', order: ['boxes'], cover: 'boxes',
+        createdOnFiles: { v: 1, at: '2026-11-15T00:00:00Z' }, sections: {}, faces: {}, designSystems: [],
+      }));
+      fs.writeFileSync(boxesFile(), BOXES);
+      deckUrl = new URL('index.html', (await run.json(['open', deck, '--json'])).url).href;
+    });
+
+    /** The deck in a tab of its own, as written above, with the element at `at` selected. */
+    async function openSelected(at) {
+      fs.writeFileSync(boxesFile(), BOXES);
+      const tab = await browser.load(`${deckUrl}#slide-~boxes`, { ready: `document.querySelector('[data-open-artifact-mode="edit"][data-open-artifact-slide="boxes"] [data-open-artifact-path]')` });
+      mac = await tab.evaluate("navigator.platform.includes('Mac')");
+      await tab.click(...(await middle(tab, stageNode(at))));
+      assert.ok(await tab.waitFor(`${selectedCount} === 1 && ${propertySections}.includes('Appearance')`), 'the element was not selected');
+      return tab;
+    }
+    const label = tab => tab.evaluate(`${active}?.getAttribute('aria-label')`);
+
+    it('opens a property popover on its first field, and Tab and Shift+Tab go round inside it', async () => {
+      const tab = await openSelected(0);
+      try {
+        assert.ok(await tab.waitFor(shadowField), 'no shadow field');
+        await tab.click(...(await middle(tab, shadowField)));
+        assert.ok(await tab.waitFor(`${active}?.getAttribute('aria-label') === 'Horizontal offset'`), `the popover opened on ${await label(tab)}`);
+        await tab.press('Tab', { shift: true });
+        assert.equal(await label(tab), 'Close');
+        await tab.press('Tab', { shift: true });
+        assert.ok(await tab.waitFor(`${active}?.getAttribute('aria-label')?.startsWith('Shadow color')`, 2000), `Shift+Tab from the first went to ${await label(tab)}`);
+        await tab.press('Tab');
+        assert.equal(await label(tab), 'Close');
+        assert.ok(await tab.evaluate(`${shadowPopup}?.contains(${active})`), 'the focus left the popover');
+        assert.deepEqual(tab.problems, []);
+      } finally {
+        await tab.close();
+      }
+    });
+
+    it('refuses a shadow offset in another unit and says so, and reads one in px', async () => {
+      const tab = await openSelected(0);
+      const offset = `${shadowPopup}?.querySelector('input[aria-label="Horizontal offset"]')`;
+      try {
+        await tab.click(...(await middle(tab, shadowField)));
+        assert.ok(await tab.waitFor(offset));
+        await tab.evaluate(`${offset}.focus(), ${offset}.select()`);
+        await tab.type('3em');
+        assert.equal(await tab.evaluate(`${offset}.value`), '3em', 'the letters were not taken in');
+        await tab.press('Enter');
+        assert.ok(await tab.waitFor(`${announced} === 'Nothing changed. Horizontal offset takes a number in px.'`), `it said ${await tab.evaluate(announced)}`);
+        assert.ok(await tab.waitFor(`${offset}?.value === '0'`), `the field shows ${await tab.evaluate(`${offset}?.value`)}`);
+        assert.equal(boxes(), BOXES);
+
+        await tab.evaluate(`${offset}.focus(), ${offset}.select()`);
+        await tab.type('6 PX');
+        await tab.press('Enter');
+        assert.ok(await until(() => boxes().includes('box-shadow:6px 4px 12px')), boxes());
+        assert.deepEqual(tab.problems, []);
+      } finally {
+        await tab.close();
+      }
+    });
+
+    it('closes only the menu open in a popover at a press outside both, then the popover at the next', async () => {
+      const tab = await openSelected(1);
+      const style = `${gradientPopup}?.querySelector('[aria-label="Gradient style"]')`;
+      const menuOpen = `(${style}?.getAttribute('aria-expanded') === 'true')`;
+      try {
+        assert.ok(await tab.waitFor(fillField), 'no fill field');
+        await tab.click(...(await middle(tab, fillField)));
+        assert.ok(await tab.waitFor(style), 'no gradient style menu in the fill popover');
+        await tab.click(...(await middle(tab, style)));
+        assert.ok(await tab.waitFor(menuOpen), 'the menu did not open');
+        const outside = `${panel}.querySelector('h3')`;
+        await tab.click(...(await middle(tab, outside)));
+        assert.ok(await tab.waitFor(`!${menuOpen}`), 'the menu stayed open');
+        await new Promise(resolve => setTimeout(resolve, 300));
+        assert.ok(await tab.evaluate(`Boolean(${gradientPopup})`), 'the popover closed with the menu');
+        await tab.click(...(await middle(tab, outside)));
+        assert.ok(await tab.waitFor(`!${gradientPopup}`), 'the popover stayed open');
+        assert.deepEqual(tab.problems, []);
+      } finally {
+        await tab.close();
+      }
+    });
+
+    it('keeps the hex field after Enter, and ⌘Z there undoes the color in the deck', async () => {
+      const tab = await openSelected(0);
+      const hex = `document.querySelector('[role="dialog"] input[aria-label="Hex color"]')`;
+      const custom = `[...document.querySelectorAll('[role="dialog"] [role="tab"]')].find(t => t.textContent.trim() === 'Custom')`;
+      try {
+        assert.ok(await tab.waitFor(fillField), 'no fill field');
+        await tab.click(...(await middle(tab, fillField)));
+        assert.ok(await tab.waitFor(`${hex} || ${custom}`), 'no color popover');
+        if (!(await tab.evaluate(`Boolean(${hex})`))) await tab.click(...(await middle(tab, custom)));
+        assert.ok(await tab.waitFor(hex), 'no hex field');
+        await tab.evaluate(`${hex}.focus(), ${hex}.select()`);
+        await tab.type('00aa00');
+        await tab.press('Enter');
+        assert.ok(await until(() => /background:#00aa00/i.test(boxes())), boxes());
+        assert.ok(await tab.waitFor(`${active} === ${hex} && ${active}.hasAttribute('data-open-artifact-scrubbed') && ${active}.selectionStart === 0 && ${active}.selectionEnd === ${active}.value.length`), `the focus went to ${await label(tab)}`);
+        await tab.press('z', { meta: mac, ctrl: !mac });
+        assert.ok(await until(() => /background:#cc3333;/i.test(boxes())), boxes());
+        assert.ok(await tab.evaluate(`${active} === ${hex}`), 'the undo took the focus from the field');
+        assert.deepEqual(tab.problems, []);
+      } finally {
+        await tab.close();
+      }
+    });
+
+    it('leaves the slider where it is at a Control-click on a Mac', async t => {
+      const tab = await openSelected(0);
+      const thumb = `${panel}.querySelector('[aria-label="Opacity slider"]')`;
+      // The slider's root: the outermost box of its own that carries an orientation (the thumb carries one too).
+      const slider = `(() => { let root = null; for (let el = ${thumb}; el && !el.matches('[data-open-artifact-properties]'); el = el.parentElement) if (el.hasAttribute('data-orientation')) root = el; return root; })()`;
+      try {
+        if (!mac) {
+          t.skip('Control-click is a context click only on a Mac');
+          return;
+        }
+        assert.ok(await tab.waitFor(thumb), 'no opacity slider');
+        const point = await tab.evaluate(`(() => { const r = ${slider}.getBoundingClientRect(); return [r.x + r.width * 0.25, r.y + r.height / 2]; })()`);
+        await tab.click(...point, { ctrl: true });
+        await new Promise(resolve => setTimeout(resolve, 500));
+        assert.equal(await tab.evaluate(`${thumb}.getAttribute('aria-valuenow')`), '100', 'the Control-click moved the slider');
+        assert.equal(boxes(), BOXES);
+        await tab.click(...point);
+        assert.ok(await until(() => /opacity:0\.\d/.test(boxes())), `a plain click did not move it: ${boxes()}`);
+        assert.deepEqual(tab.problems, []);
+      } finally {
+        await tab.close();
+      }
+    });
+  });
 });

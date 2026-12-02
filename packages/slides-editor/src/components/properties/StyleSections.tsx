@@ -569,15 +569,15 @@ function ShadowField({ title, shadow, spread, open, onOpenChange, onChange }: Sh
   return (
     <PanelField title={title} text={shadowSummary(shadow)} swatch={shadow.color} open={open} onOpenChange={onOpenChange}>
       <Row label="Offset">
-        <NumberInput aria-label="Horizontal offset" label="X" value={shadow.x} min={-64} max={64} steppers={false} onCommit={(v) => v !== null && patch({ x: v })} />
-        <NumberInput aria-label="Vertical offset" label="Y" value={shadow.y} min={-64} max={64} steppers={false} onCommit={(v) => v !== null && patch({ y: v })} />
+        <NumberInput aria-label="Horizontal offset" label="X" value={shadow.x} unit="px" strict min={-64} max={64} steppers={false} onCommit={(v) => v !== null && patch({ x: v })} />
+        <NumberInput aria-label="Vertical offset" label="Y" value={shadow.y} unit="px" strict min={-64} max={64} steppers={false} onCommit={(v) => v !== null && patch({ y: v })} />
       </Row>
       <Row label="Blur">
-        <NumberInput aria-label="Blur" value={shadow.blur} unit="px" min={0} max={spread ? 160 : 64} onCommit={(v) => v !== null && patch({ blur: v })} />
+        <NumberInput aria-label="Blur" value={shadow.blur} unit="px" strict min={0} max={spread ? 160 : 64} onCommit={(v) => v !== null && patch({ blur: v })} />
       </Row>
       {spread ? (
         <Row label="Spread">
-          <NumberInput aria-label="Spread" value={shadow.spread} unit="px" min={-32} max={32} onCommit={(v) => v !== null && patch({ spread: v })} />
+          <NumberInput aria-label="Spread" value={shadow.spread} unit="px" strict min={-32} max={32} onCommit={(v) => v !== null && patch({ spread: v })} />
         </Row>
       ) : null}
       <Row label="Color">
