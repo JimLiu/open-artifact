@@ -484,6 +484,17 @@ class Board implements BoardApi {
     return rows;
   }
 
+  rectInRow(tid: number, layers: readonly Pick<RepeatedRow, 'tid' | 'at'>[]): BoardRect | null {
+    // repeatedRows counts siblings with the same stamp, even if other template nodes sit between them.
+    const path = layers.map((layer) => {
+      const stamp = `[${TID_ATTRIBUTE}="${layer.tid}"]`;
+      return `${stamp}:nth-child(${layer.at} of ${stamp})`;
+    });
+    if (layers.at(-1)?.tid !== tid) path.push(`[${TID_ATTRIBUTE}="${tid}"]`);
+    const matches = document.querySelectorAll(path.join(' '));
+    return matches.length === 1 ? this.rectOf(matches[0]!) : null;
+  }
+
   importValues(name: string, props: Record<string, unknown>): Record<string, unknown> | null {
     const parent = this.unit;
     if (!parent) return null;

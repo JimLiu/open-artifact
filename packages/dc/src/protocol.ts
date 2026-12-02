@@ -254,6 +254,8 @@ export interface BoardApi {
   rects(tids: readonly number[]): Record<number, BoardRect[]>;
   /** The repeated levels (list rows) an instance sits in, outermost first, the instance itself included. */
   repeatedRows(tid: number, instance: number): RepeatedRow[];
+  /** The unique instance in these list positions, or null if the row is gone or ambiguous. */
+  rectInRow(tid: number, layers: readonly Pick<RepeatedRow, 'tid' | 'at'>[]): BoardRect | null;
   inspect(tid: number): ElementInspection | null;
   /** What aligning the border of the node's first instance depends on; `null` when it is not rendered. */
   borderContext(tid: number): BorderContext | null;

@@ -46,6 +46,8 @@ export interface RowLayer {
  */
 export interface ElementRow {
   layers: RowLayer[];
+  /** Outer positions omitted from the label, when more than three lists nest. */
+  outer?: RowLayer[];
   text?: string;
 }
 
@@ -83,16 +85,22 @@ function rowFrom(value: unknown): ElementRow | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const r = value as Record<string, unknown>;
   if (!Array.isArray(r.layers) || r.layers.length < 1 || r.layers.length > ROW_LAYERS_MAX) return undefined;
-  const layers: RowLayer[] = [];
-  for (const raw of r.layers as unknown[]) {
+  const outer = r.outer ?? [];
+  if (!Array.isArray(outer)) return undefined;
+  const positions: RowLayer[] = [];
+  for (const raw of [...outer, ...r.layers] as unknown[]) {
     if (!raw || typeof raw !== 'object') return undefined;
     const { at, of, tid } = raw as Record<string, unknown>;
     if (!Number.isInteger(at) || !Number.isInteger(of) || !Number.isInteger(tid)) return undefined;
     const layer = { at: at as number, of: of as number, tid: tid as number };
     if (layer.of < 2 || layer.of > ROW_COUNT_MAX || layer.at < 1 || layer.at > layer.of || layer.tid < 0) return undefined;
-    layers.push(layer);
+    positions.push(layer);
   }
-  return isStr(r.text) && r.text ? { layers, text: r.text.slice(0, PRINT_TEXT_MAX) } : { layers };
+  return compact({
+    layers: positions.slice(outer.length),
+    outer: outer.length ? positions.slice(0, outer.length) : undefined,
+    text: isStr(r.text) && r.text ? r.text.slice(0, PRINT_TEXT_MAX) : undefined,
+  });
 }
 
 /**
@@ -102,11 +110,15 @@ function rowFrom(value: unknown): ElementRow | undefined {
  * it sits in none.
  */
 export function rowOf(rows: readonly { tid: number; at: number; of: number; text?: string }[]): ElementRow | undefined {
-  const kept = rows.filter((r) => r.of >= 2 && r.at >= 1 && r.at <= r.of).slice(-ROW_LAYERS_MAX);
+  const kept = rows.filter((r) => r.of >= 2 && r.at >= 1 && r.at <= r.of);
   if (!kept.length) return undefined;
   const layers = kept.map((r) => ({ at: r.at, of: Math.min(r.of, ROW_COUNT_MAX), tid: r.tid }));
   const text = kept[kept.length - 1]!.text?.replace(/\s+/g, ' ').trim().slice(0, PRINT_TEXT_MAX);
-  return text ? { layers, text } : { layers };
+  return compact({
+    layers: layers.slice(-ROW_LAYERS_MAX),
+    outer: layers.length > ROW_LAYERS_MAX ? layers.slice(0, -ROW_LAYERS_MAX) : undefined,
+    text: text || undefined,
+  });
 }
 
 /**
@@ -266,7 +278,7 @@ export interface ResolvedAnchor {
   anchor: DesignAnchor;
   state: AnchorState;
   /** The element's address now (element anchors that resolved). */
-  element?: { tid: number; path: number[] };
+  element?: { tid: number; path: number[]; rowRect?: Rect };
 }
 
 /** What resolving reads from the design. */
@@ -274,6 +286,8 @@ export interface AnchorDocument {
   canvas: Pick<Canvas, 'boards' | 'notes'>;
   /** The parsed template of an artboard, `null` when its source is unknown. */
   model(board: string): TemplateModel | null;
+  /** undefined while the frame is unavailable, null when the live row cannot be located. */
+  rowRect?(board: string, tid: number, layers: readonly RowLayer[]): Rect | null | undefined;
 }
 
 /** True when an element still matches a fingerprint (an empty one matches anything with the same tag). */
@@ -320,11 +334,17 @@ export function resolveAnchor(anchor: DesignAnchor, doc: AnchorDocument): Resolv
     case 'element': {
       if (!doc.canvas.boards[anchor.board]) return { anchor, state: 'orphaned' };
       const model = doc.model(anchor.board);
-      // Not loaded yet: trust the address.
-      if (!model) return { anchor, state: 'ok', element: { tid: anchor.tid, path: [...anchor.path] } };
-      const found = findElement(model, anchor);
+      const found = model ? findElement(model, anchor) : { tid: anchor.tid, path: [...anchor.path], exact: true };
       if (!found) return { anchor, state: 'detached' };
-      return { anchor, state: found.exact ? 'ok' : 'moved', element: { tid: found.tid, path: found.path } };
+      const element: NonNullable<ResolvedAnchor['element']> = { tid: found.tid, path: found.path };
+      if (anchor.row && doc.rowRect) {
+        const positions = anchor.row.outer ? [...anchor.row.outer, ...anchor.row.layers] : anchor.row.layers;
+        const layers = found.tid === anchor.tid ? positions : positions.map((layer) => layer.tid === anchor.tid ? { ...layer, tid: found.tid } : layer);
+        const rect = doc.rowRect(anchor.board, found.tid, layers);
+        if (rect === null) return { anchor, state: 'detached' };
+        if (rect) element.rowRect = rect;
+      }
+      return { anchor, state: found.exact ? 'ok' : 'moved', element };
     }
   }
 }
@@ -341,6 +361,12 @@ export interface PinContext {
   noteRect(note: CanvasNote): Rect;
   /** An element's rendered box in artboard px, `null` when the artboard is not rendered live. */
   elementRect?(board: string, tid: number): Rect | null;
+}
+
+function elementBox(anchor: Extract<DesignAnchor, { kind: 'element' }>, resolved: ResolvedAnchor, ctx: PinContext): Rect | undefined {
+  if (anchor.row) return resolved.state === 'detached' ? undefined : resolved.element?.rowRect ?? anchor.rect;
+  const live = resolved.element && ctx.elementRect?.(anchor.board, resolved.element.tid);
+  return live ?? anchor.rect;
 }
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
@@ -378,8 +404,7 @@ export function pinWorld(resolved: ResolvedAnchor, ctx: PinContext): { x: number
     case 'element': {
       const entry = ctx.boards[anchor.board];
       if (!entry) return null;
-      const live = state !== 'detached' && resolved.element ? (ctx.elementRect?.(anchor.board, resolved.element.tid) ?? null) : null;
-      const box = live ?? anchor.rect ?? null;
+      const box = elementBox(anchor, resolved, ctx);
       if (!box) return { x: entry.x + entry.w, y: entry.y };
       const local = { x: box.x + (anchor.fx ?? 1) * box.w, y: box.y + (anchor.fy ?? 0) * box.h };
       return { x: entry.x + clamp(local.x, 0, entry.w), y: entry.y + clamp(local.y, 0, entry.h) };
@@ -406,7 +431,7 @@ export function anchorHighlight(resolved: ResolvedAnchor, ctx: PinContext): Rect
       const e = ctx.boards[anchor.board];
       if (!e) return null;
       if (state === 'detached' || !resolved.element) return null;
-      const box = ctx.elementRect?.(anchor.board, resolved.element.tid) ?? anchor.rect ?? null;
+      const box = elementBox(anchor, resolved, ctx);
       return box ? { x: e.x + box.x, y: e.y + box.y, w: box.w, h: box.h } : null;
     }
     default:

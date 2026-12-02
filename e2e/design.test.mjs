@@ -3936,7 +3936,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       } finally { await page.close(); }
     });
 
-    it('V leaves comment mode, and a comment on a repeated row says which row it is', T, async () => {
+    it('V leaves comment mode, and a comment on a repeated row stays pinned to that row', T, async () => {
       const { root, url } = await ctx.openNew('comment-row', (_ctx, root) => {
         copyFixture('design', root);
         const file = path.join(root, BOARD);
@@ -3961,15 +3961,16 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         assert.ok(await shell.waitFor("!document.querySelector('[data-comment-capture]')", 5000), 'V left comment mode on');
         await clickOn(shell, buttonNamed('Comments'));
         assert.ok(await shell.waitFor("document.querySelector('[data-comment-capture]')"), 'comment mode is on again');
-        const point = await shell.evaluate(`(() => {
-          const outer = ${editor}.getBoundingClientRect();
+        const secondRow = `(() => {
           const frame = ${board};
-          const rect = frame.getBoundingClientRect();
-          const zoom = rect.width / frame.offsetWidth;
+          const bounds = frame.getBoundingClientRect();
+          const zoom = bounds.width / frame.offsetWidth;
           const row = frame.contentDocument.querySelectorAll('p')[1].getBoundingClientRect();
-          return [outer.left + rect.left + (row.left + 30) * zoom, outer.top + rect.top + (row.top + row.height / 2) * zoom];
-        })()`);
-        await shell.click(...point);
+          return { x: bounds.x + row.x * zoom, y: bounds.y + row.y * zoom, w: row.width * zoom, h: row.height * zoom };
+        })()`;
+        const row = await shell.evaluate(secondRow);
+        const outer = await shell.evaluate(`${editor}.getBoundingClientRect().toJSON()`);
+        await shell.click(outer.x + row.x + row.w / 2, outer.y + row.y + row.h / 2);
         assert.ok(await shell.waitFor("document.activeElement?.shadowRoot?.activeElement?.matches('textarea')"), 'the comment box opens');
         await shell.type('Second row');
         await shell.press('Enter');
@@ -3977,6 +3978,29 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         const saved = fs.readFileSync(file, 'utf8');
         assert.match(saved, /row 2 of 5/, `the comment names no row: ${saved}`);
         assert.match(saved, /Beta/, `the comment names no row text: ${saved}`);
+
+        // Resize the rows before reopening: even the correctly saved rectangle is now out of date.
+        const boardFile = path.join(root, BOARD);
+        fs.writeFileSync(boardFile, fs.readFileSync(boardFile, 'utf8').replace('height: 60px', 'height: 80px'));
+        await shell.cdp('Page.reload', { ignoreCache: true });
+        assert.ok(await shell.waitFor(`${board}?.contentDocument?.querySelectorAll('p')[1]?.getBoundingClientRect().height === 80`));
+        const inside = `${editor}.contentDocument`;
+        const pin = `${inside}.querySelector('[data-comment-layer]')?.shadowRoot?.querySelector('[data-comment-pin]')`;
+        if (!await shell.evaluate(`Boolean(${pin})`)) await clickOn(shell, buttonNamed('Comments'));
+        assert.ok(await shell.waitFor(pin));
+        await shell.evaluate(`(${pin}).click()`);
+        const highlight = `${inside}.querySelector('[data-comment-target]')`;
+        assert.ok(await shell.waitFor(highlight));
+        const expected = await shell.evaluate(secondRow);
+        const box = await shell.evaluate(`(${highlight}).getBoundingClientRect().toJSON()`);
+        const badge = await shell.evaluate(`(${pin}).getBoundingClientRect().toJSON()`);
+        const near = (a, b) => Math.abs(a - b) < 2;
+        assert.deepEqual({
+          highlight: near(box.x, expected.x) && near(box.y, expected.y) && near(box.width, expected.w) && near(box.height, expected.h),
+          pin: near(badge.x, expected.x + expected.w / 2) && near(badge.y, expected.y + expected.h / 2 + 4),
+        }, { highlight: true, pin: true }, 'the highlight outlines the second row and the pin sits just below its midpoint');
+        const anchor = JSON.parse(JSON.parse(saved).threads[0].anchor);
+        assert.ok(Math.abs(anchor.fy - 0.5) < 0.02, 'saved the click relative to the second row');
 
         assert.deepEqual(shell.problems.filter(problem => !problem.includes('favicon.ico')), []);
       } finally { await shell.close(); }
@@ -4725,6 +4749,10 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       const picture = `data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'><rect width='200' height='100' fill='green'/></svg>")}`;
       const { root, url } = await ctx.openNew('comment-strips', (_ctx, dir) => {
         copyFixture('design', dir);
+        const file = path.join(dir, BOARD);
+        fs.writeFileSync(file, fs.readFileSync(file, 'utf8')
+          .replace(/<h1[\s\S]*?<\/h1>/, '<sc-for list="{{groups}}" as="group"><section><sc-for list="{{group.items}}" as="item"><h1 style="height:40px;margin:0">{{item}}</h1></sc-for></section></sc-for>')
+          .replace(/return \{ accent:[^\n]*/, "return { groups: [{items: ['Same', 'Same']}, {items: ['Same', 'Same']}] };"));
         const canvas = canvasOf(dir);
         canvas.notes = { ...canvas.notes, pic: { kind: 'image', x: 0, y: 620, w: 200, h: 100, title: 'Picture', src: picture, css: { 'border-radius': '12px' } } };
         fs.writeFileSync(path.join(dir, 'project/canvas.json'), JSON.stringify(canvas));
@@ -4766,14 +4794,21 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
           const frame = ${board};
           const rect = frame.getBoundingClientRect();
           const zoom = rect.width / frame.offsetWidth;
-          const h1 = frame.contentDocument.querySelector('h1').getBoundingClientRect();
+          const h1 = frame.contentDocument.querySelectorAll('h1')[3].getBoundingClientRect();
           return [outer.left + rect.left + (h1.left + 20) * zoom, outer.top + rect.top + (h1.top + h1.height / 2) * zoom];
         })()`);
-        await shell.click(...heading);
+        await shell.click(...heading, { meta: true });
         const onElement = `[...${inside}.querySelectorAll('button[aria-label="Comment"]')].find(b => !b.closest('[data-note-bar]'))`;
         const element = await comment(onElement, 'element', 'On the heading');
         assert.equal(element.kind, 'element');
         assert.equal(element.board, 'Main.dc.html');
+        assert.deepEqual(element.row.layers.map(({ at }) => at), [2, 2]);
+        const rowY = await shell.evaluate(`${board}.contentDocument.querySelectorAll('h1')[3].getBoundingClientRect().y`);
+        assert.ok(Math.abs(element.rect.y - rowY) < 1, 'a comment from the selection saves the selected nested row’s box');
+        const locateRow = (layers) => shell.evaluate(`${board}.contentWindow.__dc.rectInRow(${element.tid}, ${JSON.stringify(layers)})`);
+        assert.equal((await locateRow(element.row.layers)).y, rowY, 'both positions distinguish the identically named headings');
+        const [group, item] = element.row.layers;
+        assert.equal(await locateRow([group, { ...item, at: 3 }]), null, 'a missing nested item has no live box');
         assert.deepEqual(shell.problems.filter(problem => !problem.includes('favicon.ico')), []);
       } finally { await shell.close(); }
     });

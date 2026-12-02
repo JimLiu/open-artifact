@@ -231,7 +231,7 @@ describe('repeated rows', () => {
       { tid: 3, at: 1, of: 3, text: 'c' },
       { tid: 4, at: 4, of: 20000, text: '  Last   one ' },
     ]);
-    assert.deepEqual(row, { layers: [{ at: 2, of: 5, tid: 2 }, { at: 1, of: 3, tid: 3 }, { at: 4, of: 9999, tid: 4 }], text: 'Last one' });
+    assert.deepEqual(row, { outer: [{ at: 1, of: 2, tid: 1 }], layers: [{ at: 2, of: 5, tid: 2 }, { at: 1, of: 3, tid: 3 }, { at: 4, of: 9999, tid: 4 }], text: 'Last one' });
     assert.equal(rowOf([]), undefined);
   });
 
@@ -252,6 +252,24 @@ describe('repeated rows', () => {
     assert.equal(anchorDetail(anchor), 'button "Sign up", row 2 of 5, item 1 of 3, shown as "Edit"');
     assert.equal(anchorLocation(anchor, () => null).row, 'row 2 of 5, item 1 of 3');
     assert.equal(anchorDetail(buttonAnchor(model)), undefined);
+  });
+
+  it('uses the saved box while the frame loads and detaches an unlocatable row instead of highlighting another copy', () => {
+    const anchor = { ...buttonAnchor(model), row: rowOf([{ tid: 3, at: 2, of: 3 }]) };
+    const ctx: PinContext = { boards, notes, noteRect, elementRect: () => assert.fail('read the first template instance for a row') };
+    const frame = doc({ 'Home.dc.html': model });
+    const pending = resolveAnchor(anchor, frame);
+    assert.equal(pending.state, 'ok');
+    assert.deepEqual(pinWorld(pending, ctx), { x: 140, y: 310 });
+    assert.deepEqual(anchorHighlight(pending, ctx), { x: 120, y: 300, w: 80, h: 40 });
+    // An older anchor may have the first row's saved box and a clipped fraction. Its row still locates the live copy.
+    const legacy = resolveAnchor({ ...anchor, fy: 1 }, { ...frame, rowRect: () => ({ x: 20, y: 160, w: 80, h: 40 }) });
+    assert.deepEqual(pinWorld(legacy, ctx), { x: 140, y: 400 });
+    assert.deepEqual(anchorHighlight(legacy, ctx), { x: 120, y: 360, w: 80, h: 40 });
+    const missing = resolveAnchor(anchor, { ...frame, rowRect: () => null });
+    assert.equal(missing.state, 'detached');
+    assert.equal(anchorHighlight(missing, ctx), null);
+    assert.deepEqual(pinWorld(missing, ctx), { x: 500, y: 200 });
   });
 
   it('drops the row once a layer is no longer repeated', () => {
