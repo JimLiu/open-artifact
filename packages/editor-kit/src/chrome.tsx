@@ -305,6 +305,32 @@ export function ChromeMenuItem({ children, onSelect, shortcut, keys, checked, di
   );
 }
 
+/** Props of {@link ChromeMenuCheckboxItem}. */
+export interface ChromeMenuCheckboxItemProps {
+  children: ReactNode;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  disabled?: boolean;
+  title?: string;
+}
+
+/** A menu row that turns a setting on or off; announced as a checkbox and keeps the menu open. */
+export function ChromeMenuCheckboxItem({ children, checked, onCheckedChange, disabled, title }: ChromeMenuCheckboxItemProps): ReactNode {
+  return (
+    <BaseMenu.CheckboxItem
+      className={cn(ITEM, 'h-auto min-h-7 items-start py-1')}
+      checked={checked}
+      onCheckedChange={(next) => onCheckedChange(next)}
+      closeOnClick={false}
+      disabled={disabled}
+      title={title}
+    >
+      <span className="flex h-5 w-4 shrink-0 items-center justify-center">{checked ? <Check className="size-4 text-chrome-accent" strokeWidth={2.25} /> : null}</span>
+      <span className="line-clamp-2 min-w-0 flex-1 break-words">{children}</span>
+    </BaseMenu.CheckboxItem>
+  );
+}
+
 /** A submenu row and its popup. */
 export function ChromeSubmenu({
   label,
