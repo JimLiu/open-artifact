@@ -66,3 +66,14 @@ export function scrollStanding(metrics: ScrollMetrics & { scrollTop: number }): 
   if (!scrollsOverflow(metrics)) return 'none';
   return metrics.scrollTop + metrics.clientHeight >= metrics.scrollHeight - 1 ? 'end' : 'more';
 }
+
+/** The parts of an element {@link blurredWithWindow} reads. */
+export interface BlurredElement {
+  ownerDocument: { hasFocus(): boolean; activeElement: unknown };
+}
+
+/** Whether a blur came from the window losing focus: the element is still the page's focus and gets it back on return. */
+export function blurredWithWindow(element: BlurredElement): boolean {
+  const doc = element.ownerDocument;
+  return !doc.hasFocus() && doc.activeElement === element;
+}

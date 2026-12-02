@@ -11,6 +11,7 @@ import { Toggle } from '@base-ui/react/toggle';
 import { Check, ChevronDown } from 'lucide-react';
 import { forwardRef, useEffect, useMemo, useRef, useState, type FocusEvent, type InputHTMLAttributes, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { cn } from './cn.ts';
+import { blurredWithWindow } from './focusables.ts';
 import { isComposingKey, preventRepeatedActivation, shortcutLetter } from './keys.ts';
 import { POPUP_CLASS } from './menu.tsx';
 import { announceFromField, prepareFieldAnnounce } from './field-announce.ts';
@@ -239,7 +240,9 @@ export function NumberInput({ value, onChange, onCommit, label, unit, min, max, 
         onPaste={() => {
           typed.current = true;
         }}
-        onBlur={() => {
+        onBlur={(event) => {
+          // Leaving the window keeps the field as it is: the text goes on being typed on return.
+          if (blurredWithWindow(event.currentTarget)) return;
           // The field commits (or turns the text down) during this blur; what is typed after it is new.
           queueMicrotask(() => {
             typed.current = false;
@@ -332,21 +335,21 @@ export function SelectInput<T extends string>({ value, options, onChange, placeh
       </BaseSelect.Trigger>
       <BaseSelect.Portal>
         <BaseSelect.Positioner sideOffset={4} className="z-[1000]" alignItemWithTrigger={false}>
-          <BaseSelect.Popup ref={handoffRef} className={cn(POPUP_CLASS, 'max-h-80 overflow-auto')}>
+          <BaseSelect.Popup ref={handoffRef} className={cn(POPUP_CLASS, 'max-h-80 min-w-[min(8rem,var(--available-width))] max-w-[var(--available-width)] overflow-auto')}>
             <BaseSelect.List>
               {options.map((option) => (
                 <BaseSelect.Item
                   key={option.value}
                   value={option.value}
                   disabled={option.disabled}
-                  className="flex h-7 min-w-32 cursor-default select-none items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-hover data-[disabled]:text-fg-subtle"
+                  className="flex min-h-7 cursor-default select-none items-center gap-2 rounded-md px-2 py-1 outline-none data-[highlighted]:bg-hover data-[disabled]:text-fg-subtle"
                 >
-                  <span className="flex size-4 items-center justify-center">
+                  <span className="flex size-4 shrink-0 items-center justify-center">
                     <BaseSelect.ItemIndicator>
                       <Check className="size-3.5" />
                     </BaseSelect.ItemIndicator>
                   </span>
-                  <BaseSelect.ItemText>{option.label}</BaseSelect.ItemText>
+                  <BaseSelect.ItemText className="min-w-0 break-words">{option.label}</BaseSelect.ItemText>
                 </BaseSelect.Item>
               ))}
             </BaseSelect.List>
