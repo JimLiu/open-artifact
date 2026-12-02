@@ -78,6 +78,11 @@ const TYPES: Record<string, string> = {
   '.pdf': 'application/pdf',
   '.wasm': 'application/wasm',
   '.xml': 'application/xml',
+  '.glb': 'model/gltf-binary',
+  '.fbx': 'model/x-fbx',
+  '.stl': 'model/stl',
+  '.usdz': 'model/vnd.usdz+zip',
+  '.3mf': 'model/3mf',
 };
 
 export const contentTypeOf = (file: string): string => TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';

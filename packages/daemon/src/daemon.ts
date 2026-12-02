@@ -257,6 +257,11 @@ const CONTENT_TYPES: Record<string, string> = {
   '.webm': 'video/webm',
   '.pdf': 'application/pdf',
   '.wasm': 'application/wasm',
+  '.glb': 'model/gltf-binary',
+  '.fbx': 'model/x-fbx',
+  '.stl': 'model/stl',
+  '.usdz': 'model/vnd.usdz+zip',
+  '.3mf': 'model/3mf',
 };
 
 /** A static entry's own origin: `http://<artifact id>.frame.localhost:<port>`. */

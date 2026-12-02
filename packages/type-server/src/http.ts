@@ -40,6 +40,11 @@ export const MIME: Record<string, string> = {
   otf: 'font/otf',
   ttc: 'font/collection',
   wasm: 'application/wasm',
+  glb: 'model/gltf-binary',
+  fbx: 'model/x-fbx',
+  stl: 'model/stl',
+  usdz: 'model/vnd.usdz+zip',
+  '3mf': 'model/3mf',
 };
 
 /** Media type of a path. */

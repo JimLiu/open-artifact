@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { byteRange } from '../src/http.ts';
+import { byteRange, extensionOf, mimeOf } from '../src/http.ts';
 
 describe('byteRange', () => {
   it('reads a single byte span', () => {
@@ -23,5 +23,16 @@ describe('byteRange', () => {
     assert.equal(byteRange('bytes=1000-', 1000), 'unsatisfiable');
     assert.equal(byteRange('bytes=-0', 1000), 'unsatisfiable');
     assert.equal(byteRange('bytes=0-', 0), 'unsatisfiable');
+  });
+});
+
+describe('mimeOf', () => {
+  it('serves 3D models as their model types', () => {
+    assert.equal(mimeOf('assets/models/chair.glb'), 'model/gltf-binary');
+    assert.equal(mimeOf('a/B.FBX'), 'model/x-fbx');
+    assert.equal(mimeOf('part.stl'), 'model/stl');
+    assert.equal(mimeOf('scene.usdz'), 'model/vnd.usdz+zip');
+    assert.equal(mimeOf('print.3mf'), 'model/3mf');
+    assert.equal(extensionOf('model/gltf-binary'), 'glb');
   });
 });
