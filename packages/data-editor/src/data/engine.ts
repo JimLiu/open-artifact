@@ -498,6 +498,7 @@ export function createDataEngine(options: DataEngineOptions = {}): DataEngine {
   const engine: DataEngine = {
     store,
     read(id) {
+      calculations.noteRead();
       if (!isValidDatasetId(id)) return readSource(id);
       const under = calculations.under(id);
       if (under === undefined) {

@@ -171,7 +171,7 @@ export function describeLoadFailure(failure: { message: string; wording?: LoadWo
     case 'calcInputNotPlain':
       return `What ${formatConjunctionList(wording.ids)} returned isn’t plain data, so this didn’t run.`;
     case 'calcTakesSpec':
-      return 'dash.calc takes an id and {inputs, fn, description}.';
+      return 'dash.calc takes an id and {inputs, fn, description}, with each source that fn reads in inputs, once.';
   }
 }
 

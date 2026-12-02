@@ -367,6 +367,8 @@ export interface CalculationEngine {
   define(id: unknown, options: unknown): void;
   data(id: string): CalculationData;
   params(): Parameters;
+  /** Counts a `dash.data()` read; a calc without inputs that reads data while it runs is refused. */
+  noteRead(): void;
   under(id: string): string[] | undefined;
   ids(): Iterable<string>;
 }

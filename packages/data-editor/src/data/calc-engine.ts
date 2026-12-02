@@ -15,7 +15,7 @@ import {
 } from '@open-artifact/data-core';
 import { cloneJsonData, errorToMessage, joinConjunction } from './util.ts';
 
-export const CALC_SPEC_MESSAGE = 'dash.calc takes an id and {inputs, fn, description}, with one or more ids in inputs, each once.';
+export const CALC_SPEC_MESSAGE = 'dash.calc takes an id and {inputs, fn, description}, with each source that fn reads in inputs, once.';
 
 function calculationErrorResult(message: string): CalculationResult {
   return { data: { status: 'error', value: null, message } };
@@ -23,6 +23,10 @@ function calculationErrorResult(message: string): CalculationResult {
 
 function invalidCalculationResult(message: string, wording: LoadWording): CalculationResult {
   return { ...calculationErrorResult(message), cantRun: wording };
+}
+
+function calcTakesSpecResult(): CalculationResult {
+  return invalidCalculationResult(CALC_SPEC_MESSAGE, { code: 'calcTakesSpec' });
 }
 
 function calculationCycleResult(ids: string[]): CalculationResult {
@@ -73,6 +77,7 @@ export function createCalculationEngine(context: CalculationContext): Calculatio
   const memoized = new Map<string, { keys: unknown[]; filters: string | null; out: CalculationResult }>();
   const reportedKeys = new Map<string, string>();
   let paramsReads = 0;
+  let dataReads = 0;
 
   const readParameters = (): Parameters => {
     paramsReads++;
@@ -92,10 +97,15 @@ export function createCalculationEngine(context: CalculationContext): Calculatio
   const define = (id: unknown, options: unknown): void => {
     if (!isValidDatasetId(id)) return;
     const spec = typeof options === 'object' && options !== null ? (options as Record<string, unknown>) : {};
-    const inputs = spec.inputs;
+    const inputs = spec.inputs ?? [];
     const fn = typeof spec.fn === 'function' ? (spec.fn as CalculationFunction) : null;
+    // A calc whose fn takes nothing may leave inputs out; it is refused if it then reads data itself.
     const valid =
-      fn !== null && Array.isArray(inputs) && inputs.length > 0 && inputs.every(isValidDatasetId) && new Set(inputs).size === inputs.length;
+      fn !== null &&
+      Array.isArray(inputs) &&
+      (inputs.length > 0 || fn.length === 0) &&
+      inputs.every(isValidDatasetId) &&
+      new Set(inputs).size === inputs.length;
     definitions.set(id, {
       inputs: valid ? [...(inputs as string[])] : [],
       fn: valid ? fn : null,
@@ -108,7 +118,7 @@ export function createCalculationEngine(context: CalculationContext): Calculatio
 
   const evaluate = (definition: CalculationDefinition, resolved: (CalculationResult | null)[]): CalculationResult => {
     const fn = definition.fn;
-    if (fn === null) return invalidCalculationResult(CALC_SPEC_MESSAGE, { code: 'calcTakesSpec' });
+    if (fn === null) return calcTakesSpecResult();
     const notPlain = definition.inputs.filter((_, index) => {
       const result = resolved[index];
       return result != null && result.data.status === 'ok' && !Object.hasOwn(result, 'copy');
@@ -138,13 +148,17 @@ export function createCalculationEngine(context: CalculationContext): Calculatio
         },
       };
     if (inputs.some((input) => input.status === 'loading')) return { data: { status: 'loading', value: null, message: '' } };
+    const readsAtStart = dataReads;
+    const readDataUndeclared = (): boolean => definition.inputs.length === 0 && dataReads > readsAtStart;
     let value: unknown;
     try {
       value = fn(...inputs.map((input) => input.give()));
     } catch (error) {
+      if (readDataUndeclared()) return calcTakesSpecResult();
       const message = sanitizeText(errorToMessage(error));
       return calculationErrorResult(message.trim() === '' ? 'It threw an error with no message.' : message);
     }
+    if (readDataUndeclared()) return calcTakesSpecResult();
     return { data: { status: 'ok', value, message: '' }, ...tryCloneCalculationValue(value) };
   };
 
@@ -213,6 +227,9 @@ export function createCalculationEngine(context: CalculationContext): Calculatio
     define,
     data,
     params: readParameters,
+    noteRead: () => {
+      dataReads++;
+    },
     under: getUnderlyingSources,
     ids: () => definitions.keys(),
   };

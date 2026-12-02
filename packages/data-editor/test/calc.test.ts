@@ -113,10 +113,55 @@ describe('calculation engine', () => {
         throw new Error('Kaboom');
       },
     });
-    engine.define('bad', { inputs: [], fn: () => 1 });
+    engine.define('bad', { inputs: [], fn: (rows: unknown[]) => rows.length });
+    engine.define('twice', { inputs: ['orders', 'orders'], fn: (rows: unknown[]) => rows.length });
     assert.deepEqual(engine.data('boom'), { status: 'error', value: null, message: 'Kaboom' });
     assert.equal(engine.data('bad').message, CALC_SPEC_MESSAGE);
+    assert.equal(engine.data('twice').message, CALC_SPEC_MESSAGE);
     assert.equal(engine.data('nothing').message, 'No calculation “nothing” on this page.');
+  });
+
+  it('runs a calc without inputs when its fn takes none, and refuses one that reads data itself', () => {
+    const { engine, reports } = harness({ orders: { status: 'ok', rows: [{ n: 1 }] } });
+    engine.define('answer', { fn: () => 42 });
+    engine.define('listed', { inputs: [], fn: () => 'x' });
+    assert.deepEqual(engine.data('answer'), { status: 'ok', value: 42, message: '' });
+    assert.deepEqual(engine.data('listed'), { status: 'ok', value: 'x', message: '' });
+
+    engine.define('peeks', {
+      fn: () => {
+        engine.noteRead();
+        return 1;
+      },
+    });
+    engine.define('peeksThenThrows', {
+      fn: () => {
+        engine.noteRead();
+        throw new Error('no rows yet');
+      },
+    });
+    for (const id of ['peeks', 'peeksThenThrows']) {
+      const data = engine.data(id);
+      assert.equal(data.status, 'error');
+      assert.equal(data.message, CALC_SPEC_MESSAGE);
+      assert.deepEqual(reports.find((report) => report.id === id)?.cantRun, { code: 'calcTakesSpec' });
+    }
+  });
+
+  it('lets a calc with inputs read other data while it runs', () => {
+    const { engine } = harness({ orders: { status: 'ok', rows: [{ n: 1 }] } });
+    engine.define('count', {
+      inputs: ['orders'],
+      fn: (rows: unknown[]) => {
+        engine.noteRead();
+        return rows.length;
+      },
+    });
+    assert.deepEqual(engine.data('count'), { status: 'ok', value: 1, message: '' });
+  });
+
+  it('words the spec failure the same in the status line', () => {
+    assert.match(CALC_SPEC_MESSAGE, /with each source that fn reads in inputs, once\.$/);
   });
 
   it('refuses a calculation input that isn’t plain data', () => {
