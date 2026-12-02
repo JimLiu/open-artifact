@@ -381,6 +381,25 @@ describe('createProjectSync', () => {
     assert.equal(editor.save(), 'saved');
   });
 
+  it('settles on saved at once when a failed save leaves nothing to save', async () => {
+    const host = fakeHost({ 'project/a.txt': 'a' });
+    const editor = toyEditor(host);
+    host.refuse('offline');
+    const release = host.hold();
+    editor.edit('project/a.txt', '1');
+    editor.timers.advance(700);
+    await settle();
+    assert.equal(editor.save(), 'saving');
+    // The edit is undone while its save is on the way, and the save then fails.
+    const doc = editor.docs.get('project/a.txt')!;
+    editor.docs.set('project/a.txt', { ...doc, text: doc.saved });
+    release();
+    await settle();
+    assert.equal(editor.save(), 'saved');
+    assert.deepEqual(editor.timers.pending(), []);
+    assert.equal(editor.log.at(-1), 'saved');
+  });
+
   it('goes read-only when write access is lost and stops saving', async () => {
     const host = fakeHost({ 'project/a.txt': 'a' });
     const editor = toyEditor(host);
@@ -528,11 +547,145 @@ describe('readProject', () => {
     assert.deepEqual(host.reads, ['project/items/x.html', 'project/items/y.html', 'project/index.json']);
   });
 
-  it('rejects when a read fails', async () => {
+  it('rejects when a read fails for good', async () => {
     const host = fakeHost({ 'project/items/x.html': 'X' });
     host.artifact.readText = async () => {
-      throw new ArtifactError('unavailable', 'down');
+      throw new ArtifactError('not_found', 'gone');
     };
-    await assert.rejects(readProject(host.artifact, { files: [], item: () => 'x' }));
+    await assert.rejects(readProject(host.artifact, { files: [], item: () => 'x' }), /gone/);
+  });
+
+  /** Waits that pass at once, noted. */
+  const quickClock = () => {
+    const waits: number[] = [];
+    return { waits, clock: { wait: async (ms: number) => void waits.push(ms), random: () => 0.5 } };
+  };
+  const items = (path: string) => /^project\/items\/(\w+)\.html$/.exec(path)?.[1];
+
+  it('reads again after server failures and gets the files', async () => {
+    const host = fakeHost({ 'project/items/x.html': 'X', 'project/items/y.html': 'Y' });
+    const read = host.artifact.readText;
+    let failures = 3;
+    host.artifact.readText = async (path) => {
+      if (path.endsWith('x.html') && failures-- > 0) throw new ArtifactError('unavailable', 'HTTP 503');
+      return read(path);
+    };
+    const { waits, clock } = quickClock();
+    const loaded = await readProject(host.artifact, { files: [], item: items }, { clock });
+    assert.deepEqual(loaded.items, { x: { text: 'X', hash: 'h1' }, y: { text: 'Y', hash: 'h2' } });
+    assert.deepEqual(waits, [187.5, 375, 750]);
+  });
+
+  it('stops after five retries of a read', async () => {
+    const host = fakeHost({ 'project/items/x.html': 'X' });
+    let tries = 0;
+    host.artifact.readText = async () => {
+      tries++;
+      throw new TypeError('Failed to fetch');
+    };
+    const { waits, clock } = quickClock();
+    await assert.rejects(readProject(host.artifact, { files: [], item: items }, { clock }), /Failed to fetch/);
+    assert.equal(tries, 6);
+    assert.equal(waits.length, 5);
+  });
+
+  it('keeps no more than 64 reads in flight', async () => {
+    const files: Record<string, string> = {};
+    for (let n = 0; n < 150; n++) files[`project/items/s${n}.html`] = `S${n}`;
+    const host = fakeHost(files);
+    const read = host.artifact.readText;
+    let now = 0;
+    let most = 0;
+    host.artifact.readText = async (path) => {
+      most = Math.max(most, ++now);
+      await new Promise((resolve) => setImmediate(resolve));
+      now--;
+      return read(path);
+    };
+    const loaded = await readProject(host.artifact, { files: [], item: items });
+    assert.equal(Object.keys(loaded.items).length, 150);
+    assert.equal(most, 64);
+  });
+
+  it('gives up when more files wait to be retried than read at once, and most reads fail', async () => {
+    const files: Record<string, string> = {};
+    for (let n = 0; n < 100; n++) files[`project/items/s${n}.html`] = `S${n}`;
+    const host = fakeHost(files);
+    let tries = 0;
+    host.artifact.readText = async () => {
+      tries++;
+      throw new ArtifactError('unavailable', 'HTTP 502');
+    };
+    const { waits, clock } = quickClock();
+    await assert.rejects(readProject(host.artifact, { files: [], item: items }, { clock }), /HTTP 502/);
+    // The 65th file to fail ends the load, long before the files' retries are spent.
+    assert.ok(tries < 2 * 100, `${tries} reads`);
+    assert.ok(waits.length < 2 * 64, `${waits.length} waits`);
+  });
+
+  it('waits out failures of up to 64 files at once', async () => {
+    const files: Record<string, string> = {};
+    for (let n = 0; n < 64; n++) files[`project/items/s${n}.html`] = `S${n}`;
+    const host = fakeHost(files);
+    let tries = 0;
+    host.artifact.readText = async () => {
+      tries++;
+      throw new ArtifactError('unavailable', 'HTTP 502');
+    };
+    const { clock } = quickClock();
+    await assert.rejects(readProject(host.artifact, { files: [], item: items }, { clock }), /HTTP 502/);
+    assert.ok(tries > 64 * 2, `${tries} reads`);
+  });
+
+  it('reports a server failure, not the refusal that followed it', async () => {
+    const host = fakeHost({ 'project/items/x.html': 'X' });
+    let tries = 0;
+    host.artifact.readText = async () => {
+      if (tries++ === 0) throw new ArtifactError('unavailable', 'HTTP 500');
+      throw new ArtifactError('not_writer', 'access revoked');
+    };
+    const { clock } = quickClock();
+    await assert.rejects(readProject(host.artifact, { files: [], item: items }, { clock }), /HTTP 500/);
+  });
+
+  it('a second try keeps the files it read at the same hash, and forgets them once loaded', async () => {
+    const host = fakeHost({ 'project/items/x.html': 'X', 'project/items/y.html': 'Y' });
+    const read = host.artifact.readText;
+    let yReadable = false;
+    host.artifact.readText = async (path) => {
+      if (path.endsWith('y.html') && !yReadable) throw new ArtifactError('not_found', 'y missing');
+      return read(path);
+    };
+    const kept = new Map<string, { text: string; hash: string }>();
+    await assert.rejects(readProject(host.artifact, { files: [], item: items }, { kept }));
+    assert.deepEqual([...kept.keys()], ['project/items/x.html']);
+    yReadable = true;
+    host.reads.length = 0;
+    const loaded = await readProject(host.artifact, { files: [], item: items }, { kept });
+    assert.deepEqual(host.reads, ['project/items/y.html']);
+    assert.equal(loaded.items.x?.text, 'X');
+    assert.equal(kept.size, 0);
+  });
+
+  it('reads a kept file again when its hash moved', async () => {
+    const host = fakeHost({ 'project/items/x.html': 'X' });
+    const kept = new Map([['project/items/x.html', { text: 'old', hash: 'h0' }]]);
+    const loaded = await readProject(host.artifact, { files: [], item: items }, { kept });
+    assert.equal(loaded.items.x?.text, 'X');
+    assert.deepEqual(host.reads, ['project/items/x.html']);
+  });
+
+  it('forgets the kept files and reads once more when refused access', async () => {
+    const host = fakeHost({ 'project/items/x.html': 'X', 'project/items/y.html': 'Y' });
+    const read = host.artifact.readText;
+    let refusals = 1;
+    host.artifact.readText = async (path) => {
+      if (refusals-- > 0) throw new ArtifactError('not_writer', 'access revoked');
+      return read(path);
+    };
+    const kept = new Map([['project/items/x.html', { text: 'X', hash: 'h1' }]]);
+    const loaded = await readProject(host.artifact, { files: [], item: items }, { kept });
+    assert.equal(loaded.items.y?.text, 'Y');
+    assert.deepEqual(host.reads, ['project/items/x.html', 'project/items/y.html']);
   });
 });

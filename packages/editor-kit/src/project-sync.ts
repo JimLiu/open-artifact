@@ -19,6 +19,7 @@
  */
 
 import { isArtifactError, type ArtifactCapability, type ConflictPath, type PublishBatch } from '@open-artifact/runtime';
+import { createLoadReader, isAccessRefused, type LoadReaderOptions } from './read-retries.ts';
 
 /** The save states the engine sets (an editor's badge may know more). */
 export type ProjectSaveState = 'saved' | 'dirty' | 'saving' | 'offline' | 'readonly';
@@ -204,6 +205,8 @@ export function createProjectSync<Sent, Run>(options: ProjectSyncOptions<Sent, R
             options.lostWriteAccess();
             return;
           }
+          // Nothing is left to save (undone, or saved by another way meanwhile): no retry to wait for.
+          if (!options.isDirty()) break;
           // Offline or host error: keep the edits and retry with backoff.
           options.setSave('offline');
           offlineDelay = Math.min(offlineDelay * 2, OFFLINE_MAX_MS);
@@ -358,30 +361,73 @@ export interface ProjectFiles {
   items: Record<string, { text: string; hash: string }>;
 }
 
+/** Files a load read, kept by path for the next try of the load (see {@link ReadProjectOptions.kept}). */
+export type KeptReads = Map<string, { text: string; hash: string }>;
+
+/** How {@link readProject} reads. */
+export interface ReadProjectOptions extends LoadReaderOptions {
+  /**
+   * Files read by an earlier try of this load. One the listing still has at
+   * the same hash is not read again; what this try reads is added, and all is
+   * forgotten once a load succeeds. A try that is refused access while some
+   * were kept forgets them and reads everything once more.
+   */
+  kept?: KeptReads;
+}
+
 /**
  * Reads the title, the listing, the named `files` and every item file (a path
- * `item` maps to a key; `undefined`: not an item), all at once. Rejects when
- * any read fails.
+ * `item` maps to a key; `undefined`: not an item). Reads run 64 at a time; one
+ * the server fails is tried again after a wait (see `read-retries.ts`). Rejects
+ * when a read fails for good.
  */
 export async function readProject(
   artifact: Pick<ArtifactCapability, 'title' | 'list' | 'readText'>,
   spec: { files: readonly string[]; item(path: string): string | null | undefined },
+  options: ReadProjectOptions = {},
 ): Promise<ProjectFiles> {
-  const [title, listing] = await Promise.all([artifact.title(), artifact.list()]);
+  const keptAny = (options.kept?.size ?? 0) > 0;
+  try {
+    return await readProjectOnce(artifact, spec, options);
+  } catch (error) {
+    if (!keptAny || !isAccessRefused(error)) throw error;
+    options.kept!.clear();
+    return readProjectOnce(artifact, spec, options);
+  }
+}
+
+async function readProjectOnce(
+  artifact: Pick<ArtifactCapability, 'title' | 'list' | 'readText'>,
+  spec: { files: readonly string[]; item(path: string): string | null | undefined },
+  { kept, ...reading }: ReadProjectOptions,
+): Promise<ProjectFiles> {
+  const reader = createLoadReader(reading);
+  const ending = (error: unknown): never => {
+    throw reader.end(error);
+  };
+  const readFile = async (path: string, hash: string): Promise<{ text: string; hash: string }> => {
+    const held = kept?.get(path);
+    if (held && held.hash === hash) return held;
+    const file = { text: await reader.run(path, () => artifact.readText(path)), hash };
+    kept?.set(path, file);
+    return file;
+  };
+  const [title, listing] = await Promise.all([reader.run('title', () => artifact.title()), reader.run('listing', () => artifact.list())]).catch(ending);
   const items: ProjectFiles['items'] = {};
   const reads = Object.entries(listing).flatMap(([path, entry]) => {
     const key = spec.item(path);
     if (key === undefined || key === null) return [];
     return [
       (async () => {
-        items[key] = { text: await artifact.readText(path), hash: entry.sha256 };
+        items[key] = await readFile(path, entry.sha256);
       })(),
     ];
   });
   const named = spec.files.map(async (path) => {
     const entry = listing[path];
-    return [path, entry ? { text: await artifact.readText(path), hash: entry.sha256 } : null] as const;
+    return [path, entry ? await readFile(path, entry.sha256) : null] as const;
   });
-  const [read] = await Promise.all([Promise.all(named), ...reads]);
+  const [read] = await Promise.all([Promise.all(named), ...reads]).catch(ending);
+  kept?.clear();
   return { title, files: Object.fromEntries(read), items };
 }
