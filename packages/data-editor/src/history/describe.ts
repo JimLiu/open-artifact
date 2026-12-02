@@ -36,6 +36,15 @@ export const BACK_TO_LATEST_LABEL = 'Back to latest';
 export const TOO_MUCH_CHANGED_MESSAGE = 'Too much changed to show line by line.';
 export const NO_HISTORY_BEFORE_MESSAGE = 'No version history before this one';
 export const DRAFT_UNCHANGED_TITLE = 'No changes from the published artifact';
+export const ADD_NOTE_LABEL = 'Add a note';
+export const EDIT_NOTE_LABEL = 'Edit note';
+export const SAVE_NOTE_LABEL = 'Save';
+export const SAVING_NOTE_LABEL = 'Saving…';
+export const CANCEL_NOTE_LABEL = 'Cancel';
+export const NOTE_SAVED_MESSAGE = 'Note saved.';
+export const NOTE_REMOVED_MESSAGE = 'Note removed.';
+export const NOTE_FAILED_MESSAGE = 'Couldn’t save the note. Try again.';
+export const VERSIONS_REMOVED_MESSAGE = 'Older versions were removed, starting with ones without a note.';
 export const VERSION_CHANGE_LABELS: Readonly<Record<VersionChangeKind, string>> = { added: 'Added', removed: 'Removed', edited: 'Edited' };
 export const VERSION_MARK_LABELS: Readonly<Record<'+' | '-', string>> = { '+': 'Added:', '-': 'Removed:' };
 
@@ -189,6 +198,28 @@ export function describeVersionRowLabel(when: string, current: boolean, who: str
 /** The spoken name of a version row's Restore button. */
 export function restoreVersionLabel(when: string): string {
   return `Restore the version from ${when}`;
+}
+
+/** The spoken name of a version row's Add a note button. */
+export function addNoteLabel(when: string): string {
+  return `Add a note to the version from ${when}`;
+}
+
+/** The spoken name of the button at the end of a version's note. */
+export function editNoteLabel(when: string): string {
+  return `Edit note on the version from ${when}`;
+}
+
+/** The note to save from what the field holds (`""` removes it), or null when it would not change. */
+export function noteToSave(text: string, note: string | undefined): string | null {
+  const next = text.trim();
+  return next === (note ?? '') ? null : next;
+}
+
+/** Whether versions were removed to keep the history in bounds: fewer are kept than the newest one's number. */
+export function versionsWereRemoved(versions: readonly Pick<DescribedVersion, 'n'>[]): boolean {
+  const newest = versions[0]?.n ?? 0;
+  return versions.length < newest;
 }
 
 /** What the question before restoring from the list says under its title. */

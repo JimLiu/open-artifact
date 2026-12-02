@@ -42,7 +42,7 @@ import type { SampleCapability } from './sample.ts';
 export type { SelectionSnapshot, SelectionSnapshotItem };
 
 /** Version of the capability contract described in this file. */
-export const CONTRACT_VERSION = '1.5.0';
+export const CONTRACT_VERSION = '1.6.0';
 
 /* -------------------------------------------------------------------------- */
 /* Errors                                                                     */
@@ -663,6 +663,8 @@ export interface HistoryVersion {
   current?: true;
   /** Changes made moments before by someone else that this version undid, at least in part. */
   overwrote?: { path: string; n: number; author: HistoryAuthor }[];
+  /** What someone who can edit wrote about this version (never empty). A version with a note takes no later changes. */
+  note?: string;
 }
 
 /**
@@ -740,6 +742,11 @@ export interface HistoryCapability {
   restore(n: number, paths?: string[]): Promise<HistoryRestoreResult>;
   /** Dismisses one of the viewer's notices. */
   dismissNotice(id: string): Promise<void>;
+  /**
+   * Sets the note on version `n` (`""` removes it; since 1.6.0). Rejects
+   * `not_writer` for readers, `not_found` for a version no longer kept.
+   */
+  note(n: number, text: string): Promise<void>;
   /** Subscribes to new versions. Returns an unsubscribe function. */
   onChange(listener: (event: HistoryChangeEvent) => void): () => void;
 }

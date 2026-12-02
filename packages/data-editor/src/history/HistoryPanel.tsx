@@ -1,16 +1,17 @@
 /**
  * The History panel's content: the versions by day (each earlier one with a
- * Restore that shows on hover or focus), and one version's changes with line
- * diffs and Restore. The version open here is shown on the page with today's
+ * Restore that shows on hover or focus, and a note people who can edit write
+ * under it), and one version's changes with line diffs and Restore. The version open here is shown on the page with today's
  * data. With shared drafts, the open draft heads the list (its own page shows
  * what publishing it would change) and discarded drafts sit among the
  * versions, each with Restore.
  */
 
-import { ArrowLeft, Bot, ChevronRight, LoaderCircle } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, Bot, ChevronRight, LoaderCircle, Pencil } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { announce } from '@open-artifact/editor-kit';
 import type { HistoryFileDiff, HistoryVersion } from '@open-artifact/runtime';
-import { Button, ConfirmDialog, cn, diffHunks, diffLines, diffStats, groupVersions, toast, type DiffHunk } from '@open-artifact/ui';
+import { Button, ConfirmDialog, IconButton, cn, diffHunks, diffLines, diffStats, groupVersions, isComposingKey, toast, type DiffHunk } from '@open-artifact/ui';
 import { useStyleEditor } from '../design/style.ts';
 import { useEditFlow } from '../drafts/edit-flow.ts';
 import { useDraftFlow } from '../drafts/flow.ts';
@@ -29,20 +30,30 @@ import {
 } from '../drafts/words.ts';
 import { isDraftForArtifact, planSharedPublish, type PastDraftHead } from '@open-artifact/data-core';
 import {
+  ADD_NOTE_LABEL,
   AGENT_VERSION_LABEL,
   BACK_TO_VERSIONS_LABEL,
+  CANCEL_NOTE_LABEL,
   CURRENT_VERSION_LABEL,
+  EDIT_NOTE_LABEL,
   HISTORY_UNREADABLE_MESSAGE,
   IS_NOW_MESSAGE,
+  NOTE_FAILED_MESSAGE,
+  NOTE_REMOVED_MESSAGE,
+  NOTE_SAVED_MESSAGE,
   NO_VERSIONS_MESSAGE,
   NO_VERSIONS_TITLE,
   RESTORED_MESSAGE,
   RESTORE_EARLIER_TITLE,
   RESTORE_LABEL,
   RESTORING_LABEL,
+  SAVE_NOTE_LABEL,
+  SAVING_NOTE_LABEL,
   SOMEONE_LABEL,
   TOO_MUCH_CHANGED_MESSAGE,
   VERSIONS_LABEL,
+  VERSIONS_REMOVED_MESSAGE,
+  addNoteLabel,
   VERSION_CHANGE_LABELS,
   VERSION_MARK_LABELS,
   datasetTitleOf,
@@ -50,6 +61,7 @@ import {
   describeDraftChanges,
   describeVersionDiffChange,
   describeVersionRowLabel,
+  editNoteLabel,
   formatVersionDay,
   formatVersionTime,
   hadPageBefore,
@@ -57,6 +69,7 @@ import {
   isPageFilePath,
   listDraftChanges,
   listVersionChanges,
+  noteToSave,
   restoreEarlierDescription,
   restoreVersionLabel,
   versionByline,
@@ -64,10 +77,11 @@ import {
   versionDayLabel,
   versionDiffSides,
   versionWho,
+  versionsWereRemoved,
   type DraftChange,
   type VersionChange,
 } from './describe.ts';
-import { historyCapability, openDraftPage, openVersion, restoreVersion, restoreVersionNow, useVersionHistory } from './store.ts';
+import { historyCapability, openDraftPage, openVersion, restoreVersion, restoreVersionNow, setVersionNote, useVersionHistory } from './store.ts';
 
 /** Lines of context around a change. */
 const DIFF_CONTEXT_LINES = 2;
@@ -193,23 +207,117 @@ function useDiscardedDrafts(): PastDraftHead[] {
   );
 }
 
-/**
- * Shown on a precise pointer while the row is hovered, holds focus or restores; never on touch, where the version's
- * own page has Restore. Invisible, it still takes focus, so the keyboard reaches it.
- */
-const ROW_RESTORE_CLASS = cn(
-  'absolute end-2 top-1/2 -translate-y-1/2 opacity-0 pointer-events-none',
+/** Shown while the row is hovered, holds focus or is busy. Invisible, it still takes focus, so the keyboard reaches it. */
+const SHOWN_ON_ROW_HOVER = cn(
+  'opacity-0 pointer-events-none',
   'group-hover/version:opacity-100 group-hover/version:pointer-events-auto',
   'group-focus-within/version:opacity-100 group-focus-within/version:pointer-events-auto',
   'aria-busy:opacity-100 aria-busy:pointer-events-auto',
-  '[@media(hover:none)]:hidden [@media(pointer:coarse)]:hidden',
 );
+/** On a touch screen, where nothing is hovered. */
+const SHOWN_ON_TOUCH = cn(
+  '[@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto',
+  '[@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:pointer-events-auto',
+);
+const HIDDEN_ON_TOUCH = '[@media(hover:none)]:hidden [@media(pointer:coarse)]:hidden';
+
+/**
+ * A row's Restore (and a draft row's Discard): shown on a precise pointer only, never on touch, where the version's
+ * own page has Restore.
+ */
+const ROW_RESTORE_CLASS = cn('absolute end-2 top-1/2 -translate-y-1/2', SHOWN_ON_ROW_HOVER, HIDDEN_ON_TOUCH);
 
 /** Brings version `n` back from its row, staying on the list; a toast says how it went. */
 async function restoreFromList(n: number): Promise<void> {
   seeShared(false);
   const problem = await restoreVersionNow(n);
-  toast.add(problem === null ? { title: RESTORED_MESSAGE } : { title: problem, timeout: 10_000 });
+  toast.add(problem === null ? { title: RESTORED_MESSAGE } : { title: problem, type: 'error', timeout: 10_000 });
+}
+
+/** A note's text, keeping its line breaks, with what follows it (its edit button) at the end of its last line. */
+function VersionNote({ note, after }: { note: string; after?: ReactNode }): ReactNode {
+  return (
+    <p dir="auto" className="whitespace-pre-wrap break-words text-[12px] leading-[18px] text-chrome-muted">
+      <span className={after === undefined ? undefined : 'pe-7'}>{note}</span>
+      {after}
+    </p>
+  );
+}
+
+/** The tallest a note field grows before it scrolls, px (12rem). */
+const NOTE_FIELD_MAX_PX = 192;
+
+/** A field that grows with its text, up to {@link NOTE_FIELD_MAX_PX}; the caret starts at the end. */
+function NoteField({ value, label, readOnly, onChange }: { value: string; label: string; readOnly: boolean; onChange(value: string): void }): ReactNode {
+  const field = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (element === null) return;
+    element.style.height = 'auto';
+    element.style.height = `${Math.min(element.scrollHeight + element.offsetHeight - element.clientHeight, NOTE_FIELD_MAX_PX)}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={field}
+      rows={2}
+      autoFocus
+      aria-label={label}
+      placeholder={ADD_NOTE_LABEL}
+      value={value}
+      readOnly={readOnly}
+      onChange={(event) => onChange(event.target.value)}
+      onFocus={(event) => event.target.setSelectionRange(event.target.value.length, event.target.value.length)}
+      style={{ maxHeight: NOTE_FIELD_MAX_PX }}
+      className="w-full resize-none overflow-y-auto rounded-control border border-chrome-line bg-transparent px-2 py-1.5 text-[12px] leading-[18px] text-chrome-fg outline-none placeholder:text-chrome-muted focus-visible:ring-2 focus-visible:ring-chrome-focus"
+    />
+  );
+}
+
+/**
+ * A version's note field, under its row: Save writes it (an empty note removes it), Cancel or Escape closes it
+ * unchanged. A note that did not save stays open, with a toast.
+ */
+function NoteEditor({ version, onDone }: { version: HistoryVersion; onDone(): void }): ReactNode {
+  const [text, setText] = useState(version.note ?? '');
+  const [saving, setSaving] = useState(false);
+  const label = version.note === undefined ? ADD_NOTE_LABEL : EDIT_NOTE_LABEL;
+  const save = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    if (saving) return;
+    const note = noteToSave(text, version.note);
+    if (note === null) return onDone();
+    setSaving(true);
+    void setVersionNote(version.n, note).then((saved) => {
+      setSaving(false);
+      if (!saved) return void toast.add({ title: NOTE_FAILED_MESSAGE, type: 'error' });
+      announce(note === '' ? NOTE_REMOVED_MESSAGE : NOTE_SAVED_MESSAGE);
+      onDone();
+    });
+  };
+  return (
+    <div
+      className="col-start-1 row-start-2 -mt-1 px-2 pb-2.5"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || isComposingKey(event.nativeEvent)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!saving) onDone();
+      }}
+    >
+      <form className="flex flex-col gap-1.5" onSubmit={save}>
+        <NoteField value={text} label={label} readOnly={saving} onChange={setText} />
+        <div role="group" aria-label={label} className="flex gap-1">
+          <Button type="submit" variant="primary" size="sm" aria-busy={saving || undefined} aria-disabled={saving || undefined}>
+            {saving ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : null}
+            {saving ? SAVING_NOTE_LABEL : SAVE_NOTE_LABEL}
+          </Button>
+          <Button variant="ghost" size="sm" disabled={saving} onClick={onDone}>
+            {CANCEL_NOTE_LABEL}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
 }
 
 function VersionRow({ version, now, held }: { version: HistoryVersion; now: number; held: boolean }): ReactNode {
@@ -226,10 +334,25 @@ function VersionRow({ version, now, held }: { version: HistoryVersion; now: numb
   const confirmed = useRef(false);
   const rowButton = useRef<HTMLButtonElement | null>(null);
   const restoreButton = useRef<HTMLButtonElement | null>(null);
+  const [editingNote, setEditingNote] = useState(false);
+  const noteButton = useRef<HTMLButtonElement | null>(null);
+  const noteWasOpen = useRef(false);
+  // The note field went away with the focus in it, which leaves the focus nowhere: it goes to the row's pencil.
+  useEffect(() => {
+    if (editingNote) {
+      noteWasOpen.current = true;
+      return;
+    }
+    if (!noteWasOpen.current) return;
+    noteWasOpen.current = false;
+    const nowhere = document.activeElement === null || document.activeElement === document.body;
+    if (nowhere && document.hasFocus()) noteButton.current?.focus();
+  }, [editingNote]);
+  const closeNote = (): void => setEditingNote(false);
   // Something took hold of the page while the question was open: it goes away unanswered.
   if (confirming && !offered) setConfirming(false);
   return (
-    <li className="group/version relative">
+    <li className="group/version relative grid">
       <button
         ref={rowButton}
         type="button"
@@ -241,7 +364,7 @@ function VersionRow({ version, now, held }: { version: HistoryVersion; now: numb
           if (current) seeShared(false);
           openVersion(version.n);
         }}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start outline-none hover:bg-chrome-hover focus-visible:ring-2 focus-visible:ring-chrome-focus"
+        className="col-start-1 row-start-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start outline-none hover:bg-chrome-hover focus-visible:ring-2 focus-visible:ring-chrome-focus"
       >
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-baseline gap-2 text-[13px] text-chrome-fg">
@@ -252,20 +375,56 @@ function VersionRow({ version, now, held }: { version: HistoryVersion; now: numb
         </span>
         <ChevronRight className="size-3.5 flex-none text-chrome-muted" aria-hidden="true" />
       </button>
-      {offered || busy ? (
-        <Button
-          ref={restoreButton}
-          size="sm"
-          data-version-restore={version.n}
-          aria-label={restoreVersionLabel(when)}
-          aria-busy={busy || undefined}
-          disabled={restoring}
-          onClick={() => setConfirming(true)}
-          className={ROW_RESTORE_CLASS}
-        >
-          {busy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : null}
-          {busy ? RESTORING_LABEL : RESTORE_LABEL}
-        </Button>
+      <span className="pointer-events-none col-start-1 row-start-1 me-2 flex items-center gap-1 self-center justify-self-end">
+        {canRestore && version.note === undefined && !editingNote ? (
+          <IconButton
+            ref={noteButton}
+            size="sm"
+            label={ADD_NOTE_LABEL}
+            aria-label={addNoteLabel(when)}
+            data-version-note-add={version.n}
+            icon={<Pencil className="size-3.5" aria-hidden="true" />}
+            onClick={() => setEditingNote(true)}
+            className={cn(SHOWN_ON_ROW_HOVER, SHOWN_ON_TOUCH)}
+          />
+        ) : null}
+        {offered || busy ? (
+          <Button
+            ref={restoreButton}
+            size="sm"
+            data-version-restore={version.n}
+            aria-label={restoreVersionLabel(when)}
+            aria-busy={busy || undefined}
+            disabled={restoring}
+            onClick={() => setConfirming(true)}
+            className={cn(SHOWN_ON_ROW_HOVER, HIDDEN_ON_TOUCH)}
+          >
+            {busy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : null}
+            {busy ? RESTORING_LABEL : RESTORE_LABEL}
+          </Button>
+        ) : null}
+      </span>
+      {editingNote ? (
+        <NoteEditor version={version} onDone={closeNote} />
+      ) : version.note !== undefined ? (
+        <div className="pointer-events-none col-start-1 row-start-2 -mt-1 px-2 pb-2.5" data-version-note={version.n}>
+          <VersionNote
+            note={version.note}
+            after={
+              canRestore ? (
+                <IconButton
+                  ref={noteButton}
+                  size="sm"
+                  label={EDIT_NOTE_LABEL}
+                  aria-label={editNoteLabel(when)}
+                  icon={<Pencil className="size-3.5" aria-hidden="true" />}
+                  onClick={() => setEditingNote(true)}
+                  className="pointer-events-auto -my-1 -ms-6 align-top opacity-0 group-hover/version:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
+                />
+              ) : undefined
+            }
+          />
+        </div>
       ) : null}
       <ConfirmDialog
         open={confirming && offered}
@@ -307,25 +466,28 @@ function VersionList({ versions, now }: { versions: readonly HistoryVersion[]; n
       </div>
     );
   return (
-    <div aria-label={VERSIONS_LABEL} role="list" className="flex flex-col gap-3 p-2">
-      {draftOpen ? (
-        <ul role="listitem" className="flex flex-col">
-          <OpenDraftRow now={now} />
-        </ul>
-      ) : null}
-      {days.map((day, index) => (
-        <section key={day.key} role="listitem" aria-label={versionDayLabel(day.date.getTime(), now)} className="flex flex-col">
-          <h4 className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-chrome-muted">{versionDayLabel(day.date.getTime(), now)}</h4>
-          <ul className="flex flex-col">
-            {day.runs.flatMap((run) =>
-              run.versions.flatMap((version) => [...discardedSince(Date.parse(version.at)), <VersionRow key={version.n} version={version} now={now} held={held} />]),
-            )}
-            {index === days.length - 1 ? discardedSince(-Infinity) : null}
+    <>
+      <div aria-label={VERSIONS_LABEL} role="list" className="flex flex-col gap-3 p-2">
+        {draftOpen ? (
+          <ul role="listitem" className="flex flex-col">
+            <OpenDraftRow now={now} />
           </ul>
-        </section>
-      ))}
-      {days.length === 0 && left.length > 0 ? <ul className="flex flex-col">{discardedSince(-Infinity)}</ul> : null}
-    </div>
+        ) : null}
+        {days.map((day, index) => (
+          <section key={day.key} role="listitem" aria-label={versionDayLabel(day.date.getTime(), now)} className="flex flex-col">
+            <h4 className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-chrome-muted">{versionDayLabel(day.date.getTime(), now)}</h4>
+            <ul className="flex flex-col">
+              {day.runs.flatMap((run) =>
+                run.versions.flatMap((version) => [...discardedSince(Date.parse(version.at)), <VersionRow key={version.n} version={version} now={now} held={held} />]),
+              )}
+              {index === days.length - 1 ? discardedSince(-Infinity) : null}
+            </ul>
+          </section>
+        ))}
+        {days.length === 0 && left.length > 0 ? <ul className="flex flex-col">{discardedSince(-Infinity)}</ul> : null}
+      </div>
+      {versionsWereRemoved(versions) ? <p className="px-4 pb-4 text-[11px] text-chrome-muted">{VERSIONS_REMOVED_MESSAGE}</p> : null}
+    </>
   );
 }
 
@@ -469,6 +631,11 @@ function VersionDetail({ version, versions, now }: { version: HistoryVersion; ve
         <div className="flex flex-col gap-0.5">
           <h3 className="text-[13px] font-medium text-chrome-fg">{formatVersionDay(Date.parse(version.at), now)}</h3>
           <p className="text-[13px] text-chrome-muted">{versionByline(versionWho(version.author), description)}</p>
+          {version.note === undefined ? null : (
+            <div className="mt-1">
+              <VersionNote note={version.note} />
+            </div>
+          )}
         </div>
         {reads === null ? (
           <LoaderCircle className="size-4 animate-spin text-chrome-muted" aria-hidden="true" />

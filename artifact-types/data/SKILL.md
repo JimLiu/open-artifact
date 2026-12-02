@@ -449,9 +449,9 @@ they download a source's rows as CSV. To rebuild it in another product, read `re
 ## History
 
 Every change to the dashboard is kept in `<root>/history/`: one version per burst of edits by one author (the person
-in the page, you, or the original files), the newest 500. What the page saves under `data/` (each person's own documents too), drafts and `dash/settings` aren't kept.
-`open-artifact history <root> [--json]` lists them, newest first, with who made each and what it changed (it records
-your own latest edits first); `open-artifact history <root> show <n> <path>` prints a file as version `n` left it;
+in the page, you, or the original files), the newest 500 (past that, the oldest without a note go first). What the page saves under `data/` (each person's own documents too), drafts and `dash/settings` aren't kept.
+`open-artifact history <root> [--json]` lists them, newest first, with who made each, what it changed and the note
+an editor wrote on it, if any (it records your own latest edits first); `open-artifact history <root> show <n> <path>` prints a file as version `n` left it;
 `open-artifact history <root> restore <n> [path…]` brings version `n` back, whole or only those paths
 (`files/index.html`, `datasets/<id>`, `dash/meta`: documents under `db/`, written back as db writes). A restore is a
 new version, so it can be undone too, and open pages update. Asked to undo or go back: list first, pick the version

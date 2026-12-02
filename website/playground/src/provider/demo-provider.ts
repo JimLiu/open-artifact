@@ -182,6 +182,7 @@ export async function createDemoArtifact(original: SeedManifest, startWith: (see
     diff: async (n, path) => store.history.diff(n, path),
     restore: (n, paths) => store.history.restore(n, paths),
     dismissNotice: async () => undefined,
+    note: async (n, text) => store.history.setNote(n, text),
     onChange: (listener) => store.history.changes.on(listener),
   };
 

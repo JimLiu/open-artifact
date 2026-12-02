@@ -75,6 +75,7 @@ export const API = {
   historyDiff: '_api/history/diff',
   historyRestore: '_api/history/restore',
   historyDismiss: '_api/history/dismiss',
+  historyNote: '_api/history/note',
   systemCopy: '_api/design/system-copy',
   mcpTools: '_api/mcp/tools',
   mcpCall: '_api/mcp/call',
@@ -378,6 +379,12 @@ export type HistoryRestoreResponse = HistoryRestoreResult;
 /** `POST _api/history/dismiss` request body. */
 export interface HistoryDismissRequest {
   id: string;
+}
+
+/** `POST _api/history/note` request body: the note on version `n` (`""` removes it). The 200 body is `{ok: true}`. */
+export interface HistoryNoteRequest {
+  n: number;
+  note: string;
 }
 
 /** `GET _api/mcp/tools[?server=]` 200 body (the owner only; others get `not_granted`). */

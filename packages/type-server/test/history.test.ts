@@ -137,6 +137,60 @@ describe('History store', () => {
     assert.equal(new History(root, { maxVersions: 3 }).record(files({ 'project/x': 'v7' }), ADA, {}, at(1000))?.n, 7);
   });
 
+  it('keeps a note on a version, and a version with a note takes no later changes', () => {
+    const root = join(dir, 'notes');
+    const history = new History(root);
+    history.record(files({ 'project/a': 'a1' }), HISTORY_SYSTEM, {}, at(0));
+    history.record(files({ 'project/a': 'a2' }), ADA, {}, at(10));
+    assert.equal(history.setNote(2, '  Before the review\nsecond line '), true);
+    assert.equal(history.version(2)?.note, 'Before the review\nsecond line');
+    // Within Ada's burst, yet a new version: the noted one is closed.
+    assert.equal(history.record(files({ 'project/a': 'a3' }), ADA, {}, at(15))?.n, 3);
+    assert.equal(history.record(files({ 'project/a': 'a4' }), ADA, {}, at(20))?.n, 3);
+    // Read back by another process.
+    assert.equal(new History(root).version(2)?.note, 'Before the review\nsecond line');
+    assert.equal(history.setNote(2, '   '), true);
+    assert.equal(history.version(2)?.note, undefined);
+    assert.equal(history.setNote(99, 'x'), false);
+  });
+
+  it('removes the oldest versions without a note first, and merges one from the middle into the next', () => {
+    const root = join(dir, 'retention-notes');
+    const history = new History(root, { maxVersions: 3 });
+    history.record(files({ 'project/x': 'x1', 'project/y': 'y1' }), ADA, {}, at(100));
+    history.record(files({ 'project/x': 'x2' }), ADA, {}, at(200));
+    history.setNote(1, 'Launch');
+    history.record(files({ 'project/y': 'y3', 'project/z': 'z3' }), ADA, {}, at(300));
+    const three = history.stateAt(3);
+    // A fourth: version 2 (no note) goes, though 1 is older; it merges into 3.
+    history.record(files({ 'project/x': 'x4' }), ADA, {}, at(400));
+    assert.deepEqual(history.versions().map((v) => v.n), [1, 3, 4]);
+    assert.deepEqual(history.stateAt(3), three);
+    assert.equal(history.version(3)?.first, at(200).toISOString());
+    assert.deepEqual(history.fileChanges().get(3), [
+      { path: 'project/x', op: 'edited' },
+      { path: 'project/y', op: 'edited' },
+      { path: 'project/z', op: 'added' },
+    ]);
+    // Restoring the merged version brings back what it held.
+    history.record(files({ 'project/x': 'x5', 'project/y': 'y5', 'project/z': null }), ADA, {}, at(500));
+    assert.deepEqual(history.versions().map((v) => v.n), [1, 4, 5]);
+    const back = history.restoreTo(4)!;
+    assert.deepEqual([...back].map(([p, b]) => [p, b?.toString() ?? null]).sort(), [
+      ['project/x', 'x4'],
+      ['project/y', 'y3'],
+      ['project/z', 'z3'],
+    ]);
+    // Contents only the removed versions held are gone.
+    assert.equal(history.read(sha256('x2')), null);
+    // Every version but the newest two with a note: the oldest goes regardless, into the base.
+    history.setNote(4, 'Kept');
+    history.record(files({ 'project/x': 'x6' }), ADA, {}, at(600));
+    assert.deepEqual(history.versions().map((v) => v.n), [4, 5, 6]);
+    assert.equal(history.read(history.stateBefore(4).get('project/y')!)?.toString(), 'y1');
+    assert.equal(history.read(history.stateAt(4)!.get('project/y')!)?.toString(), 'y3');
+  });
+
   it('restores a whole version or chosen paths, as a version of its own', () => {
     const history = new History(join(dir, 'restore'));
     history.record(files({ 'project/a': 'a1', 'project/b': 'b1' }), HISTORY_SYSTEM, {}, at(0));
@@ -290,6 +344,15 @@ describe('History on the type server', () => {
     ]);
     assert.equal((await post(page, '_api/history/restore', { n: 99 })).status, 404);
     assert.equal((await post(page, '_api/history/restore', { n: 1, paths: ['../x'] })).status, 200);
+
+    // A note on a version: every page hears of it, the listing carries it, and "" removes it.
+    assert.equal((await post(page, '_api/history/note', { n: 2, note: 'First draft' })).status, 200);
+    await events.wait((name) => name === 'history');
+    assert.equal((await list(page)).versions.find((v) => v.n === 2)?.note, 'First draft');
+    assert.equal((await post(page, '_api/history/note', { n: 99, note: 'x' })).status, 404);
+    assert.equal((await post(page, '_api/history/note', { n: 2 })).status, 400);
+    assert.equal((await post(page, '_api/history/note', { n: 2, note: '' })).status, 200);
+    assert.equal((await list(page)).versions.find((v) => v.n === 2)?.note, undefined);
     await events.close();
   });
 
@@ -353,5 +416,11 @@ describe('History on the type server', () => {
       [1, null],
     ]);
     assert.equal((await cli(['history', root, 'restore', '42'])).code, 1);
+
+    // A note shows under its version, and in the JSON.
+    new History(root).setNote(2, 'Before the call\nkeep the old chart');
+    assert.match((await cli(['history', root])).out, /#2 .*\n {8}Before the call\n {8}keep the old chart\n  #1 /);
+    const noted = JSON.parse((await cli(['history', root, '--json'])).out) as { versions: { n: number; note?: string }[] };
+    assert.deepEqual(noted.versions.map((v) => v.note ?? null), [null, 'Before the call\nkeep the old chart', null]);
   });
 });

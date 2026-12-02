@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { findChrome, launch } from './lib/browser.mjs';
+import { findChrome, launch, screenshots } from './lib/browser.mjs';
 import { cli, run } from './lib/cli.mjs';
 import { clickOn } from './lib/editor.mjs';
 import { until } from './lib/http.mjs';
@@ -27,6 +27,7 @@ import { writeTestConnectors } from '../test-artifacts/test-connectors.mjs';
 
 const T = { timeout: 90000 };
 const TYPE = 'data';
+const shots = screenshots();
 
 function skip() {
   const dir = typePath(TYPE);
@@ -787,6 +788,95 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
     } finally {
       await page?.close();
       await restoring.run(['stop']).catch(() => {});
+    }
+  });
+
+  it('writes a note on a version from its row in History, shows it under the row and on the version, edits it and removes it', T, async () => {
+    const { dir } = install(typePath(TYPE), 'data-note-type');
+    // The fixture's sales sources call their connector, so the test one runs.
+    const home = tmpDir('data-note-home');
+    const noting = cli(dir, {
+      OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmpDir('data-note-state'), 'state'),
+      HOME: home,
+      OPEN_ARTIFACT_USER: 'E2E',
+      OPEN_ARTIFACT_CONNECTORS: writeTestConnectors(path.join(home, 'connectors')),
+    });
+    const root = path.join(tmpDir('data-note'), 'dashboard');
+    let page;
+    try {
+      const load = await run(path.join(fixtures, 'data', 'load.mjs'), [noting.script, root], { env: noting.env() });
+      assert.equal(load.code, 0, `the fixture did not load: ${load.stderr}`);
+      await noting.json(['history', root, '--json']);
+      await noting.json(['write-db', root, JSON.stringify([{ op: 'update', path: 'dash/meta', data: { title: 'Renamed' } }])]);
+      const versions = (await noting.json(['history', root, '--json'])).versions;
+      assert.ok(versions.length >= 2, `the dashboard has ${versions.length} version(s)`);
+      const { n } = versions[1];
+      const noteOf = async () => (await noting.json(['history', root, '--json'])).versions.find(v => v.n === n)?.note ?? null;
+      const opened = await noting.json(['open', root, '--json']);
+      page = await browser.load(opened.url, { ready: "document.querySelector('[data-dash-sources] button')", ignore: [/\/favicon\.ico$/] });
+      const one = async expression => (await page.evaluateAll(expression)).find(value => value !== null && value !== undefined);
+      const row = `document.querySelector('[data-version="${n}"]')?.closest('li')`;
+      const field = `${row}?.querySelector('textarea')`;
+      const button = label => `[...(${row}?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
+      const noteText = `${row}?.querySelector('[data-version-note]')?.textContent ?? null`;
+
+      await page.evaluateAll(`document.querySelector('button[aria-label="History"]')?.click()`);
+      assert.ok(await page.waitFor(`document.querySelectorAll('li > [data-version]').length === ${versions.length}`, 15000), 'History listed no versions');
+      const add = `${row}?.querySelector('[data-version-note-add]')`;
+      assert.match(await one(`${add}?.getAttribute('aria-label') ?? null`), /^Add a note to the version from /);
+
+      // The pencil opens a field under the row with the focus in it; Enter starts a new line, Save keeps the note.
+      await page.evaluateAll(`${add}?.click()`);
+      assert.ok(await page.waitFor(`document.activeElement === ${field}`, 5000), 'the note field took no focus');
+      assert.equal(await one(`${field}?.getAttribute('aria-label') ?? null`), 'Add a note');
+      await page.type('Before the rename');
+      await page.press('Enter');
+      await page.type('Checked by hand');
+      assert.equal(await one(`${field}?.value ?? null`), 'Before the rename\nChecked by hand', 'Enter did not start a new line');
+      await shots(page, 'data-note-field.png');
+      await page.evaluateAll(`${button('Save')}?.click()`);
+      assert.ok(await page.waitFor(`(${noteText}) === 'Before the rename\\nChecked by hand'`, 10000), 'the note does not show under the row');
+      assert.equal(await one(`${add} ? 'add' : 'none'`), 'none', 'a row with a note still offers Add a note');
+      assert.equal(await noteOf(), 'Before the rename\nChecked by hand');
+      await shots(page, 'data-note-shown.png');
+      // The focus goes to the note's own pencil.
+      assert.ok(await page.waitFor(`/^Edit note on the version from /.test(document.activeElement?.getAttribute('aria-label') ?? '')`, 5000), 'the focus did not go back to the pencil');
+
+      // Escape closes the field with nothing saved, and leaves History open.
+      await page.evaluateAll(`document.activeElement?.click()`);
+      assert.ok(await page.waitFor(`document.activeElement === ${field}`, 5000), 'Edit note opened no field');
+      assert.equal(await one(`${field}?.getAttribute('aria-label') ?? null`), 'Edit note');
+      await page.type(' later');
+      await page.press('Escape');
+      assert.ok(await page.waitFor(`!${field} && (${noteText}) === 'Before the rename\\nChecked by hand'`, 5000), 'Escape did not close the field unchanged');
+      assert.ok(await one(`Boolean(document.querySelector('[data-version="${n}"]'))`), 'Escape closed History');
+
+      // An edit keeps the new text, on the row and on the version's own page.
+      await page.evaluateAll(`${row}?.querySelector('[data-version-note] button')?.click()`);
+      assert.ok(await page.waitFor(`document.activeElement === ${field}`, 5000));
+      await page.type(' again');
+      await page.evaluateAll(`${button('Save')}?.click()`);
+      assert.ok(await page.waitFor(`(${noteText}) === 'Before the rename\\nChecked by hand again'`, 10000), 'the edit does not show');
+      assert.equal(await noteOf(), 'Before the rename\nChecked by hand again');
+      await page.evaluateAll(`document.querySelector('[data-version="${n}"]')?.click()`);
+      assert.ok(await page.waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'All versions')`, 10000), 'the version did not open');
+      assert.ok(await one(`document.body.innerText.includes('Checked by hand again')`), 'the version’s page does not show its note');
+      await page.evaluateAll(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'All versions')?.click()`);
+      assert.ok(await page.waitFor(`Boolean(${row}?.querySelector('[data-version-note] button'))`, 10000), 'the list did not come back');
+
+      // Saving an empty field removes the note.
+      await page.evaluateAll(`${row}?.querySelector('[data-version-note] button')?.click()`);
+      assert.ok(await page.waitFor(`document.activeElement === ${field}`, 5000));
+      const length = await one(`${field}?.value.length ?? null`);
+      for (let i = 0; i < length; i++) await page.press('Backspace');
+      assert.equal(await one(`${field}?.value ?? null`), '');
+      await page.evaluateAll(`${button('Save')}?.click()`);
+      assert.ok(await page.waitFor(`!${field} && (${noteText}) === null && Boolean(${add})`, 10000), 'the note is still shown');
+      assert.equal(await noteOf(), null);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page?.close();
+      await noting.run(['stop']).catch(() => {});
     }
   });
 

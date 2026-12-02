@@ -11,6 +11,7 @@ import { createLocalProvider } from '../src/local-provider.ts';
 
 const calls: { url: URL; init?: RequestInit }[] = [];
 let stores: Record<string, boolean> = { history: true };
+let notes = 0;
 const realFetch = globalThis.fetch;
 const realLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
 
@@ -34,6 +35,8 @@ before(() => {
         return reply({ version: 2, changed: ['project/a'] });
       case API.historyDismiss:
         return reply({ ok: true });
+      case API.historyNote:
+        return notes++ === 0 ? reply({ ok: true }) : reply({ code: 'not_writer', message: 'no' }, 403);
       default:
         return reply({ code: 'not_found', message: route }, 404);
     }
@@ -58,6 +61,11 @@ test('the local provider speaks the history routes', async () => {
   const body = JSON.parse(String(restore.init?.body)) as { n: number; paths: string[]; client: string };
   assert.deepEqual([body.n, body.paths, typeof body.client], [1, ['project/a'], 'string']);
   await history.dismissNotice('abc');
+  await history.note(1, 'Before the review');
+  const note = calls.find((c) => c.url.pathname.endsWith(API.historyNote))!;
+  assert.equal(note.init?.method, 'POST');
+  assert.deepEqual(JSON.parse(String(note.init?.body)), { n: 1, note: 'Before the review' });
+  await assert.rejects(history.note(1, ''), (e: unknown) => isArtifactError(e, 'not_writer'));
   assert.equal(calls.find((c) => c.url.pathname.endsWith(API.historyDiff))!.url.searchParams.get('path'), 'project/a');
 });
 

@@ -2,15 +2,18 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   NO_HISTORY_BEFORE_MESSAGE,
+  addNoteLabel,
   datasetTitleOf,
   describeDataVersion,
   describeVersionDiffChange,
   describeVersionRowLabel,
+  editNoteLabel,
   formatVersionDate,
   formatVersionDay,
   formatVersionTime,
   hadPageBefore,
   listVersionChanges,
+  noteToSave,
   restoreEarlierDescription,
   restoreVersionLabel,
   storePathOf,
@@ -19,6 +22,7 @@ import {
   versionDayLabel,
   versionDiffSides,
   versionWho,
+  versionsWereRemoved,
   type DescribedVersion,
   type VersionAuthor,
 } from '../src/history/describe.ts';
@@ -158,5 +162,27 @@ describe('version authors and times', () => {
     const lastYear = new Date(2025, 10, 3, 14, 5).getTime();
     assert.equal(versionDayLabel(lastYear, NOW), new Date(lastYear).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }));
     assert.equal(formatVersionDay(at(17), NOW), `Today at ${formatVersionTime(at(17))}`);
+  });
+});
+
+describe('version notes', () => {
+  it('words the note buttons with the row’s time', () => {
+    assert.equal(addNoteLabel('Today at 2:05 PM'), 'Add a note to the version from Today at 2:05 PM');
+    assert.equal(editNoteLabel('Yesterday at 9:30 AM'), 'Edit note on the version from Yesterday at 9:30 AM');
+  });
+
+  it('saves a trimmed note, removes a blank one, and saves nothing when it is unchanged', () => {
+    assert.equal(noteToSave('  Before the review \n', undefined), 'Before the review');
+    assert.equal(noteToSave('Before the review', 'Before the review'), null);
+    assert.equal(noteToSave('   ', undefined), null);
+    assert.equal(noteToSave('', 'Before the review'), '');
+    assert.equal(noteToSave('Line one\nline two', 'Line one'), 'Line one\nline two');
+  });
+
+  it('tells when older versions were removed', () => {
+    assert.equal(versionsWereRemoved([]), false);
+    assert.equal(versionsWereRemoved([{ n: 3 }, { n: 2 }, { n: 1 }]), false);
+    assert.equal(versionsWereRemoved([{ n: 4 }, { n: 3 }, { n: 1 }]), true);
+    assert.equal(versionsWereRemoved([{ n: 9 }, { n: 8 }]), true);
   });
 });

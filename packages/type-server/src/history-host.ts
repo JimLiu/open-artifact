@@ -43,6 +43,7 @@ import {
   type HistoryDiffResponse,
   type HistoryDismissRequest,
   type HistoryFilesResponse,
+  type HistoryNoteRequest,
   type HistoryResponse,
   type HistoryRestoreRequest,
   type HistoryRestoreResponse,
@@ -176,6 +177,7 @@ function versionView(version: StoredVersion, files: HistoryVersion['files'], cur
     ...(version.restoredFrom !== undefined ? { restoredFrom: version.restoredFrom } : {}),
     ...(current ? { current: true as const } : {}),
     ...(version.overwrote?.length ? { overwrote: version.overwrote.map((o) => ({ path: o.path, n: o.n, author: { ...o.author } })) } : {}),
+    ...(version.note !== undefined ? { note: version.note } : {}),
   };
 }
 
@@ -376,6 +378,17 @@ export class HistoryHost {
         const body = await readJson<Partial<HistoryDismissRequest>>(req, 4096);
         if (typeof body.id !== 'string') throw new HttpError(400, 'invalid', 'id is required.');
         this.history.dismiss(viewer.id, body.id);
+        this.options.notify({ n: this.history.versions().at(-1)?.n ?? null });
+        sendJson(res, 200, { ok: true });
+        return true;
+      }
+      case API.historyNote: {
+        postOnly();
+        if (!canEdit(viewer.role)) throw new HttpError(403, 'not_writer', 'Only the owner and editors can write a note on a version.');
+        const body = await readJson<Partial<HistoryNoteRequest>>(req, 64 * 1024);
+        if (typeof body.n !== 'number' || !Number.isInteger(body.n)) throw new HttpError(400, 'invalid', 'n (a version number) is required.');
+        if (typeof body.note !== 'string') throw new HttpError(400, 'invalid', 'note is required ("" removes it).');
+        if (!this.history.setNote(body.n, body.note)) throw new HttpError(404, 'not_found', `There is no version ${body.n} (it may be too old to keep).`);
         this.options.notify({ n: this.history.versions().at(-1)?.n ?? null });
         sendJson(res, 200, { ok: true });
         return true;

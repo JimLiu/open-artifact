@@ -18,9 +18,13 @@
  * is none. An author's changes join their open version until they pause
  * {@link HISTORY_IDLE_MS} or it spans {@link HISTORY_SPAN_MS}, so one burst of
  * edits is one version. Bringing a version back is a version of its own
- * (`restoredFrom`) and never joins another. Past {@link HISTORY_MAX_VERSIONS}
- * the oldest fold into `base`, what the files held before the first kept
- * version, and contents nobody holds any more are removed.
+ * (`restoredFrom`) and never joins another; nor does a version someone wrote
+ * a note on. Past {@link HISTORY_MAX_VERSIONS} versions are removed, the
+ * oldest without a note first (the newest two always stay): the oldest kept
+ * one folds into `base`, what the files held before the first kept version,
+ * and one further on merges into the version after it. Only when every
+ * other version has a note does the oldest go regardless. Contents nobody
+ * holds any more are removed.
  *
  * Notices: when someone else's write (usually the agent's) undoes part of a
  * change a person made less than a minute before, the version records
@@ -84,6 +88,8 @@ export interface StoredVersion {
   /** A restore: the version it brought back. */
   restoredFrom?: number;
   overwrote?: StoredOverwrite[];
+  /** What someone wrote about this version (never empty). */
+  note?: string;
 }
 
 /** A notice to one person: part of their change was undone. */
@@ -148,6 +154,7 @@ function parseIndex(raw: unknown): IndexFile {
       for (const [p, s] of Object.entries(v.changes)) if (s === null || (typeof s === 'string' && SHA.test(s))) changes[p] = s;
       const version: StoredVersion = { n: v.n, first: typeof v.first === 'string' ? v.first : v.at, at: v.at, author, changes };
       if (typeof v.restoredFrom === 'number') version.restoredFrom = v.restoredFrom;
+      if (typeof v.note === 'string' && v.note.trim() !== '') version.note = v.note;
       if (Array.isArray(v.overwrote)) {
         const list: StoredOverwrite[] = [];
         for (const o of v.overwrote) {
@@ -224,6 +231,55 @@ export class History {
     this.spanMs = options.spanMs ?? HISTORY_SPAN_MS;
     this.ownerId = options.ownerId ?? 'owner';
     this.sync();
+  }
+
+  /* ---- notes, and which versions go first ------------------------------- */
+
+  /**
+   * Sets the note on version `n` (blank text removes it). False when the
+   * version is not kept. From then on the version takes no further changes.
+   */
+  setNote(n: number, text: string): boolean {
+    this.sync();
+    const version = this.index.versions.find((v) => v.n === n);
+    if (!version) return false;
+    const note = text.trim();
+    if ((version.note ?? '') === note) return true;
+    if (note === '') delete version.note;
+    else version.note = note;
+    this.save();
+    return true;
+  }
+
+  /**
+   * Which version goes next once there are too many: the oldest without a
+   * note, never one of the newest two; when every other one has a note, the
+   * oldest.
+   */
+  private removableIndex(): number {
+    const { versions } = this.index;
+    for (let i = 0; i < versions.length - 2; i++) if (versions[i]!.note === undefined) return i;
+    return 0;
+  }
+
+  /**
+   * Takes out the version at `at` and leaves every other one's files as they
+   * were. The oldest goes into the base. Any later one goes into the version
+   * after it, which gains the paths only the removed one changed, and its
+   * start when that was earlier. A notice about it goes with it.
+   */
+  private dropAt(at: number): void {
+    const [gone] = this.index.versions.splice(at, 1);
+    if (!gone) return;
+    const next = at > 0 ? this.index.versions[at] : undefined;
+    if (next) {
+      next.changes = { ...gone.changes, ...next.changes };
+      if (gone.first < next.first) next.first = gone.first;
+    } else {
+      const merged = Object.entries({ ...this.index.base, ...gone.changes });
+      this.index.base = Object.fromEntries(merged.filter((entry): entry is [string, string] => entry[1] !== null));
+    }
+    this.index.notices = this.index.notices.filter((notice) => notice.n !== gone.n && notice.lost.n !== gone.n);
   }
 
   /* ---- loading ----------------------------------------------------------- */
@@ -404,6 +460,7 @@ export class History {
       who.kind !== 'system' &&
       sameAuthor(last.author, who) &&
       last.restoredFrom === undefined &&
+      last.note === undefined &&
       extra.restoredFrom === undefined &&
       now.getTime() - Date.parse(last.at) < this.idleMs &&
       now.getTime() - Date.parse(last.first) < this.spanMs;
@@ -491,15 +548,11 @@ export class History {
     writeAtomicSync(file, bytes);
   }
 
-  /** Past the limit the oldest versions fold into the base; old notices go; unused contents are removed. */
+  /** Past the limit versions go, those with a note last (see {@link removableIndex}); old notices go; unused contents are removed. */
   private prune(now: Date): void {
     let folded = false;
     while (this.index.versions.length > this.maxVersions) {
-      const old = this.index.versions.shift()!;
-      for (const [p, s] of Object.entries(old.changes)) {
-        if (s === null) delete this.index.base[p];
-        else this.index.base[p] = s;
-      }
+      this.dropAt(this.removableIndex());
       folded = true;
     }
     const oldest = now.getTime() - NOTICE_DAYS * 86_400_000;

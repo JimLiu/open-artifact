@@ -1,7 +1,8 @@
 /**
  * Version history of the dashboard, from the host's `history` capability:
  * the panel's open state and listing, the version opened in it (an earlier
- * one is shown on the page with today's data), and restores.
+ * one is shown on the page with today's data), restores, and the notes
+ * people write on versions.
  *
  * In a Shell, the Shell draws the History button (the page reports
  * `history: true` and answers `{cmd:'history'}`).
@@ -200,6 +201,30 @@ export async function restoreVersion(n: number): Promise<void> {
   if (problem !== null) return void useVersionHistory.setState({ problem });
   announce(RESTORED_MESSAGE);
   openVersion(null);
+}
+
+/**
+ * Sets the note on version `n` (`""` removes it). Once saved, the listing shows it at once; false when it was not
+ * saved.
+ */
+export async function setVersionNote(n: number, note: string): Promise<boolean> {
+  const history = historyCapability();
+  if (history === null) return false;
+  try {
+    await history.note(n, note);
+  } catch {
+    return false;
+  }
+  const { versions } = useVersionHistory.getState();
+  if (versions !== null)
+    useVersionHistory.setState({
+      versions: versions.map((version) => {
+        if (version.n !== n) return version;
+        const { note: _old, ...rest } = version;
+        return note === '' ? rest : { ...rest, note };
+      }),
+    });
+  return true;
 }
 
 /** Keeps the listing read while the panel is closed (for the version menu). Returns a stop function. */

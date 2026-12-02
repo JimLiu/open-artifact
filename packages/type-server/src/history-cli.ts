@@ -10,7 +10,8 @@
  * ```
  *
  * Listing first records whatever changed on disk since the last version, so
- * the agent's own latest edits are in the list.
+ * the agent's own latest edits are in the list. A version's note (what a
+ * person wrote about it) is printed under it, indented.
  */
 
 import { resolve } from 'node:path';
@@ -105,6 +106,7 @@ export async function cmdHistory(positional: string[], flags: { json?: boolean; 
             files: changes.get(v.n) ?? [],
             ...(v.restoredFrom !== undefined ? { restoredFrom: v.restoredFrom } : {}),
             ...(i === 0 ? { current: true } : {}),
+            ...(v.note !== undefined ? { note: v.note } : {}),
           })),
         },
         null,
@@ -124,6 +126,7 @@ export async function cmdHistory(positional: string[], flags: { json?: boolean; 
     const list = files.slice(0, 4).map((f) => `${f.op} ${f.path}`).join(', ') + (files.length > 4 ? `, +${files.length - 4} more` : '');
     const notes = [v.restoredFrom !== undefined ? `restored #${v.restoredFrom}` : '', i === 0 ? 'current' : ''].filter(Boolean).join(', ');
     console.log(`  #${String(v.n).padEnd(4)} ${when(v.at)}  ${who(v).padEnd(10)}  ${list}${notes ? `  (${notes})` : ''}`);
+    if (v.note !== undefined) console.log(v.note.replace(/^/gm, '        '));
   }
   if (shown.length < versions.length) console.log(`  … ${versions.length - shown.length} older (--all lists them)`);
   return 0;

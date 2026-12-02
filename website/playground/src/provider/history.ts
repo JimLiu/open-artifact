@@ -19,6 +19,7 @@ interface Version {
   author: Author;
   files: Map<string, Op>;
   restoredFrom?: number;
+  note?: string;
   snapshot: Map<string, Entry>;
 }
 
@@ -47,7 +48,7 @@ export class HistoryLog {
       last &&
       (this.restoring !== null
         ? last.restoredFrom === this.restoring
-        : last.restoredFrom === undefined && last.author.kind !== 'system' && last.author.id === author.id && now.getTime() - Date.parse(last.at) < BURST_MS);
+        : last.restoredFrom === undefined && last.note === undefined && last.author.kind !== 'system' && last.author.id === author.id && now.getTime() - Date.parse(last.at) < BURST_MS);
     const version: Version = sameBurst
       ? last
       : {
@@ -81,6 +82,7 @@ export class HistoryLog {
       files: [...v.files].map(([path, op]) => ({ path, op })).sort((a, b) => a.path.localeCompare(b.path)),
       ...(v.restoredFrom !== undefined ? { restoredFrom: v.restoredFrom } : {}),
       ...(v.n === newest ? { current: true as const } : {}),
+      ...(v.note !== undefined ? { note: v.note } : {}),
     }));
     return { versions, notices: [], canRestore: true };
   }
@@ -89,6 +91,15 @@ export class HistoryLog {
     const found = this.versions.find((v) => v.n === n);
     if (!found) throw new ArtifactError('not_found', `No version ${n}.`);
     return found;
+  }
+
+  /** Sets the note on version `n` (blank text removes it); a version with a note takes no later changes. */
+  setNote(n: number, text: string): void {
+    const version = this.version(n);
+    const note = text.trim();
+    if (note === '') delete version.note;
+    else version.note = note;
+    this.changes.emit({ n: this.versions[this.versions.length - 1]!.n });
   }
 
   files(n: number): FileListing {

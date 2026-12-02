@@ -57,6 +57,7 @@ import {
   type FilesResponse,
   type HistoryDiffResponse,
   type HistoryDismissRequest,
+  type HistoryNoteRequest,
   type HistoryFilesResponse,
   type HistoryResponse,
   type HistoryRestoreRequest,
@@ -490,6 +491,9 @@ export function createLocalProvider(options: LocalProviderOptions = {}): Capabil
         restore: (n, paths) => post<HistoryRestoreResponse>(API.historyRestore, { n, ...(paths ? { paths } : {}), client } satisfies HistoryRestoreRequest),
         dismissNotice: async (id) => {
           await post<{ ok: true }>(API.historyDismiss, { id } satisfies HistoryDismissRequest);
+        },
+        note: async (n, text) => {
+          await post<{ ok: true }>(API.historyNote, { n, note: text } satisfies HistoryNoteRequest);
         },
         onChange: (listener: (event: HistoryChangeEvent) => void) => subscribe('history', listener),
       };
