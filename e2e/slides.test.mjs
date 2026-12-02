@@ -2496,4 +2496,159 @@ describe('slides', { skip: skipFor('slides') }, () => {
       await tab.close();
     }
   });
+
+  describe('recovery and loading', { skip: browserSkip }, () => {
+    const ONE = '<section id="one"><h1>First</h1></section>';
+    const TWO = '<section id="two"><h1>Second</h1></section>';
+    const THEIRS = '<section id="two"><h1>Second, changed by someone</h1></section>';
+    const MINE = '<section id="two"><h1>Second, unsaved</h1></section>';
+    let deck, deckUrl;
+    const slideFile = id => path.join(deck, 'project/slides', id + '.html');
+    const stashKey = `'open-artifact-slides:recovery:' + location.pathname`;
+    const banner = `[...document.querySelectorAll('[role="status"]')].find(el => /unsaved edits|unsaved changes/.test(el.textContent))`;
+    /** The offer's sentence (the banner without its buttons). */
+    const bannerText = `((${banner})?.querySelector(':scope > span.flex-1')?.textContent ?? '')`;
+    const button = label => `[...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent.trim()) === ${JSON.stringify(label)})`;
+    const onStage = `document.activeElement?.matches('[data-open-artifact-stage]') === true`;
+
+    before(async () => {
+      deck = tmpDir('slides-recovery');
+      fs.mkdirSync(path.join(deck, 'project/slides'), { recursive: true });
+      fs.writeFileSync(path.join(deck, 'project/deck.json'), JSON.stringify({
+        v: 5, lists: 'css', title: 'Recovery', order: ['one', 'two'], createdOnFiles: { v: 1, at: '2026-12-01T00:00:00Z' },
+        sections: {}, faces: {}, designSystems: [],
+      }));
+      deckUrl = new URL('index.html', (await run.json(['open', deck, '--json'])).url).href;
+    });
+
+    /**
+     * The deck in a tab of its own, its slides as given, with `stash` stored as an earlier visit's unsaved edits and
+     * `script` run before the page's own (both are in place when the editor starts).
+     */
+    async function openDeck({ two = TWO, stash = null, script = '' } = {}) {
+      fs.writeFileSync(slideFile('one'), ONE);
+      fs.writeFileSync(slideFile('two'), two);
+      const tab = await browser.load(deckUrl, { ready: `document.querySelectorAll('${rail}').length === 2` });
+      const store = stash ? `localStorage.setItem(${stashKey}, ${JSON.stringify(JSON.stringify(stash))});` : `localStorage.removeItem(${stashKey});`;
+      await tab.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `${store}${script}` });
+      await tab.cdp('Page.reload', {});
+      assert.ok(await tab.waitFor(`document.querySelectorAll('${rail}').length === 2 && document.querySelector('[data-open-artifact-mode="edit"] h1')`, 15000), 'the deck did not load');
+      return tab;
+    }
+    const stashed = tab => tab.evaluate(`localStorage.getItem(${stashKey}) !== null`);
+
+    it('keeps the unsaved edits for the next visit when the restore offer is dismissed with × or Escape', async () => {
+      for (const how of ['button', 'Escape']) {
+        const tab = await openDeck({ stash: { at: Date.now(), slides: { two: MINE } } });
+        try {
+          assert.ok(await tab.waitFor(`${bannerText} === 'Restore your unsaved edits to slide 2?'`), await tab.evaluate(bannerText));
+          if (how === 'button') {
+            await tab.click(...(await middle(tab, button('Dismiss'))));
+          } else {
+            await tab.evaluate(`(${button('Restore')}).focus()`);
+            await tab.press('Escape');
+          }
+          assert.ok(await tab.waitFor(`!(${banner})`), `the offer stayed after ${how}`);
+          assert.ok(await tab.waitFor(onStage, 2000), `the focus is not on the stage after ${how}`);
+          assert.equal(await stashed(tab), true, `${how} dropped the unsaved edits`);
+          assert.equal(fs.readFileSync(slideFile('two'), 'utf8'), TWO, `${how} restored the unsaved edits`);
+          // The next visit offers them again.
+          await tab.cdp('Page.reload', {});
+          assert.ok(await tab.waitFor(`${bannerText} === 'Restore your unsaved edits to slide 2?'`, 15000), `no offer on the next visit after ${how}`);
+          assert.deepEqual(tab.problems, []);
+        } finally {
+          await tab.evaluate(`localStorage.removeItem(${stashKey})`).catch(() => {});
+          await tab.close();
+        }
+      }
+    });
+
+    it('warns that restoring replaces a slide changed since the edits, and keeps the newer version when asked', async () => {
+      // Changed before the visit: the saved slide is neither the unsaved edits nor what they were made on.
+      const early = await openDeck({ two: THEIRS, stash: { at: Date.now(), slides: { two: MINE }, bases: { two: TWO } } });
+      try {
+        assert.ok(await early.waitFor(`${bannerText} === 'Slide 2 has changed since your unsaved edits. Restoring them replaces the newer version.'`), await early.evaluate(bannerText));
+        assert.ok(await early.waitFor(button('Keep newer version')));
+        assert.deepEqual(early.problems, []);
+      } finally {
+        await early.evaluate(`localStorage.removeItem(${stashKey})`).catch(() => {});
+        await early.close();
+      }
+      // Changed while the offer waits.
+      const tab = await openDeck({ stash: { at: Date.now(), slides: { two: MINE }, bases: { two: TWO } } });
+      try {
+        assert.ok(await tab.waitFor(`${bannerText} === 'Restore your unsaved edits to slide 2?'`), await tab.evaluate(bannerText));
+        fs.writeFileSync(slideFile('two'), THEIRS);
+        assert.ok(await tab.waitFor(`${bannerText} === 'Slide 2 has changed since your unsaved edits. Restoring them replaces the newer version.'`, 10000), await tab.evaluate(bannerText));
+        await tab.click(...(await middle(tab, button('Keep newer version'))));
+        assert.ok(await tab.waitFor(`!(${banner})`));
+        assert.ok(await tab.waitFor(onStage, 2000), 'the focus is not on the stage');
+        assert.equal(await stashed(tab), false, 'the unsaved edits were kept');
+        assert.equal(fs.readFileSync(slideFile('two'), 'utf8'), THEIRS);
+        assert.deepEqual(tab.problems, []);
+      } finally {
+        await tab.evaluate(`localStorage.removeItem(${stashKey})`).catch(() => {});
+        await tab.close();
+      }
+    });
+
+    it('shows the request to copy when asking the agent to fix a damaged slide cannot be sent', async () => {
+      const damaged = '<section id="two"><h1>Drawing</h1><svg viewBox="0 0 10 10" style="width:200px;height:200px"><style><b>x</b></style><rect width="10" height="10"/></svg></section>';
+      // An agent waits on the deck, but the request never reaches it.
+      fs.mkdirSync(path.join(deck, '_agent'), { recursive: true });
+      fs.writeFileSync(path.join(deck, '_agent', 'waiting'), '');
+      const refuse = `(() => {
+        const native = window.fetch.bind(window);
+        window.fetch = (input, init) => String(input instanceof Request ? input.url : input).includes('_api/agent/send') ? Promise.reject(new TypeError('Failed to fetch')) : native(input, init);
+      })();`;
+      const tab = await openDeck({ two: damaged, script: refuse });
+      const field = `[...document.querySelectorAll('textarea')].find(t => t.labels?.[0]?.textContent === 'Copy this and paste it to the agent:')`;
+      try {
+        await tab.click(...(await middle(tab, `document.querySelectorAll('${rail}')[1]`)));
+        assert.ok(await tab.waitFor(`document.body.innerText.includes("This slide's file has errors")`), 'the slide is not held');
+        fs.writeFileSync(path.join(deck, '_agent', 'waiting'), '');
+        assert.ok(await tab.waitFor(button('Ask Agent to fix'), 10000), 'no Ask button');
+        await tab.click(...(await middle(tab, button('Ask Agent to fix'))));
+        assert.ok(await tab.waitFor(field, 5000), 'no request to copy');
+        const shown = await tab.evaluate(`(() => { const t = ${field}; const s = getComputedStyle(t); return { value: t.value, readOnly: t.readOnly, font: s.fontFamily, max: s.maxHeight }; })()`);
+        assert.match(shown.value, /^Fix the errors that hold project\/slides\/two\.html read-only\.\n\n/);
+        assert.equal(shown.readOnly, true);
+        assert.match(shown.font, /mono/i);
+        assert.equal(shown.max, '128px');
+        assert.ok(await tab.waitFor(`[...document.querySelectorAll('[data-toast]')].some(t => t.textContent.includes('Could not reach the agent'))`), 'no failure notice');
+        await tab.click(...(await middle(tab, field)));
+        assert.ok(await tab.waitFor(`(() => { const t = ${field}; return document.activeElement === t && t.selectionStart === 0 && t.selectionEnd === t.value.length; })()`), 'the text is not all selected');
+        // Fixed on disk: the request no longer applies.
+        fs.writeFileSync(slideFile('two'), TWO);
+        assert.ok(await tab.waitFor(`!(${field}) && !document.body.innerText.includes("This slide's file has errors")`, 10000), 'the request stayed after the slide was fixed');
+        assert.deepEqual(tab.problems, []);
+      } finally {
+        fs.rmSync(path.join(deck, '_agent'), { recursive: true, force: true });
+        await tab.close();
+      }
+    });
+
+    it('loads through file reads the server failed a few times', async () => {
+      const flaky = `(() => {
+        const native = window.fetch.bind(window);
+        window.__failedReads = 0;
+        window.fetch = (input, init) => {
+          const url = String(input instanceof Request ? input.url : input);
+          if (/_api\\/file(\\?|$)/.test(url) && window.__failedReads < 3) {
+            window.__failedReads++;
+            return Promise.resolve(new Response('busy', { status: 503 }));
+          }
+          return native(input, init);
+        };
+      })();`;
+      const tab = await openDeck({ script: flaky });
+      try {
+        assert.equal(await tab.evaluate('window.__failedReads'), 3, 'the reads did not fail');
+        assert.equal(await tab.evaluate(`document.body.innerText.includes('HTTP 503')`), false);
+        assert.deepEqual(tab.problems, []);
+      } finally {
+        await tab.close();
+      }
+    });
+  });
 });

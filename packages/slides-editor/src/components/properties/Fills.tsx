@@ -7,7 +7,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { formatBackground, toRgba, type Background, type Gradient } from '@open-artifact/slides-core';
-import { toast } from '@open-artifact/ui';
+import { errorToast } from '@open-artifact/ui';
 import { formatPicked } from '../../lib/colorspace.ts';
 import { pickFiles, uploadImage } from '../../services/assets.ts';
 import { Button, Segmented, type Option } from './kit.tsx';
@@ -59,7 +59,7 @@ export function ImageFillEditor({ image, onImage }: { image: Background['image']
         const uploaded = await uploadImage(file);
         onImage({ url: uploaded.src, size: image?.size ?? 'cover' });
       } catch (error) {
-        toast.add({ title: "Couldn't add the image", description: error instanceof Error ? error.message : String(error) });
+        errorToast({ title: "Couldn't add the image", description: error instanceof Error ? error.message : String(error) });
       } finally {
         setBusy(false);
       }

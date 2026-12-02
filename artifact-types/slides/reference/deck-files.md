@@ -137,7 +137,8 @@ along with the change. A change of words alone installs nothing.
    links key on them.
    - **Add a slide**: write its new file, and place its id in `order`.
    - **Remove a slide**: delete its file, and take its id out of `order` (a `cover` or section `start`
-     that named it moves to the next slide's id).
+     that named it moves to the next slide's id). Read the slide again just before deleting it: if
+     someone changed it since you last read it, ask the person before you delete their work.
    - **Reorder or rename the deck**: the index only, only that key changed. A slide's own title is the
      heading in its file.
    - **The index** changes only when it must: read it again right before writing and change only your

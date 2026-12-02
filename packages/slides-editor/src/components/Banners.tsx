@@ -7,19 +7,21 @@
  * errors in its file.
  */
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { create } from 'zustand';
-import { AlertTriangle, Bot, Columns2, History, Lock, RotateCcw, Undo2 } from 'lucide-react';
+import { AlertTriangle, Bot, Columns2, History, Lock, RotateCcw, Undo2, X } from 'lucide-react';
 import { newSlideId } from '@open-artifact/slides-core';
-import { Button, Dialog, cn } from '@open-artifact/ui';
+import { Button, Dialog, FieldTextArea, IconButton, cn, isComposingKey } from '@open-artifact/ui';
 import { deckOrder, useDeck } from '../state/deck.ts';
 import { useOrder } from '../state/outline.ts';
 import { useView } from '../state/view.ts';
 import { askAgentToFix, useAgent } from '../services/agent.ts';
-import { clearRecovery, restoreRecovery, type Recovery } from '../services/recovery.ts';
+import { changedSinceOffer, discardRecovery, restoreRecovery, type RecoveryOffer } from '../services/recovery.ts';
 import { schedule } from '../services/sync.ts';
 import { SlideThumb } from './SlideThumb.tsx';
 import { landAfterDismissPress } from '../lib/focus-landing.ts';
+import { offerWords } from '../lib/recovery-offer.ts';
+import { fixPromptOwner } from '../lib/fix-prompt.ts';
 
 /** "Compare": this tab's overwritten version beside the slide as it is now. */
 function CompareDialog({ position, onClose }: { position: number; onClose: () => void }): ReactNode {
@@ -66,18 +68,37 @@ function CompareDialog({ position, onClose }: { position: number; onClose: () =>
   );
 }
 
-/** Unsaved changes found at boot, waiting for the person's choice. */
-export const useRecoveryOffer = create<{ offer: Recovery | null; set(offer: Recovery | null): void }>()((set) => ({
-  offer: null,
-  set(offer) {
-    set({ offer });
-  },
-}));
+/** Unsaved changes found at boot, waiting for the person's choice; `changed`: listed slides that changed since it appeared. */
+export const useRecoveryOffer = create<{ offer: RecoveryOffer | null; changed: readonly string[]; set(offer: RecoveryOffer | null): void; noteChanged(ids: readonly string[]): void }>()(
+  (set, get) => ({
+    offer: null,
+    changed: [],
+    set(offer) {
+      set({ offer, changed: [] });
+    },
+    noteChanged(ids) {
+      const known = get().changed;
+      const added = ids.filter((id) => !known.includes(id));
+      if (added.length) set({ changed: [...known, ...added] });
+    },
+  }),
+);
+
+interface BannerProps {
+  tone: 'info' | 'warning' | 'danger';
+  icon: ReactNode;
+  children: ReactNode;
+  actions?: ReactNode;
+  onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  onPointerDownCapture?: () => void;
+}
 
 /** One banner row. */
-function Banner({ tone, icon, children, actions }: { tone: 'info' | 'warning' | 'danger'; icon: ReactNode; children: ReactNode; actions?: ReactNode }): ReactNode {
+function Banner({ tone, icon, children, actions, onKeyDown, onPointerDownCapture }: BannerProps): ReactNode {
   return (
     <div
+      onKeyDown={onKeyDown}
+      onPointerDownCapture={onPointerDownCapture}
       role="status"
       className={cn(
         'flex min-h-9 shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-xs',
@@ -108,12 +129,142 @@ function minutesAgo(at: number): string {
   return `${Math.round(hours / 24)} days ago`;
 }
 
-/** Slide numbers as "slide 3" / "slides 2, 5 and 7". */
-function slideList(ids: readonly string[], order: readonly string[]): string {
-  const numbers = ids.map((id) => order.indexOf(id) + 1).filter((n) => n > 0).sort((a, b) => a - b);
-  if (numbers.length === 0) return 'the outline';
-  if (numbers.length === 1) return `slide ${numbers[0]}`;
-  return `slides ${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}`;
+/** Moves the focus to the stage. */
+function focusStage(): void {
+  const stage = document.querySelector<HTMLElement>('[data-open-artifact-stage]');
+  if (!stage) return;
+  if (!stage.hasAttribute('tabindex')) {
+    stage.setAttribute('tabindex', '-1');
+    stage.addEventListener('blur', () => stage.removeAttribute('tabindex'), { once: true });
+  }
+  stage.focus({ preventScroll: true });
+}
+
+/**
+ * The offer to restore unsaved changes from an earlier visit. Dismissing it
+ * (× or Escape) only hides it: the copy stays for the next visit. When a
+ * listed slide changes while it waits, it warns that Restore replaces the
+ * newer version.
+ */
+function RecoveryBanner({ offer, order }: { offer: RecoveryOffer; order: readonly string[] }): ReactNode {
+  const slides = useDeck((s) => s.slides);
+  const noted = useRecoveryOffer((s) => s.changed);
+  const changedNow = changedSinceOffer(offer, { slides });
+  const changedKey = changedNow.join('\n');
+  useEffect(() => {
+    if (changedKey) useRecoveryOffer.getState().noteChanged(changedKey.split('\n'));
+  }, [changedKey]);
+  const changed = new Set([...noted, ...changedNow]);
+  const words = offerWords(
+    Object.keys(offer.slides).map((id) => ({ number: order.indexOf(id) + 1, changed: changed.has(id) })),
+    offer.index !== undefined,
+    minutesAgo(offer.at),
+  );
+  // The offer's words when a pointer last went down on it: a click counts only on the words it began on.
+  const pressedOn = useRef<string | null>(null);
+  const dismiss = (): void => {
+    useRecoveryOffer.getState().set(null);
+    focusStage();
+  };
+  const answer = (event: MouseEvent<HTMLButtonElement>, choice: () => void): void => {
+    const began = pressedOn.current;
+    pressedOn.current = null;
+    if (event.detail >= 2 || (event.detail !== 0 && began !== words.sentence)) return;
+    choice();
+    focusStage();
+  };
+  return (
+    <Banner
+      tone="warning"
+      icon={<History className="size-3.5" />}
+      onPointerDownCapture={() => (pressedOn.current = words.sentence)}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || isComposingKey(event.nativeEvent)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) dismiss();
+      }}
+      actions={
+        <>
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={(event) =>
+              answer(event, () => {
+                restoreRecovery(offer);
+                useRecoveryOffer.getState().set(null);
+                schedule(0);
+              })
+            }
+          >
+            Restore
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={(event) =>
+              answer(event, () => {
+                discardRecovery();
+                useRecoveryOffer.getState().set(null);
+              })
+            }
+          >
+            {words.discard}
+          </Button>
+          <IconButton size="sm" label="Dismiss" noTooltip icon={<X className="size-3.5" />} onClick={(event) => answer(event, () => useRecoveryOffer.getState().set(null))} />
+        </>
+      }
+    >
+      {words.sentence}
+    </Banner>
+  );
+}
+
+/**
+ * A slide held read-only by errors in its file, with "Ask the agent to fix".
+ * When the request cannot be sent, it is shown for the person to copy.
+ */
+function HeldBanner({ slideId, held, agentName }: { slideId: string; held: string; agentName: string | null }): ReactNode {
+  const [unsent, setUnsent] = useState<string | null>(null);
+  // A click into the field selects everything; its mouseup would put the caret down instead.
+  const selectedByFocus = useRef(false);
+  return (
+    <>
+      <Banner
+        tone="warning"
+        icon={<AlertTriangle className="size-3.5" />}
+        actions={
+          agentName !== null ? (
+            <Button size="sm" variant="ghost" icon={<Bot className="size-3.5" />} onClick={() => void askAgentToFix([slideId]).then(setUnsent)}>
+              Ask {agentName} to fix
+            </Button>
+          ) : null
+        }
+      >
+        This slide's file has errors, so it's read-only here: {held}
+      </Banner>
+      {unsent !== null ? (
+        <div className="shrink-0 border-b border-warning/30 bg-warning/5 px-3 py-2">
+          <FieldTextArea
+            label="Copy this and paste it to the agent:"
+            readOnly
+            autosize
+            size="xs"
+            value={unsent}
+            className="max-h-32 font-mono"
+            onFocus={(event) => {
+              event.currentTarget.select();
+              selectedByFocus.current = true;
+            }}
+            onMouseUp={(event) => {
+              if (selectedByFocus.current) event.preventDefault();
+              selectedByFocus.current = false;
+            }}
+          />
+        </div>
+      ) : null}
+    </>
+  );
 }
 
 /** The banners. */
@@ -148,43 +299,7 @@ export function Banners(): ReactNode {
     );
   }
 
-  if (offer && !readOnly) {
-    const ids = Object.keys(offer.slides);
-    out.push(
-      <Banner
-        key="recovery"
-        tone="warning"
-        icon={<History className="size-3.5" />}
-        actions={
-          <>
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={() => {
-                restoreRecovery(offer);
-                useRecoveryOffer.getState().set(null);
-                schedule(0);
-              }}
-            >
-              Restore
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                clearRecovery();
-                useRecoveryOffer.getState().set(null);
-              }}
-            >
-              Discard
-            </Button>
-          </>
-        }
-      >
-        Found unsaved changes to {slideList(ids, order)} from {minutesAgo(offer.at)}. Restore them?
-      </Banner>,
-    );
-  }
+  if (offer && !readOnly) out.push(<RecoveryBanner key="recovery" offer={offer} order={order} />);
 
   for (const id of conflicted) {
     const conflict = conflicts[id]!.conflict!;
@@ -307,23 +422,9 @@ export function Banners(): ReactNode {
     );
   });
 
-  if (entry?.held) {
-    out.push(
-      <Banner
-        key="held"
-        tone="warning"
-        icon={<AlertTriangle className="size-3.5" />}
-        actions={
-          agent.available && !readOnly ? (
-            <Button size="sm" variant="ghost" icon={<Bot className="size-3.5" />} onClick={() => void askAgentToFix([current!])}>
-              Ask {agent.name} to fix
-            </Button>
-          ) : null
-        }
-      >
-        This slide's file has errors, so it's read-only here: {entry.held}
-      </Banner>,
-    );
+  if (entry?.held && current) {
+    // Keyed by the slide and its errors: a request shown for copying goes when either changes.
+    out.push(<HeldBanner key={`held-${fixPromptOwner(current, entry)}`} slideId={current} held={entry.held} agentName={agent.available && !readOnly ? agent.name : null} />);
   }
 
   if (!out.length) return null;

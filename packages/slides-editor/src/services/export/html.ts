@@ -27,6 +27,7 @@ import { BROWSER_LIMIT } from './files.ts';
 import { linkToFit, picturesShrunkNote, shrinkToFit, stepsBelow } from './picture-fit.ts';
 import { breathe, type ExportJob, type ExportSlide } from './job.ts';
 import { PLAYER_CSS, PLAYER_SCRIPT, READER_CSS } from './player.ts';
+import { TEXT_SCALE_SCRIPT } from '../../lib/text-scale.ts';
 
 /** Largest uploaded clip inlined, bytes (clips are never re-encoded). */
 const MAX_INLINE_CLIP = 10 * 1024 * 1024;
@@ -384,6 +385,7 @@ ${READER_CSS}`;
     '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
     '<meta name="generator" content="Open Artifact">\n' +
+    `<script>${TEXT_SCALE_SCRIPT}</script>\n` +
     `<title>${escapeHtml(job.title)}</title>\n` +
     `${fonts}\n` +
     `<style>${PAGE_RESET}\n${slideStylesheet()}\n${PLAYER_CSS.replaceAll('1920px', `${SLIDE_WIDTH}px`)}\n${readerStyle}\n${motionCss.join('\n').replace(/<\/style/gi, '<\\/style')}</style>\n` +

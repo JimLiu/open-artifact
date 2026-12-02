@@ -6,7 +6,10 @@ import { Toaster, TooltipProvider } from '@open-artifact/ui';
 import { App } from './App.tsx';
 import { InlineView } from './components/InlineView.tsx';
 import { isInlineView } from './lib/inline-view.ts';
+import { addTextScaleMeta } from './lib/text-scale.ts';
 import './styles.css';
+
+addTextScaleMeta(document, navigator.userAgent);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

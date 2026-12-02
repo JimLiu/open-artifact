@@ -7,7 +7,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { LinkCard, toast } from '@open-artifact/ui';
+import { LinkCard, errorToast, toast } from '@open-artifact/ui';
 import { writeClipboardText } from '@open-artifact/editor-kit';
 import { activeEditor, LINK_CARD, relinkSelection } from './TextEditor.tsx';
 import { typedLink } from '../lib/link.ts';
@@ -63,7 +63,7 @@ async function copy(target: string): Promise<void> {
     await writeClipboardText(target, maybeSession()?.shell);
     toast.add({ title: 'Copied link' });
   } catch {
-    toast.add({ title: 'Could not copy link', description: target });
+    errorToast({ title: 'Could not copy link', description: target });
   }
 }
 
@@ -93,6 +93,8 @@ export function TextLinkCard(): ReactNode {
       {...{ [LINK_CARD]: '' }}
       onBlur={(event) => {
         const next = event.relatedTarget;
+        // Focus going nowhere (another window, a control in the card removed) is not leaving the text.
+        if (next === null) return;
         if (next instanceof Node && (event.currentTarget.contains(next) || activeEditor()?.contains(next))) return;
         if (next instanceof Element && next.closest('[data-open-artifact-format-bar]')) return;
         useView.getState().endTextEdit();

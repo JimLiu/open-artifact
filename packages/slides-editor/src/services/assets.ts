@@ -6,7 +6,7 @@
 
 import { LIMITS, newImage, parseVideoUrl, pinNode, round2, setImageSource, setVideo, SLIDE_HEIGHT, SLIDE_WIDTH, type ImageNode, type NodePath, type Rect, type SlideNode } from '@open-artifact/slides-core';
 import { drawScaled } from '@open-artifact/export-kit';
-import { toast } from '@open-artifact/ui';
+import { errorToast, toast } from '@open-artifact/ui';
 import { changeCurrent, centeredRect, currentSlide, insertPinned } from './commands.ts';
 import { resolveSrc, session } from './session.ts';
 import { nodeAt, updateNodeAt, videoThumbnailUrl } from '@open-artifact/slides-core';
@@ -215,7 +215,7 @@ export async function placeFiles(files: readonly File[], at: { x: number; y: num
         const upload = video ? await uploadVideo(file) : await uploadImage(file);
         nodes.push(nodeFor(upload, video, at, i));
       } catch (error) {
-        toast.add({ title: `${file.name} could not be added`, description: error instanceof Error ? error.message : String(error) });
+        errorToast({ title: `${file.name} could not be added`, description: error instanceof Error ? error.message : String(error) });
       }
     }
   } finally {
@@ -237,7 +237,7 @@ export async function replaceImage(path: NodePath, file: File): Promise<void> {
       }),
     );
   } catch (error) {
-    toast.add({ title: `${file.name} could not be added`, description: error instanceof Error ? error.message : String(error) });
+    errorToast({ title: `${file.name} could not be added`, description: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -249,7 +249,7 @@ export async function replacePoster(path: NodePath, file: File): Promise<void> {
       updateNodeAt(slide, path, (node) => (node.kind === 'image' ? setVideo(setImageSource(node, upload.src, node.alt), { still: 'custom' }) : node)),
     );
   } catch (error) {
-    toast.add({ title: 'The cover could not be set', description: error instanceof Error ? error.message : String(error) });
+    errorToast({ title: 'The cover could not be set', description: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -301,7 +301,7 @@ export async function posterFromClip(path: NodePath, seconds = 0.5): Promise<voi
       URL.revokeObjectURL(url);
     }
   } catch (error) {
-    toast.add({ title: 'The cover could not be set', description: error instanceof Error ? error.message : String(error) });
+    errorToast({ title: 'The cover could not be set', description: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -320,7 +320,7 @@ export async function posterFromSite(path: NodePath): Promise<void> {
     if (!response.ok) throw new Error(`The thumbnail could not be loaded (${response.status}).`);
     await setPosterBlob(path, await response.blob(), 'site', "Use site's thumbnail as cover");
   } catch (error) {
-    toast.add({ title: 'The thumbnail could not be loaded', description: error instanceof Error ? error.message : 'Choose a picture for the cover instead.' });
+    errorToast({ title: 'The thumbnail could not be loaded', description: error instanceof Error ? error.message : 'Choose a picture for the cover instead.' });
   }
 }
 

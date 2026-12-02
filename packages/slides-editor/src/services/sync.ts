@@ -13,7 +13,7 @@
  * file says what a deck writes and how its files merge.
  */
 
-import { createProjectSync, readProject, type RemoteFile } from '@open-artifact/editor-kit';
+import { createProjectSync, readProject, type KeptReads, type RemoteFile } from '@open-artifact/editor-kit';
 import { DECK_PATH, DECK_STYLESHEET_PATH, parseDeckIndex, slideIdFromPath, slidePath } from '@open-artifact/slides-core';
 import { toast } from '@open-artifact/ui';
 import { configureDeck, deckOrder, isDirty, saveBatch, useDeck, type SentBatch } from '../state/deck.ts';
@@ -28,6 +28,9 @@ const SAVE_DELAY = 700;
 /** `project/deck.css` as last read (a source deck's shared rules). */
 let deckCss: string | null = null;
 let deckCssHash: string | null = null;
+
+/** Files a failed load read: loading again reads only those whose hash moved. */
+const keptReads: KeptReads = new Map();
 
 /** Re-applies the index and sheet to how slides read; re-reads clean slides when that changed. */
 function reconfigure(): void {
@@ -98,7 +101,7 @@ export async function loadDeck(options: { readOnly?: boolean } = {}): Promise<vo
   const readOnly = options.readOnly || !canEdit;
   const store = useDeck.getState();
   try {
-    const { title, files, items: slides } = await readProject(artifact, { files: [DECK_PATH, DECK_STYLESHEET_PATH], item: slideIdFromPath });
+    const { title, files, items: slides } = await readProject(artifact, { files: [DECK_PATH, DECK_STYLESHEET_PATH], item: slideIdFromPath }, { kept: keptReads });
     const index = files[DECK_PATH];
     const css = files[DECK_STYLESHEET_PATH];
     deckCss = css?.text ?? null;

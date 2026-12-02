@@ -12,7 +12,6 @@
  */
 
 import {
-  buildFixRequest,
   buildViewContext,
   contextId,
   contextKind,
@@ -34,6 +33,7 @@ import { useView } from '../state/view.ts';
 import { session } from './session.ts';
 import { followOnPeers, followPeer, followPresence, setLead } from './follow.ts';
 import { slidesSelectionSnapshot } from '../lib/selection-snapshot.ts';
+import { fixPrompt, slideErrors } from '../lib/fix-prompt.ts';
 
 /** A peer with the view context it published (`state`: the slide it is looking at…). */
 export type PeerView = KitPeerView<SlidesViewContext>;
@@ -270,24 +270,19 @@ export async function sendToAgent(message: string): Promise<AgentSendResult | nu
   }
 }
 
-/** Hands the errors of held slides to the agent. */
-export async function askAgentToFix(slideIds: readonly string[]): Promise<void> {
+/** Hands the errors of held slides to the agent; when that fails, returns the request for the person to copy. */
+export async function askAgentToFix(slideIds: readonly string[]): Promise<string | null> {
   const { agent } = session();
-  if (!agent) return;
-  const deck = useDeck.getState();
-  const errors = slideIds
-    .map((slide) => ({
-      slide,
-      messages: (deck.slides[slide]?.diagnostics ?? []).filter((d) => d.level === 'error').map((d) => (d.line ? `line ${d.line}: ${d.message}` : d.message)),
-    }))
-    .map((entry) => (entry.messages.length || !deck.slides[entry.slide]?.held ? entry : { ...entry, messages: [deck.slides[entry.slide]!.held!] }))
-    .filter((entry) => entry.messages.length);
-  if (errors.length === 0) return;
-  const files = errors.map((e) => `project/slides/${e.slide}.html`).join(', ');
-  const text = [`Fix the errors that hold ${files} read-only.`, fenceUntrusted(buildFixRequest(errors), { label: 'slide errors' })].join('\n\n');
+  if (!agent) return null;
+  const errors = slideErrors(useDeck.getState().slides, slideIds);
+  if (errors.length === 0) return null;
+  const text = fixPrompt(errors);
+  let result: AgentSendResult;
   try {
-    reportResult(await agent.send({ title: 'Ask agent to fix', text, context: { slides: errors.map((e) => e.slide) } }));
+    result = await agent.send({ title: 'Ask agent to fix', text, context: { slides: errors.map((e) => e.slide) } });
   } catch (error) {
-    reportResult(sendFailure(error));
+    result = sendFailure(error);
   }
+  reportResult(result);
+  return result.status === 'failed' ? text : null;
 }
