@@ -31,7 +31,6 @@ const CANVAS_PATH = 'project/canvas.json';
 /** One pass of remote changes. */
 interface RemoteRun {
   textEdit: ReturnType<typeof useView.getState>['textEdit'];
-  changedBoards: string[];
   dropped: number;
 }
 
@@ -52,10 +51,9 @@ const sync = createProjectSync<SentBatch, RemoteRun>({
   },
   known: () => [CANVAS_PATH, ...Object.keys(useDocument.getState().boards).map(artifactPath)],
   remote: {
-    begin: () => ({ textEdit: useView.getState().textEdit, changedBoards: [], dropped: 0 }),
+    begin: () => ({ textEdit: useView.getState().textEdit, dropped: 0 }),
     file: remoteFile,
-    end({ changedBoards, dropped }) {
-      if (changedBoards.length) invalidateAll(changedBoards);
+    end({ dropped }) {
       if (dropped > 0) {
         toast.add({
           title: 'Merged with a newer version',
@@ -66,6 +64,11 @@ const sync = createProjectSync<SentBatch, RemoteRun>({
   },
   watchChanges(changed) {
     useDocument.subscribe((state, previous) => {
+      if (state.boards !== previous.boards) {
+        // Importers read the merged source from the store, including unsaved edits and undo.
+        const paths = Object.keys(state.boards).filter((path) => state.boards[path]?.source !== previous.boards[path]?.source);
+        if (paths.length) invalidateAll(paths);
+      }
       if (state.revision !== previous.revision) changed();
     });
   },
@@ -162,7 +165,6 @@ function remoteFile(path: string, _hash: string | null, run: RemoteRun): RemoteF
     held: run.textEdit?.board === project,
     apply(text, hash) {
       run.dropped += useDocument.getState().remoteBoard(project, text, text === null ? null : hash);
-      run.changedBoards.push(project);
     },
   };
 }

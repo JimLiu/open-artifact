@@ -20,7 +20,7 @@
  * it lists come from `lib/export-formats.ts`.
  */
 
-import { attributeValue, parseDcDocument, parseTemplate, SUPPORT_SCRIPT_TAG, supportScriptTag, escapeAttribute, escapeText, type BoardBoot } from '@open-artifact/dc';
+import { SUPPORT_SCRIPT_TAG, supportScriptTag, escapeAttribute, escapeText, type BoardBoot } from '@open-artifact/dc';
 import { boardsOnPage, pageOf, type BoardEntry } from '@open-artifact/design-core';
 import { saveFile } from '@open-artifact/editor-kit';
 import { toast } from '@open-artifact/ui';
@@ -31,7 +31,7 @@ import { blankTail, blankTailNotice, type BlankTail } from '../lib/export-notice
 import { FAILED, INCOMPLETE, keptInProjectZip, leftOutNotice, OVER_LIMIT, planZipParts, PREPARING, preparingPart, PROJECT_ZIP_LIMITS, projectReadme, readmeName, savedAll, savedSome, UNREADABLE, WAITING, zipPartName, type LeftOut } from '../lib/project-zip.ts';
 import type { ExportJob } from '../lib/export-formats.ts';
 import { assetName, blobRefs, canvasIndexHtml, dataUrl, exportReadme, relativePath, rewriteRefs, standaloneCanvas, standaloneDocument, TEXT_FILE, type ExportedBoard } from '../lib/export-html.ts';
-import { dirOf, frameDocument } from '../lib/frame.ts';
+import { componentFiles, dirOf, frameDocument } from '../lib/frame.ts';
 import { flowPages, flowPaper, type PageSlice } from '../lib/pagination.ts';
 import { readUploadFiles, SKIP_REASONS, type ReadUpload } from '../lib/upload-reader.ts';
 import { pageBookmark, pageLinks, pageRuns } from '../lib/pdf-text.ts';
@@ -459,13 +459,8 @@ async function usedFiles(path: string): Promise<Map<string, Uint8Array | string>
     }
     entries.set(file, data);
     if (typeof data !== 'string') continue;
-    const template = file.endsWith('.dc.html') && parseDcDocument(data).template;
-    if (template) {
-      for (const el of parseTemplate(template.text).elements) {
-        if (el.tag !== 'dc-import') continue;
-        const name = attributeValue(el, 'name');
-        if (name && /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(name)) queue.push(dirOf(file) + name + '.dc.html');
-      }
+    if (file.endsWith('.dc.html')) {
+      for (const component of componentFiles(data)) queue.push(dirOf(file) + component);
     }
     for (const other of files) {
       if (!other.endsWith('.dc.html') && !entries.has(other) && data.includes(other.replace(/^.*\//, ''))) queue.push(other);

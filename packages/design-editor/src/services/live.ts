@@ -17,8 +17,8 @@
  *
  * Every other artboard shows its snapshot: an image of its page taken from
  * its live frame, once its web fonts loaded, and carrying them (see
- * `pageImage`). A snapshot is keyed by the source, size and tweaks it was
- * taken with; when they change, the artboard is warmed again.
+ * `pageImage`). Its key includes the source, imported components, size and
+ * tweaks. A change to any of them schedules a new snapshot.
  *
  * An artboard that stops being live keeps its frame for a while, hidden
  * behind its snapshot ("resting", at most `MAX_RESTING`, the most recently
@@ -34,11 +34,12 @@
 
 import { create } from 'zustand';
 import { fontEmbedStats } from '@open-artifact/export-kit';
-import { boardsOnPage } from '@open-artifact/design-core';
+import { boardsOnPage, intersects } from '@open-artifact/design-core';
 import { liveViewportEnabled, nearbyLiveBoards, snapshotScale, LIVE_RESUME_ZOOM } from '../lib/scene.ts';
 import { useDocument } from '../state/document.ts';
 import { useView } from '../state/view.ts';
-import { frameOf } from './frames.ts';
+import { hash, snapshotSourceKey } from '../lib/snapshot-sources.ts';
+import { boardApi, frameOf } from './frames.ts';
 import { pageImage } from './capture.ts';
 import { viewportSize, visibleRect } from './viewport.ts';
 import { boardTakesPart, elementGroupsOf, selectedBoardsOf } from '../lib/selection.ts';
@@ -100,23 +101,14 @@ export const useLive = create<LiveState>(() => ({ live: new Set(), resting: new 
 /** Whether an artboard has a frame on the canvas. */
 export const isLive = (path: string, live: ReadonlySet<string>): boolean => liveAll || live.has(path);
 
-/** FNV-1a of a string, as 8 hex digits. */
-function hash(text: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16).padStart(8, '0');
-}
-
 /** What a snapshot of the artboard must have been taken from to be current, or null (no source yet). */
 function snapshotKey(path: string): string | null {
-  const source = useDocument.getState().boards[path]?.source;
-  const entry = useDocument.getState().canvas.boards[path];
-  if (source == null || !entry) return null;
+  const { boards, canvas } = useDocument.getState();
+  const entry = canvas.boards[path];
+  const sources = snapshotSourceKey(boards, path);
+  if (sources === null || !entry) return null;
   const overrides = useView.getState().overrides[path];
-  return `${hash(source)}:${entry.w}x${entry.h}:${overrides ? hash(JSON.stringify(overrides)) : ''}`;
+  return `${sources}:${entry.w}x${entry.h}:${overrides ? hash(JSON.stringify(overrides)) : ''}`;
 }
 
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((x) => b.has(x));
@@ -227,7 +219,7 @@ export function startLive(motion?: MotionSource): () => void {
     pumpTimer = setTimeout(pump, ms);
   };
 
-  /** Takes the next snapshot that is due, then starts warming what still has none. */
+  /** Warms stale boards and captures the next ready one, preferring the visible area. */
   const pump = (): void => {
     if (stopped || capturing) return;
     // A capture is one long task: never while the camera moves, a pointer is down, or someone types on the canvas.
@@ -240,7 +232,35 @@ export function startLive(motion?: MotionSource): () => void {
     const view = useView.getState();
     const { live, snapshots } = useLive.getState();
     let waitMs = Infinity;
-    for (const path of live) {
+    const { canvas } = useDocument.getState();
+    const rect = visibleRect(view.camera);
+    // Start loading visible boards even when offscreen frames are ready to capture.
+    if (warming.size < WARM_CONCURRENCY) {
+      const cx = rect.x + rect.w / 2;
+      const cy = rect.y + rect.h / 2;
+      const due = boardsOnPage(canvas, view.page)
+        .filter((path) => !live.has(path))
+        .filter((path) => {
+          const key = snapshotKey(path);
+          return key !== null && snapshots[path]?.key !== key && failed.get(path) !== key;
+        })
+        .map((path) => {
+          const e = canvas.boards[path]!;
+          return { path, visible: intersects(e, rect), d: Math.hypot(e.x + e.w / 2 - cx, e.y + e.h / 2 - cy) };
+        })
+        .sort((a, b) => Number(b.visible) - Number(a.visible) || a.d - b.d)
+        .slice(0, WARM_CONCURRENCY - warming.size);
+      if (due.length) {
+        for (const { path } of due) warming.set(path, now);
+        recompute();
+        waitMs = Math.min(waitMs, SETTLE_MS);
+      }
+    }
+    const inView = (path: string) => {
+      const entry = canvas.boards[path];
+      return entry !== undefined && intersects(entry, rect);
+    };
+    for (const path of [...live].sort((a, b) => Number(inView(b)) - Number(inView(a)))) {
       const key = snapshotKey(path);
       if (!key || snapshots[path]?.key === key || failed.get(path) === key) continue;
       if (!view.frames[path]?.booted) {
@@ -250,6 +270,11 @@ export function startLive(motion?: MotionSource): () => void {
           warming.delete(path);
           recompute();
         }
+        continue;
+      }
+      if (boardApi(path)?.importsPending?.()) {
+        changedAt.set(path, now);
+        waitMs = Math.min(waitMs, SETTLE_MS);
         continue;
       }
       // A face still loading is not in the page yet: its text would be captured in a fallback font.
@@ -268,30 +293,6 @@ export function startLive(motion?: MotionSource): () => void {
       }
       void capture(path, key);
       return;
-    }
-    // Warm what has no current snapshot, nearest the middle of the view first.
-    if (warming.size < WARM_CONCURRENCY) {
-      const { canvas } = useDocument.getState();
-      const rect = visibleRect(view.camera);
-      const cx = rect.x + rect.w / 2;
-      const cy = rect.y + rect.h / 2;
-      const due = boardsOnPage(canvas, view.page)
-        .filter((path) => !live.has(path))
-        .filter((path) => {
-          const key = snapshotKey(path);
-          return key !== null && snapshots[path]?.key !== key && failed.get(path) !== key;
-        })
-        .map((path) => {
-          const e = canvas.boards[path]!;
-          return { path, d: Math.hypot(e.x + e.w / 2 - cx, e.y + e.h / 2 - cy) };
-        })
-        .sort((a, b) => a.d - b.d)
-        .slice(0, WARM_CONCURRENCY - warming.size);
-      if (due.length) {
-        for (const { path } of due) warming.set(path, now);
-        recompute();
-        waitMs = Math.min(waitMs, SETTLE_MS);
-      }
     }
     if (warming.size) waitMs = Math.min(waitMs, 500);
     if (waitMs < Infinity) schedule(waitMs);
@@ -315,11 +316,10 @@ export function startLive(motion?: MotionSource): () => void {
       stats.captures++;
       stats.captureMs += took;
       stats.worstCaptureMs = Math.max(stats.worstCaptureMs, took);
-      if (stopped) {
+      if (stopped || snapshotKey(path) !== key) {
         if (url) URL.revokeObjectURL(url);
         return;
       }
-      // The source may have changed while the capture ran: keep the image, but under the key it was taken with.
       const old = useLive.getState().snapshots[path];
       if (url || !old) {
         if (old?.url) URL.revokeObjectURL(old.url);
@@ -362,7 +362,9 @@ export function startLive(motion?: MotionSource): () => void {
     if (state.canvas !== prev.canvas) recompute();
     if (state.boards !== prev.boards) {
       const now = performance.now();
-      for (const path of Object.keys(state.boards)) if (state.boards[path] !== prev.boards[path]) changedAt.set(path, now);
+      for (const path of useLive.getState().live) {
+        if (snapshotSourceKey(state.boards, path) !== snapshotSourceKey(prev.boards, path)) changedAt.set(path, now);
+      }
       schedule(SETTLE_MS);
     }
   });
