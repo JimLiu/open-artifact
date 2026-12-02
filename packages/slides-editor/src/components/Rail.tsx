@@ -15,7 +15,7 @@ import { useView } from '../state/view.ts';
 import type { PeerView } from '../services/agent.ts';
 import { targetSlides } from '../services/commands.ts';
 import { ContextMenu } from './ContextMenu.tsx';
-import { SlideMenuItems } from './SlideMenu.tsx';
+import { SlideActions, SlideMenuItems } from './SlideMenu.tsx';
 import { SlideThumb } from './SlideThumb.tsx';
 import { RailPlanned, useArriving } from './Creation.tsx';
 import { StartControls } from './StartCard.tsx';
@@ -95,6 +95,7 @@ const RailThumb = memo(function RailThumb({ id, index, comments, peers, dragging
           <div className="pointer-events-none absolute bottom-1 left-1">
             <PeerDots peers={peers} />
           </div>
+          <SlideActions id={id} n={n} className="absolute bottom-1 right-1" />
           {comments ? (
             <span className="pointer-events-none absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center gap-0.5 rounded-full bg-chrome-accent px-1 text-[10px] font-medium text-white">
               <MessageCircle className="size-2.5" />

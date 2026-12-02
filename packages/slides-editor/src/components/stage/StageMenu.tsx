@@ -25,7 +25,10 @@ import {
 import { isTextual, nodeAt, rotationOf, samePath, type NodePath, type TableNode } from '@open-artifact/slides-core';
 import { MenuItem, MenuSeparator, toast } from '@open-artifact/ui';
 import { useView } from '../../state/view.ts';
-import { tableTarget } from '../../lib/table-target.ts';
+import { tableTarget, type TableTarget } from '../../lib/table-target.ts';
+import type { TableChange } from '../../lib/cell-reentry.ts';
+import type { MenuCloseReason } from '../ContextMenu.tsx';
+import { activeEditor, cellMenuFromKeyboard, focusEditorAtEnd } from '../TextEditor.tsx';
 import { lockMenuRow } from '../../lib/locks.ts';
 import { hasMemory, pasteFromMemory } from '../../services/clipboard.ts';
 import { replaceImage, pickFiles } from '../../services/assets.ts';
@@ -47,6 +50,7 @@ import {
   toggleSelectionLock,
   ungroupSelection,
   editTable,
+  reenterCell,
   tableAddRefusal,
   tableRemoveRefusal,
 } from '../../services/commands.ts';
@@ -55,9 +59,6 @@ import { useStageGesture } from './store.ts';
 import { startScale } from '../../services/scale.ts';
 import { MOD } from '@open-artifact/editor-kit';
 
-const ALT = MOD === '⌘' ? '⌥' : 'Alt+';
-const SHIFT = MOD === '⌘' ? '⇧' : 'Shift+';
-/** All the way to the front or back: Ctrl+Alt is AltGr off the Mac, so Ctrl+Shift there. */
 
 /** Runs the browser's copy / cut so the document clipboard handlers write the payload. */
 function clipboardCommand(command: 'copy' | 'cut'): void {
@@ -65,8 +66,32 @@ function clipboardCommand(command: 'copy' | 'cut'): void {
   if (!document.execCommand(command)) toast.add({ title: `Use ${MOD}${command === 'copy' ? 'C' : 'X'} to ${command}` });
 }
 
+/** The cell menu opened from the keyboard while typing in the cell, until the menu closes. */
+let keyboardCellMenu: { target: TableTarget; rowChosen: boolean } | null = null;
+
+/**
+ * Where the focus goes as the stage menu closes. A cell menu opened from the
+ * keyboard hands typing back to its cell: on Escape here, after a row or
+ * column command once the table has changed. Otherwise it goes back where it was.
+ */
+export function stageMenuFocus(reason: MenuCloseReason): HTMLElement | null | undefined {
+  const menu = keyboardCellMenu;
+  keyboardCellMenu = null;
+  if (!menu?.target.cell) return undefined;
+  if (menu.rowChosen) return null;
+  if (reason !== 'escape') return undefined;
+  const { slide, path, cell } = menu.target;
+  const edit = useView.getState().textEdit;
+  const typing = edit?.slideId === slide && edit.cell && samePath(edit.path, path) && edit.cell[0] === cell[0] && edit.cell[1] === cell[1];
+  if (typing && activeEditor()) setTimeout(focusEditorAtEnd, 0);
+  else reenterCell(slide, path, cell);
+  return null;
+}
+
 /** Items of the stage menu. */
 export function StageMenuItems(): ReactNode {
+  // Opened while typing, Cut, Copy and Duplicate leave their keys to the text.
+  const [typingAtOpen] = useState(() => useView.getState().textEdit !== null);
   const view = useView.getState();
   const slide = currentSlide();
   const editable = editableEntry(view.current) !== null;
@@ -78,11 +103,11 @@ export function StageMenuItems(): ReactNode {
     return (
       <>
         {editable ? (
-          <MenuItem icon={<ClipboardPaste className="size-4" />} shortcut={`${MOD}V`} disabled={!hasMemory()} onSelect={() => pasteFromMemory()}>
+          <MenuItem icon={<ClipboardPaste className="size-4" />} keys={{ mod: true, key: 'V' }} disabled={!hasMemory()} onSelect={() => pasteFromMemory()}>
             Paste
           </MenuItem>
         ) : null}
-        <MenuItem shortcut={`${MOD}A`} disabled={allLocked !== null} title={allLocked ?? undefined} onSelect={selectAll}>
+        <MenuItem keys={{ mod: true, key: 'A' }} disabled={allLocked !== null} title={allLocked ?? undefined} onSelect={selectAll}>
           Select all
         </MenuItem>
         {canComment() ? (
@@ -107,35 +132,35 @@ export function StageMenuItems(): ReactNode {
   return (
     <>
       {editable ? (
-        <MenuItem icon={<Scissors className="size-4" />} shortcut={`${MOD}X`} {...why(locked)} onSelect={() => clipboardCommand('cut')}>
+        <MenuItem icon={<Scissors className="size-4" />} keys={{ mod: true, key: 'X' }} hintOnly={typingAtOpen} {...why(locked)} onSelect={() => clipboardCommand('cut')}>
           Cut
         </MenuItem>
       ) : null}
-      <MenuItem icon={<Copy className="size-4" />} shortcut={`${MOD}C`} onSelect={() => clipboardCommand('copy')}>
+      <MenuItem icon={<Copy className="size-4" />} keys={{ mod: true, key: 'C' }} hintOnly={typingAtOpen} onSelect={() => clipboardCommand('copy')}>
         Copy
       </MenuItem>
       {editable ? (
         <>
-          <MenuItem icon={<ClipboardPaste className="size-4" />} shortcut={`${MOD}V`} disabled={!hasMemory()} onSelect={() => pasteFromMemory()}>
+          <MenuItem icon={<ClipboardPaste className="size-4" />} keys={{ mod: true, key: 'V' }} disabled={!hasMemory()} onSelect={() => pasteFromMemory()}>
             Paste
           </MenuItem>
-          <MenuItem shortcut={`${MOD}D`} {...why(lockedCopy)} onSelect={duplicateSelection}>
+          <MenuItem keys={{ mod: true, key: 'D' }} hintOnly={typingAtOpen} {...why(lockedCopy)} onSelect={duplicateSelection}>
             Duplicate
           </MenuItem>
           <MenuItem
             icon={lockRow.label === 'Lock' ? <Lock className="size-4" /> : <LockOpen className="size-4" />}
-            shortcut={`${SHIFT}${MOD}L`}
+            keys={{ mod: true, shift: true, key: 'L' }}
             {...why(lockRow.refusal)}
             onSelect={toggleSelectionLock}
           >
             {lockRow.label}
           </MenuItem>
-          <MenuItem icon={<Trash2 className="size-4" />} shortcut="⌫" danger {...why(locked)} onSelect={deleteSelection}>
+          <MenuItem icon={<Trash2 className="size-4" />} keys={{ key: 'Backspace' }} danger {...why(locked)} onSelect={deleteSelection}>
             Delete
           </MenuItem>
           <MenuSeparator />
           {node && isTextual(node) ? (
-            <MenuItem icon={<Type className="size-4" />} shortcut="↵" onSelect={enterSelection}>
+            <MenuItem icon={<Type className="size-4" />} keys={{ key: 'Enter' }} onSelect={enterSelection}>
               Edit text
             </MenuItem>
           ) : null}
@@ -164,36 +189,36 @@ export function StageMenuItems(): ReactNode {
             </MenuItem>
           ) : null}
           {node?.kind === 'table' && single ? <TableMenuItems table={node} path={single} /> : null}
-          <MenuItem icon={<BringToFront className="size-4" />} shortcut="]" {...why(locked)} onSelect={() => reorderSelection('front')}>
+          <MenuItem icon={<BringToFront className="size-4" />} keys={{ key: ']' }} {...why(locked)} onSelect={() => reorderSelection('front')}>
             Bring to front
           </MenuItem>
-          <MenuItem shortcut={`${MOD}]`} {...why(locked)} onSelect={() => reorderSelection('forward')}>
+          <MenuItem keys={{ mod: true, key: ']' }} {...why(locked)} onSelect={() => reorderSelection('forward')}>
             Bring forward
           </MenuItem>
-          <MenuItem shortcut={`${MOD}[`} {...why(locked)} onSelect={() => reorderSelection('backward')}>
+          <MenuItem keys={{ mod: true, key: '[' }} {...why(locked)} onSelect={() => reorderSelection('backward')}>
             Send backward
           </MenuItem>
-          <MenuItem icon={<SendToBack className="size-4" />} shortcut="[" {...why(locked)} onSelect={() => reorderSelection('back')}>
+          <MenuItem icon={<SendToBack className="size-4" />} keys={{ key: '[' }} {...why(locked)} onSelect={() => reorderSelection('back')}>
             Send to back
           </MenuItem>
           <MenuSeparator />
           {paths.length > 1 ? (
-            <MenuItem icon={<Group className="size-4" />} shortcut={`${MOD}G`} {...why(locked)} onSelect={groupSelection}>
+            <MenuItem icon={<Group className="size-4" />} keys={{ mod: true, key: 'G' }} {...why(locked)} onSelect={groupSelection}>
               Group
             </MenuItem>
           ) : null}
           {isGroup ? (
-            <MenuItem icon={<Ungroup className="size-4" />} shortcut={`${SHIFT}${MOD}G`} {...why(lockedGroup)} onSelect={ungroupSelection}>
+            <MenuItem icon={<Ungroup className="size-4" />} keys={{ mod: true, shift: true, key: 'G' }} {...why(lockedGroup)} onSelect={ungroupSelection}>
               Ungroup
             </MenuItem>
           ) : null}
-          <MenuItem icon={<Scaling className="size-4" />} shortcut="K" {...why(locked)} onSelect={startScale}>
+          <MenuItem icon={<Scaling className="size-4" />} keys={{ key: 'K' }} {...why(locked)} onSelect={startScale}>
             Scale…
           </MenuItem>
-          <MenuItem icon={<Paintbrush className="size-4" />} shortcut={`${ALT}${MOD}C`} onSelect={copyStyle}>
+          <MenuItem icon={<Paintbrush className="size-4" />} keys={{ mod: true, alt: true, key: 'C' }} onSelect={copyStyle}>
             Copy style
           </MenuItem>
-          <MenuItem shortcut={`${ALT}${MOD}V`} disabled={!view.styleClipboard} onSelect={pasteStyle}>
+          <MenuItem keys={{ mod: true, alt: true, key: 'V' }} disabled={!view.styleClipboard} onSelect={pasteStyle}>
             Paste style
           </MenuItem>
         </>
@@ -220,15 +245,21 @@ function TableMenuItems({ table, path }: { table: TableNode; path: NodePath }): 
     const { textEdit: edit, current } = useView.getState();
     return tableTarget(current ?? '', path, table, edit?.cell && samePath(edit.path, path) ? edit.cell : undefined);
   });
+  const [keyboard] = useState(() => opened.cell !== undefined && cellMenuFromKeyboard(opened.slide, opened.path, opened.cell));
   const cell = opened.cell ?? null;
   // The cell is outlined on the stage while the menu is open.
   useEffect(() => {
     if (!opened.cell) return;
     useStageGesture.getState().set({ menuCell: opened });
+    if (keyboard) keyboardCellMenu = { target: opened, rowChosen: false };
     return () => {
       if (useStageGesture.getState().menuCell === opened) useStageGesture.getState().set({ menuCell: null });
     };
-  }, [opened]);
+  }, [opened, keyboard]);
+  const change = (kind: TableChange, at: number): void => {
+    if (keyboardCellMenu?.target === opened) keyboardCellMenu.rowChosen = true;
+    editTable(opened.path, kind, at, opened, keyboard);
+  };
   const addRow = tableAddRefusal(table, 'row');
   const addColumn = tableAddRefusal(table, 'column');
   const removeRow = tableRemoveRefusal(table, 'row');
@@ -237,22 +268,22 @@ function TableMenuItems({ table, path }: { table: TableNode; path: NodePath }): 
     <>
       {cell ? (
         <>
-          <MenuItem disabled={addRow !== null} onSelect={() => editTable(opened.path, 'addRow', cell[0], opened)}>
+          <MenuItem disabled={addRow !== null} onSelect={() => change('addRow', cell[0])}>
             Insert row above
           </MenuItem>
-          <MenuItem disabled={addRow !== null} onSelect={() => editTable(opened.path, 'addRow', cell[0] + 1, opened)}>
+          <MenuItem disabled={addRow !== null} onSelect={() => change('addRow', cell[0] + 1)}>
             Insert row below
           </MenuItem>
-          <MenuItem disabled={addColumn !== null} onSelect={() => editTable(opened.path, 'addColumn', cell[1], opened)}>
+          <MenuItem disabled={addColumn !== null} onSelect={() => change('addColumn', cell[1])}>
             Insert column left
           </MenuItem>
-          <MenuItem disabled={addColumn !== null} onSelect={() => editTable(opened.path, 'addColumn', cell[1] + 1, opened)}>
+          <MenuItem disabled={addColumn !== null} onSelect={() => change('addColumn', cell[1] + 1)}>
             Insert column right
           </MenuItem>
-          <MenuItem disabled={removeRow !== null} onSelect={() => editTable(opened.path, 'removeRow', cell[0], opened)}>
+          <MenuItem disabled={removeRow !== null} onSelect={() => change('removeRow', cell[0])}>
             Delete row
           </MenuItem>
-          <MenuItem disabled={removeColumn !== null} onSelect={() => editTable(opened.path, 'removeColumn', cell[1], opened)}>
+          <MenuItem disabled={removeColumn !== null} onSelect={() => change('removeColumn', cell[1])}>
             Delete column
           </MenuItem>
         </>

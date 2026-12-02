@@ -400,8 +400,8 @@ function applyFlowBreakout(slide: Slide, path: NodePath, rect: Rect, plan: FlowB
   if (slide.children.filter(isPinned).length + plan.pushed.length + 1 > LIMITS.pinnedPerHost) return null;
   let base = slide;
   if (plan.size) base = patchNodeStyle(base, plan.container, { width: pxValue(plan.size.w), height: pxValue(plan.size.h) });
-  // The resized element goes on top of the siblings pinned with it.
-  const result = pinAt(base, [...plan.pushed.map((p) => p.path), path], [...plan.pushed.map((p) => p.rect), rect]);
+  // The resized element goes on top; the siblings pinned with it take the container's place.
+  const result = pinAt(base, [...plan.pushed.map((p) => p.path), path], [...plan.pushed.map((p) => p.rect), rect], plan.pushed.length);
   return { slide: result.slide, path: result.paths[result.paths.length - 1]! };
 }
 

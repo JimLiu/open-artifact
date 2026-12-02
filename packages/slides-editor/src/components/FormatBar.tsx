@@ -55,7 +55,7 @@ import { ALIGN_KEYS, alignRefusal, alignSelection, canChange, patchSelectionStyl
 import { placeFloatingAcross, placeFloatingToolbar, stripMiddle, type StripSpot } from '../lib/floating.ts';
 import { isLinkKey } from '../lib/shortcut-keys.ts';
 import { linkPromptBox } from '../lib/link-prompt.ts';
-import { activeEditor, editorHasMark, editorSelectionCollapsed, editorSelectionHref, editorSelectionInLink, editorSelectionRange, focusEditor, formatEditor, linkEditorSelection } from './TextEditor.tsx';
+import { activeEditor, editorHasMark, editorSelectionCollapsed, editorSelectionHref, editorSelectionInLink, editorSelectionRange, editorCaretOffset, focusEditor, focusEditorAt, formatEditor, linkEditorSelection } from './TextEditor.tsx';
 import { useStageGesture } from './stage/store.ts';
 import { ScaleStrip } from './ScaleStrip.tsx';
 import { useScale } from '../services/scale.ts';
@@ -66,7 +66,7 @@ import { updateTable } from './properties/ContentSections.tsx';
 import { useTextStyleMenu } from './properties/shared.tsx';
 import { CHROME_CARD, CHROME_INSET } from './StageChrome.tsx';
 import { isApplePlatform } from '@open-artifact/editor-kit';
-import { ALT, ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, FoldDivider, FoldGroup, FoldToolbar, MOD, Tip, useFolded, type FoldBand } from '@open-artifact/editor-kit/react';
+import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, FoldDivider, FoldGroup, FoldToolbar, MOD, Tip, useFolded, type FoldBand } from '@open-artifact/editor-kit/react';
 
 /** Height of the strip, px. */
 const STRIP_HEIGHT = 40;
@@ -112,11 +112,17 @@ function onSelectedText(): boolean {
   return Boolean(activeEditor()) && !editorSelectionCollapsed();
 }
 
-/** Puts the focus back into the text being typed after a menu or popover closes. */
-function refocusEditor(): void {
+/**
+ * Puts the focus back into the text being typed after a menu or popover
+ * closes; with `offset`, the caret goes after that many characters of the text
+ * (a change that redraws the text keeps it after the same words).
+ */
+function refocusEditor(offset: number | null = null): void {
   // After the popup has handed the focus back to its trigger.
   setTimeout(() => {
-    if (activeEditor()) focusEditor();
+    if (!activeEditor()) return;
+    if (offset === null) focusEditor();
+    else focusEditorAt(offset);
   }, 0);
 }
 
@@ -373,8 +379,9 @@ function Strip({ nodes, fold }: { nodes: SlideNode[]; fold: StripFold }): ReactN
   const markOn = (key: 'b' | 'i' | 'u'): boolean =>
     editing && activeEditor() ? editorHasMark(key === 'b' ? 'bold' : key === 'i' ? 'italic' : 'underline') : nodes.every((n) => nodeHasMark(n, key));
   const setList = (kind: 'ul' | 'ol' | null): void => {
+    const caret = editing ? editorCaretOffset() : null;
     updateSelection('List', (node) => (node.kind === 'text' || node.kind === 'list' ? setListKind(node, kind) : node));
-    refocusEditor();
+    refocusEditor(caret);
   };
 
   return (
@@ -574,7 +581,7 @@ function AlignItems({ nodes }: { nodes: SlideNode[] }): ReactNode {
       {ITEM_ALIGNS.map((row, i) => [
         i > 0 ? <ChromeMenuSeparator key={`sep${i}`} /> : null,
         ...row.map(([edge, label, Icon]) => (
-          <ChromeMenuItem key={edge} icon={<Icon className="size-4" />} shortcut={`${ALT}${ALIGN_KEYS[edge]}`} onSelect={() => alignSelection(edge)}>
+          <ChromeMenuItem key={edge} icon={<Icon className="size-4" />} keys={{ alt: true, key: ALIGN_KEYS[edge] }} onSelect={() => alignSelection(edge)}>
             {label}
           </ChromeMenuItem>
         )),

@@ -65,6 +65,30 @@ describe('a comment on a list item or a table cell', () => {
     assert.equal(label.length, 'Slide 1 › List item 1 › '.length + 40);
   });
 
+  it('keeps a whole label within 128 UTF-8 bytes', () => {
+    const wide = compileSlide(`<section id="w">\n  <ul id="l"><li>${'漢'.repeat(60)}</li></ul>\n</section>\n`, { id: 'w', lints: false }).slide;
+    const label = describeAnchor({ slide: 'w', el: 'l', item: 0 }, wide, 12);
+    assert.ok(label.startsWith('Slide 12 › List item 1 › 漢'));
+    assert.ok(label.endsWith('…'));
+    assert.ok(new TextEncoder().encode(label).length <= 128, label);
+    assert.ok(new TextEncoder().encode(`${label.slice(0, -1)}漢…`).length > 128, 'cut more than it had to');
+  });
+
+  it('cuts the words handed to the agent the same way, by code point', () => {
+    const emoji = compileSlide(`<section id="c">\n  <ul id="l"><li>${'😀'.repeat(60)}</li></ul>\n</section>\n`, { id: 'c', lints: false }).slide;
+    const text = anchorLocation({ slide: 'c', el: 'l', item: 0 }, emoji, 1).text;
+    assert.equal(typeof text, 'string');
+    assert.equal(Array.from(String(text)).length, 40);
+    assert.equal(String(text), `${'😀'.repeat(39)}…`);
+  });
+
+  it('puts the words of a part on one line', () => {
+    const spaced = compileSlide(`<section id="d">\n  <ul id="l"><li>Ship   the\n   beta <br>now</li></ul>\n</section>\n`, { id: 'd', lints: false }).slide;
+    const text = String(anchorLocation({ slide: 'd', el: 'l', item: 0 }, spaced, 1).text);
+    assert.doesNotMatch(text, /\s{2}|\n/);
+    assert.ok(text.startsWith('Ship the beta'));
+  });
+
   it('counts a text box’s items across its lists', () => {
     const anchor = makeAnchor(slide, [2], { x: 1, y: 1 }, undefined, { item: 2 });
     assert.equal(anchor.item, 2);

@@ -3,7 +3,7 @@
  * stores: what the thread list shows and what the agent is handed.
  */
 
-import { contextId, nodeAt, nodeLabel, resolveContextId, runsText, samePath, truncate, type ListItem, type NodePath, type Slide, type SlideNode } from '@open-artifact/slides-core';
+import { contextId, nodeAt, nodeLabel, resolveContextId, runsText, samePath, type ListItem, type NodePath, type Slide, type SlideNode } from '@open-artifact/slides-core';
 import type { JsonRecord } from '@open-artifact/runtime';
 
 /** Where a thread sits. */
@@ -24,7 +24,25 @@ export interface SlideAnchor {
 export type AnchorPart = { item: number } | { cell: [number, number] };
 
 const LABEL_TEXT = 40;
-const LOCATION_TEXT = 200;
+/** The longest label, in UTF-8 bytes. */
+const LABEL_BYTES = 128;
+
+const utf8 = new TextEncoder();
+
+/** `label` cut by code points to {@link LABEL_BYTES} UTF-8 bytes, the ellipsis counted. */
+function withinLabelBytes(label: string): string {
+  if (utf8.encode(label).length <= LABEL_BYTES) return label;
+  const points = Array.from(label);
+  while (points.length > 0 && utf8.encode(`${points.join('')}…`).length > LABEL_BYTES) points.pop();
+  return `${points.join('').trimEnd()}…`;
+}
+
+/** The words of an item or cell on one line, cut to {@link LABEL_TEXT} code points, the ellipsis counted. */
+function shortText(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  const points = Array.from(line);
+  return points.length <= LABEL_TEXT ? line : `${points.slice(0, LABEL_TEXT - 1).join('')}…`;
+}
 
 const isIndex = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0;
 
@@ -108,8 +126,8 @@ export function describeAnchor(anchor: SlideAnchor, slide: Slide | undefined, nu
   const node = path ? nodeAt(slide, path) : undefined;
   if (node) {
     const part = partOf(node, anchor);
-    if (part) return part.text ? `${head} › ${part.name} › ${truncate(part.text, LABEL_TEXT)}` : `${head} › ${part.name}`;
-    return `${head} › ${nodeLabel(node, LABEL_TEXT)}`;
+    if (part) return part.text ? withinLabelBytes(`${head} › ${part.name} › ${shortText(part.text)}`) : `${head} › ${part.name}`;
+    return withinLabelBytes(`${head} › ${nodeLabel(node, LABEL_TEXT)}`);
   }
   if (anchor.w !== undefined) return `${head} › Area`;
   return head;
@@ -128,7 +146,7 @@ export function anchorLocation(anchor: SlideAnchor, slide: Slide | undefined, sl
   const path = slide ? anchoredPath(slide, anchor) : null;
   const node = slide && path ? nodeAt(slide, path) : undefined;
   const part = node ? partOf(node, anchor) : null;
-  if (part) Object.assign(location, part.location, part.text ? { text: truncate(part.text, LOCATION_TEXT) } : {});
+  if (part) Object.assign(location, part.location, part.text ? { text: shortText(part.text) } : {});
   return location;
 }
 

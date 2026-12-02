@@ -3,9 +3,10 @@
  * clipboard, duplicate, delete, skip, cover, sections, moves and links.
  */
 
-import type { ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, Image, Link, ListPlus, Plus, Scissors, Sparkles, Trash2 } from 'lucide-react';
-import { MenuItem, MenuSeparator } from '@open-artifact/ui';
+import { useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, Image, Link, ListPlus, MoreHorizontal, Plus, Scissors, Sparkles, Trash2 } from 'lucide-react';
+import { cn, Menu, MenuItem, MenuSeparator } from '@open-artifact/ui';
+import { useView } from '../state/view.ts';
 import { maybeSession } from '../services/session.ts';
 import { useDeck } from '../state/deck.ts';
 import { askAgentToFix, useAgent } from '../services/agent.ts';
@@ -21,8 +22,8 @@ import {
   setSlidesHidden,
   slidesToNewSection,
   startSectionAt,
+  targetSlides,
 } from '../services/commands.ts';
-import { MOD } from '@open-artifact/editor-kit';
 
 /** Menu items acting on `ids` (in deck order). */
 export function SlideMenuItems({ ids }: { ids: readonly string[] }): ReactNode {
@@ -37,14 +38,14 @@ export function SlideMenuItems({ ids }: { ids: readonly string[] }): ReactNode {
   const many = ids.length > 1 ? ` ${ids.length} slides` : '';
   return (
     <>
-      <MenuItem icon={<Copy className="size-4" />} shortcut={`${MOD}C`} onSelect={() => copySlidesToMemory(ids)}>
+      <MenuItem icon={<Copy className="size-4" />} keys={{ mod: true, key: 'C' }} onSelect={() => copySlidesToMemory(ids)}>
         Copy{many}
       </MenuItem>
       {editing ? (
         <>
           <MenuItem
             icon={<Scissors className="size-4" />}
-            shortcut={`${MOD}X`}
+            keys={{ mod: true, key: 'X' }}
             onSelect={() => {
               copySlidesToMemory(ids);
               deleteSlides(ids);
@@ -52,13 +53,13 @@ export function SlideMenuItems({ ids }: { ids: readonly string[] }): ReactNode {
           >
             Cut{many}
           </MenuItem>
-          <MenuItem icon={<ClipboardPaste className="size-4" />} shortcut={`${MOD}V`} disabled={!hasMemory()} onSelect={() => pasteFromMemory()}>
+          <MenuItem icon={<ClipboardPaste className="size-4" />} keys={{ mod: true, key: 'V' }} disabled={!hasMemory()} onSelect={() => pasteFromMemory()}>
             Paste
           </MenuItem>
-          <MenuItem icon={<CopyPlus className="size-4" />} shortcut={`${MOD}D`} onSelect={() => duplicateSlides(ids)}>
+          <MenuItem icon={<CopyPlus className="size-4" />} keys={{ mod: true, key: 'D' }} onSelect={() => duplicateSlides(ids)}>
             Duplicate{many}
           </MenuItem>
-          <MenuItem icon={<Trash2 className="size-4" />} shortcut="⌫" danger onSelect={() => deleteSlides(ids)}>
+          <MenuItem icon={<Trash2 className="size-4" />} keys={{ key: 'Backspace' }} danger onSelect={() => deleteSlides(ids)}>
             Delete{many}
           </MenuItem>
           <MenuSeparator />
@@ -92,7 +93,7 @@ export function SlideMenuItems({ ids }: { ids: readonly string[] }): ReactNode {
       {single && maybeSession()?.shell ? (
         <>
           <MenuSeparator />
-          <MenuItem icon={<Link className="size-4" />} shortcut={`⌥${MOD}L`} onSelect={() => void copySlideLink(single)}>
+          <MenuItem icon={<Link className="size-4" />} keys={{ mod: true, alt: true, key: 'L' }} onSelect={() => void copySlideLink(single)}>
             Copy link to slide
           </MenuItem>
         </>
@@ -103,5 +104,51 @@ export function SlideMenuItems({ ids }: { ids: readonly string[] }): ReactNode {
         </MenuItem>
       ) : null}
     </>
+  );
+}
+
+/** The slides a thumbnail's menu acts on: the selection when the thumbnail is in it, else its own slide. */
+function menuSlides(id: string): readonly string[] {
+  return useView.getState().slideSelection.includes(id) ? targetSlides() : [id];
+}
+
+/**
+ * A thumbnail's actions button (shown on hover, on focus and on the current
+ * slide): the same menu as a right-click on it. On one of several selected
+ * slides it acts on all of them.
+ */
+export function SlideActions({ id, n, className }: { id: string; n: number; className?: string }): ReactNode {
+  const count = useView((s) => (s.slideSelection.length > 1 && s.slideSelection.includes(id) ? s.slideSelection.length : 1));
+  const current = useView((s) => s.current === id);
+  const [open, setOpen] = useState(false);
+  const label = count > 1 ? `Actions for ${count} slides` : `Slide ${n} actions`;
+  return (
+    <Menu
+      open={open}
+      onOpenChange={(next) => {
+        if (next && !useView.getState().slideSelection.includes(id)) useView.getState().showSlide(id);
+        setOpen(next);
+      }}
+      trigger={
+        <button
+          type="button"
+          aria-label={label}
+          title={label}
+          data-slide-actions
+          // The thumbnail under it does not start a drag or open the slide.
+          onPointerDown={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+          className={cn(
+            'flex size-6 items-center justify-center rounded-[6px] bg-chrome text-chrome-fg shadow-chrome outline-none transition-opacity hover:bg-chrome-hover focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-chrome-focus group-hover:opacity-100 data-[popup-open]:opacity-100 [@media(hover:none)]:opacity-100',
+            !open && !current && 'opacity-0',
+            className,
+          )}
+        >
+          <MoreHorizontal className="size-4" strokeWidth={1.75} />
+        </button>
+      }
+    >
+      {open ? <SlideMenuItems ids={menuSlides(id)} /> : null}
+    </Menu>
   );
 }

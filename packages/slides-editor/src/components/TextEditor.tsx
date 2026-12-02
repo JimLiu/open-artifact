@@ -31,7 +31,8 @@ import { linkAround, linkMissed } from '../lib/editor-link.ts';
 import { isLinkKey } from '../lib/shortcut-keys.ts';
 import { useUi } from '../state/ui.ts';
 import { useView } from '../state/view.ts';
-import { changeSlide } from '../services/commands.ts';
+import { changeSlide, leaveReentry, noteEditorMounted, reentryHistory, reentryKey } from '../services/commands.ts';
+import { isContextMenuKey } from '../lib/context-click.ts';
 
 /* -------------------------------------------------------------------------- */
 /* The active editor                                                           */
@@ -64,6 +65,69 @@ export function focusEditor(): void {
     selection?.removeAllRanges();
     selection?.addRange(savedRange);
   }
+}
+
+/** Focuses the editor again with the caret after its last character. */
+export function focusEditorAtEnd(): void {
+  const el = activeEditor();
+  const selection = window.getSelection();
+  if (!el || !selection) return;
+  el.focus({ preventScroll: true });
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  range.collapse(false);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+/** How many characters of the editor's text come before the caret (the selection kept while a popup had the focus), or null. */
+export function editorCaretOffset(): number | null {
+  const el = activeEditor();
+  const selection = window.getSelection();
+  const range = savedRange ?? (selection?.rangeCount ? selection.getRangeAt(0) : null);
+  if (!el || !range || !el.contains(range.endContainer)) return null;
+  const before = document.createRange();
+  before.selectNodeContents(el);
+  before.setEnd(range.endContainer, range.endOffset);
+  return before.toString().length;
+}
+
+/** Focuses the editor with the caret after `offset` characters of its text, in the same line or item they end in. */
+export function focusEditorAt(offset: number): void {
+  const el = activeEditor();
+  const selection = window.getSelection();
+  if (!el || !selection) return;
+  el.focus({ preventScroll: true });
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  range.collapse(false);
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let left = offset;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const length = node.textContent?.length ?? 0;
+    if (left <= length) {
+      range.setStart(node, left);
+      range.collapse(true);
+      break;
+    }
+    left -= length;
+  }
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+/** The table cell whose menu the keyboard just asked for, and when. */
+let menuFromKeyboard: { slideId: string; path: NodePath; cell: readonly [number, number]; at: number } | null = null;
+
+/**
+ * True when the menu opening on this cell was asked for from the keyboard
+ * (the menu key or Shift+F10 while typing in it). Read once per menu.
+ */
+export function cellMenuFromKeyboard(slideId: string, path: NodePath, cell: readonly [number, number]): boolean {
+  const asked = menuFromKeyboard;
+  menuFromKeyboard = null;
+  if (!asked || performance.now() - asked.at > 1000) return false;
+  return asked.slideId === slideId && pathKey(asked.path) === pathKey(path) && asked.cell[0] === cell[0] && asked.cell[1] === cell[1];
 }
 
 /** True when the selection inside the editor is collapsed (nothing selected). */
@@ -200,7 +264,9 @@ function readNode(node: SlideNode, el: HTMLElement, cell?: readonly [number, num
     }
     case 'table': {
       if (!cell) return null;
-      const target = el.querySelector<HTMLElement>(`[data-open-artifact-cell="${cell[0]}:${cell[1]}"]`);
+      // The cell's own editor is the cell.
+      const mark = `[data-open-artifact-cell="${cell[0]}:${cell[1]}"]`;
+      const target = el.matches(mark) ? el : el.querySelector<HTMLElement>(mark);
       const current = node.rows[cell[0]]?.cells[cell[1]];
       if (!target || !current) return null;
       const runs = readRuns(target);
@@ -287,16 +353,37 @@ function useEditable(
     savedRange = null;
     el.focus({ preventScroll: true });
     placeCaret(el, options.placeholder);
+    noteEditorMounted(slideId, path, cell);
     const flush = (): void => {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
       commit(slideId, path, el, cell, session.current);
     };
     const onInput = (): void => {
+      leaveReentry();
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(flush, 400);
     };
     const onKey = (event: KeyboardEvent): void => {
+      // Back in a cell after a command from its menu, before typing: the held key's repeats and history are the deck's.
+      const back = reentryKey(slideId, path, cell, event);
+      if (back) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (back !== 'drop') reentryHistory(back);
+        return;
+      }
+      // The menu key in a table cell opens the cell's menu there; typing comes back to the cell after it.
+      if (cell && props.node.kind === 'table' && isContextMenuKey(event) && !isComposingKey(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        flush();
+        menuFromKeyboard = { slideId, path, cell, at: performance.now() };
+        const box = el.getBoundingClientRect();
+        el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: box.left + Math.min(box.width / 2, 24), clientY: box.bottom - 4 }));
+        return;
+      }
       if (event.key === 'Escape') {
         // Escape while composing dismisses the input method's candidates, nothing more.
         if (isComposingKey(event)) return;

@@ -77,13 +77,13 @@ function ZoomMenu(): ReactNode {
         </ChromeButton>
       }
     >
-      <ChromeMenuItem shortcut={`${MOD}+`} closeOnClick={false} onSelect={() => zoomStep(1)}>
+      <ChromeMenuItem keys={{ mod: true, key: '+' }} closeOnClick={false} onSelect={() => zoomStep(1)}>
         Zoom in
       </ChromeMenuItem>
-      <ChromeMenuItem shortcut={`${MOD}−`} closeOnClick={false} onSelect={() => zoomStep(-1)}>
+      <ChromeMenuItem keys={{ mod: true, key: '-' }} closeOnClick={false} onSelect={() => zoomStep(-1)}>
         Zoom out
       </ChromeMenuItem>
-      <ChromeMenuItem checked={zoom === 'fit'} shortcut={`${MOD}0`} onSelect={() => setZoom('fit')}>
+      <ChromeMenuItem checked={zoom === 'fit'} keys={{ mod: true, key: '0' }} onSelect={() => setZoom('fit')}>
         Fit the slide
       </ChromeMenuItem>
       <ChromeMenuSeparator />
@@ -94,10 +94,10 @@ function ZoomMenu(): ReactNode {
         </ChromeMenuItem>
       ))}
       <ChromeMenuSeparator />
-      <ChromeMenuItem shortcut={`${MOD}Z`} disabled={!canUndo} closeOnClick={false} onSelect={undo}>
+      <ChromeMenuItem keys={{ mod: true, key: 'Z' }} disabled={!canUndo} closeOnClick={false} onSelect={undo}>
         Undo
       </ChromeMenuItem>
-      <ChromeMenuItem shortcut={`${SHIFT}${MOD}Z`} disabled={!canRedo} closeOnClick={false} onSelect={redo}>
+      <ChromeMenuItem keys={{ mod: true, shift: true, key: 'Z' }} disabled={!canRedo} closeOnClick={false} onSelect={redo}>
         Redo
       </ChromeMenuItem>
     </ChromeMenu>

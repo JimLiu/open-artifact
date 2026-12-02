@@ -85,9 +85,11 @@ import {
   type ZMove,
 } from '@open-artifact/slides-core';
 import { announce } from '@open-artifact/editor-kit';
-import { toast } from '@open-artifact/ui';
+import { isComposingKey, toast } from '@open-artifact/ui';
 import { targetTable, type TableTarget } from '../lib/table-target.ts';
-import { layerAnnouncement } from '../lib/shortcut-keys.ts';
+import { cellAfterChange, clampCell, type TableChange } from '../lib/cell-reentry.ts';
+import { pushedPlace } from '../lib/pin-order.ts';
+import { layerAnnouncement, undoRedoKey } from '../lib/shortcut-keys.ts';
 import { editablePart, GENERATED_REFUSAL, lockAnnouncement, lockRefusal, refusalGate, selectAllRefusal, sweepTargets, type LockedAction } from '../lib/locks.ts';
 import { deckOrder, useDeck, type SlideEntry } from '../state/deck.ts';
 import { useView } from '../state/view.ts';
@@ -855,19 +857,107 @@ export function tableRemoveRefusal(table: TableNode, what: 'row' | 'column'): st
  * column it happens at (adding inserts before it; the end when omitted;
  * removing takes the last when omitted). With `opened`, the table the menu
  * offering the command was opened on, nothing happens if the table is no
- * longer that one. Says what happened, or why not.
+ * longer that one. Says what happened, or why not. With `reenter` (a menu
+ * opened from the keyboard on the cell being typed in), typing goes back to
+ * that cell's text afterwards, caret at the end.
  */
-export function editTable(path: NodePath, change: 'addRow' | 'addColumn' | 'removeRow' | 'removeColumn', at?: number, opened?: TableTarget): void {
+export function editTable(path: NodePath, change: TableChange, at?: number, opened?: TableTarget, reenter = false): void {
+  const run = (): void => {
+    if (changeTable(path, change, at, opened) && reenter && opened?.cell) reenterAfterChange(opened, opened.cell, change, at);
+  };
   // Typing in a cell of this table ends first, and the change waits until
   // the editor has saved, so its text stays in the cell it was typed in.
   const edit = useView.getState().textEdit;
   if (edit?.cell && samePath(edit.path, path)) {
     useView.getState().endTextEdit();
-    setTimeout(() => changeTable(path, change, at, opened), 0);
-  } else changeTable(path, change, at, opened);
+    setTimeout(run, 0);
+  } else run();
 }
 
-function changeTable(path: NodePath, change: 'addRow' | 'addColumn' | 'removeRow' | 'removeColumn', at?: number, opened?: TableTarget): boolean {
+/** A cell typing went back to after a row or column command, until it is typed in. */
+interface CellReentry {
+  slide: string;
+  path: NodePath;
+  /** The cell the menu was opened on. */
+  from: readonly [number, number];
+  /** Where its text went. */
+  to: readonly [number, number];
+  /** The cell being typed in now: `to`, or `from` after an undo. */
+  cell: readonly [number, number];
+  /** The key that chose the command may still be held down: its repeats are dropped. */
+  held: boolean;
+  /** The editor typing went back to has mounted: another one mounting ends the re-entry. */
+  mounted: boolean;
+}
+
+let reentry: CellReentry | null = null;
+
+/**
+ * Types in a cell of the table at `path` again, kept inside the table. Not
+ * when the deck is read-only, the slide is no longer on stage or the table is
+ * gone. Returns the cell, or null.
+ */
+export function reenterCell(slide: string, path: NodePath, cell: readonly [number, number]): readonly [number, number] | null {
+  const view = useView.getState();
+  if (view.current !== slide || !editableEntry(slide)) return null;
+  const slideNow = currentSlide();
+  const node = slideNow ? nodeAt(slideNow, path) : undefined;
+  if (node?.kind !== 'table') return null;
+  const at = clampCell(cell, { rows: node.rows.length, columns: tableColumns(node) });
+  view.startTextEdit({ slideId: slide, path, cell: at });
+  return at;
+}
+
+function reenterAfterChange(opened: TableTarget, cell: readonly [number, number], change: TableChange, at: number | undefined): void {
+  const slide = currentSlide();
+  const node = slide ? nodeAt(slide, opened.path) : undefined;
+  if (node?.kind !== 'table') return;
+  const to = reenterCell(opened.slide, opened.path, cellAfterChange(cell, change, at, { rows: node.rows.length, columns: tableColumns(node) }));
+  reentry = to ? { slide: opened.slide, path: opened.path, from: cell, to, cell: to, held: true, mounted: false } : null;
+}
+
+/**
+ * Called as an editor mounts: the editor of the re-entered cell keeps the
+ * re-entry, any other ends it.
+ */
+export function noteEditorMounted(slide: string, path: NodePath, cell: readonly [number, number] | undefined): void {
+  if (reentry && !reentry.mounted && reentryNames(reentry, slide, path, cell)) reentry.mounted = true;
+  else reentry = null;
+}
+
+function reentryNames(r: CellReentry, slide: string, path: NodePath, cell: readonly [number, number] | undefined): boolean {
+  return r.slide === slide && samePath(r.path, path) && cell !== undefined && cell[0] === r.cell[0] && cell[1] === r.cell[1];
+}
+
+/**
+ * A keydown in a cell typing went back to, before anything was typed there:
+ * 'drop' for a repeat of the key still held from the menu, 'undo' or 'redo'
+ * for history (the deck's: the cell has none of its own yet), else null.
+ * Any other key lets later repeats through.
+ */
+export function reentryKey(slide: string, path: NodePath, cell: readonly [number, number] | undefined, event: KeyboardEvent): 'drop' | 'undo' | 'redo' | null {
+  if (!reentry || !reentryNames(reentry, slide, path, cell)) return null;
+  if (event.repeat && reentry.held) return 'drop';
+  reentry.held = false;
+  return isComposingKey(event) ? null : undoRedoKey(event);
+}
+
+/** Typing in the re-entered cell: its keys are its own from now on. */
+export function leaveReentry(): void {
+  reentry = null;
+}
+
+/** Runs the deck's undo or redo from a re-entered cell, then types in the cell it came from (undo) or went to (redo). */
+export function reentryHistory(kind: 'undo' | 'redo'): void {
+  const r = reentry;
+  if (!r) return;
+  if (kind === 'undo') undo();
+  else redo();
+  const at = reenterCell(r.slide, r.path, kind === 'undo' ? r.from : r.to);
+  reentry = at ? { ...r, cell: at, held: false, mounted: false } : null;
+}
+
+function changeTable(path: NodePath, change: TableChange, at?: number, opened?: TableTarget): boolean {
   const slide = currentSlide();
   if (opened && !targetTable(useView.getState().current, slide, opened)) {
     toast.add({ title: 'The table changed while the menu was open, so it was left as it is' });
@@ -1018,14 +1108,22 @@ export function insertIcon(name: IconName = 'Lightbulb', rect: Rect = centeredRe
   insertPinned('Add icon', [pinNode({ kind: 'icon', name, style: { color: deckAccent() } }, rect)]);
 }
 
-/** Wraps flow elements into pinned ones at measured rects (dragging out of the flow). */
-export function pinAt(slide: Slide, paths: readonly NodePath[], rects: readonly Rect[]): { slide: Slide; paths: NodePath[] } {
-  // Pinned elements live at the section level, on top.
+/**
+ * Wraps flow elements into pinned ones at measured rects (dragging out of the
+ * flow). Pinned elements live at the section level. The first `pushed` are
+ * siblings pinned so that nothing else moves: they take their container's
+ * place in the stacking order; the rest go on top.
+ */
+export function pinAt(slide: Slide, paths: readonly NodePath[], rects: readonly Rect[], pushed = 0): { slide: Slide; paths: NodePath[] } {
   const nodes = paths.map((p, i) => pinNode(nodeAt(slide, p)!, rects[i]!));
+  const place = pushedPlace(slide, paths, pushed);
+  const under = place === null ? [] : nodes.slice(0, pushed);
+  const over = place === null ? nodes : nodes.slice(pushed);
   let next = removeNodes(slide, paths);
+  if (place !== null) next = insertNodes(next, [], place, under);
   const at = next.children.length;
-  next = insertNodes(next, [], at, nodes);
-  return { slide: next, paths: nodes.map((_, i) => [at + i]) };
+  next = insertNodes(next, [], at, over);
+  return { slide: next, paths: [...under.map((_, i) => [(place ?? 0) + i]), ...over.map((_, i) => [at + i])] };
 }
 
 /** Undo with the conflict warning protocol (warn first; a second undo runs). */

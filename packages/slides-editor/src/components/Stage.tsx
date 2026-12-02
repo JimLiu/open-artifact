@@ -14,7 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { EyeOff } from 'lucide-react';
 import { isAncestorPath, isLocked, isTextual, nodeAt, pathKey, rotationOf, samePath, SLIDE_HEIGHT, SLIDE_WIDTH, type NodePath, type SlideNode } from '@open-artifact/slides-core';
 import { toast } from '@open-artifact/ui';
-import { installRightDragPan } from '@open-artifact/editor-kit';
+import { installRightDragPan, isApplePlatform } from '@open-artifact/editor-kit';
 import { COMMENT_CURSOR } from '@open-artifact/editor-kit/react';
 import { SlideView, useElementSize, type RenderOptions } from '../render/SlideView.tsx';
 import { useDeck } from '../state/deck.ts';
@@ -23,6 +23,7 @@ import { isPlaceable, pickFiles, placeFiles, replaceImage } from '../services/as
 import { setClipboardRegion } from '../services/clipboard.ts';
 import { canChange, editableEntry, refuse } from '../services/commands.ts';
 import { allLocked, LOCKED_REFUSAL, settledSelection } from '../lib/locks.ts';
+import { isMacControlClick } from '../lib/context-click.ts';
 import { caretRoom, insetBox, overlaps, REVEAL_FOCUS_EVENT, revealOffset, ZOOM_STEP_EVENT, type Box } from '../lib/reveal.ts';
 import { useComments } from '../services/comments.ts';
 import { highlightMatches, useFind } from '../services/find.ts';
@@ -36,7 +37,7 @@ import { toSlidePoint } from './stage/geometry.ts';
 import { deepestAt, pickAt, startDraw, startMarquee, startMove, startPan, type StageContext } from './stage/gestures.ts';
 import { claimStageDrag, setAltHeld } from '../services/stage-keys.ts';
 import { Overlay } from './stage/Overlay.tsx';
-import { StageMenuItems } from './stage/StageMenu.tsx';
+import { StageMenuItems, stageMenuFocus } from './stage/StageMenu.tsx';
 import { useStageGesture } from './stage/store.ts';
 import { useScale } from '../services/scale.ts';
 
@@ -161,7 +162,14 @@ export function Stage(): ReactNode {
 
   // While Space is held a press drags the stage, whatever it lands on (handles included); so does the middle button.
   const onPointerDownCapture = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if ((event.target as Element).closest('[data-open-artifact-comment-ui], [data-open-artifact-notes]')) return;
+    const target = event.target as Element;
+    if (target.closest('[data-open-artifact-notes]')) return;
+    if (target.closest('[data-open-artifact-comment-ui]') && !useStageGesture.getState().spaceHeld) return;
+    // The system turns it into a right click: the menu opens, nothing below starts a drag or changes the selection.
+    if (isMacControlClick(event, isApplePlatform(), navigator.maxTouchPoints)) {
+      event.stopPropagation();
+      return;
+    }
     if (!claimStageDrag(event.button)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -325,7 +333,7 @@ export function Stage(): ReactNode {
   const cursor = commentsOn ? COMMENT_CURSOR : tool !== 'select' ? 'crosshair' : undefined;
 
   return (
-    <ContextMenu menu={commentsOn ? null : <StageMenuItems />} className="absolute inset-0">
+    <ContextMenu menu={commentsOn ? null : <StageMenuItems />} finalFocus={stageMenuFocus} className="absolute inset-0">
       <div
         ref={stageRef}
         data-open-artifact-stage

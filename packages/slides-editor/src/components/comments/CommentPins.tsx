@@ -16,6 +16,7 @@ import { partFromMarks } from '../../lib/comment-anchor.ts';
 import { elementOf, measure } from '../stage/geometry.ts';
 import { hitPath, pickAt, type StageContext } from '../stage/gestures.ts';
 import { useStageGesture } from '../stage/store.ts';
+import { CommentTargets } from './CommentTargets.tsx';
 
 /** Where an anchor's pin goes, in slide coordinates. */
 function pinPoint(ctx: StageContext, slide: Slide, anchor: SlideAnchor): Point {
@@ -56,6 +57,7 @@ export function CommentPins({ ctx, slide }: { ctx: StageContext; slide: Slide })
   const draft = useComments((s) => s.draft);
   const parked = useComments((s) => s.parked);
   const tick = useStageGesture((s) => s.layoutTick);
+  const panning = useStageGesture((s) => s.spaceHeld || s.panning);
   const agent = useAgent((s) => s.status);
   const [layout, setLayout] = useState<{ points: Map<SlideAnchor, Point>; viewport: { width: number; height: number } }>(() => ({
     points: new Map(),
@@ -120,8 +122,9 @@ export function CommentPins({ ctx, slide }: { ctx: StageContext; slide: Slide })
   return (
     <div data-open-artifact-comment-ui className="contents">
       <div className="pointer-events-auto contents">
-        <CommentCapture comments={slidesComments} enabled camera={() => camera} anchorAt={anchorAt} areaAnchor={areaAnchor} />
+        <CommentCapture comments={slidesComments} enabled panning={panning} camera={() => camera} anchorAt={anchorAt} areaAnchor={areaAnchor} />
       </div>
+      <CommentTargets ctx={ctx} slide={slide} />
       <SharedPins<SlideAnchor>
         comments={slidesComments}
         camera={camera}

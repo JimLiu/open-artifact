@@ -71,11 +71,13 @@ import {
 import { useAgent } from './services/agent.ts';
 import { maybeSession } from './services/session.ts';
 import { setCommenting, useComments } from './services/comments.ts';
+import { COMMENT_TARGET } from './lib/comment-targets.ts';
 import { useFind } from './services/find.ts';
 import { scaleKey, startScale } from './services/scale.ts';
 import { playableSlides } from './services/present.ts';
 import { nudgeCrop } from './components/stage/gestures.ts';
 import { undoesScrub } from './lib/number-scrub.ts';
+import { keepsOwnUndo } from './lib/typed-in.ts';
 import { isCopySlideLinkKey } from './lib/slide-link.ts';
 import { isLockShortcut, refusedWhenLocked } from './lib/locks.ts';
 import { commandLetter, holdsLayerKeyInField, layerMoveKey, undoRedoKey } from './lib/shortcut-keys.ts';
@@ -94,13 +96,10 @@ import { holdSpace, installStageKeys } from './services/stage-keys.ts';
 function typing(event: KeyboardEvent): boolean {
   const el = event.target as HTMLElement | null;
   if (!el) return false;
-  return (
-    el.isContentEditable ||
-    el.tagName === 'INPUT' ||
-    el.tagName === 'TEXTAREA' ||
-    el.tagName === 'SELECT' ||
-    Boolean(el.closest('[contenteditable="true"],[role="dialog"],[role="menu"],[role="listbox"]:not([aria-multiselectable])'))
-  );
+  const inside = Boolean(el.closest('[contenteditable="true"],[role="dialog"],[role="menu"],[role="listbox"]:not([aria-multiselectable])'));
+  // A slider, check box or other control without text has no undo of its own: the deck's applies.
+  if (undoRedoKey(event) !== null) return keepsOwnUndo(el) || inside;
+  return el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || inside;
 }
 
 /** True for a plain Enter or Space on a focused button or link: the control handles it. */
@@ -110,15 +109,21 @@ function pressesControl(event: KeyboardEvent): boolean {
   return Boolean(el?.closest('button,a[href],[role="button"]'));
 }
 
+/** True when the key event comes from a keyboard target of comment mode on the stage. */
+function onCommentTarget(event: KeyboardEvent): boolean {
+  return event.target instanceof Element && event.target.closest(`[${COMMENT_TARGET}]`) !== null;
+}
+
 /**
  * True when Space belongs to something other than the one-slide stage, so
  * holding it does not drag the stage: a field, a control, the text being
- * typed, comment mode, or the focus somewhere off the stage (the rail, a
- * panel).
+ * typed, or the focus somewhere off the stage (the rail, a panel). A comment
+ * target's Space still drags; the target comments only if it comes up undragged.
  */
 function spaceIsElsewhere(event: KeyboardEvent): boolean {
   const view = useView.getState();
-  if (typing(event) || pressesControl(event) || view.textEdit || useComments.getState().on || hasOpenOverlay()) return true;
+  if (view.textEdit || hasOpenOverlay()) return true;
+  if (!onCommentTarget(event) && (typing(event) || pressesControl(event))) return true;
   if (!(view.mode === 'edit' || view.canvasEdit)) return true;
   const el = event.target instanceof Element ? event.target : null;
   // `main` holds the stage: the focus lands there when a banner it was on is dismissed.
@@ -168,7 +173,7 @@ export function installKeyboard(): () => void {
     if ((elsewhere || typing(event)) && holdsLayerKeyInField(event, apple)) event.preventDefault();
     if (!elsewhere && scaleKey(event)) return;
     if (isSpaceKey(event)) {
-      holdSpace(event, Boolean(elsewhere) || spaceIsElsewhere(event));
+      holdSpace(event, Boolean(elsewhere) || spaceIsElsewhere(event), onCommentTarget(event));
       return;
     }
     if (elsewhere) return;

@@ -17,7 +17,7 @@ import { ContextMenu } from '../ContextMenu.tsx';
 import { useArriving } from '../Creation.tsx';
 import { startSectionDrag } from './sectionDrag.ts';
 import { PeerDots } from '../Rail.tsx';
-import { SlideMenuItems } from '../SlideMenu.tsx';
+import { SlideActions, SlideMenuItems } from '../SlideMenu.tsx';
 import { SlideThumb } from '../SlideThumb.tsx';
 
 /** Props of {@link SlideTile}. */
@@ -84,6 +84,7 @@ export const SlideTile = memo(function SlideTile({ id, index, comments, peers, d
           )}
         >
           <SlideThumb slide={entry.slide} virtual />
+          <SlideActions id={id} n={index + 1} className="absolute right-1.5 top-1.5" />
           <div className="pointer-events-none absolute bottom-1.5 right-1.5 flex items-center gap-1">
             <PeerDots peers={peers} />
             {comments ? (

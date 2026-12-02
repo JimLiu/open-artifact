@@ -2802,4 +2802,230 @@ describe('slides', { skip: skipFor('slides') }, () => {
       }
     });
   });
+
+  describe('editing keys and menus', { skip: browserSkip }, () => {
+    const SHAPES = '<section id="shapes" style="background:#ffffff">\n' +
+      '  <div id="back" style="position:absolute;left:200px;top:200px;width:400px;height:300px;background:#cc3333"></div>\n' +
+      '  <div id="front" style="position:absolute;left:700px;top:300px;width:400px;height:300px;background:#3355cc"></div>\n' +
+      '  <p id="caption" style="position:absolute;left:200px;top:700px;width:800px;font-size:48px">Caption text</p>\n</section>\n';
+    const GRID = '<section id="grid" style="background:#ffffff"><table style="position:absolute;left:200px;top:200px;width:800px;font-size:32px">' +
+      '<tr><td>A1</td><td>B1</td></tr><tr><td>A2</td><td>B2</td></tr></table></section>';
+    let deck, deckPublic, deckUrl, mac;
+    const file = id => path.join(deck, `project/slides/${id}.html`);
+    const read = id => fs.readFileSync(file(id), 'utf8');
+    const back = stageNode(0);
+    const caption = stageNode(2);
+    const inMenu = `document.activeElement?.closest('[role="menu"]')`;
+    const menuOpen = `document.querySelector('[role="menu"]:not([data-closed]):not([data-ending-style])')`;
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+    before(async () => {
+      deck = tmpDir('slides-keys');
+      fs.mkdirSync(path.join(deck, 'project/slides'), { recursive: true });
+      fs.writeFileSync(path.join(deck, 'project/deck.json'), JSON.stringify({
+        v: 5, lists: 'css', title: 'Keys', order: ['shapes', 'grid'], cover: 'shapes',
+        createdOnFiles: { v: 1, at: '2026-11-15T00:00:00Z' }, sections: {}, faces: {}, designSystems: [],
+      }));
+      deckPublic = (await run.json(['open', deck, '--json'])).url;
+      deckUrl = new URL('index.html', deckPublic).href;
+    });
+
+    /** The deck in a tab of its own on `slide`, both slides as written above. */
+    async function openDeck(slide = 'shapes') {
+      fs.writeFileSync(file('shapes'), SHAPES);
+      fs.writeFileSync(file('grid'), GRID);
+      const tab = await browser.load(`${deckUrl}#slide-~${slide}`, { ready: `document.querySelector('[data-open-artifact-mode="edit"][data-open-artifact-slide="${slide}"] [data-open-artifact-path]')` });
+      mac = await tab.evaluate("navigator.platform.includes('Mac')");
+      return tab;
+    }
+
+    it('runs the row of a shortcut pressed while the stage menu is open', async () => {
+      const tab = await openDeck();
+      try {
+        await tab.click(...(await middle(tab, back)));
+        assert.ok(await tab.waitFor(`${selectedCount} === 1`));
+        await tab.rightClick(...(await middle(tab, back)));
+        assert.ok(await tab.waitFor(`${menuItem('Duplicate')} && ${inMenu}`), 'the menu did not take the focus');
+        await chord(tab, 'd', 'KeyD', 68, { mod: true, mac });
+        assert.ok(await until(() => read('shapes').match(/<div /g).length === 3), read('shapes'));
+        assert.ok(await tab.waitFor(`!${menuOpen}`), 'the menu stayed open');
+        assert.deepEqual(tab.problems, []);
+      } finally {
+        await tab.close();
+      }
+    });
+
+    it('shows Copy’s shortcut without acting on it in a menu opened while typing', async () => {
+      const tab = await openDeck();
+      try {
+        await tab.clickTimes(...(await middle(tab, caption)), 2);
+        assert.ok(await tab.waitFor(`${caption}.isContentEditable`));
+        await tab.rightClick(...(await middle(tab, caption)));
+        const copy = `[...document.querySelectorAll('[role="menuitem"]')].find(el => /^Copy(?! style)/.test(el.textContent.trim()))`;
+        assert.ok(await tab.waitFor(`${copy} && ${inMenu}`), 'the menu did not take the focus');
+        assert.match(await tab.evaluate(`${copy}.getAttribute('aria-keyshortcuts')`), /\+C$/);
+        assert.equal(await tab.evaluate(`${copy}.hasAttribute('data-menu-shortcut')`), false);
+        await chord(tab, 'c', 'KeyC', 67, { mod: true, mac });
+        await pause(400);
+        assert.ok(await tab.evaluate(`Boolean(${menuOpen})`), '⌘C closed the menu, as if Copy had run');
+        await tab.press('Escape');
+        assert.ok(await tab.waitFor(`!${menuOpen}`));
+        assert.deepEqual(tab.problems, []);
+      } finally {
+        await tab.close();
+      }
+    });
+
+    it('goes back into the cell after Insert row above from a cell menu opened with Shift+F10', async () => {
+      const tab = await openDeck('grid');
+      try {
+        const cell = `document.querySelector('[data-open-artifact-mode="edit"] [data-open-artifact-cell="1:0"]')`;
+        await tab.clickTimes(...(await middle(tab, cell)), 2);
+        assert.ok(await tab.waitFor(`${cell}.isContentEditable`));
+        await chord(tab, 'F10', 'F10', 121, { shift: true });
+        assert.ok(await tab.waitFor(`${menuItem('Insert row above')} && ${inMenu}`), 'Shift+F10 opened no menu');
+        await tab.evaluate(`${menuItem('Insert row above')}.click()`);
+        assert.ok(await until(() => read('grid').match(/<tr/g).length === 3), read('grid'));
+        // The cell moved down a row with the new one above it, and it is being typed in again.
+        const editing = `document.activeElement?.closest('[data-open-artifact-cell]')`;
+        assert.ok(await tab.waitFor(`${editing}?.getAttribute('data-open-artifact-cell') === '2:0' && ${editing}.isContentEditable`), 'the cell was not entered again');
+        await tab.type('Z');
+        await tab.press('Escape');
+        assert.ok(await until(() => read('grid').includes('>A2Z<')), read('grid'));
+        assert.deepEqual(tab.problems, []);
+      } finally {
+        await tab.close();
+      }
+    });
+
+    it('undoes the deck with ⌘Z on a focused slider', async () => {
+      const tab = await openDeck();
+      try {
+        await tab.click(...(await middle(tab, back)));
+        assert.ok(await tab.waitFor(`${selectedCount} === 1 && ${propertySections}.includes('Size')`));
+        await tab.press('ArrowRight');
+        assert.ok(await until(() => read('shapes') !== SHAPES), 'the nudge was not saved');
+        const slider = `document.querySelector('input[type="range"][aria-label="Opacity slider"]') ?? document.querySelector('[aria-label="Opacity slider"] input[type="range"]')`;
+        assert.ok(await tab.waitFor(slider), 'no opacity slider');
+        await tab.evaluate(`(${slider}).focus()`);
+        assert.ok(await tab.waitFor(`document.activeElement === (${slider})`));
+        await tab.press('z', { meta: mac, ctrl: !mac });
+        assert.ok(await until(() => read('shapes') === SHAPES), read('shapes'));
+        assert.deepEqual(tab.problems, []);
+      } finally {
+        await tab.close();
+      }
+    });
+
+    /** The deck in the global frame on the shapes slide, in comment mode. */
+    async function commenting() {
+      fs.writeFileSync(file('shapes'), SHAPES);
+      const shell = await browser.load(`${deckPublic}#slide-~shapes`, { ready: "document.querySelector('[data-comments-button]')", ignore: [/\/favicon\.ico$/] });
+      const doc = `document.querySelector('iframe[name="open-artifact-shell"]').contentDocument`;
+      assert.ok(await shell.waitFor(`${doc}?.querySelector('[data-open-artifact-mode="edit"][data-open-artifact-slide="shapes"] [data-open-artifact-path]')`, 8000));
+      await shell.evaluate(`document.querySelector('[data-comments-button] button[aria-pressed]').click()`);
+      assert.ok(await shell.waitFor(`${doc}.querySelectorAll('[data-open-artifact-comment-target]').length >= 4`, 4000), 'comment mode showed no keyboard targets');
+      const fields = `[...${doc}.querySelectorAll('[data-comment-layer]'), ...document.querySelectorAll('[data-comment-layer]')].flatMap(l => [...(l.shadowRoot?.querySelectorAll('textarea') ?? [])])`;
+      const focusTarget = n => shell.evaluate(`(() => {
+        const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+        frame.contentWindow.focus();
+        const target = frame.contentDocument.querySelectorAll('[data-open-artifact-comment-target]')[${n}];
+        target.focus();
+        return frame.contentDocument.activeElement === target;
+      })()`);
+      return { shell, doc, fields, focusTarget };
+    }
+    const space = (tab, down) => tab.cdp('Input.dispatchKeyEvent', down
+      ? { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' }
+      : { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    const stored = async text => (await (await fetch(new URL('_api/comments', deckPublic))).json()).threads.find(t => t.messages.some(m => m.text === text));
+
+    it('comments on the slide with Enter and on an element with Space from the comment-mode targets', async () => {
+      for (const [key, n, text] of [['Enter', 0, 'Whole slide by keyboard'], ['Space', 1, 'Red box by keyboard']]) {
+        const { shell, doc, fields, focusTarget } = await commenting();
+        try {
+          const target = `${doc}.querySelectorAll('[data-open-artifact-comment-target]')[${n}]`;
+          assert.equal(await shell.evaluate(`${target}.getAttribute('role')`), 'button');
+          if (n === 0) {
+            assert.match(await shell.evaluate(`${target}.getAttribute('aria-label')`), /^Comment on Slide 1/);
+            assert.match(await shell.evaluate(`${doc}.getElementById(${target}.getAttribute('aria-describedby')).textContent`), /Tab moves to the things on it/);
+          }
+          assert.equal(await shell.evaluate(`${fields}.length`), 0);
+          assert.ok(await focusTarget(n), `target ${n} took no focus`);
+          if (key === 'Enter') await shell.press('Enter');
+          else {
+            await space(shell, true);
+            await space(shell, false);
+          }
+          assert.ok(await shell.waitFor(`${fields}.length === 1`, 4000), `${key} opened no comment`);
+          await shell.evaluate(`${fields}[0].focus()`);
+          await shell.type(text);
+          await shell.press('Enter');
+          assert.ok(await until(() => stored(text)), 'the comment was not stored');
+          const anchor = JSON.parse((await stored(text)).anchor);
+          assert.equal(anchor.slide, 'shapes');
+          if (n === 0) assert.equal(anchor.el, undefined, JSON.stringify(anchor));
+          else assert.ok(anchor.el, 'the comment is not on the element');
+          assert.deepEqual(shell.problems, []);
+        } finally {
+          await shell.close();
+        }
+      }
+    });
+
+    it('drags the zoomed stage while Space is held in comment mode, and comments on nothing', async () => {
+      const { shell, doc, fields, focusTarget } = await commenting();
+      try {
+        const stage = `${doc}.querySelector('[data-open-artifact-stage]')`;
+        assert.ok(await focusTarget(0));
+        const wide = `${stage}.scrollWidth > ${stage}.clientWidth + 300`;
+        for (let n = 0; n < 8 && !(await shell.evaluate(wide)); n++) {
+          await chord(shell, '=', 'Equal', 187, { mod: true, mac });
+          await shell.waitFor(wide, 1000);
+        }
+        assert.ok(await shell.evaluate(wide), 'zooming in left nothing to scroll');
+        assert.ok(await focusTarget(0));
+        await space(shell, true);
+        assert.ok(await shell.waitFor(`${stage}.getAttribute('data-open-artifact-pan') === 'ready'`), 'Space held did not ready the stage for a drag');
+        const left = await shell.evaluate(`${stage}.scrollLeft`);
+        const dx = left > 150 ? 120 : -120;
+        const from = await shell.evaluate(`(() => {
+          const outer = document.querySelector('iframe[name="open-artifact-shell"]').getBoundingClientRect(), r = (${stage}).getBoundingClientRect();
+          return [outer.left + r.left + r.width / 2, outer.top + r.top + r.height / 2];
+        })()`);
+        await shell.dragMouse(from, [from[0] + dx, from[1]]);
+        const moved = await shell.evaluate(`${stage}.scrollLeft`);
+        assert.ok(Math.abs(moved - (left - dx)) <= 2, `scrolled from ${left} to ${moved} by ${dx}`);
+        await space(shell, false);
+        assert.ok(await shell.waitFor(`!${stage}.hasAttribute('data-open-artifact-pan')`));
+        await pause(300);
+        assert.equal(await shell.evaluate(`${fields}.length`), 0, 'the drag or the release opened a comment');
+        assert.deepEqual(shell.problems, []);
+      } finally {
+        await shell.evaluate(`localStorage.removeItem('open-artifact-slides:view')`).catch(() => {});
+        await shell.close();
+      }
+    });
+    it('answers the zoom menu’s chords while it is open: ⌘+ zooms in and keeps it open, ⌘0 fits', async () => {
+      const tab = await openDeck();
+      const zoomButton = `document.querySelector('button[aria-label="Zoom"]')`;
+      const readout = `${zoomButton}.textContent.trim()`;
+      const fitRow = `[...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent.trim().startsWith('Fit the slide'))`;
+      try {
+        const fit = await tab.evaluate(readout);
+        await tab.click(...(await middle(tab, zoomButton)));
+        assert.ok(await tab.waitFor(`${fitRow} && ${inMenu}`), 'the zoom menu did not take the focus');
+        assert.match(await tab.evaluate(`${fitRow}.getAttribute('aria-keyshortcuts')`), /\+0$/);
+        await chord(tab, '=', 'Equal', 187, { mod: true, mac });
+        assert.ok(await tab.waitFor(`${readout} !== ${JSON.stringify(fit)}`, 3000), 'the menu did not zoom in');
+        assert.ok(await tab.evaluate(`Boolean(${menuOpen})`), 'zooming in closed the menu');
+        await chord(tab, '0', 'Digit0', 48, { mod: true, mac });
+        assert.ok(await tab.waitFor(`${readout} === ${JSON.stringify(fit)}`, 3000), 'the menu did not fit the slide');
+        assert.ok(await tab.waitFor(`!${menuOpen}`), 'the menu stayed open');
+        assert.deepEqual(tab.problems, []);
+      } finally {
+        await tab.close();
+      }
+    });
+  });
 });

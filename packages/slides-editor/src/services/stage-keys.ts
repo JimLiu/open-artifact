@@ -21,12 +21,16 @@ function setHold(next: SpaceHold): void {
   stage.set(next.held ? { spaceHeld: true, hover: null } : { spaceHeld: false });
 }
 
-/** A Space keydown; `elsewhere` when the key belongs to a field, a control, a dialog or the text being typed. */
-export function holdSpace(event: KeyboardEvent, elsewhere: boolean): void {
+/**
+ * A Space keydown; `elsewhere` when the key belongs to a field, a control, a
+ * dialog or the text being typed. `stageTarget`: it was held back by a target
+ * on the stage that still lets it drag.
+ */
+export function holdSpace(event: KeyboardEvent, elsewhere: boolean, stageTarget = false): void {
   const step = pressSpace(hold, {
     repeat: event.repeat,
     chord: event.altKey || event.ctrlKey || event.metaKey,
-    elsewhere: elsewhere || event.defaultPrevented,
+    elsewhere: elsewhere || (event.defaultPrevented && !stageTarget),
   });
   if (step.preventDefault) event.preventDefault();
   setHold(step.hold);

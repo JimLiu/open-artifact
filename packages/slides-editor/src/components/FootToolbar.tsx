@@ -8,7 +8,7 @@
 
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowUp, ChevronDown, Circle, Diamond, Image, Link, Loader2, MessageCircle, Minus, MoveRight, RectangleHorizontal, Shapes, Spline, Square, Table, Type, Upload, Video } from 'lucide-react';
-import { cn, isComposingKey } from '@open-artifact/ui';
+import { cn, isComposingKey, type KeyChord } from '@open-artifact/ui';
 import { getToolbarKeyTarget, isTextField } from '@open-artifact/editor-kit';
 import { useUi } from '../state/ui.ts';
 import { useView, type Tool } from '../state/view.ts';
@@ -16,23 +16,23 @@ import { sendToAgent, useAgent } from '../services/agent.ts';
 import { MEDIA_ACCEPT, VIDEO_ACCEPT, pickFiles, placeFiles } from '../services/assets.ts';
 import { insertShape, type InsertShapeKind } from '../services/commands.ts';
 import { setCommenting, useComments } from '../services/comments.ts';
-import { Card, ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, SHIFT, Tip } from '@open-artifact/editor-kit/react';
+import { Card, ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, Tip } from '@open-artifact/editor-kit/react';
 
 const ICON = { className: 'size-5', strokeWidth: 1.5 } as const;
 const SMALL = { className: 'size-4', strokeWidth: 1.5 } as const;
 
-/** Shape tools of the Shapes menu: [tool, label, icon, shortcut]. */
-const SHAPES: [Tool, string, ReactNode, string][] = [
-  ['rect', 'Rectangle', <Square key="r" {...SMALL} />, 'R'],
-  ['rounded', 'Rounded rectangle', <RectangleHorizontal key="rr" {...SMALL} />, `${SHIFT}R`],
-  ['ellipse', 'Ellipse', <Circle key="e" {...SMALL} />, 'O'],
-  ['diamond', 'Diamond (decision)', <Diamond key="d" {...SMALL} />, 'D'],
+/** Shape tools of the Shapes menu: [tool, label, icon, keys]. */
+const SHAPES: [Tool, string, ReactNode, KeyChord][] = [
+  ['rect', 'Rectangle', <Square key="r" {...SMALL} />, { key: 'R' }],
+  ['rounded', 'Rounded rectangle', <RectangleHorizontal key="rr" {...SMALL} />, { shift: true, key: 'R' }],
+  ['ellipse', 'Ellipse', <Circle key="e" {...SMALL} />, { key: 'O' }],
+  ['diamond', 'Diamond (decision)', <Diamond key="d" {...SMALL} />, { key: 'D' }],
 ];
 
 /** Line tools, drawn from point to point. */
-const LINES: [Tool, string, ReactNode, string][] = [
-  ['line', 'Line', <Minus key="l" {...SMALL} />, 'L'],
-  ['connector', 'Connector', <Spline key="c" {...SMALL} />, `${SHIFT}L`],
+const LINES: [Tool, string, ReactNode, KeyChord][] = [
+  ['line', 'Line', <Minus key="l" {...SMALL} />, { key: 'L' }],
+  ['connector', 'Connector', <Spline key="c" {...SMALL} />, { shift: true, key: 'L' }],
 ];
 
 /** Every drawing tool. */
@@ -69,8 +69,8 @@ function ShapesMenu(): ReactNode {
         </ChromeButton>
       }
     >
-      {SHAPES.map(([t, label, icon, shortcut]) => (
-        <ChromeMenuItem key={t} icon={icon} shortcut={shortcut} onSelect={() => useView.getState().setTool(t)}>
+      {SHAPES.map(([t, label, icon, keys]) => (
+        <ChromeMenuItem key={t} icon={icon} keys={keys} onSelect={() => useView.getState().setTool(t)}>
           {label}
         </ChromeMenuItem>
       ))}
@@ -80,8 +80,8 @@ function ShapesMenu(): ReactNode {
         </ChromeMenuItem>
       ))}
       <ChromeMenuSeparator />
-      {LINES.map(([t, label, icon, shortcut]) => (
-        <ChromeMenuItem key={t} icon={icon} shortcut={shortcut} onSelect={() => useView.getState().setTool(t)}>
+      {LINES.map(([t, label, icon, keys]) => (
+        <ChromeMenuItem key={t} icon={icon} keys={keys} onSelect={() => useView.getState().setTool(t)}>
           {label}
         </ChromeMenuItem>
       ))}
