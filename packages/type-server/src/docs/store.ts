@@ -9,8 +9,11 @@
  *   doc/.people.json     display names of people who worked on the doc
  *   doc/history/<tab>/   the tab's versions: who wrote each (a person or the agent), when, and its content
  *
- * The server holds one DocStore for as long as the artifact is open and is then the only writer; without a server the
- * CLI opens one per command. Every write lands on disk before it is answered.
+ * The server holds one DocStore for as long as the artifact is open; without a server the CLI opens one per command.
+ * Every write lands on disk before it is answered. Another process may write the folder while the server holds it (the
+ * type's script run where it cannot reach the server, an older script, a Link pull), so every call runs inside
+ * {@link DocStore.exclusive}: it takes `doc/.write.lock` (O_EXCL), and reads the doc again first when its manifest or
+ * sessions changed on disk since this store last read or wrote them.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -211,6 +214,42 @@ interface SessionsFile {
 
 const MAX_PAGE_SESSIONS = 200;
 
+/** The lock file every process writing the doc takes (beside the manifest). */
+export const WRITE_LOCK_FILE = '.write.lock';
+/** A lock this old is taken over: its writer died without letting go. */
+const LOCK_STALE_MS = 15_000;
+/** How long a write waits for another process's before it is refused. */
+const LOCK_WAIT_MS = 5_000;
+
+/**
+ * How a {@link DocStore} keeps two writers apart: `file`, the lock file every process honours (the server and the
+ * agent's command line write the same folder); `process`, within this process alone, for a server that is the folder's
+ * only writer (a host's own storage): no file is made and nothing waits.
+ */
+export type DocLockMode = 'file' | 'process';
+
+/** Lock files held in this process, by path, and how many calls hold each: a store's call into another store of the same doc does not wait on itself. */
+const holding = new Map<string, number>();
+
+/** What another process wrote, found when this store read the doc again. */
+export interface OutsideWrite {
+  /** Tabs whose content changed (of the tabs this store had read). */
+  tabs: string[];
+  /** Dropdown lists made or changed. */
+  enums: string[];
+  /** The tabs' content as this store held it before, for telling which blocks changed. */
+  before: Map<string, DocState>;
+}
+
+const pidAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
 export class StoreError extends Error {
   code: string;
   data: Record<string, unknown>;
@@ -272,7 +311,38 @@ function writeAtomic(file: string, text: string): void {
   fs.writeFileSync(temp, text, { flag: 'wx' });
   fs.renameSync(temp, file);
 }
-const writeJson = (file: string, value: unknown) => writeAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
+/** Writes `value` as JSON and returns the text written. */
+const writeJson = (file: string, value: unknown): string => {
+  const text = `${JSON.stringify(value, null, 2)}\n`;
+  writeAtomic(file, text);
+  return text;
+};
+
+/** A manifest's text as JSON, or the reason it is not a docs manifest. */
+function parseManifest(text: string, file: string): Manifest {
+  let manifest: Manifest;
+  try {
+    manifest = JSON.parse(text) as Manifest;
+  } catch (error) {
+    throw new StoreError('BAD_MANIFEST', `${file} is not readable JSON: ${(error as Error).message}`);
+  }
+  if (!manifest || manifest.format !== DOC_FORMAT || typeof manifest.tabs !== 'object' || !manifest.tabs) throw new StoreError('BAD_MANIFEST', `${file} is not a docs manifest.`);
+  manifest.enums ??= {};
+  manifest.head ??= 1;
+  return manifest;
+}
+
+function parseSessions(text: string | null): SessionsFile {
+  if (text === null) return { sessions: {} };
+  try {
+    const sessions = JSON.parse(text) as SessionsFile;
+    if (!sessions || typeof sessions !== 'object') return { sessions: {} };
+    sessions.sessions ??= {};
+    return sessions;
+  } catch {
+    return { sessions: {} };
+  }
+}
 
 export const isDocFolder = (root: string) => fs.existsSync(path.join(root, MANIFEST_FILE));
 
@@ -288,35 +358,187 @@ export class DocStore {
   /** An open transaction: what to put back if it fails (begin / commit / rollback). */
   private nested = 0;
   private txn: { manifest: string; sessions: string; counters: Map<string, number>; files: Map<string, string | null>; group?: string } | null = null;
+  /** The manifest's and the sessions file's text as this store last read or wrote them: anything else on disk was written by another process. */
+  private seenManifest: string | null = null;
+  private seenSessions: string | null = null;
+  /** Each tab's rev as this store last read or wrote it: what an outside write is compared with. */
+  private revs = new Map<string, number>();
+  private readonly lockMode: DocLockMode;
+  /** Calls of this store's running inside {@link exclusive} (a call made by another goes straight through). */
+  private depth = 0;
+  /** Told what another process wrote, when a call finds it (the open doc tells its pages). */
+  onOutsideWrite: ((write: OutsideWrite) => void) | null = null;
 
-  private constructor(root: string, manifest: Manifest, sessions: SessionsFile, files: WorkspaceDirectory) {
+  private constructor(root: string, manifest: Manifest, sessions: SessionsFile, files: WorkspaceDirectory, lock: DocLockMode = 'file') {
     this.root = root;
     this.files = files;
     this.manifest = manifest;
     this.sessionsFile = sessions;
+    this.lockMode = lock;
   }
 
-  /** Opens the doc in `root`. */
-  static open(root: string, files?: WorkspaceDirectory): DocStore {
+  /** Opens the doc in `root`. `lock`: how its writes are kept apart from other writers' ({@link DocLockMode}). */
+  static open(root: string, files?: WorkspaceDirectory, options: { lock?: DocLockMode } = {}): DocStore {
     root = path.resolve(root);
     const file = path.join(root, MANIFEST_FILE);
-    let manifest: Manifest;
+    let text: string;
     try {
       files ??= new WorkspaceDirectory(root);
-      manifest = JSON.parse(fs.readFileSync(files.resolve(file), 'utf8')) as Manifest;
+      text = fs.readFileSync(files.resolve(file), 'utf8');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new StoreError('NOT_A_DOC', `${root} holds no doc (no ${MANIFEST_FILE}); create one first.`);
       throw new StoreError('BAD_MANIFEST', `${file} is not readable JSON: ${(error as Error).message}`);
     }
-    if (manifest.format !== DOC_FORMAT || typeof manifest.tabs !== 'object' || !manifest.tabs) throw new StoreError('BAD_MANIFEST', `${file} is not a docs manifest.`);
-    manifest.enums ??= {};
-    manifest.head ??= 1;
-    let sessions: SessionsFile = { sessions: {} };
+    const manifest = parseManifest(text, file);
+    let sessionsText: string | null = null;
     try {
-      sessions = JSON.parse(fs.readFileSync(files.resolve(path.join(root, SESSIONS_FILE)), 'utf8')) as SessionsFile;
-      sessions.sessions ??= {};
+      sessionsText = fs.readFileSync(files.resolve(path.join(root, SESSIONS_FILE)), 'utf8');
     } catch {}
-    return new DocStore(root, manifest, sessions, files);
+    const store = new DocStore(root, manifest, parseSessions(sessionsText), files, options.lock);
+    store.seenManifest = text;
+    store.seenSessions = sessionsText;
+    return store;
+  }
+
+  // ---- other writers ----
+
+  /** A file of the doc's as it is on disk (null: none, or not readable). */
+  private diskText(name: string): string | null {
+    try {
+      return fs.readFileSync(this.files.resolve(path.join(this.root, name)), 'utf8');
+    } catch {
+      return null;
+    }
+  }
+
+  /** Whether another process wrote the doc since this store last read or wrote it (reads two small files, takes no lock). */
+  changedOnDisk(): boolean {
+    return this.diskText(MANIFEST_FILE) !== this.seenManifest || this.diskText(SESSIONS_FILE) !== this.seenSessions;
+  }
+
+  /**
+   * Runs `fn` as the doc's only writer: under the doc's write lock, after reading again what another process wrote
+   * since this store last looked ({@link onOutsideWrite} hears of it first). A call made inside another runs at once.
+   * Throws BUSY when another process holds the lock past {@link LOCK_WAIT_MS}.
+   */
+  exclusive<T>(fn: () => T): T {
+    if (this.depth > 0) {
+      this.depth++;
+      try {
+        return fn();
+      } finally {
+        this.depth--;
+      }
+    }
+    const release = this.takeLock();
+    this.depth = 1;
+    try {
+      const outside = this.readAgain();
+      if (outside) this.onOutsideWrite?.(outside);
+      return fn();
+    } finally {
+      this.depth = 0;
+      release();
+    }
+  }
+
+  /** Reads again what another process wrote, under the lock (and tells {@link onOutsideWrite}). */
+  sync(): void {
+    this.exclusive(() => undefined);
+  }
+
+  private takeLock(): () => void {
+    const lock = this.files.resolve(path.join(this.root, WRITE_LOCK_FILE), false);
+    const held = holding.get(lock) ?? 0;
+    const letGo = (removeFile: boolean) => () => {
+      const left = (holding.get(lock) ?? 1) - 1;
+      if (left > 0) holding.set(lock, left);
+      else {
+        holding.delete(lock);
+        if (removeFile) fs.rmSync(lock, { force: true });
+      }
+    };
+    if (held > 0 || this.lockMode === 'process') {
+      holding.set(lock, held + 1);
+      return letGo(false);
+    }
+    const started = Date.now();
+    for (;;) {
+      try {
+        const fd = fs.openSync(lock, 'wx');
+        try {
+          fs.writeSync(fd, `${process.pid}\n`);
+        } finally {
+          fs.closeSync(fd);
+        }
+        break;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        if (this.lockAbandoned(lock)) {
+          fs.rmSync(lock, { force: true });
+          continue;
+        }
+        if (Date.now() - started > LOCK_WAIT_MS) throw new StoreError('BUSY', 'Another process is writing this doc; try again in a moment.');
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      }
+    }
+    holding.set(lock, 1);
+    return letGo(true);
+  }
+
+  /** Whether the lock's writer is gone: its process ended, or it has held the lock too long to still be writing. */
+  private lockAbandoned(lock: string): boolean {
+    try {
+      const pid = Number.parseInt(fs.readFileSync(lock, 'utf8'), 10);
+      if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid && !pidAlive(pid)) return true;
+      return Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS;
+    } catch {
+      // Let go while we looked: try again.
+      return false;
+    }
+  }
+
+  /**
+   * Reads the manifest and the sessions again when another process changed them. The counters of the sessions this
+   * store holds keep the larger value, so no id is given out twice. Answers what changed for the pages (null: nothing
+   * they show).
+   */
+  private readAgain(): OutsideWrite | null {
+    const manifestText = this.diskText(MANIFEST_FILE);
+    const sessionsText = this.diskText(SESSIONS_FILE);
+    if (sessionsText !== this.seenSessions) {
+      const disk = parseSessions(sessionsText);
+      for (const [sess, session] of this.live) {
+        const record = disk.sessions[sess] ?? this.sessionsFile.sessions[sess];
+        if (!record) continue;
+        record.next = Math.max(record.next, session.next);
+        session.next = record.next;
+        disk.sessions[sess] = record;
+      }
+      disk.cli ??= this.sessionsFile.cli;
+      this.sessionsFile = disk;
+      this.seenSessions = sessionsText;
+    }
+    if (manifestText === this.seenManifest) return null;
+    const file = path.join(this.root, MANIFEST_FILE);
+    if (manifestText === null) throw new StoreError('NOT_A_DOC', `${this.root} holds no doc any more (no ${MANIFEST_FILE}).`);
+    const was = this.manifest;
+    this.manifest = parseManifest(manifestText, file);
+    this.seenManifest = manifestText;
+    const before = new Map(this.docs);
+    const revs = new Map(this.revs);
+    this.docs.clear();
+    this.histories.clear();
+    const tabs: string[] = [];
+    for (const id of this.tabIds()) {
+      const rev = revs.get(id);
+      if (rev === undefined) continue;
+      try {
+        if (this.doc(id).rev !== rev) tabs.push(id);
+      } catch {}
+    }
+    const enums = Object.keys(this.manifest.enums).filter((id) => JSON.stringify(this.manifest.enums[id]) !== JSON.stringify(was.enums[id]));
+    return { tabs, enums, before };
   }
 
   readPeople(): unknown {
@@ -401,6 +623,7 @@ export class DocStore {
     }
     const doc = docFromDisk(disk);
     this.docs.set(tabId, doc);
+    this.revs.set(tabId, doc.rev);
     return doc;
   }
 
@@ -455,7 +678,7 @@ export class DocStore {
     this.docs.clear();
     this.histories.clear();
     this.saveManifest();
-    writeJson(this.files.resolve(path.join(this.root, SESSIONS_FILE), false), this.sessionsFile);
+    this.seenSessions = writeJson(this.files.resolve(path.join(this.root, SESSIONS_FILE), false), this.sessionsFile);
   }
 
   /** Writes a tab file, remembering what it held when a transaction is open. */
@@ -496,6 +719,7 @@ export class DocStore {
     this.histories.set(tabId, recorded.index);
     this.writeTab(file, docToDisk(doc));
     this.docs.set(tabId, doc);
+    this.revs.set(tabId, doc.rev);
     this.touch();
     this.saveSessions();
   }
@@ -552,6 +776,7 @@ export class DocStore {
     const doc: DocState = { rev: 1, blocks };
     this.writeTab(path.join(this.root, TABS_DIR, `${id}.json`), docToDisk(doc));
     this.docs.set(id, doc);
+    this.revs.set(id, doc.rev);
     if (save) {
       this.touch();
       this.saveSessions();
@@ -837,7 +1062,7 @@ export class DocStore {
   }
 
   saveManifest(): void {
-    writeJson(this.files.resolve(path.join(this.root, MANIFEST_FILE), false), this.manifest);
+    this.seenManifest = writeJson(this.files.resolve(path.join(this.root, MANIFEST_FILE), false), this.manifest);
   }
 
   // ---- sessions ----
@@ -892,7 +1117,7 @@ export class DocStore {
       const record = this.sessionsFile.sessions[sess];
       if (record) record.next = session.next;
     }
-    writeJson(this.files.resolve(path.join(this.root, SESSIONS_FILE), false), this.sessionsFile);
+    this.seenSessions = writeJson(this.files.resolve(path.join(this.root, SESSIONS_FILE), false), this.sessionsFile);
   }
 }
 

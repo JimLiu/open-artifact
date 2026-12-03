@@ -59,7 +59,7 @@ Or start with no agent: on the home page, click **New artifact**, pick **Docs**,
 
 ### Key rules for agents
 1. **Skeleton first**: Create the doc with a title, headings, and `pending` blocks, show the page right away, and replace pending blocks one section per `update` so the user watches it fill live.
-2. **Never write `<root>/doc/` directly** (and never use `Artifact publish` with `files` for Docs): always go through `create`, `read`, `update`, `batch`, `delete`, `import`, `export`.
+2. **Never write `<root>/doc/` directly** (and never use `Artifact publish` with `files` for Docs): always go through `create`, `read`, `update`, `batch`, `delete`, `import`, `export`. Under the daemon, run them with `Artifact call` rather than the script: the call goes through the open page's server. A script run that cannot reach the server writes the folder under the doc's write lock (`doc/.write.lock`), and the server reads it again within a second, so the open page shows it and later writes keep it.
 3. **Pass `ifRev`** on updates to avoid overwriting concurrent user edits, and use `"suggest": true` when revising a user's existing prose unless they asked for direct edits.
 4. Put chips (`<?oa block KEY?>`) cleanly in markdown with definitions in `blocks` (`pending`, `date`, `mention`, `dropdown`, `paragraph`).
 

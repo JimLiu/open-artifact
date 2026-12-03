@@ -122,7 +122,8 @@ export async function runDocAction(name: DocActionName, args: Json, context: Doc
     case 'duplicate': {
       if (typeof args.name !== 'string' || !args.name.trim() || args.name.length > 256) return refused(400, 'bad_name', 'Enter a document name of up to 256 characters.');
       const store = host?.store ?? openStore(root);
-      return store instanceof DocStore ? { status: 201, body: duplicateDoc(store, args.name.trim(), context.workspace) } : store;
+      const name = args.name.trim();
+      return store instanceof DocStore ? { status: 201, body: store.exclusive(() => duplicateDoc(store, name, context.workspace)) } : store;
     }
     case 'create': {
       const call = args.call;
@@ -130,7 +131,7 @@ export async function runDocAction(name: DocActionName, args: Json, context: Doc
       const dir = docDirOf(root);
       if (!isDocFolder(dir)) return answerOf(birth(dir, call, owner));
       const store = openStore(root);
-      return store instanceof DocStore ? answerOf(rebirth(store, call, owner)) : store;
+      return store instanceof DocStore ? answerOf(store.exclusive(() => rebirth(store, call, owner))) : store;
     }
     case 'read':
     case 'update':
@@ -140,7 +141,7 @@ export async function runDocAction(name: DocActionName, args: Json, context: Doc
       const call = { ...given, tool: name };
       if (host) return answerOf(host.agentCall(call));
       const store = openStore(root);
-      return store instanceof DocStore ? answerOf(runCall(store, call, owner)) : store;
+      return store instanceof DocStore ? answerOf(store.exclusive(() => runCall(store, call, owner))) : store;
     }
     case 'export':
       return exportAction(args, context);
@@ -159,6 +160,8 @@ async function exportAction(args: Json, { root, owner, host, workspace }: DocAct
   const out = requested === undefined ? undefined : workspace?.resolve(requested) ?? requested;
   const store = host?.store ?? openStore(root);
   if (!(store instanceof DocStore)) return store;
+  // What another process wrote is in the export (a write waits until the doc has been read).
+  store.sync();
   if (format === 'markdown') {
     let markdown: string;
     try {
