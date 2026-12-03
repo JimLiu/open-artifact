@@ -264,7 +264,7 @@ function PreviewWidthMenu({ value, onChange, shown, scale, boardWidth }: { value
 /* --------------------------------- fill/fit -------------------------------- */
 
 /** Fill the window, or the artboard at its own size scaled down to fit. */
-function FillFit({ fit, onChange }: { fit: boolean; onChange: (fit: boolean) => void }) {
+export function FillFit({ fit, onChange }: { fit: boolean; onChange: (fit: boolean) => void }) {
   const segment = (value: boolean, label: string, tip: string) => (
     <Tip label={tip}>
       <button

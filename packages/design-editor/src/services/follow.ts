@@ -55,7 +55,9 @@ export function startFollow(): () => void {
     screen: () => ({ w: viewportSize.width, h: viewportSize.height }),
     camera: () => useView.getState().camera,
     go: (camera) => {
-      if (useView.getState().mode === 'canvas') glideTo(camera);
+      // Following moves the camera over the whole page, so not in Prototype view.
+      const view = useView.getState();
+      if (view.mode === 'canvas' && !view.screen) glideTo(camera);
     },
     halt: haltGlide,
     minZoom: MIN_ZOOM,

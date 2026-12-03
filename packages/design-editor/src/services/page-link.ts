@@ -11,6 +11,7 @@ import { useView } from '../state/view.ts';
 import { hashForPage, pageFromHash, syncPageHistory } from '@open-artifact/editor-kit';
 import { placeFromHash } from '../lib/place-link.ts';
 import { pendingFit, zoomToBoards } from './viewport.ts';
+import { openScreen } from './prototype.ts';
 
 const exists = (page: string): boolean => useDocument.getState().canvas.pages.some((p) => p.id === page);
 
@@ -34,6 +35,14 @@ export function openPlaceInAddress(): boolean {
     history.replaceState(history.state, '', `${location.pathname}${location.search}${hashForPage('', page)}`);
   } catch {
     // Sandboxed frames may refuse history changes.
+  }
+  if (place.kind === 'play') {
+    const entry = canvas.boards[place.path]!;
+    // An interactive artboard plays as a screen of Prototype view.
+    if (entry.is_interactive === true && !entry.frameless) {
+      openScreen(place.path);
+      return true;
+    }
   }
   if (view.mode === 'focused') view.focus(null);
   view.setPage(page);

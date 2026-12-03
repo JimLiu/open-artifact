@@ -392,7 +392,8 @@ editorSuite({
           assert.ok(await until(() => canvasOf(root).boards['Main.dc.html'].guides.length === 3, 10000));
           await clickOn(page, buttonNamed('Close panel'));
           if (renderer === 'dom') return;
-          assert.equal(await page.evaluate(`document.querySelector('[aria-label="Export"],[aria-label="Export canvas"],[aria-label="Comment"]') !== null`), false);
+          // Exports and comments are the Shell's; the foot toolbar's own Comment is the only one.
+          assert.equal(await page.evaluate(`document.querySelector('[aria-label="Export"],[aria-label="Export canvas"]') !== null || [...document.querySelectorAll('[aria-label="Comment"]')].some((b) => !b.closest('[aria-label="Canvas tools"]'))`), false);
           await withDesignShell(ctx, root, textIn('Menu deck'), async shell => {
             const dir = ctx.downloads;
             await shellExport(shell, 'HTML · Standalone web page (all artboards on this page)');
@@ -486,6 +487,75 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         await page.evaluate(inFrame('Next.dc.html', `doc.getElementById('go').click()`));
         assert.ok(await page.waitFor(stopShown('Main.dc.html')), 'the link back plays Start');
         assert.ok(await page.waitFor(inFrame('Main.dc.html', `doc.getElementById('count').textContent === 'Clicks: 0'`)), 'Start begins over');
+        assert.deepEqual(page.problems, []);
+      } finally { await page.close(); }
+    });
+
+    it('Prototype view shows one screen: it plays and follows links, fills the canvas, stops for the panel, and Canvas brings the page back', T, async () => {
+      const board = (title, other) => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>${title}</title><script src="./support.js"></script></head>
+<body><x-dc><helmet><style>body{margin:0}</style></helmet><div style="width: 880px; height: 560px; padding: 40px; box-sizing: border-box">
+<h1>${title}</h1><p id="count">Clicks: {{count}}</p><button id="bump" onClick="{{ bump }}">Add one</button><a id="go" href="${other}.dc.html">Go</a>
+</div></x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":880,"height":560}}'>
+class Component extends DCLogic {
+state = { count: 0 };
+renderVals() { return { count: this.state.count, bump: () => this.setState({ count: this.state.count + 1 }) }; }
+}
+</script></body></html>`;
+      const { url } = await ctx.openNew('prototype-view', (_ctx, root) => {
+        copyFixture('design', root);
+        const canvas = canvasOf(root);
+        const entry = canvas.boards['Main.dc.html'];
+        canvas.boards['Main.dc.html'] = { ...entry, title: 'Start', is_interactive: true };
+        canvas.boards['Next.dc.html'] = { ...entry, title: 'Next', x: 960, is_interactive: true };
+        canvas.boards['Static.dc.html'] = { ...entry, title: 'Static', x: 1920 };
+        canvas.order.push('Next.dc.html', 'Static.dc.html');
+        fs.writeFileSync(path.join(root, 'project/canvas.json'), JSON.stringify(canvas));
+        fs.writeFileSync(path.join(root, BOARD), board('Start', 'Next'));
+        fs.writeFileSync(path.join(root, 'project/Next.dc.html'), board('Next', 'Main'));
+        fs.writeFileSync(path.join(root, 'project/Static.dc.html'), board('Static', 'Main'));
+      });
+      const page = await (await ctx.browser()).load(new URL('index.html', url).href, { ready: textIn('Clicks: 0') });
+      try {
+        const inFrame = (file, code) => `(() => { const doc = document.querySelector('iframe[data-board="${file}"]')?.contentDocument; return doc ? ${code} : undefined; })()`;
+        const shown = `[...document.querySelectorAll('[data-board-title]')].map((e) => e.getAttribute('data-board-title')).sort().join()`;
+        const view = (value) => page.evaluate(`document.querySelector('[data-testid="dc-view"] [data-view="${value}"]').click()`);
+        const screenIs = (title) => `!!document.querySelector('button[aria-label^="Screen: ${title}."]')`;
+        const tools = `!!document.querySelector('[role=toolbar][aria-label="Canvas tools"]')`;
+        const fit = (label) => page.evaluate(`[...document.querySelectorAll('[role=radiogroup][aria-label="Artboard size"] [role=radio]')].find((b) => b.textContent.trim() === '${label}').click()`);
+
+        assert.ok(await page.waitFor(tools), 'the tools sit in the foot toolbar');
+        assert.ok(await page.waitFor(`document.querySelector('[data-testid="dc-view"] [data-view="canvas"]').getAttribute('aria-checked') === 'true'`), 'the canvas view is on');
+        await view('prototype');
+        assert.ok(await page.waitFor(screenIs('Start')), 'Prototype view starts on the first screen');
+        assert.ok(await page.waitFor(`${shown} === 'Main.dc.html'`), 'only the screen shows');
+        assert.ok(await page.waitFor(inFrame('Main.dc.html', `!!doc.getElementById('bump')`)), 'the screen runs');
+        await page.evaluate(inFrame('Main.dc.html', `doc.getElementById('bump').click()`));
+        assert.ok(await page.waitFor(inFrame('Main.dc.html', `doc.getElementById('count').textContent === 'Clicks: 1'`)), 'the screen plays');
+
+        await page.evaluate(inFrame('Main.dc.html', `doc.getElementById('go').click()`));
+        assert.ok(await page.waitFor(screenIs('Next')), 'a link shows the screen it goes to');
+        assert.ok(await page.waitFor(`${shown} === 'Next.dc.html'`), 'and only that screen');
+
+        await page.evaluate(`document.querySelector('button[aria-label^="Screen: Next."]').click()`);
+        assert.ok(await page.waitFor(`document.querySelectorAll('[role=menuitemcheckbox], [role=menuitemradio], [role=menuitem]').length > 0`), 'the screens menu opened');
+        const items = await page.evaluate(`[...document.querySelectorAll('[role=menuitemcheckbox], [role=menuitemradio], [role=menuitem]')].map((e) => e.textContent.trim())`);
+        assert.deepEqual(items, ['Start', 'Next'], 'the menu lists the interactive artboards, not the static one');
+        await page.press('Escape');
+
+        await fit('Fill');
+        assert.ok(await page.waitFor(`!!document.querySelector('[data-testid="dc-screen-fill"]')`), 'Fill gives the screen the whole canvas');
+        assert.equal(await page.evaluate(tools), false, 'the foot toolbar steps aside while it fills');
+        assert.ok(await page.waitFor(`!document.querySelector('button[aria-label^="Zoom "]')`), 'and the zoom menu');
+        await fit('Fit');
+        assert.ok(await page.waitFor(`!document.querySelector('[data-testid="dc-screen-fill"]') && ${tools}`), 'Fit brings the canvas back');
+
+        await page.evaluate(`document.querySelector('button[aria-label="Show the properties panel"]').click()`);
+        assert.ok(await page.waitFor(`!document.querySelector('[role=radiogroup][aria-label="Artboard size"]')`), 'opening the panel stops the screen to edit it');
+        await view('canvas');
+        assert.ok(await page.waitFor(`${shown} === 'Main.dc.html,Next.dc.html,Static.dc.html'`), 'Canvas shows every artboard of the page again');
+        assert.ok(await page.waitFor(`!!document.querySelector('button[aria-label^="Pages:"]')`), 'with the page switcher');
         assert.deepEqual(page.problems, []);
       } finally { await page.close(); }
     });
@@ -2523,8 +2593,8 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       const page = await (await ctx.browser()).load(new URL('index.html', url).href, { ready: `document.querySelector('iframe[data-board="Main.dc.html"]')?.contentDocument?.querySelector('#box')`, settle: 800 });
       const region = `(document.activeElement?.closest('[data-focus-region]')?.getAttribute('data-focus-region') ?? null)`;
       try {
-        // A click on the canvas, then a key, shows no focus ring round it.
-        await page.click(...await page.evaluate(`[innerWidth / 2, innerHeight - 40]`));
+        // A click on the canvas (left of the artboard, clear of the foot toolbar), then a key, shows no focus ring round it.
+        await page.click(...await page.evaluate(`[40, innerHeight / 2]`));
         await page.press('ArrowLeft');
         const ringed = `getComputedStyle(document.querySelector('[data-canvas-surface]')).outlineStyle !== 'none'`;
         assert.equal(await page.evaluate(ringed), false, 'the canvas shows a focus ring after a click');
@@ -3160,24 +3230,25 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         const box = await noteBox(page, 'memo');
         const zoom = box.w / 240;
         const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
-        await mouse.drag(middle, { x: middle.x + 150, y: middle.y }, { modifiers: 1 });
+        // 100px: clear of the snap lines (the artboard's centre and edges, the other note).
+        await mouse.drag(middle, { x: middle.x + 100, y: middle.y }, { modifiers: 1 });
         assert.ok(await until(() => others().length === 1, 10000), `Alt-drag made one copy: ${JSON.stringify(notes())}`);
         const copy = notes()[others()[0]];
-        assert.ok(Math.abs(copy.x - 150 / zoom) <= 2 && copy.y === 700 && copy.text === 'Copy me', `the copy is where it was dropped: ${JSON.stringify(copy)}`);
+        assert.ok(Math.abs(copy.x - 100 / zoom) <= 2 && copy.y === 700 && copy.text === 'Copy me', `the copy is where it was dropped: ${JSON.stringify(copy)}`);
         assert.deepEqual([notes().memo.x, notes().memo.y], [0, 700], 'the original stayed');
         await page.evaluate(`document.querySelector('[data-canvas-surface]').focus()`);
         await page.press('z', mod);
         assert.ok(await until(() => others().length === 0, 10000), `one ⌘Z took the copy away: ${JSON.stringify(notes())}`);
 
         // Alt let go before the release: a plain move.
-        await mouse.drag(middle, { x: middle.x + 150, y: middle.y }, { modifiers: 1, release: 0 });
-        assert.ok(await until(() => Math.abs(notes().memo.x - 150 / zoom) <= 2, 10000), `letting go of Alt moved the note: ${JSON.stringify(notes().memo)}`);
+        await mouse.drag(middle, { x: middle.x + 100, y: middle.y }, { modifiers: 1, release: 0 });
+        assert.ok(await until(() => Math.abs(notes().memo.x - 100 / zoom) <= 2, 10000), `letting go of Alt moved the note: ${JSON.stringify(notes().memo)}`);
         assert.equal(others().length, 0, 'and made no copy');
         await page.press('z', mod);
         assert.ok(await until(() => notes().memo.x === 0, 10000), 'the move is undone');
 
         // Escape during the drag: nothing happens.
-        await mouse.drag(middle, { x: middle.x + 150, y: middle.y }, { modifiers: 1, before: () => page.press('Escape', { alt: true }) });
+        await mouse.drag(middle, { x: middle.x + 100, y: middle.y }, { modifiers: 1, before: () => page.press('Escape', { alt: true }) });
         await pause(800);
         assert.equal(others().length, 0, `Escape left no copy: ${JSON.stringify(notes())}`);
         assert.deepEqual([notes().memo.x, notes().memo.y], [0, 700], 'Escape left the note where it was');
@@ -4948,8 +5019,9 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
           const bar = document.querySelector('[role=toolbar][aria-label="Canvas tools"]');
           return bar ? { top: bar.getBoundingClientRect().top < innerHeight / 2, kept: localStorage.getItem('mc-toolbar/top') } : null;
         })()`)).find(Boolean);
-        assert.deepEqual(await tools(), { top: true, kept: null }, 'the toolbar starts at the top');
-        for (const [label, top] of [['Move toolbar to bottom', false], ['Move toolbar to top', true]]) {
+        assert.ok(await until(async () => (await tools())?.top === false), 'the toolbar starts at the bottom');
+        assert.equal((await tools()).kept, null, 'nothing is kept until a choice is made');
+        for (const [label, top] of [['Move toolbar to top', true], ['Move toolbar to bottom', false]]) {
           await clickOn(shell, buttonNamed('Artifact options'));
           await new Promise(resolve => setTimeout(resolve, 400));
           await clickOn(shell, buttonNamed(label), label);
@@ -4973,10 +5045,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
           const r = button?.getBoundingClientRect();
           return { button: Boolean(button), pressed: button?.getAttribute('aria-pressed') ?? null, at: r ? [r.x + r.width / 2, r.y + r.height / 2] : null };
         })()`)).find(Boolean);
-        assert.equal((await comment()).button, false, 'at the top the Shell has the Comments button, the toolbar none');
-        await clickOn(shell, buttonNamed('Artifact options'));
-        await clickOn(shell, buttonNamed('Move toolbar to bottom'));
-        assert.ok(await until(async () => (await comment())?.button), 'the toolbar at the bottom has Comment');
+        assert.ok(await until(async () => (await comment())?.button), 'the toolbar starts at the bottom, with Comment');
         const frame = await shell.evaluate(`(() => { const r = document.querySelector('iframe').getBoundingClientRect(); return [r.x, r.y]; })()`);
         const press = async () => {
           const { at } = await comment();
@@ -4988,6 +5057,9 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         await press();
         assert.ok(await shell.waitFor("!document.querySelector('[data-comment-capture]')", 5000), 'Comment again turned it off');
         assert.ok(await until(async () => (await comment()).pressed === 'false'), 'Comment shows comment mode is off');
+        await clickOn(shell, buttonNamed('Artifact options'));
+        await clickOn(shell, buttonNamed('Move toolbar to top'));
+        assert.ok(await until(async () => (await comment())?.button === false), 'at the top the Shell has the Comments button, the toolbar none');
       });
     });
 
@@ -5048,7 +5120,9 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       try {
         assert.ok(await page.waitFor('window.__openArtifactCanvas?.()', 10000), 'the canvas camera is not exposed');
         await clickOn(page, title, 'the artboard title');
-        for (let i = 0; i < 6; i++) await page.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 720, y: 800, deltaX: 0, deltaY: -60, modifiers: 2 });
+        // Zoom in low on the canvas, above the foot toolbar, so the title goes up off the screen.
+        const low = await page.evaluate('innerHeight - 100');
+        for (let i = 0; i < 6; i++) await page.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 720, y: low, deltaX: 0, deltaY: -60, modifiers: 2 });
         assert.ok(await page.waitFor(`${title}.getBoundingClientRect().bottom < 0`, 5000), 'the title scrolled off the top');
         const zoom = await page.evaluate('window.__openArtifactCanvas().zoom');
         await page.rightClick(720, 600);

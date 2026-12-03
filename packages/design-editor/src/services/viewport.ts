@@ -8,6 +8,7 @@ import { nextZoomStep, ZOOM_PRESETS } from '@open-artifact/canvas-engine/camera'
 import { boardsOnPage, notesOnPage, unionRect, type Canvas, type Rect } from '@open-artifact/design-core';
 import { useDocument } from '../state/document.ts';
 import { MAX_ZOOM, MIN_ZOOM, useView, type Camera } from '../state/view.ts';
+import { screenCamera, shownOnCanvas } from '../lib/prototype-screens.ts';
 
 /** The viewport element's size, updated by the canvas component. */
 export const viewportSize = { width: 1, height: 1 };
@@ -58,24 +59,29 @@ export function pageRects(canvas: Canvas, page: string | null): Rect[] {
   return rects;
 }
 
-/** Fits a world rect in the viewport with a margin. */
-export function fitRect(rect: Rect, margin = 64, maxZoom = 1, top = 0): Camera {
+/** Fits a world rect in the viewport with a margin, below `top` and above `bottom`. */
+export function fitRect(rect: Rect, margin = 64, maxZoom = 1, top = 0, bottom = 0): Camera {
   const width = Math.max(1, viewportSize.width - margin * 2);
-  const height = Math.max(1, viewportSize.height - top - margin * 2);
+  const height = Math.max(1, viewportSize.height - top - bottom - margin * 2);
   const zoom = Math.max(MIN_ZOOM, Math.min(maxZoom, width / Math.max(1, rect.w), height / Math.max(1, rect.h)));
   return {
     zoom,
     x: viewportSize.width / 2 - (rect.x + rect.w / 2) * zoom,
-    y: (viewportSize.height + top) / 2 - (rect.y + rect.h / 2) * zoom,
+    y: (viewportSize.height + top - bottom) / 2 - (rect.y + rect.h / 2) * zoom,
   };
 }
 
-/** Fits the current page. */
+/** Fits the current page (in Prototype view: its screen). */
 export function zoomToFit(): void {
   const { canvas } = useDocument.getState();
   const view = useView.getState();
+  const screen = view.screen ? canvas.boards[view.screen.file] : undefined;
+  if (screen) {
+    view.setCamera(screenCamera(screen, viewportSize, MIN_ZOOM));
+    return;
+  }
   const rect = unionRect(pageRects(canvas, view.page));
-  if (rect) view.setCamera(fitRect(rect, 48, 2, toolbarInset()));
+  if (rect) view.setCamera(fitRect(rect, 48, 2, toolbarInset(), footInset()));
   else view.setCamera({ x: viewportSize.width / 2, y: viewportSize.height / 2, zoom: 1 });
 }
 
@@ -91,19 +97,24 @@ export function toolbarInset(): number {
   return Math.min(56, viewportSize.height / 4);
 }
 
+/** Room kept clear at the bottom for the foot toolbar, when the tools sit there. */
+export function footInset(): number {
+  return useView.getState().toolbarTop ? 0 : toolbarInset();
+}
+
 /** Where an artboard's title and its rename field sit, in world units at `zoom` (the title keeps its screen size). */
 export function boardTitleRect(board: Rect, zoom: number): Rect {
   return { x: board.x, y: board.y - 32 / zoom, w: Math.min(board.w, 240 / zoom), h: 40 / zoom };
 }
 
 /**
- * The camera that shows `rect` below `top` without changing the zoom: the
+ * The camera that shows `rect` between `top` and `bottom` without changing the zoom: the
  * same camera when the rect is already in view (all of it when it fits, its
  * centre when it does not), otherwise one centred on it.
  */
-export function revealCamera(camera: Camera, rect: Rect, size: { width: number; height: number }, top: number): Camera {
+export function revealCamera(camera: Camera, rect: Rect, size: { width: number; height: number }, top: number, bottom = 0): Camera {
   const { zoom } = camera;
-  const view = { x: -camera.x / zoom, y: (top - camera.y) / zoom, w: size.width / zoom, h: (size.height - top) / zoom };
+  const view = { x: -camera.x / zoom, y: (top - camera.y) / zoom, w: size.width / zoom, h: (size.height - top - bottom) / zoom };
   const cx = rect.x + rect.w / 2;
   const cy = rect.y + rect.h / 2;
   const inView =
@@ -111,13 +122,13 @@ export function revealCamera(camera: Camera, rect: Rect, size: { width: number; 
       ? rect.x >= view.x && rect.x + rect.w <= view.x + view.w && rect.y >= view.y && rect.y + rect.h <= view.y + view.h
       : cx >= view.x && cx <= view.x + view.w && cy >= view.y && cy <= view.y + view.h;
   if (inView) return camera;
-  return { zoom, x: size.width / 2 - cx * zoom, y: top + (size.height - top) / 2 - cy * zoom };
+  return { zoom, x: size.width / 2 - cx * zoom, y: top + (size.height - top - bottom) / 2 - cy * zoom };
 }
 
 /** Glides, at the current zoom, just far enough to bring `rect` into view. */
 export function revealRect(rect: Rect): void {
   const camera = useView.getState().camera;
-  const next = revealCamera(camera, rect, viewportSize, toolbarInset());
+  const next = revealCamera(camera, rect, viewportSize, toolbarInset(), footInset());
   if (next !== camera) glideTo(next);
 }
 
@@ -131,7 +142,7 @@ export function visibleBoards(): string[] {
   const { canvas } = useDocument.getState();
   const view = useView.getState();
   const rect = visibleRect(view.camera);
-  return boardsOnPage(canvas, view.page).filter((path) => {
+  return shownOnCanvas(canvas, view.page, view.screen?.file ?? null).boards.filter((path) => {
     const e = canvas.boards[path]!;
     return e.x < rect.x + rect.w && e.x + e.w > rect.x && e.y < rect.y + rect.h && e.y + e.h > rect.y;
   });

@@ -14,7 +14,8 @@
 
 import { Box, ChevronRight, Eye, EyeOff, GitBranch, Hash, Image, LayoutGrid, Lock, Repeat, Shapes, StretchHorizontal, StretchVertical, Type } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { boardsOnPage, groupSelectionUnits, isLockedObject, noteGroupIndex, notesOnPage } from '@open-artifact/design-core';
+import { groupSelectionUnits, isLockedObject, noteGroupIndex } from '@open-artifact/design-core';
+import { shownOnCanvas } from '../lib/prototype-screens.ts';
 import { cn, isComposingKey } from '@open-artifact/ui';
 import { useDocument } from '../state/document.ts';
 import { useView, type ElementSelection } from '../state/view.ts';
@@ -605,14 +606,16 @@ function BoardTree({ path, flipped, flip, unflip, carry, autoOpen }: { path: str
 export function Outline() {
   const canvas = useDocument((s) => s.canvas);
   const page = useView((s) => s.page);
+  const screen = useView((s) => s.screen?.file ?? null);
   const selection = useView((s) => s.selection);
   const readOnly = useDocument((s) => s.readOnly);
-  const boards = useMemo(() => boardsOnPage(canvas, page), [canvas, page]);
+  const shown = useMemo(() => shownOnCanvas(canvas, page, screen), [canvas, page, screen]);
+  const boards = shown.boards;
   const units = useMemo(() => {
-    const ids = notesOnPage(canvas, page);
+    const ids = shown.notes;
     const items = ids.map(id => ({ id, groups: canvas.notes[id]!.groups }));
     return groupSelectionUnits(noteGroupIndex(items), items, new Set(ids));
-  }, [canvas, page]);
+  }, [canvas, shown]);
   const [flipped, setFlipped] = useState<Set<string>>(() => new Set());
   const scroller = useRef<HTMLDivElement>(null);
   const [stop, setStop] = useState<string | null>(null);

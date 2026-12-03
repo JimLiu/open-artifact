@@ -33,3 +33,14 @@ describe('Revealing an artboard title to rename it', () => {
     assert.equal(revealCamera(camera, { x: -400, y: 0, w: 2000, h: 40 }, size, top), camera);
   });
 });
+
+describe('Revealing above the foot toolbar', () => {
+  it('counts what the foot toolbar covers as out of view, and centres between the bars', () => {
+    const camera = { x: 0, y: 0, zoom: 1 };
+    const low = { x: 100, y: 760, w: 100, h: 30 };
+    assert.equal(revealCamera(camera, low, size, top), camera, 'without a foot toolbar it is in view');
+    const next = revealCamera(camera, low, size, top, 56);
+    assert.notEqual(next, camera, 'behind the foot toolbar it is not');
+    assert.equal(next.y, top + (size.height - top - 56) / 2 - 775);
+  });
+});

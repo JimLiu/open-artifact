@@ -26,7 +26,8 @@
 
 import { CanvasEngine, parseColor, type CanvasItem, type HoleRect, type Theme } from '@open-artifact/canvas-engine';
 import { onWheelZoomsChange, wheelZooms } from '@open-artifact/editor-kit';
-import { boardsOnPage, expandNotesToGroups, groupItems, isLockedObject, notesOnPage } from '@open-artifact/design-core';
+import { expandNotesToGroups, groupItems, isLockedObject } from '@open-artifact/design-core';
+import { shownBoards, shownNotes } from './prototype.ts';
 import { boardItem, boardItemId, fromEngineCamera, imageKey, itemTarget, noteItem, noteItemId, noteRect, smallSnapshot, SMALL_SNAPSHOT_WIDTH, toEngineCamera } from '../lib/scene.ts';
 import { useDocument } from '../state/document.ts';
 import { MAX_ZOOM, MIN_ZOOM, toWorld, useView, type Camera, type Selection, type Tool } from '../state/view.ts';
@@ -272,7 +273,7 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
     const { live, resting } = useLive.getState();
     const upsert: CanvasItem[] = [];
     const seen = new Set<string>();
-    boardsOnPage(canvas, view.page).forEach((path, z) => {
+    shownBoards(canvas, view.page).forEach((path, z) => {
       const entry = canvas.boards[path]!;
       const id = boardItemId(path);
       seen.add(id);
@@ -288,7 +289,7 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
       if (last && last.source === entry && last.look === look) return;
       upsert.push(remember(boardItem(path, entry, { hole, texture, z, editable: !readOnly, locked, passThrough }), entry, look));
     });
-    notesOnPage(canvas, view.page).forEach((noteId, z) => {
+    shownNotes(canvas, view.page).forEach((noteId, z) => {
       const note = canvas.notes[noteId]!;
       const id = noteItemId(noteId);
       seen.add(id);
@@ -521,7 +522,7 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
       // Locked artboards take presses only while something is selected in them.
       queueSync();
     }
-    if (state.page !== prev.page || state.frames !== prev.frames || state.textEdit !== prev.textEdit || state.playing !== prev.playing || state.noteCrop !== prev.noteCrop) queueSync();
+    if (state.page !== prev.page || state.screen !== prev.screen || state.frames !== prev.frames || state.textEdit !== prev.textEdit || state.playing !== prev.playing || state.noteCrop !== prev.noteCrop) queueSync();
   });
   const unsubscribeDocument = useDocument.subscribe((state, prev) => {
     if (state.canvas !== prev.canvas || state.readOnly !== prev.readOnly) queueSync();
@@ -569,7 +570,7 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
     const inView = new Set(engine.queryRect(engine.viewport()));
     const { live } = useLive.getState();
     let total = 0, shownCount = 0, visible = 0, visibleShown = 0, visibleLive = 0, liveCount = 0, booted = 0;
-    for (const path of boardsOnPage(canvas, view.page)) {
+    for (const path of shownBoards(canvas, view.page)) {
       total++;
       const up = isLive(path, live) && Boolean(view.frames[path]?.booted);
       if (isLive(path, live)) liveCount++;

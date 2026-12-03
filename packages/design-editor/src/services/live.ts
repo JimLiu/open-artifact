@@ -34,7 +34,8 @@
 
 import { create } from 'zustand';
 import { fontEmbedStats } from '@open-artifact/export-kit';
-import { boardsOnPage, intersects } from '@open-artifact/design-core';
+import { intersects } from '@open-artifact/design-core';
+import { shownBoards } from './prototype.ts';
 import { liveViewportEnabled, nearbyLiveBoards, snapshotScale, LIVE_RESUME_ZOOM } from '../lib/scene.ts';
 import { useDocument } from '../state/document.ts';
 import { useView } from '../state/view.ts';
@@ -160,7 +161,7 @@ export function startLive(motion?: MotionSource): () => void {
     if (!moving) {
       viewportLive = liveViewportEnabled(view.camera.zoom, viewportLive);
       if (viewportLive && viewportSize.width > 0) {
-        for (const path of nearbyLiveBoards(canvas, view.page, visibleRect(view.camera))) out.add(path);
+        for (const path of nearbyLiveBoards(canvas, view.page, visibleRect(view.camera), shownBoards(canvas, view.page))) out.add(path);
       }
     }
     return out;
@@ -195,7 +196,7 @@ export function startLive(motion?: MotionSource): () => void {
         shownAt.set(p, now);
       }
       for (const p of warming.keys()) if (canvas.boards[p]) live.add(p);
-      const page = new Set(boardsOnPage(canvas, useView.getState().page));
+      const page = new Set(shownBoards(canvas, useView.getState().page));
       const kept = [...current.live]
         .filter((p) => !live.has(p) && page.has(p) && shownAt.has(p))
         .sort((a, b) => shownAt.get(b)! - shownAt.get(a)!)
@@ -238,7 +239,7 @@ export function startLive(motion?: MotionSource): () => void {
     if (warming.size < WARM_CONCURRENCY) {
       const cx = rect.x + rect.w / 2;
       const cy = rect.y + rect.h / 2;
-      const due = boardsOnPage(canvas, view.page)
+      const due = shownBoards(canvas, view.page)
         .filter((path) => !live.has(path))
         .filter((path) => {
           const key = snapshotKey(path);

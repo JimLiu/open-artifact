@@ -19,10 +19,9 @@
  * template element under the pointer.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { contains, elementPath, isTextEditable, resolveElement } from '@open-artifact/dc';
 import {
-  boardsOnPage,
   enterNoteGroup,
   expandNotesToGroups,
   groupItems,
@@ -30,7 +29,6 @@ import {
   isLockedObject,
   MAX_BOARD_SIZE,
   MIN_BOARD_SIZE,
-  notesOnPage,
   pageOf,
   unlockedObjects,
   type BoardEntry,
@@ -59,6 +57,8 @@ import type { PlaceTool } from '../lib/board-draw.ts';
 import { session } from '../services/session.ts';
 import { templateOf, useAgent } from '../services/agent.ts';
 import { pendingFit, viewportSize, visibleRect, zoomAt, zoomToBoards, zoomToFit } from '../services/viewport.ts';
+import { followScreenLink, shownBoards, shownNotes } from '../services/prototype.ts';
+import { shownOnCanvas } from '../lib/prototype-screens.ts';
 import { dashArray, noteBounds, noteFontSize } from '../lib/notes.ts';
 import { noteRect } from '../lib/scene.ts';
 import { BoardFrame } from './BoardFrame.tsx';
@@ -170,8 +170,8 @@ function drawTargets(): SnapTargets {
   const { canvas } = useDocument.getState();
   const { page } = useView.getState();
   const rects = [
-    ...boardsOnPage(canvas, page).map((path) => canvas.boards[path]!),
-    ...notesOnPage(canvas, page).map((id) => noteRect(canvas.notes[id]!, measuredNoteSize(id))),
+    ...shownBoards(canvas, page).map((path) => canvas.boards[path]!),
+    ...shownNotes(canvas, page).map((id) => noteRect(canvas.notes[id]!, measuredNoteSize(id))),
   ];
   return snapTargets(rects);
 }
@@ -525,6 +525,7 @@ export function Canvas() {
   };
 
   const page = useView((s) => s.page);
+  const screen = useView((s) => s.screen?.file ?? null);
   const tool = useView((s) => s.tool);
   const agentStatus = useAgent(s => s.status);
   const spacePan = useView((s) => s.spacePan);
@@ -575,8 +576,8 @@ export function Canvas() {
   // Only some artboards run live; the others show snapshots (services/live.ts).
   useEffect(() => startLive(renderer === 'engine' ? engineMotion : undefined), [renderer]);
 
-  const boards = boardsOnPage(canvas, page);
-  const notes = notesOnPage(canvas, page);
+  // In Prototype view, the screen alone.
+  const { boards, notes } = useMemo(() => shownOnCanvas(canvas, page, screen), [canvas, page, screen]);
 
   // Track the viewport size for camera math.
   useLayoutEffect(() => {
@@ -1364,8 +1365,8 @@ export function Canvas() {
         setMarquee(rect);
         const canvasNow = doc.canvas;
         // Locked artboards are left out.
-        const hitBoards = boardsOnPage(canvasNow, view.page).filter((p) => !isLockedObject(canvasNow.boards[p]) && intersects(rect, canvasNow.boards[p]!));
-        const touched = notesOnPage(canvasNow, view.page).filter((id) => intersects(rect, noteBounds(canvasNow.notes[id]!)));
+        const hitBoards = shownBoards(canvasNow, view.page).filter((p) => !isLockedObject(canvasNow.boards[p]) && intersects(rect, canvasNow.boards[p]!));
+        const touched = shownNotes(canvasNow, view.page).filter((id) => intersects(rect, noteBounds(canvasNow.notes[id]!)));
         // A box touching one note of a group selects the whole group.
         const hitNotes = touched.length ? expandNotesToGroups(groupItems(canvasNow), touched, current.initial.notes) : touched;
         // With Shift the box adds to what was selected, elements included.
@@ -1696,6 +1697,8 @@ function playTarget(path: string): void {
   const { canvas } = useDocument.getState();
   const entry = canvas.boards[path];
   if (!entry) { toast.add({ title: 'That artboard is not on the canvas', description: path }); return; }
+  // In Prototype view a link to another screen shows it.
+  if (followScreenLink(path)) return;
   const view = useView.getState();
   view.setPage(pageOf(canvas, entry));
   view.play(path);

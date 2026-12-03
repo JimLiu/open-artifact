@@ -20,6 +20,8 @@ import { placeImages } from './services/images.ts';
 import { placeVideos } from './services/videos.ts';
 import { Canvas } from './components/Canvas.tsx';
 import { FocusedView } from './components/FocusedView.tsx';
+import { ScreenFill } from './components/ScreenFill.tsx';
+import { screenFills, startPrototype } from './services/prototype.ts';
 import { EndCard, FootToolbar, StartCard } from './components/Toolbar.tsx';
 import { TipGroup } from '@open-artifact/editor-kit/react';
 import { Composer } from './components/Composer.tsx';
@@ -62,6 +64,7 @@ async function boot(): Promise<void> {
     view.setPage(linked ?? (launch?.view === 'canvas' && launch.page && canvas.pages.some((p) => p.id === launch.page) ? launch.page : firstPage));
     if (!linked && launch?.view === 'focused' && canvas.boards[launch.file]) view.focus(launch.file);
   }
+  startPrototype();
   startPageHistory();
   startDesignSystems();
   startAnnouncer();
@@ -131,6 +134,9 @@ export function App() {
   const focused = useView((s) => s.focused);
   const panelOpen = useView((s) => s.panelOpen);
   const toolbarTop = useView((s) => s.toolbarTop);
+  // In Prototype view a playing screen in Fill takes the canvas's place.
+  const fills = useView(screenFills);
+  const screen = useView((s) => s.screen?.file ?? null);
   const aside = useCollabAside();
   useLayoutProblemAnnouncement(status === 'ready', canvasError, readOnly);
 
@@ -179,7 +185,7 @@ export function App() {
     <CrashBoundary>
       <div className="flex h-full bg-canvas text-fg">
         <main className="relative min-w-0 flex-1">
-          {mode === 'focused' && focused ? <FocusedView path={focused} /> : <Canvas />}
+          {mode === 'focused' && focused ? <FocusedView path={focused} /> : fills && screen ? <ScreenFill path={screen} /> : <Canvas />}
           {mode === 'canvas' ? (
             <TipGroup>
               <div data-focus-region="top" className="pointer-events-none absolute left-3 top-3 flex max-w-[calc(100%-24px)] gap-2">
@@ -201,7 +207,7 @@ export function App() {
                 <div data-focus-region="composer" className="contents">
                   <Composer />
                 </div>
-                {toolbarTop ? null : <FootToolbar />}
+                {toolbarTop || fills ? null : <FootToolbar />}
               </div>
             </TipGroup>
           ) : (

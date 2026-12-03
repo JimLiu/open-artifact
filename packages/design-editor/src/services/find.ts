@@ -17,6 +17,7 @@ import { fitRect, visibleRect, zoomToBoards } from './viewport.ts';
 import { noteBounds } from '../lib/notes.ts';
 import { intersects } from '@open-artifact/design-core';
 import { announce } from './announce.ts';
+import { exitPrototype } from './prototype.ts';
 
 export type { FindMatch } from '../lib/find.ts';
 
@@ -25,17 +26,21 @@ const pageIds = (): (string | null)[] => {
   return pages.length ? pages.map((p) => p.id) : [null];
 };
 
-/** Every match in the design as it is now. */
+/** Every match in the design as it is now; in Prototype view, those on the screen. */
 function search(query: string): FindMatch[] {
   const doc = useDocument.getState();
-  return findMatches(doc.canvas, (path) => {
+  const matches = findMatches(doc.canvas, (path) => {
     const source = doc.boards[path]?.source;
     return source == null ? null : templateOf(source);
   }, query);
+  const screen = useView.getState().screen?.file;
+  return screen === undefined ? matches : matches.filter((match) => match.kind === 'element' && match.board === screen);
 }
 
 /** Shows a match: its page, its element or note selected and in view. */
 function reveal(match: FindMatch, index: number, count: number): void {
+  const screen = useView.getState().screen?.file;
+  if (screen !== undefined && (match.kind !== 'element' || match.board !== screen)) exitPrototype(true);
   const view = useView.getState();
   if (view.mode !== 'canvas') view.focus(null);
   if (match.page !== null && view.page !== match.page) view.setPage(match.page);

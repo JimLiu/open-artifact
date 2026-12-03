@@ -28,6 +28,7 @@ import { copyToSystem, pasteFromSystem } from './services/clipboard.ts';
 import { copyProperties, pasteProperties } from './services/properties.ts';
 import { armScale, cancelScale, commitScale, useScale } from './services/scale.ts';
 import { zoomStep, zoomTo, zoomToBoards, zoomToFit } from './services/viewport.ts';
+import { screenFills } from './services/prototype.ts';
 import { commitNoteTyping, focusNoteTyping } from './services/note-typing.ts';
 import { frameKeyPressed } from './services/follow.ts';
 import { openFind, useFind } from './services/find.ts';
@@ -108,10 +109,13 @@ export function runShortcut({ key, code, meta, shift, alt, repeat, ctrl }: KeyPr
     if (view.composer) view.setComposer(false);
     else if (view.findOpen) useFind.getState().close();
     else if (view.noteEdit) commitNoteTyping();
-    else if (view.playing) view.play(null);
+    // A playing Prototype view screen keeps playing.
+    else if (view.playing && !view.screen) view.play(null);
     else if (view.mode === 'focused') view.focus(null);
     else if (view.tool !== 'select') view.setTool('select');
     else if (view.selection.kind === 'elements') selectParent();
+    // With nothing selected, Escape in Prototype view closes the panel, and the screen plays again.
+    else if (view.screen && view.panelOpen && view.selection.kind === 'none') view.togglePanel();
     else view.select(NO_SELECTION);
     return true;
   }
@@ -180,6 +184,8 @@ export function runShortcut({ key, code, meta, shift, alt, repeat, ctrl }: KeyPr
           selectAllSiblings();
           return true;
         }
+        // Prototype view has nothing else to select.
+        if (view.screen) return true;
         // Locked artboards and notes are left out.
         const page = view.page;
         const free = unlockedObjects(doc.canvas, boardsOnPage(doc.canvas, page), notesOnPage(doc.canvas, page));
@@ -188,13 +194,14 @@ export function runShortcut({ key, code, meta, shift, alt, repeat, ctrl }: KeyPr
       }
       case '=':
       case '+':
-        zoomStep(1);
+        // A screen filling the canvas (Prototype view) has no zoom.
+        if (!screenFills(view)) zoomStep(1);
         return true;
       case '-':
-        zoomStep(-1);
+        if (!screenFills(view)) zoomStep(-1);
         return true;
       case '0':
-        zoomTo(1);
+        if (!screenFills(view)) zoomTo(1);
         return true;
       case '\\':
         view.togglePanel();
@@ -216,6 +223,7 @@ export function runShortcut({ key, code, meta, shift, alt, repeat, ctrl }: KeyPr
   const zoomKey = zoomKeyOf({ key, code, meta, shift, alt });
   if (zoomKey) {
     const s = view.selection;
+    if (screenFills(view)) return true;
     if (zoomKey === 'fit') zoomToFit();
     else if (zoomKey === 'actual') zoomTo(1);
     else if (boardsReached(s).length) zoomToBoards(boardsReached(s));

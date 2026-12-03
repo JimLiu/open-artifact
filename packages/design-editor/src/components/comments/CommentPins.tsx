@@ -54,6 +54,7 @@ export function CommentCapture(): ReactNode {
 /** Pins of the current page, the open card and the composer. */
 export function CommentPins(): ReactNode {
   const page = useView((s) => s.page);
+  const screen = useView((s) => s.screen?.file ?? null);
   const mode = useView((s) => s.mode);
   const layoutTick = useView((s) => s.layoutTick);
   const toolbarTop = useView((s) => s.toolbarTop);
@@ -63,7 +64,7 @@ export function CommentPins(): ReactNode {
   const hasPins = designComments.store((s) => s.available && (s.threads.length > 0 || s.draft !== null));
   const camera = useLiveCamera(mode === 'canvas' && hasPins);
   // Pins move with the page, the canvas, artboard sources and their layout.
-  const place = useCallback((anchor: DesignAnchor) => placeOnPage(anchor, page, pinContext()), [page, canvas, boards, layoutTick]);
+  const place = useCallback((anchor: DesignAnchor) => placeOnPage(anchor, page, pinContext(), screen), [page, screen, canvas, boards, layoutTick]);
   if (mode !== 'canvas') return null;
   return (
     <SharedPins<DesignAnchor>

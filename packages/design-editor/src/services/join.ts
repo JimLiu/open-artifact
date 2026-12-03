@@ -7,7 +7,8 @@
 
 import { create } from 'zustand';
 import { elementChildren, elementPath, elementSource } from '@open-artifact/dc';
-import { boardsOnPage, type Rect } from '@open-artifact/design-core';
+import { type Rect } from '@open-artifact/design-core';
+import { shownBoards } from './prototype.ts';
 import { toast } from '@open-artifact/ui';
 import { allLoose, inPlaceCentre, JOIN_FAILED, joinMessages, joinTargetAt, type JoinNoun, type LooseObjects } from '../lib/join.ts';
 import { noteHtml } from '../lib/note-html.ts';
@@ -42,7 +43,7 @@ function targetFor(members: LooseObjects, pointer: { x: number; y: number }): st
   const doc = useDocument.getState();
   const view = useView.getState();
   if (doc.readOnly || view.mode !== 'canvas') return null;
-  const target = joinTargetAt(doc.canvas, boardsOnPage(doc.canvas, view.page), pointer, members);
+  const target = joinTargetAt(doc.canvas, shownBoards(doc.canvas, view.page), pointer, members);
   return target && target !== view.playing ? target : null;
 }
 

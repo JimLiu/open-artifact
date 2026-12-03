@@ -45,13 +45,13 @@ export function liveViewportEnabled(zoom: number, wasEnabled: boolean): boolean 
   return zoom >= (wasEnabled ? LIVE_MIN_ZOOM : LIVE_RESUME_ZOOM);
 }
 
-/** The nearest artboards on the page, including a half-viewport margin on each side. */
-export function nearbyLiveBoards(canvas: Canvas, page: string | null, viewport: Rect): string[] {
+/** The nearest artboards on the page (or of `boards`), including a half-viewport margin on each side. */
+export function nearbyLiveBoards(canvas: Canvas, page: string | null, viewport: Rect, boards: readonly string[] = boardsOnPage(canvas, page)): string[] {
   const { x, y, w, h } = viewport;
   const near = { x: x - w / 2, y: y - h / 2, w: w * 2, h: h * 2 };
   const cx = x + w / 2;
   const cy = y + h / 2;
-  return boardsOnPage(canvas, page)
+  return boards
     .map((path) => ({ path, entry: canvas.boards[path]! }))
     .filter(({ entry }) => intersects(entry, near))
     .map(({ path, entry }) => ({ path, distance: Math.hypot(entry.x + entry.w / 2 - cx, entry.y + entry.h / 2 - cy) }))

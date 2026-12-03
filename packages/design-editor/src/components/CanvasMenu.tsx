@@ -97,7 +97,8 @@ function MenuItems() {
       return;
     }
     const { canvas } = useDocument.getState();
-    const { page } = useView.getState();
+    const { page, screen } = useView.getState();
+    if (screen) return;
     const free = unlockedObjects(canvas, boardsOnPage(canvas, page), notesOnPage(canvas, page));
     useView.getState().select({ kind: 'objects', boards: free.boards, notes: free.notes });
   };

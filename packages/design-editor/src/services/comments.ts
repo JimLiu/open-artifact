@@ -13,7 +13,7 @@
  */
 
 import { attributeValue, elementPath, formatAddress, type BoardRect, type PickResult } from '@open-artifact/dc';
-import { boardsOnPage, notesOnPage, unionRect, type Rect } from '@open-artifact/design-core';
+import { boardsOnPage, unionRect, type Rect } from '@open-artifact/design-core';
 import { useCapability, type CommentThread, type JsonRecord } from '@open-artifact/runtime';
 import { toast } from '@open-artifact/ui';
 import { createComments, openCount } from '@open-artifact/editor-kit';
@@ -50,6 +50,8 @@ import { templateOf, useAgent } from './agent.ts';
 import { boardApi } from './frames.ts';
 import { session } from './session.ts';
 import { glideTo, viewportSize } from './viewport.ts';
+import { exitPrototype, setScreenFit, shownBoards, shownNotes } from './prototype.ts';
+import { anchorOnScreen } from '../lib/prototype-screens.ts';
 import { leadMember } from '../lib/selection.ts';
 
 export { openCount };
@@ -196,12 +198,12 @@ export function anchorAt(world: { x: number; y: number }): DesignAnchor {
   const page = useView.getState().page;
   const inside = (r: Rect): boolean => world.x >= r.x && world.x <= r.x + r.w && world.y >= r.y && world.y <= r.y + r.h;
   // Notes are drawn over artboards; later ones over earlier ones.
-  const noteIds = notesOnPage(canvas, page);
+  const noteIds = shownNotes(canvas, page);
   for (const id of [...noteIds].reverse()) {
     const rect = noteRect(canvas.notes[id]!);
     if (inside(rect)) return noteAnchor(page, id, rect, world);
   }
-  for (const path of [...boardsOnPage(canvas, page)].reverse()) {
+  for (const path of [...shownBoards(canvas, page)].reverse()) {
     const entry = canvas.boards[path]!;
     if (!inside(entry)) continue;
     const local = { x: world.x - entry.x, y: world.y - entry.y };
@@ -232,8 +234,8 @@ export function draggedArea(start: { x: number; y: number }, end: { x: number; y
   const page = useView.getState().page;
   const area = areaAnchor(page, start, end);
   if (area.w <= 0 || area.h <= 0) return area;
-  const covered = coveredBoards(area, canvas.boards, boardsOnPage(canvas, page));
-  const notes = notesOnPage(canvas, page).map((id) => {
+  const covered = coveredBoards(area, canvas.boards, shownBoards(canvas, page));
+  const notes = shownNotes(canvas, page).map((id) => {
     const note = canvas.notes[id]!;
     return { id, note, rect: noteRect(note, measuredNoteSize(id)) };
   });
@@ -341,6 +343,12 @@ export const revealThread = (thread: CommentThread): void => designComments.reve
 
 /** Brings an anchor into view: its page, and its pin a little left of centre so the card fits. */
 function revealAnchor(anchor: DesignAnchor): void {
+  const screen = useView.getState().screen;
+  // In Prototype view a comment on the screen shows it at its own size; one elsewhere leaves the view.
+  if (screen && anchor.kind !== 'canvas') {
+    if (anchorOnScreen(anchor, screen.file)) setScreenFit(true);
+    else exitPrototype(true);
+  }
   const view = useView.getState();
   if (view.mode === 'focused') view.focus(null);
   if (anchor.kind === 'canvas') return;
@@ -359,8 +367,9 @@ function revealAnchor(anchor: DesignAnchor): void {
 /* -------------------------------------------------------------------------- */
 
 /** Where an anchor's pin sits on a page, or `null` (another page, or no pin). */
-export function placeOnPage(anchor: DesignAnchor, page: string | null, ctx: PinContext = pinContext()): PinPlace | null {
+export function placeOnPage(anchor: DesignAnchor, page: string | null, ctx: PinContext = pinContext(), screen: string | null = null): PinPlace | null {
   if (!onPage(anchor, page, useDocument.getState().canvas.pages[0]?.id ?? null)) return null;
+  if (screen !== null && !anchorOnScreen(anchor, screen)) return null;
   const resolved = resolveNow(anchor);
   const world = pinWorld(resolved, ctx);
   return world ? { world, state: resolved.state } : null;

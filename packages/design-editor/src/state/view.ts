@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import type { BoardError, BoardRect, BoardSize, TextFormats } from '@open-artifact/dc';
 import type { ClosedNotices } from '../lib/board-errors.ts';
 import { NO_SELECTION, normalSelection, type Selection } from '../lib/selection.ts';
+import type { ScreenView } from '../lib/prototype-screens.ts';
 
 /** Screen = world × zoom + (x, y). */
 export interface Camera {
@@ -101,6 +102,19 @@ export interface ViewState {
   findOpen: boolean;
   /** The canvas tools sit at the top of the window instead of the bottom. */
   toolbarTop: boolean;
+  /**
+   * Prototype view: the one screen the canvas shows (null: the whole canvas).
+   * The screen plays while the properties panel is closed; opening the panel
+   * edits it. The panel keeps its own open state here (`canvasPanelOpen` is
+   * the canvas's, given back on leaving).
+   */
+  screen: ScreenView | null;
+  /** Whether the properties panel was open on the canvas when Prototype view started. */
+  canvasPanelOpen: boolean;
+  /** The screen shown last, where Prototype view starts again. */
+  lastScreen: string | null;
+  /** The screen to show again when the focused view, opened from Prototype view, closes. */
+  screenBehind: string | null;
   /** Image crop mode: the `<img>` (or `<video>`) being cropped. */
   crop: { board: string; tid: number; path: number[] } | null;
   /** The list of artboards with errors (top right) is open. */
@@ -152,6 +166,8 @@ export interface ViewActions {
   setPen(patch: Partial<PenStyle>): void;
   setFindOpen(open: boolean): void;
   setToolbarTop(top: boolean): void;
+  /** Shows a screen in Prototype view, or leaves it (null). Use services/prototype.ts, which also moves the camera. */
+  setScreen(screen: ScreenView | null): void;
   setCrop(crop: ViewState['crop']): void;
   setErrorsOpen(open: boolean): void;
   setClosedNotices(closed: ClosedNotices): void;
@@ -160,13 +176,17 @@ export interface ViewActions {
 
 const TOOLBAR_KEY = 'mc-toolbar/top';
 
+/** The tools sit at the bottom unless the viewer moved them to the top. */
 function storedToolbarTop(): boolean {
   try {
-    return typeof localStorage === 'undefined' || localStorage.getItem(TOOLBAR_KEY) !== '0';
+    return typeof localStorage !== 'undefined' && localStorage.getItem(TOOLBAR_KEY) === '1';
   } catch {
-    return true;
+    return false;
   }
 }
+
+/** In Prototype view the screen plays while the properties panel is closed. */
+const screenPlaying = (screen: ScreenView | null, panelOpen: boolean): string | null => (screen && !panelOpen ? screen.file : null);
 
 export const useView = create<ViewState & ViewActions>()((set, get) => ({
   camera: { x: 0, y: 0, zoom: 1 },
@@ -196,6 +216,10 @@ export const useView = create<ViewState & ViewActions>()((set, get) => ({
   pen: { stroke: 3, dash: 'solid' },
   findOpen: false,
   toolbarTop: storedToolbarTop(),
+  screen: null,
+  canvasPanelOpen: false,
+  lastScreen: null,
+  screenBehind: null,
   crop: null,
   errorsOpen: false,
   closedNotices: {},
@@ -206,13 +230,27 @@ export const useView = create<ViewState & ViewActions>()((set, get) => ({
     set({ camera: { ...camera, zoom } });
   },
   setPage(page) {
-    if (get().page !== page) set({ page, playing: null, selection: NO_SELECTION, hover: null, hoverObject: null, peek: null, crop: null });
+    const { screen, panelOpen } = get();
+    if (get().page !== page) set({ page, playing: screenPlaying(screen, panelOpen), selection: NO_SELECTION, hover: null, hoverObject: null, peek: null, crop: null });
   },
   setTool(tool) {
-    set({ tool, playing: null });
+    const { screen, panelOpen } = get();
+    // A tool picked while a screen plays opens the properties panel, and the screen is edited.
+    if (screen && !panelOpen && tool !== 'select') set({ tool, panel: 'properties', panelOpen: true, playing: null });
+    else set({ tool, playing: screenPlaying(screen, panelOpen) });
   },
   select(selection) {
-    set({ selection: normalSelection(selection), playing: null, noteEdit: null, ...(get().crop ? { crop: null } : {}) });
+    const next = normalSelection(selection);
+    const { screen, panelOpen } = get();
+    // Something selected on a playing screen opens the panel to edit it.
+    const opens = Boolean(screen && !panelOpen && next.kind !== 'none');
+    set({
+      selection: next,
+      playing: opens ? null : screenPlaying(screen, panelOpen),
+      noteEdit: null,
+      ...(opens ? { panel: 'properties' as const, panelOpen: true } : {}),
+      ...(get().crop ? { crop: null } : {}),
+    });
   },
   setHover(hover) {
     const current = get().hover;
@@ -250,16 +288,35 @@ export const useView = create<ViewState & ViewActions>()((set, get) => ({
     set({ renamingBoard });
   },
   focus(path) {
-    set(path ? { mode: 'focused', focused: path, playing: null, hover: null, hoverObject: null } : { mode: 'canvas', focused: null });
+    const { screen, canvasPanelOpen } = get();
+    if (path) {
+      // Opened from Prototype view: the view ends, and comes back when this closes.
+      const leaving = screen ? { screen: null, screenBehind: screen.file, lastScreen: screen.file, panelOpen: canvasPanelOpen } : {};
+      set({ mode: 'focused', focused: path, playing: null, hover: null, hoverObject: null, ...leaving });
+      return;
+    }
+    // services/prototype.ts shows `screenBehind` again.
+    set({ mode: 'canvas', focused: null });
   },
   play(path) {
+    const { screen } = get();
+    // In Prototype view the screen plays while the panel is closed: stopping it opens the panel.
+    if (screen && path === null) {
+      set({ playing: null, panel: 'properties', panelOpen: true });
+      return;
+    }
+    if (screen && path === screen.file) {
+      set({ playing: path, panelOpen: false, hover: null, selection: NO_SELECTION, tool: 'select', noteEdit: null, textEdit: null });
+      return;
+    }
     set({ playing: path, hover: null, selection: NO_SELECTION, tool: 'select', noteEdit: null, textEdit: null });
   },
   setPanel(panel, open = true) {
-    set({ panel, panelOpen: open });
+    set({ panel, panelOpen: open, ...(get().screen ? { playing: screenPlaying(get().screen, open) } : {}) });
   },
   togglePanel() {
-    set({ panelOpen: !get().panelOpen });
+    const open = !get().panelOpen;
+    set({ panelOpen: open, ...(get().screen ? { playing: screenPlaying(get().screen, open) } : {}) });
   },
   frame(path, patch) {
     const frames = get().frames;
@@ -308,6 +365,22 @@ export const useView = create<ViewState & ViewActions>()((set, get) => ({
       /* storage may be unavailable */
     }
     set({ toolbarTop });
+  },
+  setScreen(screen) {
+    const state = get();
+    const before = state.screen;
+    if (before === screen) return;
+    if (!screen) {
+      if (!before) return;
+      set({ screen: null, lastScreen: before.file, panelOpen: state.canvasPanelOpen, playing: null, hover: null, hoverObject: null });
+      return;
+    }
+    if (!before) {
+      // Starting: the canvas's panel state is put aside, and the screen plays.
+      set({ screen, canvasPanelOpen: state.panelOpen, panelOpen: false, tool: 'select', playing: screen.file, hover: null, hoverObject: null, peek: null, crop: null, noteEdit: null, textEdit: null });
+      return;
+    }
+    set({ screen, playing: screenPlaying(screen, state.panelOpen), hover: null, hoverObject: null });
   },
   setCrop(crop) {
     set({ crop });

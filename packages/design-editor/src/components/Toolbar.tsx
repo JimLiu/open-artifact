@@ -17,16 +17,18 @@ import {
   CloudOff,
   Ellipsis,
   Hand,
+  LayoutGrid,
   Loader2,
   Lock,
   MessageCircle,
   Play,
   Plus,
   SlidersHorizontal,
+  Square,
   TriangleAlert,
   Undo2,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { boardsOnPage } from '@open-artifact/design-core';
 import { Button, CommitInput, ConfirmDialog, Dialog, cn, isComposingKey } from '@open-artifact/ui';
 import { useDocument, type SaveState } from '../state/document.ts';
@@ -45,6 +47,9 @@ import { Card, ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuItem, ChromeMe
 import { ErrorsList } from './BoardErrors.tsx';
 import { ArrowIcon, CursorIcon, FrameIcon, LineIcon, NoteIcon, OvalIcon, PencilIcon, RectIcon, TextIcon } from './tool-icons.tsx';
 import { boardsReached } from '../lib/selection.ts';
+import { boardTitle } from './BoardErrors.tsx';
+import { FillFit } from './FocusedView.tsx';
+import { openScreen, screenFills, setCanvasView, setScreenFit, useScreens } from '../services/prototype.ts';
 
 /* ================================ top left ================================ */
 
@@ -53,6 +58,7 @@ export function StartCard({ compact = false }: { compact?: boolean }) {
   const framed = Boolean(session().shell);
   const readOnly = useDocument((s) => s.readOnly);
   const title = useDocument((s) => s.title);
+  const screen = useView((s) => s.screen?.file ?? null);
   return (
     <Card className="h-9 px-1 py-px">
       {framed || compact ? null : (
@@ -75,9 +81,86 @@ export function StartCard({ compact = false }: { compact?: boolean }) {
           <ChromeDivider />
         </>
       )}
-      <PagePill />
+      {screen === null ? <PagePill /> : <ScreenPill file={screen} />}
+      <ViewControl />
       {compact && <><ChromeDivider /><FootToolbar compact /></>}
     </Card>
+  );
+}
+
+/** Canvas (every artboard of the page) or Prototype (one screen at a time, playing). */
+function ViewControl() {
+  const prototype = useView((s) => s.screen !== null);
+  const none = useScreens().length === 0;
+  const segment = (value: 'canvas' | 'prototype', label: string, icon: ReactNode) => {
+    const pressed = (value === 'prototype') === prototype;
+    const disabled = value === 'prototype' && none && !prototype;
+    const button = (
+      <button
+        type="button"
+        role="radio"
+        aria-checked={pressed}
+        aria-label={label}
+        data-view={value}
+        disabled={disabled}
+        onClick={() => {
+          if (!pressed) setCanvasView(value);
+        }}
+        className={cn(
+          'flex h-6 w-7 items-center justify-center rounded-[6px] outline-none transition-colors duration-100',
+          'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent disabled:opacity-40',
+          pressed ? 'bg-chrome text-chrome-fg shadow-[0_0_0_0.5px_rgb(0_0_0/0.12),0_1px_2px_rgb(0_0_0/0.08)]' : 'text-chrome-muted enabled:hover:text-chrome-fg',
+        )}
+      >
+        {icon}
+      </button>
+    );
+    return disabled ? (
+      <Tip label="Add an artboard to use Prototype view.">
+        <span className="inline-flex">{button}</span>
+      </Tip>
+    ) : (
+      <Tip label={label}>{button}</Tip>
+    );
+  };
+  return (
+    <div role="radiogroup" aria-label="View" data-testid="dc-view" className="ml-0.5 flex h-7 items-center gap-0.5 rounded-[8px] bg-chrome-hover p-0.5">
+      {segment('canvas', 'Canvas', <LayoutGrid className="size-4" strokeWidth={1.5} />)}
+      {segment('prototype', 'Prototype', <Square className="size-4" strokeWidth={1.5} />)}
+    </div>
+  );
+}
+
+/** In Prototype view, "<screen> ⌄": the screens to choose from, page by page. */
+function ScreenPill({ file }: { file: string }) {
+  const canvas = useDocument((s) => s.canvas);
+  const groups = useScreens();
+  const named = groups.length > 1 || canvas.pages.length > 1;
+  const title = canvas.boards[file] ? boardTitle(canvas, file) : '';
+  return (
+    <ChromeMenu
+      align="start"
+      className="max-h-[min(30rem,60vh)] min-w-60 max-w-[28rem] overflow-y-auto"
+      tip={{ label: 'Choose a screen' }}
+      trigger={
+        <ChromeButton data-focus-landing="" className="pr-2" aria-label={`Screen: ${title}. Choose a screen`}>
+          <span className="max-w-[min(20rem,clamp(10rem,50cqw-11rem,20rem))] truncate">{title}</span>
+          <ChevronDown className="-mx-0.5 size-3 text-chrome-muted" strokeWidth={2} />
+        </ChromeButton>
+      }
+    >
+      {groups.map((group, index) => (
+        <Fragment key={group.page ?? 'implicit'}>
+          {index ? <ChromeMenuSeparator /> : null}
+          {named ? <ChromeMenuLabel>{group.name}</ChromeMenuLabel> : null}
+          {group.screens.map((path) => (
+            <ChromeMenuItem key={path} checked={path === file} onSelect={() => openScreen(path)}>
+              {boardTitle(canvas, path)}
+            </ChromeMenuItem>
+          ))}
+        </Fragment>
+      ))}
+    </ChromeMenu>
   );
 }
 
@@ -389,6 +472,9 @@ function RenameDialog({ id, onClose }: { id: string | null; onClose: () => void 
 export function EndCard() {
   const panelOpen = useView((s) => s.panelOpen);
   const togglePanel = useView((s) => s.togglePanel);
+  // In Prototype view a playing screen chooses Fill or Fit; filling, it has no zoom.
+  const screenFit = useView((s) => (s.screen && s.playing ? s.screen.fit : null));
+  const fills = useView(screenFills);
   return (
     <Card className="h-9 px-1 py-px">
       <ErrorsList />
@@ -398,7 +484,8 @@ export function EndCard() {
           <SlidersHorizontal className="size-5" strokeWidth={1.5} />
         </ChromeButton>
       </Tip>
-      <ZoomMenu />
+      {screenFit === null ? null : <FillFit fit={screenFit} onChange={setScreenFit} />}
+      {fills ? null : <ZoomMenu />}
       <SaveStatus />
     </Card>
   );

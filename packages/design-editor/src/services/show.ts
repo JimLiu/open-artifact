@@ -16,6 +16,7 @@ import { useAgent } from './agent.ts';
 import { agentShowing, goToShownPlace, mayShowPlace, turnForShownPlace } from './follow.ts';
 import { frameOf } from './frames.ts';
 import { toolbarInset, viewportSize } from './viewport.ts';
+import { exitPrototype } from './prototype.ts';
 
 /** Attributes whose words count as an element's text. */
 const LABEL_ATTRIBUTES = ['alt', 'placeholder', 'aria-label', 'title'] as const;
@@ -116,6 +117,8 @@ function bringIntoView(): void {
   const { canvas } = useDocument.getState();
   const target = showTarget(run.view, canvas, useView.getState().page);
   if (!target) return again();
+  // Only a present show keeps Prototype view (it comes back when the focused view closes).
+  if (!target.present) exitPrototype(true);
   if (target.page !== useView.getState().page) turnForShownPlace(target.page);
   const view = useView.getState();
   if (target.present && target.board) {
