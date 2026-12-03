@@ -102,7 +102,9 @@ It is a Harness API host like the examples, built on `@open-artifact/harness-kit
   goes to the system browser (`external.ts`: only http(s), the userinfo dropped), new windows are denied; subframes
   are checked at `will-frame-navigate` and again at each `will-redirect` (allowed origins, plus the video players a
   slide frames, `VIDEO_PLAYERS` in `navigation.ts`, and the frames inside one). Permissions are denied except
-  `clipboard-sanitized-write`.
+  `clipboard-sanitized-write` and `fullscreen`. A page in HTML full screen (a deck's Present → Full screen) takes the
+  window to full screen and its view is laid over the whole window (`followHtmlFullScreen` in `artifact-view.ts`); it
+  leaves full screen when the window does or another tab comes forward.
 - **Reconnect**: when the daemon goes away the views stay and the bar says it is reconnecting; the kit's reconnect
   runs `ensureDaemon`, so a daemon that was stopped (not only restarted) is started again while the app runs. Once
   connected, each tab without unsaved work is loaded again with a new view (the view's key and the type servers' ports

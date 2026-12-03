@@ -109,6 +109,11 @@ export interface TabInfo {
   sandbox: boolean;
   nodeIntegration: boolean;
   ticket: string | null;
+  /** The view's bounds, the window's content bounds, and whether its page is in HTML full screen (and the window). */
+  bounds: { x: number; y: number; width: number; height: number };
+  content: { x: number; y: number; width: number; height: number };
+  htmlFullScreen: boolean;
+  windowFullScreen: boolean;
 }
 export interface BlockedRequest {
   session: string;
@@ -136,7 +141,7 @@ export interface ArtifactAppInfo extends ArtifactWindowSnapshot {
   runtimeDir: string;
   locale: string;
   theme: string;
-  page: Omit<TabInfo, 'kind' | 'server' | 'preloads'> | null;
+  page: Omit<TabInfo, 'kind' | 'server' | 'preloads' | 'bounds' | 'content' | 'htmlFullScreen' | 'windowFullScreen'> | null;
 }
 export interface DesktopBridge {
   open(ref: string): Promise<{ ok: true; id: string } | { ok: false; error: string }>;

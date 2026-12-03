@@ -1,4 +1,5 @@
 import type { ArtifactView } from '@open-artifact/protocol';
+import type { TabInfo } from '../src/contracts.ts';
 import type { TestApp as DesktopTestApp } from './lib/app.ts';
 import { present } from './lib/assertions.ts';
 import type { Page as TestPage } from './lib/cdp.ts';
@@ -6,7 +7,8 @@ import type { TestProfile } from './lib/env.ts';
 /**
  * What a tab's page may do, in the running app: the web goes to the system browser (in test mode only logged), new
  * windows are never opened, other pages and frames are blocked, another artifact's Shell opens a tab of its own, the
- * daemon's home page goes to the first tab, the Shell's `close` closes the tab, permissions are denied, and `--open`
+ * daemon's home page goes to the first tab, the Shell's `close` closes the tab, permissions are denied (not full screen:
+ * the page then covers the window, and leaves full screen when another tab comes forward), and `--open`
  * opens a tab on start. Also the guards before anything starts: a development run refuses port 4800 and the default
  * home.
  *
@@ -98,7 +100,7 @@ describe('navigation in a tab', () => {
     assert.equal(new URL(await view.evaluate<string>('location.href')).protocol, 'http:');
   });
 
-  it('a page gets no permission but writing to the clipboard', T, async () => {
+  it('a page gets no permission but writing to the clipboard (and full screen: below)', T, async () => {
     const asked = await view.evaluate<{ geolocation: PermissionState; notifications: NotificationPermission; camera: string }>(`(async () => ({
       geolocation: (await navigator.permissions.query({ name: 'geolocation' })).state,
       notifications: await Notification.requestPermission(),
@@ -108,6 +110,47 @@ describe('navigation in a tab', () => {
     assert.equal(asked.notifications, 'denied');
     assert.notEqual(asked.camera, 'granted');
     assert.ok(await logged('permission denied: notifications'), app.lines.join('\n'));
+  });
+
+  it("a page's full screen covers the whole window, and ends when it leaves the front", T, async () => {
+    // The way a deck's Present → Full screen asks: from the editor's frame, on a click. Refused (the permission once
+    // was), the promise never settles and the presentation stays in the tab.
+    const inEditor = async <V>(expression: string) => {
+      const frame = (await view.frames()).find((f) => inDocs(f.url));
+      assert.ok(frame, 'no editor frame');
+      const { executionContextId } = await view.send('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'oa-full-screen' });
+      const answer = await view.send('Runtime.evaluate', { contextId: executionContextId, expression, awaitPromise: true, returnByValue: true, userGesture: true });
+      return answer.result.value as V;
+    };
+    const enter = () =>
+      inEditor<string>(
+        `Promise.race([document.body.requestFullscreen().then(() => 'full screen', (error) => 'refused: ' + error.message), new Promise((done) => setTimeout(() => done('no answer'), 5000))])`,
+      );
+    const info = async () => present(await app.chrome.evaluate<TabInfo | null>(`desktop.test.tabInfo(${JSON.stringify(first.id)})`));
+    const inTab = (got: TabInfo) => got.bounds.y > 0 && got.bounds.height < got.content.height;
+
+    const before = await info();
+    assert.ok(inTab(before), JSON.stringify(before));
+    assert.equal(await enter(), 'full screen');
+    assert.ok(await until(async () => (await info()).htmlFullScreen, 5_000), 'the app did not see the page go full screen');
+    const full = await info();
+    assert.deepEqual(full.bounds, { x: 0, y: 0, width: full.content.width, height: full.content.height }, 'the view does not cover the window');
+    assert.equal(full.windowFullScreen, false, 'a test window is never taken to full screen');
+    assert.equal(app.lines.some((line) => line.includes('permission denied: fullscreen')), false, app.lines.join('\n'));
+
+    // The page leaves it (Escape, the presenter's own button): the view goes back under the bar.
+    await inEditor('document.exitFullscreen().then(() => true)');
+    assert.ok(await until(async () => !(await info()).htmlFullScreen, 5_000), 'the app did not see the page leave full screen');
+    assert.deepEqual((await info()).bounds, before.bounds);
+
+    // Another tab comes forward: the page leaves full screen, and comes back in its tab.
+    assert.equal(await enter(), 'full screen');
+    assert.ok(await until(async () => (await info()).htmlFullScreen, 5_000));
+    await app.chrome.evaluate(`desktop.select('home')`);
+    assert.ok(await until(async () => !(await info()).htmlFullScreen, 5_000), 'still full screen behind the home page');
+    assert.ok(await until(async () => !(await inEditor<boolean>('!!document.fullscreenElement')), 5_000), 'the editor is still full screen');
+    await app.chrome.evaluate(`desktop.select(${JSON.stringify(first.id)})`);
+    assert.ok(await until(async () => JSON.stringify((await info()).bounds) === JSON.stringify(before.bounds), 5_000), JSON.stringify(await info()));
   });
 
   it('a frame from the web is not loaded into the page', T, async () => {

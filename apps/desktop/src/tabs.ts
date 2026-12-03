@@ -77,6 +77,8 @@ export type TabSnapshot = TabsSnapshot['tabs'][number];
 import { session as electronSession, nativeTheme } from 'electron';
 import {
   connectShell,
+  exitHtmlFullScreen,
+  followHtmlFullScreen,
   guardArtifactNavigation,
   guardSession,
   guardSiteNavigation,
@@ -110,6 +112,8 @@ export class Tabs {
   testMode: boolean;
   requestClose: NonNullable<TabsOptions['requestClose']>;
   overlay = false;
+  /** The view whose page is in HTML full screen (`followHtmlFullScreen`): laid over the whole window. */
+  fullScreen: WebContentsView | null = null;
   /** Test mode only (`test:fail-next-load`): the next artifact load fails after its view is in the window. */
   failNextLoad = false;
   tabs = new Map<string, ArtifactTab>();
@@ -162,6 +166,10 @@ export class Tabs {
       for (const tab of this.tabs.values()) tab.embed?.setTheme(themeOf());
     });
     window.on('resize', () => this.layout());
+    // The window left full screen (its green button, the menu): the page in HTML full screen leaves it too.
+    window.on('leave-full-screen', () => {
+      if (this.fullScreen) exitHtmlFullScreen(this.fullScreen.webContents);
+    });
   }
 
   /** Permissions for every page in the partition: only clipboard writes, only from an allowed origin (`allows`). */
@@ -313,9 +321,15 @@ export class Tabs {
     });
   }
 
-  /** A sandboxed view with no Node and no preload, in `partition`. */
+  /** A sandboxed view with no Node and no preload, in `partition`; over the whole window while its page is full screen. */
   makeView(partition: string) {
-    return makeView(partition, { testMode: this.testMode });
+    const view = makeView(partition, { testMode: this.testMode });
+    followHtmlFullScreen(view.webContents, (on) => {
+      if (on) this.fullScreen = view;
+      else if (this.fullScreen === view) this.fullScreen = null;
+      this.layout();
+    });
+    return view;
   }
 
   /** Lets go of a tab's view (and its Shell's channel). */
@@ -323,6 +337,7 @@ export class Tabs {
     tab.embed?.destroy();
     tab.embed = null;
     if (tab.view) {
+      if (this.fullScreen === tab.view) this.fullScreen = null;
       this.window.contentView.removeChildView(tab.view);
       if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
       tab.view = null;
@@ -534,6 +549,7 @@ export class Tabs {
     tab.embed?.destroy();
     tab.embed = null;
     if (tab.view) {
+      if (this.fullScreen === tab.view) this.fullScreen = null;
       this.window.contentView.removeChildView(tab.view);
       if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
       tab.view = null;
@@ -646,6 +662,7 @@ export class Tabs {
     this.tabs.delete(id);
     tab.embed?.destroy();
     if (tab.view) {
+      if (this.fullScreen === tab.view) this.fullScreen = null;
       this.window.contentView.removeChildView(tab.view);
       if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
     }
@@ -658,7 +675,10 @@ export class Tabs {
     return true;
   }
 
-  /** The visible tab's view under the bar and beside the sidebar; the others hidden (kept). Returns its bounds (or null). */
+  /**
+   * The visible tab's view under the bar and beside the sidebar (over the whole window while its page is full screen);
+   * the others hidden (kept), and out of full screen. Returns its bounds (or null).
+   */
   layout() {
     if (this.window.isDestroyed()) return null;
     let placed: Electron.Rectangle | null = null;
@@ -669,8 +689,12 @@ export class Tabs {
       if (!tab.view) continue;
       const shown = tab.id === this.current && !this.overlay;
       tab.view.setVisible(shown);
+      if (!shown && this.fullScreen === tab.view) exitHtmlFullScreen(tab.view.webContents);
       if (shown) {
-        placed = { x: left, y: top, width: Math.max(0, width - left), height: Math.max(0, height - top) };
+        placed =
+          this.fullScreen === tab.view
+            ? { x: 0, y: 0, width, height }
+            : { x: left, y: top, width: Math.max(0, width - left), height: Math.max(0, height - top) };
         tab.view.setBounds(placed);
       }
     }

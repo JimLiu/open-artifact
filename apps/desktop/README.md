@@ -376,7 +376,8 @@ npm test         # builds, then runs test/*.test.ts one file at a time
   bridge in the view, the tab comes back after `open-artifact daemon restart` and after the daemon is stopped (the bar
   says it is reconnecting meanwhile), the daemon outlives the app.
 - `navigation.test.ts`: the navigation guards and the permission handler in the running app (a frame from the web is
-  refused, a slide's YouTube player is let in), `--open`, and the refusal of port 4800 and the default home.
+  refused, a slide's YouTube player is let in, a page's full screen covers the window and ends when another tab comes
+  forward), `--open`, and the refusal of port 4800 and the default home.
 - `home.test.ts`: the sidebar, the tab bar and the home page in the running app: the list and its live updates,
   opening a card, pin and fold, rename, delete and undo, the new dialog (a blank doc whose typing reaches its folder,
   an empty design with the Shell's prompt, a failed create that says why), back and forward, folding the sidebar,

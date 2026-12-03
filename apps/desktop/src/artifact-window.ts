@@ -40,6 +40,7 @@ export type ArtifactWindowSnapshot = ReturnType<ArtifactWindow['snapshot']>;
 import { nativeTheme, session } from 'electron';
 import {
   connectShell,
+  exitHtmlFullScreen,
   guardArtifactNavigation,
   guardSession,
   guardSiteNavigation,
@@ -120,6 +121,10 @@ export class ArtifactWindow {
     this.overlay = false;
     this.connected = false;
     this.window.on('resize', () => this.layout());
+    // The window left full screen (its green button, the menu): the page in HTML full screen leaves it too.
+    this.window.on('leave-full-screen', () => {
+      if (this.tab.view) exitHtmlFullScreen(this.tab.view.webContents);
+    });
     guardSession(
       session.fromPartition(PARTITION),
       (origin) => this.allowlist.allows(origin),

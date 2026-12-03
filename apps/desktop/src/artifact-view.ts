@@ -32,7 +32,9 @@ export interface SiteNavigationOptions {
  * One artifact's view, as both windows make it: the desktop app's tabs (`tabs.ts`) and the single-artifact window of
  * an artifact installed as an app (`artifact-window.ts`). What is here is the same for both, so the two never drift:
  *
- * - the partitions and their permissions (`guardSession`): only clipboard writes, only from an allowed origin;
+ * - the partitions and their permissions (`guardSession`): only clipboard writes and full screen, only from an allowed
+ *   origin;
+ * - a page's HTML full screen (`followHtmlFullScreen`): the view covers the whole window while it lasts;
  * - the view itself (`makeView`): sandboxed, context-isolated, no Node, no preload, its own partition;
  * - asking the daemon for a view of the artifact (`requestView`: `harness.view(link)`, a one-time ticket, an address
  *   the allowlist lets in) and talking to its Shell through the daemon (`connectShell`: `embedArtifact` with a
@@ -51,8 +53,12 @@ import { decide, decideServer, httpish, serverSubframeAllowed, subframeAllowed }
 export const PARTITION = 'persist:open-artifact-pages';
 /** The sites' pages (published artifacts, a site's home page): a partition of their own, apart from the local pages'. */
 export const SERVER_PARTITION = 'persist:open-artifact-servers';
-/** The only permission a page gets: writing to the clipboard (and only on an allowed origin). */
-const PERMISSIONS = new Set(['clipboard-sanitized-write']);
+/**
+ * The only permissions a page gets (and only on an allowed origin): writing to the clipboard, and full screen (a deck's
+ * Present → Full screen, a motion piece's player): refused, `requestFullscreen()` never settles and the page stays in
+ * the window.
+ */
+const PERMISSIONS = new Set(['clipboard-sanitized-write', 'fullscreen']);
 
 /** The look the Shell is told (`host_hello`'s theme): the one Chromium draws with. */
 export const themeOf = (): HostTheme => ({ scheme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light' });
@@ -64,7 +70,7 @@ export const unsavedOf = (tab: { saved?: EmbedSavedState | null } | null | undef
 /** `open-artifact://artifact/<id>`. */
 export const artifactLink = (id: string) => `open-artifact://artifact/${id}`;
 
-/** Permissions for every page in a partition: only clipboard writes, only from an origin `allows` lets in. */
+/** Permissions for every page in a partition: only clipboard writes and full screen, only from an origin `allows` lets in. */
 export function guardSession(ses: Session, allows: (origin: string) => boolean, log: Log) {
   const allowed = (permission: string, origin: string | undefined) => PERMISSIONS.has(permission) && !!origin && allows(origin);
   ses.setPermissionRequestHandler((_contents, permission, callback, details) => {
@@ -76,7 +82,26 @@ export function guardSession(ses: Session, allows: (origin: string) => boolean, 
   ses.setDevicePermissionHandler(() => false);
 }
 
-/** A sandboxed view with no Node and no preload, in `partition`. `testMode`: its pages keep drawing while hidden. */
+/**
+ * A page's HTML full screen (`requestFullscreen`): Electron takes the window to full screen, but a `WebContentsView`
+ * keeps the bounds its host gave it (under the tab bar, beside the sidebar), so the host lays it over the whole window
+ * while `on`. `exitHtmlFullScreen` takes a page out of it (the window left full screen, another tab came forward).
+ */
+export function followHtmlFullScreen(contents: WebContents, onChange: (on: boolean) => void) {
+  contents.on('enter-html-full-screen', () => onChange(true));
+  contents.on('leave-html-full-screen', () => onChange(false));
+}
+
+/** Ends a page's HTML full screen, whichever of its frames asked for it. */
+export function exitHtmlFullScreen(contents: WebContents) {
+  if (contents.isDestroyed()) return;
+  void contents.executeJavaScript('document.fullscreenElement ? document.exitFullscreen().then(() => true) : false', true).catch(() => false);
+}
+
+/**
+ * A sandboxed view with no Node and no preload, in `partition`. `testMode`: its pages keep drawing while hidden, and a
+ * page's full screen leaves the window as it is.
+ */
 export function makeView(partition: string, { testMode = false } = {}) {
   return new WebContentsView({
     webPreferences: {
@@ -89,6 +114,8 @@ export function makeView(partition: string, { testMode = false } = {}) {
       webviewTag: false,
       // A test window is never shown: keep its pages drawing and their timers running.
       backgroundThrottling: !testMode,
+      // ... nor taken to full screen by a page's: that would take a Space of the person's screen.
+      disableHtmlFullscreenWindowResize: testMode,
     },
   });
 }

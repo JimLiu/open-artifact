@@ -1315,6 +1315,10 @@ async function start() {
         sandbox: prefs.sandbox === true,
         nodeIntegration: prefs.nodeIntegration === true,
         ticket: tab.ticket ?? null,
+        bounds: tab.view!.getBounds(),
+        content: window.getContentBounds(),
+        htmlFullScreen: tabs.fullScreen === tab.view,
+        windowFullScreen: window.isFullScreen(),
       };
     });
     handle('test:servers', () => ({ view: servers.view(), servers: [...allowlist.servers] }));
