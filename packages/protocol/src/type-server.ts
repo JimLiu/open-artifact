@@ -16,7 +16,7 @@
  * Every `/__open-artifact/*` call carries `Authorization: Bearer <OPEN_ARTIFACT_SECRET>`.
  */
 
-import type { WakeRequestItem, WakeStatus, WakeThread, WakeVia } from './wake.ts';
+import type { ArtifactRequest, WakeRequestItem, WakeStatus, WakeThread, WakeVia } from './wake.ts';
 
 /** How long a type server has to print its ready line, ms. */
 export const READY_TIMEOUT_MS = 15_000;
@@ -349,6 +349,11 @@ export interface TypeApiPresence {
    * or the inbox of artifacts with no owner). 0 once that session took them. Left out by a host that cannot tell.
    */
   waiting?: number;
+  /**
+   * Where each request and thread sent from this artifact stands, by id: those not settled and those settled a moment
+   * ago, oldest first. `waiting` is how many of them wait. Left out by a host that keeps no such record.
+   */
+  requests?: ArtifactRequest[];
 }
 
 /** Events of `GET /api/open-artifact.type.events?ids=<id,id>` (server-sent, `event:` is the type). */

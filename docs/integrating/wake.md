@@ -65,6 +65,44 @@ sent is read by whichever session has the artifact, and the count a page hears o
 (`AgentStatus.queued`) is 0 only once a session took it. What a session started itself (the end of a long action) stays
 in its own inbox.
 
+## Where each request stands
+
+The daemon keeps one record of every request and comment thread a page sent, by its id (`source.requests[].id`,
+`source.threads[].id`): the request ledger, a file per artifact under `requests/` in the Open Artifact home. Nothing
+else works the state out. The inbox and the wake router tell the ledger each time a message comes to wait or a session
+takes it, and the daemon tells it when a session's turn ends.
+
+| State | Means |
+| --- | --- |
+| `waiting` | accepted, and no session has it yet: it is being merged with what follows, waits in an inbox, or waits in the daemon for a polling adapter's next poll |
+| `taken` | a session has it: it took it from its inbox (an attach, a tool call's `messages`, a hook, `inbox.take`, `inbox.wait`, `ArtifactComments wait`), or its adapter took it live |
+| `drafted` | it is in the session's input for the person to send there; the daemon hears no more of it |
+| `done` | the turn of the session that took it ended |
+| `stopped` | the session that took it was not heard of for two hours |
+| `failed` | it went nowhere: the artifact was removed, routing it failed, or the daemon stopped before it reached an inbox |
+
+A message that is put back (`inbox.return`, a polling adapter that goes away with wakes it never polled) is `waiting`
+again. `done`, `stopped` and `failed` are kept for ten minutes, then dropped.
+
+A turn's end is what the session's adapter says (`session.status` going from `running` to `idle`, or an attach as
+`idle` after it ran). For a session known by its hooks, it is the hook that runs when the agent stops, when that hook
+has nothing to hand over; one that hands messages over continues the turn with them. A session known by its tool calls
+only says neither: what it took is done when the agent's work on the artifact stops. Taken while a turn runs, a request
+is done when that turn ends, also when the adapter kept it for the turn after.
+
+Who reads it:
+
+- The event stream (`GET /api/open-artifact.events`) sends `request/state` with `artifactId`, `id`, `kind` (`request`
+  or `thread`) and `state` at every change. `wake/state` is still sent; it says how the last message of an artifact
+  went, not which one.
+- `artifacts.ask` answers with the request's `id`.
+- A type server reads `requests` in the artifact's presence (`type.presence`, and the `presence` it is pushed): every
+  entry not settled, and those settled in the last ten minutes, oldest first. `waiting` there is the number of entries
+  in the state `waiting`.
+
+The ledger is on disk: after a restart, what a session took is still `taken`, and an entry that says `waiting` while no
+inbox holds its message is `failed`.
+
 ## The payload
 
 `wake.deliver` carries:

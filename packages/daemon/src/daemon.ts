@@ -101,10 +101,11 @@ import { DATA_TYPE, DataRefresher } from './data-refresh.ts';
 import { HarnessHub, systemBrowse, systemLaunchDesktop, type PollParams } from './harness.ts';
 import { embedOrigins, remoteOf, type ViewSink } from './harness-embed.ts';
 import { Inbox } from './inbox.ts';
+import { RequestLedger } from './requests.ts';
 import { LinkHub } from './link.ts';
 import { callerFromRequest, handleMcp, uiFromRequest, type McpMessage, type McpReply } from './mcp.ts';
 import { nudgeSession } from './nudge.ts';
-import { HOME_HARNESS, Ownership } from './ownership.ts';
+import { HOME_HARNESS, Ownership, ownerGoneMs } from './ownership.ts';
 import { ensureDir, expandHome, files, inside, openArtifactHome, readJson, realInside, writeJson } from './paths.ts';
 import { ACTION_CALL_MS, TypeServers } from './servers.ts';
 import { badModeVariable, nodeChildren } from './node-children.ts';
@@ -145,7 +146,7 @@ import type { CliSource } from './models/cli/index.ts';
 import { Tools, type ShareAccess } from './tools.ts';
 import { BUILTIN_TYPE_IDS, TypeRegistry, isBuiltinPage, isSiteKindType, siteRefusal, typeLocation, type ListedType, type TypeInfo } from './types.ts';
 import { checkType, newType, setProjectTrusted, setTypeEnabled, typeFromPage, typeFromSaved } from './type-authoring.ts';
-import { UNOWNED_KEY, WakeRouter, type WakeItem, type WakeResult } from './wake.ts';
+import { WakeRouter, type WakeItem, type WakeResult } from './wake.ts';
 import { acceptWebSocket, type WebSocketConnection } from '@open-artifact/server-sdk/ws';
 import pkg from '../package.json' with { type: 'json' };
 
@@ -514,6 +515,12 @@ interface TypeEventClient {
   ids: Set<string>;
 }
 
+
+/** The inbox keys a session's hooks and calls take from: its own, and its workspace's (messages sent before its id was known). */
+function turnKeysOf(session: SessionRef): Array<string | null> {
+  return [sessionKeyOf(session), sessionKeyOf({ harness: session.harness, session: null, workspace: session.workspace })];
+}
+
 /** The daemon. Emits `exit` when it closes itself (idle). */
 export class Daemon extends EventEmitter<{ exit: [] }> {
   /** The listening port, once started. */
@@ -526,6 +533,10 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   readonly types: TypeRegistry;
   readonly store: ArtifactStore;
   readonly inbox: Inbox;
+  /** Where what pages sent to the agent stands, by request (`requests.ts`). */
+  readonly requests: RequestLedger;
+  /** The session keys whose harness runs a hook when the agent stops: the daemon hears those sessions' turns end. */
+  private readonly stopHooks = new Set<string>();
   readonly wake: WakeRouter;
   readonly servers: TypeServers;
   readonly tools: Tools;
@@ -632,15 +643,35 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       // "Don't allow" on a confirmation cools down as a closed model dialog does.
       ...(options.sampleConsentCooldownMs !== undefined ? { confirmCooldownMs: options.sampleConsentCooldownMs } : {}),
     });
+    // Where what pages sent stands, by request: told of every message that comes to wait or is taken, here and by
+    // the router's live delivery, and of every turn's end; read by the pages (`presenceOf`, `request/state`).
+    this.requests = new RequestLedger({
+      goneMs: ownerGoneMs,
+      changed: (artifactId, entry) => this.broadcast({ type: 'request/state', artifactId, id: entry.id, kind: entry.kind, state: entry.state }),
+    });
     // A session took page requests that waited for it (or an adapter put them back): their pages show it.
     this.inbox = new Inbox({
-      taken: (key, messages) => this.wakesMoved(key, messages, 'taken'),
-      returned: (key, messages) => this.wakesMoved(key, messages, 'inbox'),
+      queued: (key, messages) => {
+        this.requests.waiting(messages);
+        this.wake?.follow(key, messages);
+      },
+      taken: (key, messages) => {
+        this.requests.taken(messages, key);
+        this.wakesMoved(key, messages, 'taken');
+      },
+      returned: (key, messages) => {
+        this.requests.waiting(messages);
+        this.wakesMoved(key, messages, 'inbox');
+        this.wake?.follow(key, messages);
+      },
     });
+    // What the ledger says waits and no inbox holds went nowhere while the daemon was down.
+    this.requests.reconcile(this.inbox.all());
     this.wake = new WakeRouter({
       store: this.store,
       inbox: this.inbox,
       live: () => this.harnesses,
+      requests: this.requests,
       viewUrl: (id) => this.viewUrl(id),
       log,
       emit: (event) => this.broadcast(event),
@@ -755,6 +786,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       version: VERSION,
       tools: this.tools,
       inbox: this.inbox,
+      pollTook: (key, messages) => this.requests.taken(messages, key),
+      turnEnded: (session) => this.requests.turnEnded(turnKeysOf(session)),
       log,
       browse,
       openInDesktop: () => this.settings.openInDesktop === true,
@@ -777,6 +810,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
         // A deleted artifact's permissions go with it (grants.json); one put back asks again.
         if (this.models.forget(record.id)) this.log(`sample: forgot the model permissions of the deleted artifact ${record.id}`);
         this.pageMcp.forget(record.id);
+        this.requests.forget(record.id);
       }
       this.broadcast({ type: 'artifacts/changed', id: record.id, ...(record.removed ? { removed: true } : {}) });
     });
@@ -2309,7 +2343,8 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       busy: this.harnesses.workingOn(record.owner, record.id),
       agentName: this.agentNameOf(record),
       wakesIdle: this.harnesses.wakesIdle(record.owner?.harness),
-      waiting: this.inbox.peek(sessionKeyOf(record.owner) || UNOWNED_KEY).filter((m) => m.kind === 'wake' && m.artifactId === record.id).length,
+      waiting: this.requests.waitingCount(record.id),
+      requests: this.requests.of(record.id),
     };
   }
 
@@ -2319,9 +2354,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       if (event.type === 'artifacts/changed' && client.ids.has(event.id)) {
         const record = this.store.get(event.id);
         send(record ? { type: 'artifact', id: event.id, title: record.title } : { type: 'artifact', id: event.id, removed: true });
-      } else if (event.type === 'harness/changed' || event.type === 'wake/state') {
+      } else if (event.type === 'harness/changed' || event.type === 'wake/state' || event.type === 'request/state') {
         for (const id of client.ids) {
-          if (event.type === 'wake/state' && event.artifactId !== id) continue;
+          if (event.type !== 'harness/changed' && event.artifactId !== id) continue;
           const record = this.store.get(id);
           if (record) send({ type: 'presence', id, ...this.presenceOf(record) });
         }
@@ -2384,7 +2419,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         if (!threads.length && !requests.length) throw new OpenArtifactError('invalid_argument', 'wake needs threads or requests.');
         const waits: Array<Promise<WakeResult>> = [
           ...threads.map((thread) => this.wake.queue(record.id, { thread })),
-          ...requests.map((r) => this.queuePageWake(record.id, { request: { ...r, id: r.id ?? `req_${Date.now().toString(36)}` } as WakeRequestItem })),
+          ...requests.map((r) => this.queuePageWake(record.id, { request: { ...r, id: r.id || `req_${randomBytes(6).toString('hex')}` } as WakeRequestItem })),
         ];
         const result = (await Promise.all(waits)).at(-1)!;
         const status: WakeStatus =
@@ -3037,13 +3072,18 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       case 'hook': {
         // A harness hook (`open-artifact hook <event>`): remember the session and its processes, hand it what waited
         // (unless `take: false`: a later hook of the same turn hands it over).
-        const body = await readJsonBody<{ harness: string; session: string; workspace: string; pids: number[]; take?: boolean }>(req);
+        const body = await readJsonBody<{ harness: string; session: string; workspace: string; pids: number[]; take?: boolean; event?: string }>(req);
         const ref: SessionRef = { harness: String(body.harness ?? 'mcp'), session: body.session || null, workspace: body.workspace || null };
         for (const pid of Array.isArray(body.pids) ? body.pids : []) this.harnesses.registerPid(Number(pid), ref);
         this.harnesses.remember(ref);
         const keys = [sessionKeyOf(ref), sessionKeyOf({ harness: ref.harness, session: null, workspace: ref.workspace })].filter((k): k is string => !!k);
-        if (body.take === false) return sendJson(res, 200, { messages: [] });
-        const messages = [...new Set(keys)].flatMap((key) => this.inbox.take(key)).map((m) => m.text);
+        const messages = body.take === false ? [] : [...new Set(keys)].flatMap((key) => this.inbox.take(key)).map((m) => m.text);
+        // The hook that runs when the agent stops, with nothing to hand over: the session's turn ended, and what it
+        // took is done. One that hands messages over continues the turn with them.
+        if (body.event === 'Stop') {
+          for (const key of keys) this.stopHooks.add(key);
+          if (!messages.length) this.requests.turnEnded(keys);
+        }
         return sendJson(res, 200, { messages });
       }
       case 'session.resolve': {

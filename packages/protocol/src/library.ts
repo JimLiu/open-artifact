@@ -16,6 +16,7 @@ import type { ArtifactRole, ShareCloudView } from './type-server.ts';
 import type { WorkspaceDirectoryIdentity } from './workspace-files.ts';
 import { SAMPLE_LIBRARY_ROUTES, type SampleLibraryEvent } from './sample.ts';
 import type { PageMcpLibraryEvent } from './page-mcp.ts';
+import type { RequestState } from './wake.ts';
 
 /** The record the daemon keeps for one artifact (`artifacts/<id>.json`). */
 export interface ArtifactRecord {
@@ -372,6 +373,11 @@ export type LibraryEvent =
   | { type: 'types/changed' }
   | { type: 'harness/changed' }
   | { type: 'wake/state'; artifactId: string; via: string; status?: string }
+  /**
+   * Where one request or comment thread sent from an artifact's page stands now (`RequestState`): a page follows what
+   * it sent by the id its send answered. `wake/state` says the same per artifact, for pages older than this.
+   */
+  | { type: 'request/state'; artifactId: string; id: string; kind: 'request' | 'thread'; state: RequestState }
   /** What the person selected on an artifact's page changed (throttled); read it with the Harness API's `view.context`. */
   | { type: 'view/context'; id: string; at: string }
   /** `grant/ask`, `grant/answered`, `sample/used`: a page's use of a model (sample.ts). */

@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { artifactUrl, type DaemonState, type SessionRef, type TypeApiPresence } from '@open-artifact/protocol';
+import { artifactUrl, taskMessage, type DaemonState, type SessionRef, type TypeApiPresence } from '@open-artifact/protocol';
 import { readDaemon } from '../src/client.ts';
 import { startDaemon, type Daemon } from '../src/daemon.ts';
 import { Inbox } from '../src/inbox.ts';
@@ -114,7 +114,12 @@ test('only the wakes of that artifact move; with no owner they wait in the unown
   const other = store.create({ root: join(tempDir('open-artifact-owner-moves-'), 'o'), type: 'design', owner: a, title: 'Other' });
   inbox.append(keyOf(a), { kind: 'wake', text: 'first', artifactId: record.id, artifact: artifactUrl(record.id) });
   inbox.append(keyOf(a), { kind: 'wake', text: 'of another artifact', artifactId: other.id });
-  inbox.append(keyOf(a), { kind: 'task', text: 'a long action this session started ended', artifactId: record.id });
+  inbox.append(keyOf(a), {
+    kind: 'wake',
+    text: 'a long action this session started ended',
+    artifactId: record.id,
+    source: taskMessage(record, { task: 't1', action: 'render', result: null }, { viewUrl: 'v' }).source,
+  });
   inbox.append(keyOf(a), { kind: 'wake', text: 'second', artifactId: record.id, artifact: artifactUrl(record.id) });
 
   store.update(record.id, { title: 'Renamed' });

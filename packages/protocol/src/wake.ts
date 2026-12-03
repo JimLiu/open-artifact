@@ -285,6 +285,58 @@ export interface WakeSourceRequest {
   selectionSnapshot?: SelectionSnapshot;
 }
 
+/**
+ * Where a request or comment thread sent to the agent stands. One place keeps it (the daemon's request ledger) and
+ * every page reads it from there, by the item's id:
+ *
+ * - `waiting`: in an inbox, for the session that owns the artifact to take;
+ * - `drafted`: put in the agent's conversation for the person to send there;
+ * - `taken`: a session has it (it took it from its inbox, or its adapter took it live);
+ * - `done`: the turn of the session that took it ended;
+ * - `stopped`: the session that took it went away before its turn was known to end;
+ * - `failed`: it reached nobody (it left the inbox without a session taking it).
+ */
+export type RequestState = 'waiting' | 'drafted' | 'taken' | 'done' | 'stopped' | 'failed';
+
+/** One request or comment thread sent to the agent from an artifact's page, and where it stands. */
+export interface ArtifactRequest {
+  /** The request's id (what the send answered), or the thread's. */
+  id: string;
+  kind: 'request' | 'thread';
+  state: RequestState;
+  /** When it was sent (ISO). */
+  at: string;
+}
+
+/** The states a request leaves no more ({@link RequestState}). */
+export function isRequestSettled(state: RequestState): boolean {
+  return state === 'done' || state === 'stopped' || state === 'failed';
+}
+
+/** The part of a wake's `source` that names what it carries: its requests and threads, each with its `id`. */
+export interface WakeItemIds {
+  requests?: ReadonlyArray<{ id: string }>;
+  threads?: ReadonlyArray<{ id: string }>;
+}
+
+/** The requests and threads a wake message carries, by id: what its `source` lists. A message without one carries none. */
+export function wakeItemsOf(message: { source?: WakeItemIds | null }): Array<Pick<ArtifactRequest, 'id' | 'kind'>> {
+  const items: Array<Pick<ArtifactRequest, 'id' | 'kind'>> = [];
+  const idOf = (item: unknown): string | null => {
+    const id = item && typeof item === 'object' ? (item as { id?: unknown }).id : null;
+    return typeof id === 'string' && id.length > 0 && id.length <= 128 ? id : null;
+  };
+  for (const request of Array.isArray(message.source?.requests) ? message.source.requests : []) {
+    const id = idOf(request);
+    if (id) items.push({ id, kind: 'request' });
+  }
+  for (const thread of Array.isArray(message.source?.threads) ? message.source.threads : []) {
+    const id = idOf(thread);
+    if (id) items.push({ id, kind: 'thread' });
+  }
+  return items;
+}
+
 /** A {@link WakeSource}: `reason` and `from` are always there now. Kept for code written when they were optional. */
 export type FilledWakeSource = WakeSource;
 
