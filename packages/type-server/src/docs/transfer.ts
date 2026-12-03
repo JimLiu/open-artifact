@@ -88,9 +88,11 @@ async function importThroughHost(host: DocHost, name: string, tabName: string | 
   checkSize(bytes);
   try {
     const imported = await readImport(name, bytes);
-    const { answer, changes } = importIntoDoc(host.store, imported, { tabName, bytes: bytes.length });
-    host.announce(changes, { by: 'person' });
-    return answer;
+    return host.exclusive(() => {
+      const { answer, changes } = importIntoDoc(host.store, imported, { tabName, bytes: bytes.length });
+      host.announce(changes, { by: 'person' });
+      return answer;
+    });
   } catch (error) {
     const refused = transferError(error);
     throw refused instanceof DocTransferError ? refused : readFailure(error);
@@ -136,7 +138,10 @@ export async function importIntoFolder(context: ImportContext, source: ImportSou
   const dir = docDirOf(context.root);
   try {
     const imported = await readImport(fileName, bytes);
-    if (isDocFolder(dir)) return importIntoDoc(DocStore.open(dir), imported, { tabName: source.name, bytes: bytes.length }).answer;
+    if (isDocFolder(dir)) {
+      const store = DocStore.open(dir);
+      return store.exclusive(() => importIntoDoc(store, imported, { tabName: source.name, bytes: bytes.length }).answer);
+    }
     const made = docFromImport(dir, imported, { name: source.name, bytes: bytes.length });
     return { ...made, created: { ...made.created, root: context.root } };
   } catch (error) {
