@@ -75,7 +75,8 @@ style asks for something different in the SVG, so a new style means a new drawin
   makes it real, dimension lines with ticks, straight centre lines dashed as `stroke-dasharray='18 4 3 4'`, and edges
   out of sight dashed as `'8 5'`. Walls are solid dark; mark what the drawing cuts through with `class='cut'` (on the
   shape or on a `<g>` around the shapes) and the page fills it mid grey. Colour
-  goes only on what moves or flows, with filled arrowheads. The page lays the blue sheet and its grid behind it.
+  marks only what moves or flows (its arrowheads filled); a fill stays coloured only if its stroke has that same
+  colour. The page lays the blue sheet and its grid behind it.
 - `marker`: drawn with a pen and coloured with markers, bold and definite. Each part is fully coloured, the strongest
   colour going to what matters most; any ground or floor is a patch with a ragged edge, not a band across the picture.
 - `plain`: flat, clean and exact, seen straight on: a diagram or a mark, with only its own few parts.

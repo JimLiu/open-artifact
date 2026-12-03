@@ -124,6 +124,37 @@ export const TEXT_SIZE_STYLES: Readonly<Record<TextSize, TextSizeStyle>> = {
   huge: { label: 'Huge', px: 96, weight: 500, bold: 600 },
 };
 
+/** Font sizes in pixels a text, note, shape or table may take besides the named sizes. */
+export const TEXT_SIZE_PIXEL_RANGE = { min: 8, max: 400 } as const;
+
+/** A named text size, or a font size in pixels within {@link TEXT_SIZE_PIXEL_RANGE}. */
+export type BoardTextSize = TextSize | number;
+
+/** The named size a size is drawn like: itself, or for a pixel size the largest named size at or below it (else small). */
+export function namedTextSize(size: BoardTextSize): TextSize {
+  return typeof size === 'string' ? size : (TEXT_SIZES.findLast((name) => TEXT_SIZE_STYLES[name].px <= size) ?? 'small');
+}
+
+/** The px and weights a size is set in: a pixel size takes the weights of the largest named size not above it. */
+export function textStyleForSize(size: BoardTextSize): { px: number; weight: number; bold: number } {
+  if (typeof size === 'string') return TEXT_SIZE_STYLES[size];
+  const { weight, bold } = TEXT_SIZE_STYLES[namedTextSize(size)];
+  return { px: size, weight, bold };
+}
+
+/**
+ * A stored size: a named size as it is, a number rounded and kept within
+ * {@link TEXT_SIZE_PIXEL_RANGE} (the name when it is a named size's px);
+ * `undefined` for anything else.
+ */
+export function normalizeBoardTextSize(value: unknown): BoardTextSize | undefined {
+  if (typeof value !== 'number') return TEXT_SIZES.find((name) => name === value);
+  if (!Number.isFinite(value)) return undefined;
+  const px = Math.round(value);
+  if (px < TEXT_SIZE_PIXEL_RANGE.min || px > TEXT_SIZE_PIXEL_RANGE.max) return undefined;
+  return TEXT_SIZES.find((name) => TEXT_SIZE_STYLES[name].px === px) ?? px;
+}
+
 /** Line height of every text, as a multiple of the font size. */
 export const TEXT_LINE_HEIGHT = 1.35;
 
@@ -245,7 +276,7 @@ export interface Authorship {
 
 /** Text styling shared by notes, shapes and tables. */
 export interface TextStyle {
-  size?: TextSize;
+  size?: BoardTextSize;
   /** Text color; by default the renderer picks a readable one for the fill. */
   ink?: InkColor;
   textAlign?: TextAlign;
@@ -303,7 +334,7 @@ export interface TextElement extends ElementBase, Authorship {
   x: number;
   y: number;
   text: string;
-  size: TextSize;
+  size: BoardTextSize;
   color: InkColor;
   /** Wrap width; the text does not wrap without it. */
   wrap?: number;
@@ -581,6 +612,11 @@ export function isRotatableElement(element: Pick<BoardElement, 'type'>): boolean
 /** The element's rotation in degrees (0 for types that do not rotate). */
 export function elementTurn(element: BoardElement | undefined): number {
   return element !== undefined && isRotatableElement(element) ? (element.turn ?? 0) : 0;
+}
+
+/** The angle the element is drawn at, degrees: its turn, plus a note's tilt. */
+export function shownTurn(element: BoardElement | undefined): number {
+  return elementTurn(element) + (element?.type === 'note' ? element.tilt : 0);
 }
 
 /** True when the element is locked. */

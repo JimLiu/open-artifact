@@ -119,8 +119,9 @@ export function bendsForDraggedSegment(
   const matchesStraight = (elbow: readonly RoutePoint[] | undefined): boolean =>
     straight?.elbow?.length === elbow?.length &&
     (straight?.elbow ?? []).every((point, index) => Math.abs(point[0] - (elbow?.[index]?.[0] ?? NaN)) < tolerance && Math.abs(point[1] - (elbow?.[index]?.[1] ?? NaN)) < tolerance);
-  const autoExits = routeElbowArrow(unbent, fromEnd, toEnd, routePlanForArrow(unbent, board, layoutBox))?.exits ?? NO_ARROW_SPREAD.exits;
-  const autoRoute = routeElbowArrow(candidate, fromEnd, toEnd, { exits: autoExits, stagger: 0 });
+  const unbentPlan = routePlanForArrow(unbent, board, layoutBox);
+  const autoExits = routeElbowArrow(unbent, fromEnd, toEnd, unbentPlan)?.exits ?? NO_ARROW_SPREAD.exits;
+  const autoRoute = routeElbowArrow(candidate, fromEnd, toEnd, { exits: autoExits, stagger: 0, ...(unbentPlan.sides ? { sides: unbentPlan.sides } : {}) });
   if (
     matchesStraight(candidateLine.elbow) ||
     (autoRoute?.bent && autoRoute.pts.length === candidateLine.elbow?.length && matchesStraight(insetArrowEndsToOutline(autoRoute.pts, arrow, board, autoRoute.sides, autoRoute.exits, layoutBox)))

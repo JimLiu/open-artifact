@@ -6,8 +6,9 @@
 
 import type { CSSProperties } from 'react';
 import {
-  DEFAULT_TEXT_STYLE, HANG_CSS_VAR, TEXT_SIZE_STYLES, elementTurn, shapeFillPaint, shapeOutlineColor, shapeStrokePaint, shapeTextInsets, shapeTextLineCount,
-  type BoardElement, type ColorScheme, type ShapeElement, type TextAlign, type TextSize,
+  DEFAULT_TEXT_STYLE, HANG_CSS_VAR, TEXT_SIZE_STYLES,
+  textStyleForSize, elementTurn, shapeFillPaint, shapeOutlineColor, shapeStrokePaint, shapeTextInsets, shapeTextLineCount,
+  type BoardElement, type ColorScheme, type ShapeElement, type TextAlign, type BoardTextSize,
 } from '@open-artifact/whiteboard-core';
 
 /** Inline style with CSS custom properties. */
@@ -27,9 +28,9 @@ export interface PaperFont {
 }
 
 /** The font of text with an optional size (notes and shapes default to 15 px). */
-export function paperFont(size: TextSize | undefined): PaperFont {
+export function paperFont(size: BoardTextSize | undefined): PaperFont {
   if (size === undefined) return { px: DEFAULT_TEXT_STYLE.px, weight: DEFAULT_TEXT_STYLE.weight, bold: 700 };
-  const style = TEXT_SIZE_STYLES[size];
+  const style = textStyleForSize(size);
   return { px: style.px, weight: style.weight, bold: style.bold };
 }
 

@@ -10,7 +10,7 @@
  */
 
 import { useMemo } from 'react';
-import { CLAIM_FADE_MS, elementBounds, unionBounds, type BoardElement, type Box, type ElementMeasures } from '@open-artifact/whiteboard-core';
+import { CLAIM_FADE_MS, elementBounds, elementLayoutBox, shownTurn, unionBounds, type BoardElement, type Box, type ElementMeasures } from '@open-artifact/whiteboard-core';
 import { useAsk } from '../state/ask.ts';
 import { useBoard } from '../state/board.ts';
 import { useMeasures } from '../state/measures.ts';
@@ -34,10 +34,11 @@ const MAX_MARKED_ITEMS = 50;
 /** Gap between an element and a peer's selection ring (board units). */
 const RING_GAP = 4;
 
-function Rect({ box, className, color, pad = 0, radius = 8 }: { box: Box; className: string; color?: string; pad?: number; radius?: number }) {
+function Rect({ box, className, color, pad = 0, radius = 8, turn = 0 }: { box: Box; className: string; color?: string; pad?: number; radius?: number; turn?: number }) {
   return (
     <rect
       className={className}
+      transform={turn === 0 ? undefined : `rotate(${turn} ${box.x + box.w / 2} ${box.y + box.h / 2})`}
       x={box.x - pad}
       y={box.y - pad}
       width={Math.max(0, box.w + 2 * pad)}
@@ -74,6 +75,15 @@ function ClaimFrames() {
   );
 }
 
+/** A ring around each element of a peer's selection, turned the way the element is drawn. */
+function peerRings(ids: readonly string[], byId: ReadonlyMap<string, BoardElement>, measures: ElementMeasures): { id: string; box: Box; turn: number }[] {
+  return ids.slice(0, MAX_PEER_RINGS).flatMap((id) => {
+    const element = byId.get(id);
+    const box = element === undefined ? undefined : elementLayoutBox(element, measures);
+    return box === undefined ? [] : [{ id, box, turn: shownTurn(element) }];
+  });
+}
+
 /** Other people's selections, in their colors (following what they drag, see `state/shown.ts`). */
 function PeerSelections() {
   const peers = useCollabPeers((state) => state.peers);
@@ -82,8 +92,8 @@ function PeerSelections() {
   return (
     <>
       {[...peers.values()].map((peer) =>
-        boundsOf(peer.selection, byId, measures, MAX_PEER_RINGS).map((box, index) => (
-          <Rect key={`${peer.id}:${index}`} box={box} className="wb-peer-ring" color={peer.color} pad={RING_GAP} radius={6} />
+        peerRings(peer.selection, byId, measures).map((ring) => (
+          <Rect key={`${peer.id}:${ring.id}`} box={ring.box} turn={ring.turn} className="wb-peer-ring" color={peer.color} pad={RING_GAP} radius={6} />
         )),
       )}
     </>

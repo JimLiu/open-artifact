@@ -40,6 +40,7 @@ import {
 import {
   FACE_STICKER_ART,
   TEXT_SIZE_STYLES,
+  textStyleForSize,
   arrowEndIds,
   arrowHeads,
   elementTurn,
@@ -343,19 +344,19 @@ export function shapeTextBox(shape: ShapeElement): Box | undefined {
     w: shape.w * (1 - insets.left - insets.right),
     h: shape.h * (1 - insets.top - insets.bottom),
   };
-  return estimateTextBox(shape.text, TEXT_SIZE_STYLES[shape.size ?? 'small'].px, area, TEXT_ALIGN_FRACTION[shape.textAlign ?? 'center'], 0.5);
+  return estimateTextBox(shape.text, textStyleForSize(shape.size ?? 'small').px, area, TEXT_ALIGN_FRACTION[shape.textAlign ?? 'center'], 0.5);
 }
 
 /** Estimated box of a note's text within the note's box (top-aligned). */
 export function noteTextBox(note: NoteElement, box: Box): Box | undefined {
   const area = { x: box.x + 16, y: box.y + 16, w: box.w - 32, h: box.h - 16 - (note.author !== undefined ? noteAuthorBottomPadding : 12) };
-  return estimateTextBox(note.text, note.size !== undefined ? TEXT_SIZE_STYLES[note.size].px : 15, area, TEXT_ALIGN_FRACTION[note.textAlign ?? 'left'], 0);
+  return estimateTextBox(note.text, note.size !== undefined ? textStyleForSize(note.size).px : 15, area, TEXT_ALIGN_FRACTION[note.textAlign ?? 'left'], 0);
 }
 
 /** Where a text element's ink is: its box, or (wrapped) the estimated lines; `undefined` when blank. */
 export function textElementInkBox(text: TextElement, box: Box): Box | undefined {
   if (text.wrap === undefined) return text.text.trim() === '' ? undefined : box;
-  return estimateTextBox(text.text, TEXT_SIZE_STYLES[text.size].px, box, TEXT_ALIGN_FRACTION[text.textAlign ?? 'left'], 0);
+  return estimateTextBox(text.text, textStyleForSize(text.size).px, box, TEXT_ALIGN_FRACTION[text.textAlign ?? 'left'], 0);
 }
 
 /** True when a shape's outline passes through the box (sampled along each side). */

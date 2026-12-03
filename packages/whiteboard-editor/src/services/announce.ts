@@ -11,7 +11,7 @@
  * reports through it) also runs where there is no DOM, such as tests.
  */
 
-import { TEXT_SIZE_STYLES, type BoardElement, type ElementType, type TextAlign, type TextSize } from '@open-artifact/whiteboard-core';
+import { TEXT_SIZE_STYLES, type BoardElement, type BoardTextSize, type ElementType, type TextAlign } from '@open-artifact/whiteboard-core';
 
 /** Receives every announcement (tests and debugging). */
 export type AnnouncementListener = (message: string) => void;
@@ -290,7 +290,8 @@ export function colorUpdatedMessage(target: ColorTarget): string {
 }
 
 /** Said after a text size change. */
-export function textSizeMessage(size: TextSize): string {
+export function textSizeMessage(size: BoardTextSize): string {
+  if (typeof size === 'number') return `Text size ${size.toLocaleString()} ${size === 1 ? 'pixel' : 'pixels'}`;
   return 'Text size ' + TEXT_SIZE_STYLES[size].label;
 }
 

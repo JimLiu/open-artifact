@@ -7,6 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./react": "./src/react.ts",
+    "./video-shrink": "./src/video-shrink/index.ts",
+    "./video-shrink/notice": "./src/VideoShrinkNotice.tsx",
     "./styles.css": "./src/styles.css"
   },
   "dependencies": {
@@ -14,7 +16,8 @@
     "@open-artifact/design-system-core": "0.20.0",
     "@open-artifact/runtime": "0.20.0",
     "@open-artifact/ui": "0.20.0",
-    "clsx": "^2.1.1"
+    "clsx": "^2.1.1",
+    "mediabunny": "1.63.0"
   },
   "license": "Apache-2.0"
 }

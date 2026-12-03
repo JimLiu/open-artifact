@@ -22,6 +22,7 @@ import {
   containerTitleScaledGap,
   CONTAINER_TITLE_GAP_SCALED,
   inkColorOnFill,
+  namedTextSize,
   noteAuthorBottomPadding,
   overflowFitSize,
   sectionFillColor,
@@ -188,7 +189,7 @@ export const TextView = memo(function TextView({ element }: { element: TextEleme
     '--wb-ink': inkColorOnFill(element.color, backdrop, scheme),
     ...(backdrop !== undefined ? { '--wb-paper-chip': chipColorOn(backdrop) } : {}),
   };
-  const className = `wb-el wb-text wb-text-${element.size}${element.wrap !== undefined ? ' wb-text-wrap' : ''}${hinted ? ' wb-text-hinted' : ''}`;
+  const className = `wb-el wb-text wb-text-${namedTextSize(element.size)}${element.wrap !== undefined ? ' wb-text-wrap' : ''}${hinted ? ' wb-text-hinted' : ''}`;
   return (
     <div {...item} {...(hintId !== undefined ? { 'aria-describedby': hintId } : {})} ref={ref} className={className} style={style} data-wb-backdrop={backdrop !== undefined || undefined}>
       {hinted ? (

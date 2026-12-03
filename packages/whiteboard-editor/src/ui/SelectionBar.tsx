@@ -32,12 +32,14 @@
  */
 
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignCenter, AlignRight, AlignStartHorizontal, AlignStartVertical, ArrowUpRight, Check, CircleDot, Crop, Ellipsis, Link2, LocateFixed, Lock, Minus, MoveLeft, MoveRight, Shapes, Trash2, Type } from 'lucide-react';
-import { isValidElement, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { forwardRef, isValidElement, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { FoldDivider, FoldGroup, FoldToolbar } from '@open-artifact/editor-kit/react';
 import {
   INK_COLOR_NAMES,
   NOTE_COLORS,
+  DEFAULT_TEXT_STYLE,
   SHAPE_KIND_LABELS,
+  TEXT_SIZE_PIXEL_RANGE,
   TEXT_SIZES,
   TEXT_SIZE_STYLES,
   alignmentUnits,
@@ -46,6 +48,8 @@ import {
   arrowHeads,
   arrowLineStyle,
   blockColorHex,
+  normalizeBoardTextSize,
+  textStyleForSize,
   capitalizeFirstLetter,
   elementBoundsWithTitle,
   isElementLocked,
@@ -61,6 +65,7 @@ import {
   type ArrowLineStyle,
   type BoardElement,
   type BoardInk,
+  type BoardTextSize,
   type Box,
   type ElementId,
   type ElementMeasures,
@@ -71,8 +76,9 @@ import {
   type TableAxis,
   type TableElement,
   type TextAlign,
-  type TextSize,
 } from '@open-artifact/whiteboard-core';
+import { ScrubNumberField } from '@open-artifact/ui';
+import { isComposingKey } from '@open-artifact/ui/keys';
 import { surfaceRef } from '../canvas/BoardSurface.tsx';
 import { linkDisplayUrl } from '../elements/links.ts';
 import { openLink } from '../services/link-card.ts';
@@ -112,7 +118,7 @@ import { useSelection } from '../state/selection.ts';
 import { useTableHeat } from '../state/table-heat.ts';
 import { useColorScheme } from '../state/theme.ts';
 import { effectiveTool, useTool } from '../state/tool.ts';
-import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromePopover, SwatchRow, TipGroup, ToolButton, type ChromeSide, type Swatch } from './chrome.tsx';
+import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromePopover, SwatchRow, Tip, TipGroup, ToolButton, type ChromeButtonProps, type ChromeSide, type Swatch } from './chrome.tsx';
 import { layeredDrawing, usePickedLayer } from '../services/drawing-layers.ts';
 import { LayerToolbar, LayersMenuButton } from './LayerBar.tsx';
 import { FormatBar } from './FormatBar.tsx';
@@ -206,7 +212,7 @@ function sameValue<T>(values: readonly T[]): T | undefined {
 }
 
 /** The text size an item stores (a table shows its default); `undefined` when unset. */
-function storedTextSize(element: BoardElement): TextSize | undefined {
+function storedTextSize(element: BoardElement): BoardTextSize | undefined {
   switch (element.type) {
     case 'note':
     case 'shape':
@@ -272,7 +278,13 @@ interface BarModel {
   textItem: RichTextItem | undefined;
   kind: { current: BlockKind | undefined } | undefined;
   /** Text size and alignment (shown together). */
-  text: { size: TextSize | undefined; chip: string; align: TextAlign | undefined } | undefined;
+  text: {
+    size: BoardTextSize | undefined;
+    /** The font size every item shows, px (`undefined`: mixed). */
+    px: number | undefined;
+    chip: string;
+    align: TextAlign | undefined;
+  } | undefined;
   textColor: { current: string | undefined } | undefined;
   fill:
     | {
@@ -318,8 +330,15 @@ function barModel(all: readonly BoardElement[], elements: readonly BoardElement[
   const textShown = richTargets.length > 0 && nonArrows.every((element) => isRichTextItem(element) || element.type === 'table');
   const sizes = richTargets.map(storedTextSize);
   const size = sameValue(sizes);
+  const px = sameValue(sizes.map((value) => (value === undefined ? DEFAULT_TEXT_STYLE.px : textStyleForSize(value).px)));
   const chip =
-    size !== undefined ? TEXT_SIZE_STYLES[size].label : sizes.every((value) => (value ?? 'small') === 'small') ? TEXT_SIZE_STYLES.small.label : 'Mixed';
+    typeof size === 'number'
+      ? `${size.toLocaleString()}px`
+      : size !== undefined
+        ? TEXT_SIZE_STYLES[size].label
+        : sizes.every((value) => (value ?? 'small') === 'small')
+          ? TEXT_SIZE_STYLES.small.label
+          : 'Mixed';
 
   const hollow = shapes.some((shape) => shape.type === 'shape' && shape.hollow === true);
   const allHollow = shapes.length > 0 && shapes.length === fillable.length && shapes.every((shape) => shape.type === 'shape' && shape.hollow === true);
@@ -345,7 +364,7 @@ function barModel(all: readonly BoardElement[], elements: readonly BoardElement[
     allLocked,
     textItem: only !== undefined && isRichTextItem(only) ? only : undefined,
     kind: kindable.length > 0 && nonArrows.every(isKindChangeable) ? { current: sameValue(kindable.map(blockKindOf)) } : undefined,
-    text: textShown ? { size, chip, align: sameValue(richTargets.map(textAlignOf)) } : undefined,
+    text: textShown ? { size, px, chip, align: sameValue(richTargets.map(textAlignOf)) } : undefined,
     textColor: styleableBy(texts, false) ? { current: sameValue(texts.map((text) => (text.type === 'text' ? text.color : undefined))) } : undefined,
     fill: styleableBy(fillable, true)
       ? {
@@ -627,28 +646,130 @@ function KindPicker({ current, side }: SideProps & { current: BlockKind | undefi
   );
 }
 
-/** The text size menu: its button shows the size by name; each choice is set in its own size. */
-function TextSizeMenu({ current, chip, side }: SideProps & { current: TextSize | undefined; chip: string }) {
+const SIZE_ITEM = 'button[data-size-item]';
+
+/** An unmodified Arrow Up or Down: on the text size button it opens the panel. */
+function isPlainArrowUpOrDown(event: KeyboardEvent): boolean {
+  const modified = event.shiftKey || event.altKey || event.ctrlKey || event.metaKey;
+  return !modified && ['ArrowUp', 'ArrowDown'].includes(event.key);
+}
+
+/** Moves focus between the named sizes of the text size panel with the arrow keys, Home and End. */
+function moveBetweenSizes(event: KeyboardEvent<HTMLDivElement>): void {
+  if (event.altKey || event.metaKey || event.ctrlKey) return;
+  const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(SIZE_ITEM)];
+  const at = items.indexOf(event.target as HTMLButtonElement);
+  const next =
+    event.key === 'ArrowDown'
+      ? items[(at + 1) % items.length]
+      : event.key === 'ArrowUp'
+        ? items[(at - 1 + items.length) % items.length]
+        : event.key === 'Home'
+          ? items[0]
+          : event.key === 'End'
+            ? items.at(-1)
+            : event.key.length === 1 && !event.shiftKey
+              ? items.find((item) => item.textContent?.toLowerCase().startsWith(event.key.toLowerCase()))
+              : undefined;
+  if (next === undefined) return;
+  event.preventDefault();
+  next.focus();
+}
+
+/** The text size panel's button: the size as text, with the control's name as its tooltip. */
+const TextSizeButton = forwardRef<HTMLButtonElement, ChromeButtonProps & { tipSide: ChromeSide }>(function TextSizeButton({ tipSide, ...rest }, ref) {
   return (
-    <ChromeMenu
+    <Tip label="Text size" side={tipSide}>
+      <ChromeButton ref={ref} size="xl" className="px-2" {...rest} />
+    </Tip>
+  );
+});
+
+/**
+ * The text size panel: its button shows the size (`31px` for a pixel size);
+ * each named size is set in its own size, and Custom takes a pixel size.
+ */
+function TextSizeMenu({ current, px, chip, side }: SideProps & { current: BoardTextSize | undefined; px: number | undefined; chip: string }) {
+  const [open, setOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const commit = (size: BoardTextSize | undefined) => {
+    if (size !== undefined && size !== current) setTextSize(size);
+  };
+  return (
+    <ChromePopover
+      open={open}
+      onOpenChange={setOpen}
       side={side}
       align="center"
-      tip={{ label: 'Text size', side }}
+      label="Text size"
+      className="min-w-40 p-1.5"
+      initialFocus={(openedBy) =>
+        openedBy !== 'keyboard' && openedBy !== ''
+          ? false
+          : panelRef.current?.querySelector<HTMLElement>(`${SIZE_ITEM}[aria-pressed="true"]`) ??
+        panelRef.current?.querySelector<HTMLElement>(typeof current === 'number' ? 'input' : SIZE_ITEM) ??
+        null
+      }
       trigger={
-        <ChromeButton size="xl" aria-label={`Text size: ${chip}`} className="px-2">
+        <TextSizeButton
+          tipSide={side}
+          aria-label={`Text size: ${chip}`}
+          aria-haspopup="dialog"
+          onKeyDown={(event) => {
+            if (!open && isPlainArrowUpOrDown(event)) {
+              event.preventDefault();
+              setOpen(true);
+            }
+          }}
+        >
           {chip}
-        </ChromeButton>
+        </TextSizeButton>
       }
     >
-      {TEXT_SIZES.map((size) => {
-        const { px, weight, label } = TEXT_SIZE_STYLES[size];
-        return (
-          <ChromeMenuItem key={size} checked={current === size} onSelect={() => setTextSize(size)}>
-            <span style={{ fontSize: Math.min(16, 12 * (px / 14) ** 0.15), fontWeight: weight }}>{label}</span>
-          </ChromeMenuItem>
-        );
-      })}
-    </ChromeMenu>
+      <div ref={panelRef}>
+        <div role="group" aria-label="Text size" onKeyDown={moveBetweenSizes}>
+          {TEXT_SIZES.map((size) => {
+            const { px: sizePx, weight, label } = TEXT_SIZE_STYLES[size];
+            const on = current === size;
+            return (
+              <button
+                key={size}
+                type="button"
+                data-size-item=""
+                aria-pressed={on}
+                className="flex h-7 w-full cursor-default select-none items-center gap-2 rounded-[8px] px-2.5 text-left outline-none hover:bg-chrome-hover focus-visible:bg-chrome-hover"
+                onClick={() => {
+                  commit(size);
+                  setOpen(false);
+                }}
+              >
+                <span className="flex size-4 shrink-0 items-center justify-center">{on ? <Check className="size-4 text-chrome-accent" strokeWidth={2.25} /> : null}</span>
+                <span style={{ fontSize: Math.min(16, 12 * (sizePx / 14) ** 0.15), fontWeight: weight }}>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div role="separator" className="mx-2.5 my-1 h-px bg-chrome-line" />
+        <label
+          className="flex items-center justify-between gap-3 pt-0.5 pb-1 ps-2.5 pe-1"
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !isComposingKey(event.nativeEvent)) setOpen(false);
+          }}
+        >
+          Custom
+          <ScrubNumberField
+            aria-label="Custom text size"
+            unit="px"
+            value={px ?? null}
+            mixed={px === undefined}
+            min={TEXT_SIZE_PIXEL_RANGE.min}
+            max={TEXT_SIZE_PIXEL_RANGE.max}
+            className="w-24"
+            onCommit={(value) => commit(normalizeBoardTextSize(value))}
+          />
+        </label>
+      </div>
+    </ChromePopover>
   );
 }
 
@@ -1091,7 +1212,7 @@ export function SelectionBar(): ReactNode {
 
   const videoControl = model.video !== undefined ? <VideoControls key="video" id={model.video} side={side} /> : null;
   const kindControl = model.kind && !cell ? <KindPicker key="kind" current={model.kind.current} side={side} /> : null;
-  const sizeControl = model.text ? <TextSizeMenu key="size" current={model.text.size} chip={model.text.chip} side={side} /> : null;
+  const sizeControl = model.text ? <TextSizeMenu key="size" current={model.text.size} px={model.text.px} chip={model.text.chip} side={side} /> : null;
   const textColorControl = model.textColor ? <TextColorButton key="text-color" current={model.textColor.current} side={side} /> : null;
   const alignControl = model.text ? <TextAlignMenu key="align" current={model.text.align} side={side} /> : null;
   const fillControl = model.fill ? <FillButton key="fill" fill={model.fill} side={side} /> : null;

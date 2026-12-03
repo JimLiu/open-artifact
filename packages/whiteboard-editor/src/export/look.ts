@@ -10,7 +10,7 @@
 import {
   BOARD_THEME_COLORS,
   DEFAULT_STICKER_SIZE,
-  TEXT_SIZE_STYLES,
+  textStyleForSize,
   arrowHeadFlags,
   boardInkColor,
   chipColorOn,
@@ -158,7 +158,7 @@ export function tableHeadColors(table: Pick<TableElement, 'color' | 'ink'>, sche
 
 /** The weight of a table's header text (at least medium). */
 export function tableHeadWeight(table: Pick<TableElement, 'size'>): number {
-  return Math.max(500, TEXT_SIZE_STYLES[table.size ?? 'body'].weight);
+  return Math.max(500, textStyleForSize(table.size ?? 'body').weight);
 }
 
 /** Which sides of a tinted cell meet another tinted cell: there the board draws a divider in the paper color. */

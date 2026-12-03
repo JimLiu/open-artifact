@@ -24,6 +24,7 @@ import {
   MAX_ELEMENT_SIZE,
   TEXT_LINE_HEIGHT,
   TEXT_SIZE_STYLES,
+  textStyleForSize,
   arrowEndIds,
   elementTurn,
   type ArrowElement,
@@ -32,7 +33,7 @@ import {
   type ContainerElement,
   type ElementId,
   type NoteElement,
-  type TextSize,
+  type BoardTextSize,
 } from './schema.ts';
 import { strokeWidestFactor } from './stroke-widths.ts';
 import { tableTotalHeight, tableWidth } from './table.ts';
@@ -344,8 +345,8 @@ export function cameraToFitBox(box: Box, viewWidth: number, viewHeight: number, 
  * Estimated size of a text element: 0.55 em per character, wrapped at
  * `wrapWidth` when given.
  */
-export function estimateTextBlockSize(text: string, size: TextSize, wrapWidth?: number): { w: number; h: number } {
-  const px = TEXT_SIZE_STYLES[size].px;
+export function estimateTextBlockSize(text: string, size: BoardTextSize, wrapWidth?: number): { w: number; h: number } {
+  const px = textStyleForSize(size).px;
   const lines = text.length === 0 ? [''] : text.split('\n');
   const lineWidth = (line: string): number => line.length * px * 0.55;
   const longestLine = lines.reduce((longest, line) => Math.max(longest, line.length), 1);
@@ -363,8 +364,10 @@ const LIST_LINE = /^([ \u00A0]*)(?:[-\u2022*]|\d{1,3}\.) (.*)$/;
  * indented past their markers, plus padding and the author line.
  */
 export function estimateNoteHeight(note: Pick<NoteElement, 'w' | 'text' | 'size' | 'author'>): number {
-  const { px, weight } = note.size !== undefined ? TEXT_SIZE_STYLES[note.size] : { px: 15, weight: 400 };
-  const charsPerLine = Math.max(1, Math.floor((note.w - 32) / (((weight > 400 ? 8.25 : 7.3) * px) / 15)));
+  const font = note.size === undefined ? undefined : textStyleForSize(note.size);
+  const lineHeight = (font?.px ?? 15) * TEXT_LINE_HEIGHT;
+  const glyphWidth = (font !== undefined && font.weight > 400 ? 8.25 : 7.3) * ((font?.px ?? 15) / 15);
+  const charsPerLine = Math.max(1, Math.floor((note.w - 32) / glyphWidth));
   const charWidth = (word: string): number =>
     word.length + 1.2 * (word.match(WIDE_CHARS)?.length ?? 0) + 0.4 * (word.match(/\p{Lu}/gu)?.length ?? 0) + 0.7 * (word.match(ARROW_CHARS)?.length ?? 0);
   let lineCount = 0;
@@ -386,7 +389,7 @@ export function estimateNoteHeight(note: Pick<NoteElement, 'w' | 'text' | 'size'
       for (; column > capacity; column -= capacity) lineCount += 1;
     }
   }
-  return Math.min(MAX_ELEMENT_SIZE, 16 + lineCount * px * TEXT_LINE_HEIGHT + (note.author !== undefined ? noteAuthorBottomPadding : 12));
+  return Math.min(MAX_ELEMENT_SIZE, 16 + lineCount * lineHeight + (note.author !== undefined ? noteAuthorBottomPadding : 12));
 }
 
 /* -------------------------------------------------------------------------- */

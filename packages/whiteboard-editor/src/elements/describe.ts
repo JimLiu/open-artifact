@@ -86,7 +86,7 @@ export function describeElementKind(element: BoardElement): string {
     case 'container':
       return 'section';
     case 'text':
-      return element.size === 'body' ? 'text' : `${TEXT_SIZE_STYLES[element.size].label.toLowerCase()} text`;
+      return element.size === 'body' || typeof element.size === 'number' ? 'text' : `${TEXT_SIZE_STYLES[element.size].label.toLowerCase()} text`;
     case 'sticker':
       return element.art === 'face' ? 'face sticker' : `sticker ${stickerLabel(element)}`;
     case 'image':

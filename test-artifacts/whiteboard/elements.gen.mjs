@@ -108,6 +108,8 @@ styles.forEach((style, i) => {
 // A drawing in layers (named groups right under the root): double-click one to pick it.
 add({ type: 'image', x: 1442, y: 1342, w: 300, h: 240, by: BY, style: 'watercolor', src: 'data:image/svg+xml,' + landscape() });
 add({ type: 'text', x: 1442, y: 1590, text: 'watercolor, in layers', size: 'small', by: BY });
+// A text size given in pixels, in the text and notes frame (added last so earlier ids stay put).
+add({ type: 'text', x: 1720, y: 10, text: 'pixel 40', size: 40, color: 'purple', by: BY });
 
 // ---------- write ----------
 // sticker sits on the first note

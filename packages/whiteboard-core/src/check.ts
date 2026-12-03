@@ -26,7 +26,20 @@ import { savedIdeaPath, VERSION_OPTION_LIMITS } from './ideas.ts';
 import { MAX_SVG_DATA_URL_CHARS, MAX_SVG_SOURCE_CHARS, UPLOADED_BLOB_PATH_PATTERN, normalizeImageSource } from './image-source.ts';
 import { escapedJsonByteLength } from './json.ts';
 import { normalizeClaimedAreas, normalizeElement } from './normalize.ts';
-import { DRAWING_STYLES, ELEMENT_ID_PATTERN, MAX_BOARD_ELEMENTS, NOTE_COLORS, arrowEndIds, isBoxElement, type BoardElement, type ElementId, type TableElement } from './schema.ts';
+import {
+  DRAWING_STYLES,
+  ELEMENT_ID_PATTERN,
+  MAX_BOARD_ELEMENTS,
+  NOTE_COLORS,
+  TEXT_SIZE_PIXEL_RANGE,
+  TEXT_SIZES,
+  arrowEndIds,
+  isBoxElement,
+  normalizeBoardTextSize,
+  type BoardElement,
+  type ElementId,
+  type TableElement,
+} from './schema.ts';
 import { COLUMN_WIDTH_GUIDE, COLUMN_WIDTH_LIMITS, suggestedColumnWidth, tableRowIds, tableTintColor, toFiniteNumber, type TableData } from './table.ts';
 
 /** Severity of a board finding. */
@@ -273,6 +286,15 @@ export function tableTintFindings(fills: unknown, heat: unknown, table: TableDat
   return findings;
 }
 
+/** A stored "size" the board does not take: on items with text, a named size or a pixel size from 8 to 400. */
+function textSizeFinding(size: unknown, element: BoardElement): string | undefined {
+  if (size === undefined) return undefined;
+  const hasText = element.type === 'text' || element.type === 'note' || element.type === 'shape' || element.type === 'table';
+  if (hasText ? normalizeBoardTextSize(size) !== undefined : (TEXT_SIZES as readonly unknown[]).includes(size)) return undefined;
+  const range = TEXT_SIZE_PIXEL_RANGE;
+  return `"size" is ${JSON.stringify(size)}; size is one of ${TEXT_SIZES.join(', ')}${hasText ? `, or a pixel size from ${range.min} to ${range.max}` : ''}. The board ignores it.`;
+}
+
 /**
  * Findings about a stored arrow's `flow`: it moves only a dashed line and is
  * exactly `true`; anything else is dropped and the line stands still.
@@ -382,6 +404,8 @@ export function checkBoardDocuments(
       continue;
     }
     if (element.id !== raw.id) add(path, 'warning', `The id ${raw.id} is taken: the board gives this element the id ${element.id}.`);
+    const size = textSizeFinding(stored?.size, element);
+    if (size !== undefined) add(path, 'error', size);
     if (element.type === 'table') {
       for (const [level, message] of [...tableColumnFindings(stored?.cols, element), ...tableTintFindings(stored?.fills, stored?.heat, element)]) add(path, level, message);
     }

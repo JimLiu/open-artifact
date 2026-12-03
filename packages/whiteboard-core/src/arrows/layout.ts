@@ -21,7 +21,8 @@ import { wbGeom, type WbGeom } from '@open-artifact/wasm-wb-geom';
 import { elementTurn, type ArrowElement, type ArrowSide, type BoardElement, type ElementId } from '../schema.ts';
 import type { LineSegment } from '../shape-paths.ts';
 import { SIDE_ORDER, decodePoints, encodePoints, kindCode, sideCode } from '../geom-codec.ts';
-import { MANUAL_ARROW_STRAIGHTEN_LIMIT, type RouteBox, type RoutePoint } from './routing.ts';
+import { MANUAL_ARROW_STRAIGHTEN_LIMIT, sidesForBends, type RouteBox, type RoutePoint } from './routing.ts';
+import { routeObstacles, sidesAroundBlocks, type RouteObstacle } from './steer.ts';
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                       */
@@ -56,6 +57,8 @@ export interface ArrowSpread {
   stagger: number;
   /** The arrow must keep its turns (a straightened route would collide). */
   turns?: boolean;
+  /** Sides that take the arrow around a solid block, in place of its usual ones. */
+  sides?: readonly [ArrowSide, ArrowSide];
 }
 
 /** An elbow route with the sides and exits it uses. */
@@ -231,13 +234,18 @@ function encodeEnd(out: Float64Array, at: number, end: ArrowElement['from'], ind
 
 const noIndex = (): undefined => undefined;
 
-function encodeArrow(arrow: ArrowRouteFields, elementIndex: number, indexOf: (id: string) => number | undefined = noIndex): EncodedArrow {
+function encodeArrow(
+  arrow: ArrowRouteFields,
+  elementIndex: number,
+  indexOf: (id: string) => number | undefined = noIndex,
+  sides?: readonly [ArrowSide, ArrowSide],
+): EncodedArrow {
   const record = new Float64Array(15);
   record[0] = elementIndex;
   encodeEnd(record, 1, arrow.from, indexOf);
   encodeEnd(record, 5, arrow.to, indexOf);
-  record[9] = sideCode(arrow.fromSide);
-  record[10] = sideCode(arrow.toSide);
+  record[9] = sideCode(sides?.[0] ?? arrow.fromSide);
+  record[10] = sideCode(sides?.[1] ?? arrow.toSide);
   record[11] = arrow.jog !== undefined ? 1 : 0;
   record[12] = arrow.jog ?? 0;
   const bends = arrow.bends ? Float64Array.from(arrow.bends.slice(1) as number[]) : new Float64Array(0);
@@ -282,6 +290,8 @@ interface BoardGeom {
   /** Board arrows in order, and each arrow id's slot among them. */
   arrows: ArrowElement[];
   arrowSlots: Map<ElementId, number>;
+  /** Arrows routed on other sides to go around a solid block. */
+  rerouted: Map<ElementId, [ArrowSide, ArrowSide]>;
   plans?: ArrowPlans;
   geometry?: { values: Float64Array; starts: Uint32Array };
 }
@@ -301,12 +311,17 @@ function encodeBoard(board: BoardIndex, layoutBox: ElementLayoutBoxResolver): Bo
   const arrows: ArrowElement[] = [];
   const arrowSlots = new Map<ElementId, number>();
   const records: EncodedArrow[] = [];
+  const rerouted = new Map<ElementId, [ArrowSide, ArrowSide]>();
+  let obstacles: RouteObstacle[] | undefined;
+  const obstaclesOnBoard = (): RouteObstacle[] => (obstacles ??= routeObstacles(elements, (element) => elementBounds(element, layoutBox)));
   let bendCount = 0;
   elements.forEach((element, index) => {
     if (element.type !== 'arrow') return;
     arrowSlots.set(element.id, arrows.length);
     arrows.push(element);
-    const encoded = encodeArrow(element, index, lookup);
+    const sides = sidesAroundBlocksFor(element, board, layoutBox, obstaclesOnBoard);
+    if (sides !== undefined) rerouted.set(element.id, sides);
+    const encoded = encodeArrow(element, index, lookup, sides);
     records.push(encoded);
     bendCount += encoded.bends.length;
     for (const end of [element.from, element.to]) {
@@ -324,7 +339,32 @@ function encodeBoard(board: BoardIndex, layoutBox: ElementLayoutBoxResolver): Bo
     at += bends.length;
   });
   const handle = new (wbGeom().GeomBoard)(encodedElements, arrowValues, bendValues);
-  return { layoutBox, handle, elements, indexOf, boxed, arrows, arrowSlots };
+  return { layoutBox, handle, elements, indexOf, boxed, arrows, arrowSlots, rerouted };
+}
+
+/**
+ * Other sides for a board arrow joining two items when its usual route runs
+ * through a solid block (see `steer.ts`). Arrows with a jog, with both sides
+ * pinned, or with bends that already keep the usual sides stay as they are.
+ */
+function sidesAroundBlocksFor(
+  arrow: ArrowElement,
+  board: BoardIndex,
+  layoutBox: ElementLayoutBoxResolver,
+  obstacles: () => readonly RouteObstacle[],
+): [ArrowSide, ArrowSide] | undefined {
+  if (arrow.jog !== undefined || (arrow.fromSide !== undefined && arrow.toSide !== undefined)) return undefined;
+  const from = resolveArrowEndGeometry(arrow.from, board, layoutBox);
+  const to = resolveArrowEndGeometry(arrow.to, board, layoutBox);
+  if (from === undefined || to === undefined || !isBoxEnd(from) || !isBoxEnd(to)) return undefined;
+  const usual = arrowEndSides(arrow, from, to);
+  if (arrow.bends !== undefined) {
+    const [first, ...values] = arrow.bends;
+    const origins = bendOrigins(first, values.length, arrowEndCenter(from), arrowEndCenter(to));
+    const bendSides = sidesForBends(from, to, first, values.map((value, index) => value + origins[index]!));
+    if (bendSides[0] === usual[0] && bendSides[1] === usual[1]) return undefined;
+  }
+  return sidesAroundBlocks(from, to, usual, [arrow.fromSide, arrow.toSide], obstacles);
 }
 
 /** The encoded board (cached per board map and resolver). */
@@ -348,9 +388,9 @@ function ensureEndBoxes(geom: BoardGeom, arrow: Pick<ArrowRouteFields, 'from' | 
   }
 }
 
-function encodeArrowOn(geom: BoardGeom, arrow: ArrowRouteFields): EncodedArrow {
+function encodeArrowOn(geom: BoardGeom, arrow: ArrowRouteFields, sides?: readonly [ArrowSide, ArrowSide]): EncodedArrow {
   ensureEndBoxes(geom, arrow);
-  return encodeArrow(arrow, -1, (id) => geom.indexOf.get(id));
+  return encodeArrow(arrow, -1, (id) => geom.indexOf.get(id), sides);
 }
 
 function decodeGeometry(values: Float64Array, at: number): ArrowGeometry | undefined {
@@ -415,7 +455,7 @@ export function resolveArrowEndGeometry(end: ArrowElement['from'], board: BoardI
  * when its jog is small enough to straighten, else `z`.
  */
 export function routeElbowArrow(arrow: ArrowRouteFields, from: ArrowEndGeometry, to: ArrowEndGeometry, spread: ArrowSpread): ElbowArrowRoute | undefined {
-  const { record, bends } = encodeArrow(arrow, -1);
+  const { record, bends } = encodeArrow(arrow, -1, noIndex, spread.sides);
   const values = wbGeom().arrow_route_elbow(record, bends, encodeEnds(from, to), spread.exits[0], spread.exits[1], spread.stagger, Boolean(spread.turns));
   if (values.length === 0) return undefined;
   const flags = values[4]!;
@@ -512,7 +552,10 @@ export function planBoardArrows(board: BoardIndex, layoutBox: ElementLayoutBoxRe
   const values = geom.handle.plans();
   const plans: ArrowPlans = new Map();
   geom.arrows.forEach((arrow, slot) => {
-    if (values[slot * 4] === 1) plans.set(arrow.id, { exits: [values[slot * 4 + 1]!, values[slot * 4 + 2]!], stagger: values[slot * 4 + 3]! });
+    const sides = geom.rerouted.get(arrow.id);
+    const rerouted = sides === undefined ? {} : { sides };
+    if (values[slot * 4] === 1) plans.set(arrow.id, { exits: [values[slot * 4 + 1]!, values[slot * 4 + 2]!], stagger: values[slot * 4 + 3]!, ...rerouted });
+    else if (sides !== undefined) plans.set(arrow.id, { ...NO_ARROW_SPREAD, sides });
   });
   geom.plans = plans;
   return plans;
@@ -651,6 +694,6 @@ export function arrowGeometry(arrow: ArrowRouteFields, board: BoardIndex, layout
     return decodeGeometry(geom.geometry.values, geom.geometry.starts[geom.arrowSlots.get(arrow.id)!]!);
   }
   const plan = routePlanForArrow(arrow, board, layoutBox);
-  const { record, bends } = encodeArrowOn(geom, arrow);
+  const { record, bends } = encodeArrowOn(geom, arrow, plan.sides);
   return decodeGeometry(geom.handle.geometry(record, bends, plan.exits[0], plan.exits[1], plan.stagger), 0);
 }

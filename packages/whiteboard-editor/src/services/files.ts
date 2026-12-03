@@ -6,7 +6,9 @@
  * shrunk first when over the stored limits. Without uploads, or when an
  * upload fails, a picture goes in as a small inline image instead. Videos
  * need uploads: the video is stored and its first frame becomes the
- * picture shown until it plays.
+ * picture shown until it plays. A video over the limit is first written again
+ * smaller in the shrink queue (its notice shows progress and Cancel); it is
+ * added on its own once ready, with the first frame of the original.
  *
  * New items land at the given board point (a drop) or the middle of the
  * view, side by side, and end up selected. Each file is sized first, so
@@ -17,8 +19,9 @@
  * opens for them (`collab/attached-files.ts`); a mixed drop does both.
  */
 
+import { canShrinkVideos, EncoderMissing, queueShrink, ShrinkCancelled, shrinkCancelled, ShrinkFailed, shrinkFailureMessage } from '@open-artifact/editor-kit/video-shrink';
 import { toast } from '@open-artifact/ui';
-import { MAX_ELEMENT_SIZE, createElementId, wouldExceedElementLimit, type ImageElement } from '@open-artifact/whiteboard-core';
+import { MAX_ELEMENT_SIZE, createElementId, wouldExceedElementLimit, type ElementId, type ImageElement } from '@open-artifact/whiteboard-core';
 import type { Point } from '../lib/camera.ts';
 import {
   fileMimeType,
@@ -27,6 +30,7 @@ import {
   isImageFile,
   isVideoFile,
   imagePixelSize,
+  MAX_VIDEO_UPLOAD_BYTES,
   mediaRefusalMessage,
   prepareImageUpload,
   probeVideo,
@@ -84,6 +88,7 @@ async function upload(blob: Blob, name: string): Promise<string | undefined> {
 async function sizeMedia(file: File): Promise<{ size: PixelSize; probe?: VideoProbe } | MediaRefusal> {
   if (isVideoFile(file) && !isImageFile(file)) {
     if (!maybeSession()?.assets) return 'unavailable';
+    if (file.size > MAX_VIDEO_UPLOAD_BYTES && !canShrinkVideos()) return 'too_large';
     const probe = await probeVideo(file);
     return typeof probe === 'string' ? probe : { size: probe.size, probe };
   }
@@ -177,10 +182,14 @@ export async function insertFiles(files: readonly File[], at?: Point): Promise<v
     showUpload(element, preview);
     return { file: item.file, ...(item.probe ? { probe: item.probe } : {}), element, preview };
   });
-  const uploaded = await Promise.all(placed.map((item) => (item.probe ? uploadVideo(item.file, item.probe) : uploadPicture(item.file))));
+  const selectedBefore = useSelection.getState().ids;
+  const oversized = placed.filter(needsShrinking);
+  const shrinking = oversized.map((item) => addShrunkVideo(item, selectedBefore));
+  const ready = placed.filter((item) => !needsShrinking(item));
+  const uploaded = await Promise.all(ready.map((item) => (item.probe ? uploadVideo(item.file, item.probe) : uploadPicture(item.file))));
   const elements: ImageElement[] = [];
   uploaded.forEach((result, index) => {
-    const item = placed[index]!;
+    const item = ready[index]!;
     if (typeof result === 'string') refused.push([result, item.file]);
     else elements.push({ ...item.element, type: 'image', src: result.src, ...(result.video !== undefined ? { video: result.video } : {}) });
   });
@@ -192,11 +201,63 @@ export async function insertFiles(files: readonly File[], at?: Point): Promise<v
     elements.length > 0 &&
     changeElements((current) => [...current, ...elements], { label: elements.length === 1 ? (elements[0]!.video ? 'Add video' : 'Add picture') : 'Add pictures' });
   const stored = new Set(added ? elements.map((element) => element.id) : []);
-  for (const item of placed) {
+  for (const item of ready) {
     endUpload(item.element.id, stored.has(item.element.id) ? item.element.id : undefined);
     URL.revokeObjectURL(item.preview);
   }
-  if (!added) return;
-  useSelection.getState().select(elements.map((element) => element.id));
-  revealElements(elements);
+  if (added) {
+    useSelection.getState().select(elements.map((element) => element.id));
+    revealElements(elements);
+  }
+  await Promise.all(shrinking);
+}
+
+/** A video over the stored limit (sizing let it through only where the browser can shrink it). */
+const needsShrinking = (item: PlacedMedia): item is PlacedMedia & { probe: VideoProbe } => item.probe !== undefined && item.file.size > MAX_VIDEO_UPLOAD_BYTES;
+
+/** What to say when a queued video could not be added (nothing when it was cancelled). */
+function shrinkMessage(error: unknown): string | undefined {
+  if (error instanceof ShrinkCancelled) return undefined;
+  if (error instanceof ShrinkFailed) return shrinkFailureMessage(error.failure);
+  if (error instanceof EncoderMissing) return error.message;
+  return mediaRefusalMessage('upload_failed', true);
+}
+
+/**
+ * Shrinks a video over the limit in the queue, then uploads it (with the
+ * original's first frame) and adds it on its own. It is selected only when
+ * nothing was selected when it was dropped and nothing has been since.
+ * Anything said this late stays up until closed.
+ */
+async function addShrunkVideo(item: PlacedMedia & { probe: VideoProbe }, selectedBefore: readonly ElementId[]): Promise<void> {
+  const ticket = queueShrink(item.file);
+  let message: { title: string; description?: string } | undefined;
+  let added = false;
+  try {
+    const shrunk = await ticket.result;
+    const uploaded = await uploadVideo(shrunk.file, { ...item.probe, type: shrunk.file.type });
+    if (shrinkCancelled(ticket.id)) return;
+    if (typeof uploaded === 'string') {
+      message = { title: mediaRefusalMessage(uploaded, true) };
+      return;
+    }
+    if (wouldExceedElementLimit(useBoard.getState().board.content, 1)) {
+      message = { title: 'The board is full.', description: 'Remove something to make room.' };
+      return;
+    }
+    const element: ImageElement = { ...item.element, type: 'image', src: uploaded.src, ...(uploaded.video !== undefined ? { video: uploaded.video } : {}) };
+    added = changeElements((current) => [...current, element], { label: 'Add video' });
+    if (!added) return;
+    const selection = useSelection.getState();
+    if (selectedBefore.length === 0 && selection.ids === selectedBefore) selection.select([element.id]);
+    if (shrunk.sound === 'dropped') message = { title: shrinkFailureMessage('sound-dropped') };
+  } catch (error) {
+    const title = shrinkMessage(error);
+    if (title !== undefined) message = { title };
+  } finally {
+    ticket.placed();
+    endUpload(item.element.id, added ? item.element.id : undefined);
+    URL.revokeObjectURL(item.preview);
+    if (message !== undefined) toast.add({ ...message, timeout: 0 });
+  }
 }

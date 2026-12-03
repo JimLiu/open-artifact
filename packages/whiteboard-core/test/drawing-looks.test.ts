@@ -145,16 +145,24 @@ describe('blueprintDrawnSvg', () => {
     assert.equal(root.children[1]?.localName, 'path');
     assert.equal(root.descendants().find((node) => node.localName === 'path' && node.hasAttribute('stroke-dasharray'))?.getAttribute('stroke-dasharray'), '4 4');
     const rect = root.descendants().find((node) => node.localName === 'rect' && node.getAttribute('x') === '20');
-    assert.equal(Number(rect?.getAttribute('fill-opacity')), BLUEPRINT_KEPT_WASH.opacity);
+    assert.equal(rect?.getAttribute('fill'), tone.ink, 'a fill without a stroke of its color turns to a wash of ink');
     assert.equal(rect?.getAttribute('stroke'), 'currentColor');
   });
 
   it('keeps a standing-out color as a light, nearly opaque wash', () => {
-    const root = tree(drawing);
+    const root = tree(drawing.replace('fill="#f59e0b"/>', 'fill="#f59e0b" stroke="#F59E0B"/>'));
     blueprintDrawnSvg(root, 'light');
     const circle = root.descendants().find((node) => node.localName === 'circle');
     assert.equal(Number(circle?.getAttribute('fill-opacity')), BLUEPRINT_KEPT_WASH.opacity);
     assert.ok(hexSaturation(circle?.getAttribute('fill') ?? '#000000') > 0.6, 'the amber stays amber');
+  });
+
+  it('keeps a fill color only under a stroke of the same color, on itself or on its group', () => {
+    const root = tree(`${SVG_OPEN}<g stroke="#f59e0b"><circle cx="20" cy="20" r="10" fill="#f59e0b"/></g><circle cx="60" cy="20" r="10" fill="#f59e0b" stroke="#3b82f6"/></svg>`);
+    blueprintDrawnSvg(root, 'light');
+    const [inGroup, otherStroke] = root.descendants().filter((node) => node.localName === 'circle');
+    assert.ok(hexSaturation(inGroup?.getAttribute('fill') ?? '#000000') > 0.6);
+    assert.equal(otherStroke?.getAttribute('fill'), DRAWING_LOOK_TONES.blueprint.light.ink);
   });
 
   it('fills section cuts solid mid-grey, outlined, on parts and in groups', () => {

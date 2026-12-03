@@ -398,8 +398,12 @@ export interface ChromePopoverProps {
   anchor?: Element | null | (() => Element | null);
   /** Gap between the anchor and the popup (default 8px). */
   gap?: number;
-  /** Move focus into the popup when it opens (default: true). */
-  initialFocus?: boolean;
+  /**
+   * Move focus into the popup when it opens (default: true). A function is
+   * told how it was opened (`''` when not by a press) and names the element
+   * to focus, `false` to leave focus where it is, or `null` for the first one.
+   */
+  initialFocus?: boolean | ((openedBy: 'mouse' | 'touch' | 'pen' | 'keyboard' | '') => HTMLElement | false | null);
   /** A `data-*` attribute the popup carries. */
   mark?: ChromeMark;
   /** Popup classes in place of {@link POPUP}. */
@@ -466,7 +470,7 @@ export function ChromePopover({
           <BasePopover.Popup
             {...marked(mark)}
             aria-label={label}
-            initialFocus={initialFocus ? undefined : false}
+            initialFocus={typeof initialFocus === 'function' ? (openedBy) => initialFocus(openedBy) ?? true : initialFocus ? undefined : false}
             className={cn(popupBase, className)}
             style={style}
             onInput={(event) => {

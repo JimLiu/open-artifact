@@ -217,6 +217,23 @@ body {
 
 /* ---- Tool cursors --------------------------------------------------------- */
 
+/* Held Z: the zoom tool's sheet over the board, and the box being dragged. */
+.wb-zoom-sheet {
+  position: absolute;
+  inset: 0;
+  cursor: zoom-in !important;
+}
+.wb-zoom-sheet[data-wb-zoom-sheet='out'] {
+  cursor: zoom-out !important;
+}
+.wb-zoom-box {
+  position: absolute;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--color-chrome-accent) 12%, transparent);
+  outline: 1px solid var(--color-chrome-accent);
+  outline-offset: -1px;
+}
+
 .wb-surface.wb-tool-hand {
   cursor: grab;
 }

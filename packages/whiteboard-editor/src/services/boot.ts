@@ -23,6 +23,8 @@ import { startCropMemory } from './crop.ts';
 import { installDrop } from './drop.ts';
 import { startExport } from './export.ts';
 import { installKeyboard } from './keyboard.ts';
+import { installZoomTool } from './zoom-tool.ts';
+import { startFollowAgent } from './follow-agent.ts';
 import { installPenClicks } from './pen-clicks.ts';
 import { installRegions } from './regions.ts';
 import { startSession } from './session.ts';
@@ -81,6 +83,22 @@ export async function startBoard(): Promise<() => void> {
   return stopAll;
 }
 
+/** Runs `start` once the board is shown; returns a function that stops what it started (or cancels the wait). */
+function onceRevealed(start: () => () => void): () => void {
+  let stop: (() => void) | undefined;
+  const go = (): void => {
+    stop ??= start();
+  };
+  if (useBoard.getState().revealed) go();
+  const off = useBoard.subscribe((state) => {
+    if (state.revealed) go();
+  });
+  return () => {
+    off();
+    stop?.();
+  };
+}
+
 /** Starts the board's services once the session is up, adding how to stop each to `stops`. */
 function startServices(stops: Array<() => void>, cameraKey: string, ownView: boolean): void {
   stops.push(keepCameraRemembered(cameraKey));
@@ -99,6 +117,7 @@ function startServices(stops: Array<() => void>, cameraKey: string, ownView: boo
   stops.push(startDrawingLayers());
   stops.push(startVersionHistory());
   stops.push(installKeyboard());
+  stops.push(installZoomTool());
   stops.push(installPenClicks());
   stops.push(installRegions());
   stops.push(startCropMemory());
@@ -107,6 +126,7 @@ function startServices(stops: Array<() => void>, cameraKey: string, ownView: boo
   stops.push(startTextPush());
   stops.push(startTurnedAnchors());
   stops.push(installBenchHook());
+  stops.push(onceRevealed(startFollowAgent));
   const surface = surfaceRef.current;
   if (surface) {
     stops.push(installHover(surface));

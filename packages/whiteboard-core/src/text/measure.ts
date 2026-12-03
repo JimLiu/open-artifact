@@ -10,7 +10,8 @@
 
 
 import { estimateLabelWordWidth } from '../arrows/labels.ts';
-import { TEXT_LINE_HEIGHT, TEXT_SIZE_STYLES, type TextSize } from '../schema.ts';
+import { TEXT_LINE_HEIGHT, TEXT_SIZE_STYLES,
+  textStyleForSize, type BoardTextSize } from '../schema.ts';
 import { estimateTextWidthEm } from '../table.ts';
 import type { TextRunStyle } from './markup.ts';
 
@@ -85,8 +86,8 @@ export function getTextMetricsEpoch(): number {
 }
 
 /** The px and weights of a text size (the default style when it has none). */
-function textStyleOf(size: TextSize | undefined): { px: number; weight: number; bold: number } {
-  return size === undefined ? { ...DEFAULT_TEXT_STYLE, bold: 700 } : TEXT_SIZE_STYLES[size];
+function textStyleOf(size: BoardTextSize | undefined): { px: number; weight: number; bold: number } {
+  return size === undefined ? { ...DEFAULT_TEXT_STYLE, bold: 700 } : textStyleForSize(size);
 }
 
 /** Stores a width, dropping the cache first when it is full. */
@@ -97,8 +98,8 @@ function rememberWidth(key: string, width: number): number {
 }
 
 /** The estimated size of a text block at 0.55 em per character. */
-function estimateTextBlockSize(text: string, size: TextSize): { w: number; h: number } {
-  const { px } = TEXT_SIZE_STYLES[size];
+function estimateTextBlockSize(text: string, size: BoardTextSize): { w: number; h: number } {
+  const { px } = textStyleForSize(size);
   const lines = text.length === 0 ? [''] : text.split('\n');
   const longestLine = lines.reduce((longest, line) => Math.max(longest, line.length), 1);
   return { w: Math.max(px, longestLine * px * 0.55), h: lines.length * px * TEXT_LINE_HEIGHT };
@@ -109,7 +110,7 @@ function estimateTextBlockSize(text: string, size: TextSize): { w: number; h: nu
  * `exact`) by its line count. Falls back to the per-character estimate
  * when the lines measure as nothing.
  */
-export function measureTextBlock(text: string, size?: TextSize, exact = false): { w: number; h: number } {
+export function measureTextBlock(text: string, size?: BoardTextSize, exact = false): { w: number; h: number } {
   const { px, weight } = textStyleOf(size);
   const lines = text.split('\n');
   const width = Math.max(...lines.map((line) => measureText(line, { px, weight })));
@@ -120,7 +121,7 @@ export function measureTextBlock(text: string, size?: TextSize, exact = false): 
 }
 
 /** {@link measureTextBlock}'s width, cached. */
-export function measureTextWidth(text: string, size?: TextSize, exact = false): number {
+export function measureTextWidth(text: string, size?: BoardTextSize, exact = false): number {
   const key = (size ?? '') + (exact ? '=' : '~') + text;
   return rememberWidth(key, textWidthCache.get(key) ?? measureTextBlock(text, size, exact).w);
 }
@@ -135,7 +136,7 @@ export function measureRunWidth(text: string, px: number, weight: number, italic
  * The width of styled runs: italic runs (bold italic at the bold weight)
  * are measured one by one; text without italics is measured as a whole.
  */
-export function measureRunsWidth(runs: readonly TextRunStyle[], size?: TextSize, exact = false): number {
+export function measureRunsWidth(runs: readonly TextRunStyle[], size?: BoardTextSize, exact = false): number {
   const { px, weight, bold } = textStyleOf(size);
   const width = runs.some((run) => run.italic !== false) ? runs.reduce((sum, run) => sum + measureRunWidth(run.text, px, run.italic === 'bold' ? bold : weight, run.italic !== false), 0) : 0;
   return width > 0 ? (exact ? width : Math.ceil(width)) : measureTextWidth(runs.map((run) => run.text).join(''), size, exact);

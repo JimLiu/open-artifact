@@ -23,6 +23,7 @@ import {
   FACE_STICKER_ART,
   MAX_BOARD_ELEMENTS,
   TEXT_SIZE_STYLES,
+  textStyleForSize,
   arrowHeadFields,
   copyableElementFields,
   createElementId,
@@ -657,7 +658,7 @@ export function nextShapeBeside(shape: ShapeElement): ShapeElement {
 /** A new empty text in the same style below a text whose bottom edge is at `bottom`. */
 export function nextTextBelow(text: TextElement, bottom: number): TextElement {
   const { turn: _turn, groups: _groups, ...rest } = copyableElementFields(text);
-  return { ...rest, id: createElementId(), y: bottom + TEXT_SIZE_STYLES[text.size].px, text: '' };
+  return { ...rest, id: createElementId(), y: bottom + textStyleForSize(text.size).px, text: '' };
 }
 
 /* -------------------------------------------------------------------------- */

@@ -103,6 +103,17 @@ export function glideCamera(target: Camera): void {
   glide = requestAnimationFrame(step);
 }
 
+/** Ends the glide under way, leaving the camera where it is. */
+export function stopCameraGlide(): void {
+  if (glide !== null) cancelAnimationFrame(glide);
+  glide = null;
+}
+
+/** Whether a glide is under way. */
+export function cameraGliding(): boolean {
+  return glide !== null;
+}
+
 /** Zooms around a screen point (default: the viewport center). */
 export function zoomTo(zoom: number, anchor?: Point): void {
   const state = useCamera.getState();

@@ -487,7 +487,7 @@ export function comicDrawnSvg(root: XmlElement, scheme: ColorScheme, skip: Reado
 /* Blueprint                                                                  */
 /* -------------------------------------------------------------------------- */
 
-/** Saturation above which a blueprint keeps a color (what moves or flows). */
+/** Saturation above which a blueprint keeps a color (what moves or flows); a fill keeps it only when its stroke is the same color. */
 export const BLUEPRINT_KEEP_SATURATION = 0.45;
 /**
  * How a kept fill is washed on blue paper: tinted toward white and laid
@@ -548,6 +548,11 @@ export function blueprintDrawnSvg(root: XmlElement, scheme: ColorScheme, skip: R
   const shapes = paintedShapes(root, skip);
   const gradients = gradientColors(root);
   const lineWidth = round2(Math.max(1, Math.max(size[0], size[1]) / 400));
+  const strokeOf = new Map<XmlElement, string | undefined>();
+  for (const node of [root, ...root.descendants()]) {
+    const own = node.getAttribute('stroke');
+    strokeOf.set(node, own === null ? (node.parent instanceof XmlElement ? strokeOf.get(node.parent) : undefined) : paintColor(own, gradients)?.color.toLowerCase());
+  }
   for (const node of [root, ...root.descendants()]) {
     if (skip.has(node)) continue;
     const stroke = node.getAttribute('stroke');
@@ -557,7 +562,7 @@ export function blueprintDrawnSvg(root: XmlElement, scheme: ColorScheme, skip: R
     const fill = node.getAttribute('fill');
     const fillColor = fill === null ? undefined : paintColor(fill, gradients);
     if (fillColor === undefined || fillColor.color === 'currentColor') continue;
-    const keep = hexSaturation(fillColor.color) >= BLUEPRINT_KEEP_SATURATION;
+    const keep = hexSaturation(fillColor.color) >= BLUEPRINT_KEEP_SATURATION && strokeOf.get(node) === fillColor.color.toLowerCase();
     const darkness = 1 - hexToHsl(fillColor.color).l;
     const opacity = Number(node.getAttribute('fill-opacity') ?? 1) * fillColor.alpha;
     const shown = Number.isFinite(opacity) ? opacity : 1;

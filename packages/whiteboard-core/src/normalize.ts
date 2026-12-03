@@ -46,7 +46,7 @@ import {
   sameArrowEnd,
   SHAPE_KINDS,
   TEXT_ALIGNMENTS,
-  TEXT_SIZES,
+  normalizeBoardTextSize,
   WORDS_PATTERN,
   arrowEndIds,
   type ArrowBends,
@@ -135,7 +135,7 @@ function pickTextAlign(input: Loose): { textAlign?: TextAlign } {
 
 /** The `size`, `ink` and `textAlign` of notes, shapes and tables. */
 export function normalizeTextStyleFields(input: Loose): TextStyle {
-  const size = TEXT_SIZES.find((value) => value === input.size);
+  const size = normalizeBoardTextSize(input.size);
   return {
     ...(size !== undefined ? { size } : {}),
     ...(typeof input.ink === 'string' ? { ink: normalizePaletteColor(input.ink, INK_COLOR_NAMES, 'ink') } : {}),
@@ -375,7 +375,7 @@ function normalizeElementFields(raw: unknown, takenIds: ReadonlySet<ElementId>):
         x,
         y,
         text: placeholder !== undefined && text.trim() === '' ? '' : text,
-        size: parseEnumValue(input.size, TEXT_SIZES, 'body'),
+        size: normalizeBoardTextSize(input.size) ?? 'body',
         color: ink(input.color),
         ...(wrap !== undefined ? { wrap } : {}),
         ...pickTextAlign(input),

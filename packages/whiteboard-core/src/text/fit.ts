@@ -9,7 +9,8 @@
  */
 
 import { normalizeElementOrKeep, persistedElementByDerived } from '../derived.ts';
-import { MIN_ELEMENT_SIZE, TEXT_LINE_HEIGHT, TEXT_SIZE_STYLES, type BoardContent, type BoardElement, type BoxGeometry, type NoteElement, type ShapeElement, type ShapeKind, type TextAlign, type TextElement, type TextSize } from '../schema.ts';
+import { MIN_ELEMENT_SIZE, TEXT_LINE_HEIGHT, TEXT_SIZE_STYLES,
+  textStyleForSize, type BoardContent, type BoardElement, type BoxGeometry, type NoteElement, type ShapeElement, type ShapeKind, type TextAlign, type TextElement, type BoardTextSize } from '../schema.ts';
 import { elementLayoutBox, type ElementMeasures } from '../geometry.ts';
 import { shapeTextInsets } from '../shape-paths.ts';
 import { growthMeetsNeighbor, grownSizeMeetsNeighbor } from './grow-room.ts';
@@ -75,18 +76,18 @@ export function splitWordPieces(line: Pick<TextLine, 'spans'>, split: (word: str
 // ---------------------------------------------------------------------------
 
 /** The px and weight of a text size (the default style when it has none). */
-function textStyleOf(size: TextSize | undefined): { px: number; weight: number } {
-  return size === undefined ? DEFAULT_TEXT_STYLE : TEXT_SIZE_STYLES[size];
+function textStyleOf(size: BoardTextSize | undefined): { px: number; weight: number } {
+  return size === undefined ? DEFAULT_TEXT_STYLE : textStyleForSize(size);
 }
 
 /** The lines of a text with their spans and hanging indents at a size. */
-export function layoutTextLines(text: string, size?: TextSize): HungTextLine[] {
+export function layoutTextLines(text: string, size?: BoardTextSize): HungTextLine[] {
   const { px, weight } = textStyleOf(size);
   return textLinesWithHang(text, px, (sample) => textWidthWithListMarker(sample, px, weight));
 }
 
 /** The natural (unwrapped) size of rich text. */
-export function measureRichTextBlock(text: string, size?: TextSize): { w: number; h: number } {
+export function measureRichTextBlock(text: string, size?: BoardTextSize): { w: number; h: number } {
   const lines = layoutTextLines(text, size);
   return {
     w: Math.max(...lines.map((line) => Math.ceil(line.hang) + measureRunsWidth(lineSpanStyles(line), size))),
@@ -97,7 +98,7 @@ export function measureRichTextBlock(text: string, size?: TextSize): { w: number
 /** Text whose layout can be measured. */
 export interface MeasurableText {
   text: string;
-  size?: TextSize;
+  size?: BoardTextSize;
 }
 
 /** The width of the widest word (with its line's hang), the narrowest a wrap can go. */

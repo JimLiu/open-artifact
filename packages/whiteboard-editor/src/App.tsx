@@ -8,18 +8,22 @@
  *     BoardSurface
  *       camera layer (board units)   ElementsLayer, UploadPlaceholders, CollabBoardLayer, NextItemOffer
  *       overlay (screen units)       SelectionOverlay, CollabOverlay
- *   TimerEndGlow, BoardPill, BoardFoot, SelectionBar, LinkCard, CollabChrome, FindBar, GestureNotice,
+ *   TimerEndGlow, BoardPill, BoardFoot, SelectionBar, LinkCard, CollabChrome,
+ *   FollowAgentBanner, FindBar, GestureNotice,
+ *   VideoShrinkNotice                the toast while videos over the limit are shrunk
  *   VersionHistory                   the history panel and a past version's preview
  * .wb-veil                           over the board until its first view settles
  * ```
  */
 
 import { useEffect, useState } from 'react';
+import { VideoShrinkNotice } from '@open-artifact/editor-kit/video-shrink/notice';
 import { EmptyState } from '@open-artifact/ui';
 import { LoaderCircle, TriangleAlert } from 'lucide-react';
 import { BoardSurface } from './canvas/BoardSurface.tsx';
 import { CollabBoardLayer, CollabChrome, CollabOverlay, UploadPlaceholders } from './collab/index.ts';
 import { JumpFlash } from './ui/JumpChrome.tsx';
+import { ZoomSheet } from './canvas/ZoomSheet.tsx';
 import { ElementsLayer } from './elements/ElementsLayer.tsx';
 import { FindBar } from './find/FindBar.tsx';
 import { NextItemOffer } from './selection/NextItemOffer.tsx';
@@ -29,6 +33,7 @@ import { startBoard } from './services/boot.ts';
 import { waitForViewportReady } from './services/reveal.ts';
 import { setBoardRevealed, useBoard } from './state/board.ts';
 import { BoardPill } from './ui/BoardPill.tsx';
+import { FollowAgentBanner } from './ui/FollowAgentBanner.tsx';
 import { GestureNotice } from './ui/GestureNotice.tsx';
 import { BoardContextMenu } from './ui/ContextMenu.tsx';
 import { LinkCard } from './ui/LinkCard.tsx';
@@ -119,7 +124,7 @@ export function App() {
       <div inert={!revealed} className="contents">
         <BoardContextMenu>
           <BoardSurface
-            overlay={ready ? <><SelectionOverlay /><CollabOverlay /><JumpFlash /></> : null}
+            overlay={ready ? <><SelectionOverlay /><CollabOverlay /><JumpFlash /><ZoomSheet /></> : null}
             elements={<ElementsLayer />}
           >
             {ready && <UploadPlaceholders />}
@@ -139,8 +144,10 @@ export function App() {
             <SelectionBar />
             <LinkCard />
             <CollabChrome />
+            <FollowAgentBanner />
             <FindBar />
             <GestureNotice />
+            <VideoShrinkNotice />
             <VersionHistory />
           </>
         )}

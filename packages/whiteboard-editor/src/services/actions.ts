@@ -63,7 +63,7 @@ import {
   type InkColor,
   type TableElement,
   type TextAlign,
-  type TextSize,
+  type BoardTextSize,
 } from '@open-artifact/whiteboard-core';
 import type { LayerMove } from '../lib/tools.ts';
 import { blockKindOf, isKindChangeable, setKindForElements, setShapeFillMode, type BlockKind } from '../selection/kind-change.ts';
@@ -562,7 +562,7 @@ export function setShapeFill(mode: 'fill' | 'none'): boolean {
 }
 
 /** Sets the text size of notes, shapes, texts and tables. */
-export function setTextSize(size: TextSize): boolean {
+export function setTextSize(size: BoardTextSize): boolean {
   return restyle(
     (element) =>
       (element.type === 'note' || element.type === 'shape' || element.type === 'text' || element.type === 'table') && element.size !== size ? { ...element, size } : element,

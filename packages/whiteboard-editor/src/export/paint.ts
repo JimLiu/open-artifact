@@ -34,7 +34,7 @@ import {
   TABLE_CELL_PADDING,
   TEXT_LINE_HEIGHT,
   TEXT_PROFILES,
-  TEXT_SIZE_STYLES,
+  textStyleForSize,
   arrowCircleCenter,
   arrowEndBoxes,
   arrowFlowDashOffset,
@@ -219,7 +219,7 @@ export function layoutRasterTableCells(ctx: Ctx, table: TableElement, scheme: Co
       const shape = tableCellShape(table, rowId, columnId);
       const head = shape.hollow !== true;
       const paint = paints[rowId]?.[columnId];
-      const style = TEXT_SIZE_STYLES[shape.size ?? 'body'];
+      const style = textStyleForSize(shape.size ?? 'body');
       const look: TextLook = {
         px: style.px,
         weight: head ? tableHeadWeight(table) : style.weight,
@@ -338,7 +338,7 @@ function paintNote(scope: PaintScope, el: NoteElement, turn: number): void {
   const showAuthor = el.author !== undefined && options.showAuthors;
   const bottomPad = showAuthor ? noteAuthorBottomPadding : 12;
   const w = Math.max(el.w, NOTE_MIN_WIDTH);
-  const look: TextLook = { ...(el.size !== undefined ? TEXT_SIZE_STYLES[el.size] : DEFAULT_TEXT_STYLE), ink: paperTextColor(el, options.scheme), chip: chipColorOn(el.color) };
+  const look: TextLook = { ...(el.size !== undefined ? textStyleForSize(el.size) : DEFAULT_TEXT_STYLE), ink: paperTextColor(el, options.scheme), chip: chipColorOn(el.color) };
   const lineHeight = look.px * TEXT_LINE_HEIGHT;
   const lines = layoutRasterTextLines(ctx, el.text, look, w - 32, textAlignOf(el), Math.ceil(MAX_ELEMENT_SIZE / lineHeight));
   const h = Math.max(el.h, 16 + lines.length * lineHeight + bottomPad, options.measures?.get(el.id)?.h ?? 0);
@@ -418,7 +418,7 @@ function paintShape(scope: PaintScope, el: ShapeElement): void {
     h: el.h * (1 - (insets.top + insets.bottom)),
   };
   const look: TextLook = {
-    ...(el.size !== undefined ? TEXT_SIZE_STYLES[el.size] : DEFAULT_TEXT_STYLE),
+    ...(el.size !== undefined ? textStyleForSize(el.size) : DEFAULT_TEXT_STYLE),
     ink: paperTextColor(el, options.scheme),
     chip: el.hollow === true ? defaultChipColor(options.scheme) : chipColorOn(fill),
   };
@@ -436,7 +436,7 @@ function paintText(scope: PaintScope, el: TextElement): void {
   if (showsTextPlaceholder(el)) return;
   const backdrop = backdrops.get(el.id);
   const look: TextLook = {
-    ...TEXT_SIZE_STYLES[el.size],
+    ...textStyleForSize(el.size),
     ink: inkColorOnFill(el.color, backdrop, options.scheme),
     chip: backdrop !== undefined ? chipColorOn(backdrop) : defaultChipColor(options.scheme),
   };

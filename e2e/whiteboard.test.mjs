@@ -294,6 +294,42 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
     } finally { await p.close(); }
   });
 
+  it('follows the agent to new work, stops on Escape, and counts what lands out of view', { skip: noBrowser }, async () => {
+    const followRoot = tmpDir('whiteboard-follow');
+    for (const folder of ['db', '_blobs']) fs.cpSync(path.join(root, folder), path.join(followRoot, folder), { recursive: true });
+    const { url: followUrl } = await run.json(['open', followRoot, '--type', 'whiteboard', '--json']);
+    const p = await browser.load(followUrl, { ready });
+    const note = (id, x, y) => ({ op: 'set', path: `elements/${id}`, data: { type: 'note', x, y, w: 200, text: id, color: 'yellow', by: 'agent' } });
+    const write = (...ops) => run.json(['write-db', followRoot, JSON.stringify(ops)]);
+    const banner = `document.querySelector('[data-wb-follow-agent-banner] [role=group][aria-label="Following the agent"]')`;
+    const pill = `document.querySelector('[role=group][aria-label="New while the agent works"]')`;
+    const inView = (id) => `(() => {
+      const box = document.querySelector('#wb-${id}')?.getBoundingClientRect();
+      return !!box && box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight;
+    })()`;
+    try {
+      assert.ok(await p.waitFor(`document.querySelector('#wb-resizeCard')`));
+      // The first outside write marks the agent busy; the next one is new work to follow.
+      await write(note('followA', 20000, -20000));
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      await write(note('followB', 20400, -20000));
+      assert.ok(await p.waitFor(banner, 10000), 'the banner shows while following');
+      assert.ok(await p.waitFor(inView('followB'), 10000), 'the camera brings the new note into view');
+      // Another outside write keeps the agent busy, so the next note lands in this run.
+      await write({ op: 'update', path: 'elements/followB', data: { text: 'followB again' } });
+      await p.press('Escape');
+      assert.ok(await p.waitFor(`!${banner}`), 'Escape stops following');
+      await write(note('followC', -40000, -20000));
+      assert.ok(await p.waitFor(pill, 10000), 'new work out of view is counted');
+      assert.equal(await p.evaluate(`${pill}.dataset.heading`), 'w');
+      assert.match(await p.evaluate(`${pill}.textContent`), /1 new/);
+      assert.equal(await p.evaluate(inView('followC')), false, 'the view stays put after stopping');
+      await p.evaluate(`${pill}.querySelector('button[aria-label="Hide"]').click()`);
+      assert.ok(await p.waitFor(`!${pill}`), 'Hide clears the count');
+      assert.deepEqual(p.problems, []);
+    } finally { await p.close(); }
+  });
+
   it('edits a non-first cell, saves it, and reopens it', { skip: noBrowser }, async () => {
     const p = await browser.load(url, { ready });
     try {
@@ -1795,6 +1831,61 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
       } finally { await p.close(); }
     });
 
+    it('zooms with Z held: a click zooms in at the pointer, ⌥-click zooms out, a drag zooms to the box', async () => {
+      const flag = 'open-artifact-whiteboard-letter-keys';
+      const p = await fresh();
+      const camera = () => p.evaluate('window.__openArtifactWhiteboard.state().camera');
+      const sheet = `document.querySelector('[data-wb-zoom-sheet]')`;
+      const zKey = type => p.cdp('Input.dispatchKeyEvent', { type, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, ...(type === 'keyDown' ? { text: 'z' } : {}) });
+      const mouse = (type, x, y, { alt = false, buttons = 0 } = {}) =>
+        p.cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1, modifiers: alt ? 1 : 0 });
+      const clickAt = async (x, y, alt = false) => {
+        await mouse('mouseMoved', x, y, { alt });
+        await mouse('mousePressed', x, y, { alt, buttons: 1 });
+        await mouse('mouseReleased', x, y, { alt });
+      };
+      try {
+        // Off with single-letter keys off.
+        await zKey('keyDown');
+        await new Promise(resolve => setTimeout(resolve, 200));
+        assert.equal(await p.evaluate(`Boolean(${sheet})`), false, 'Z laid the sheet with single-letter keys off');
+        await zKey('keyUp');
+
+        await p.evaluate(`localStorage.setItem(${JSON.stringify(flag)}, '1')`);
+        await p.cdp('Page.navigate', { url: entry });
+        assert.ok(await p.waitFor(`${byId('other')} && window.__openArtifactWhiteboard?.state().camera.zoom > 0`, 10000));
+        await new Promise(resolve => setTimeout(resolve, 300));
+        await zKey('keyDown');
+        assert.ok(await p.waitFor(`${sheet}?.getAttribute('data-wb-zoom-sheet') === 'in'`, 3000), 'holding Z laid no sheet');
+
+        const at = [700, 450];
+        const before = await camera();
+        await clickAt(...at);
+        assert.ok(await p.waitFor(`window.__openArtifactWhiteboard.state().camera.zoom > ${before.zoom + 0.01}`, 3000), 'a click did not zoom in');
+        const zoomedIn = await camera();
+        const under = c => [c.x + at[0] / c.zoom, c.y + at[1] / c.zoom];
+        for (const [a, b] of under(zoomedIn).map((v, i) => [v, under(before)[i]])) assert.ok(Math.abs(a - b) < 1, 'the point under the pointer moved');
+
+        await clickAt(...at, true);
+        assert.ok(await p.waitFor(`window.__openArtifactWhiteboard.state().camera.zoom < ${zoomedIn.zoom - 0.01}`, 3000), '⌥-click did not zoom out');
+        const zoomedOut = await camera();
+
+        await mouse('mouseMoved', 600, 400);
+        await mouse('mousePressed', 600, 400, { buttons: 1 });
+        for (const [x, y] of [[620, 410], [660, 430], [700, 450]]) await mouse('mouseMoved', x, y, { buttons: 1 });
+        assert.ok(await p.waitFor(`Boolean(document.querySelector('.wb-zoom-box'))`, 3000), 'no box drawn while dragging');
+        await mouse('mouseReleased', 700, 450);
+        assert.ok(await p.waitFor(`window.__openArtifactWhiteboard.state().camera.zoom > ${zoomedOut.zoom * 3}`, 3000), `the drag did not zoom to its box: ${JSON.stringify(await camera())}`);
+
+        await zKey('keyUp');
+        assert.ok(await p.waitFor(`!${sheet}`, 3000), 'the sheet stayed after Z came up');
+        assert.deepEqual(p.problems, []);
+      } finally {
+        await p.evaluate(`localStorage.removeItem(${JSON.stringify(flag)})`).catch(() => {});
+        await p.close();
+      }
+    });
+
     it('leaves Escape to the input method while it composes', async () => {
       const p = await fresh();
       try {
@@ -1832,6 +1923,57 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
         assert.ok(await p.waitFor(`document.querySelector('[role="menu"]')`, 5000));
         await new Promise(resolve => setTimeout(resolve, 200));
         assert.equal(await p.evaluate(focusedItem), false, 'a click leaves focus where Base UI puts it');
+        assert.deepEqual(p.problems, []);
+      } finally { await p.close(); }
+    });
+
+    it('sets a pixel text size from Custom in the text size panel and shows it on the button', async () => {
+      const p = await fresh();
+      const sizeButton = `document.querySelector('button[aria-label^="Text size: "]')`;
+      const custom = `document.querySelector('input[aria-label="Custom text size"]')`;
+      const stored = () => JSON.parse(fs.readFileSync(path.join(board, 'db/elements/under.json'), 'utf8')).size;
+      try {
+        await selectOnly(p, 'under');
+        await clickOn(p, sizeButton, 'the text size button');
+        assert.ok(await p.waitFor(custom, 3000), 'the panel has a Custom field');
+        assert.equal(await p.evaluate(`${custom}.value`), '15', 'the field shows the size the block is drawn at');
+        await clickOn(p, custom, 'the Custom field');
+        await p.evaluate(`${custom}.select()`);
+        await p.type('31');
+        await p.press('Enter');
+        assert.ok(await p.waitFor(`!${custom}`, 3000), 'Enter closes the panel');
+        assert.ok(await p.waitFor(`${sizeButton}?.textContent.trim() === '31px'`, 3000), await p.evaluate(`${sizeButton}?.textContent ?? ''`));
+        assert.ok(await p.waitFor("document.querySelector('.wb-announcer')?.textContent === 'Text size 31 pixels'", 3000),
+          await p.evaluate("document.querySelector('.wb-announcer')?.textContent ?? ''"));
+        assert.equal(await p.evaluate(`getComputedStyle(${byId('under')}.querySelector('.wb-shape-label')).fontSize`), '31px');
+        for (let i = 0; i < 50 && stored() !== 31; i++) await new Promise(resolve => setTimeout(resolve, 100));
+        assert.equal(stored(), 31, 'the pixel size is saved');
+
+        // A size past the range is held at its end.
+        await clickOn(p, sizeButton, 'the text size button');
+        assert.ok(await p.waitFor(custom, 3000));
+        await clickOn(p, custom, 'the Custom field');
+        await p.evaluate(`${custom}.select()`);
+        await p.type('500');
+        await p.press('Enter');
+        assert.ok(await p.waitFor(`${sizeButton}?.textContent.trim() === '400px'`, 3000), await p.evaluate(`${sizeButton}?.textContent ?? ''`));
+        for (let i = 0; i < 50 && stored() !== 400; i++) await new Promise(resolve => setTimeout(resolve, 100));
+        assert.equal(stored(), 400);
+
+        // 16 is Body's size: it is stored by name, and the panel opened from the keyboard starts on it.
+        await clickOn(p, sizeButton, 'the text size button');
+        assert.ok(await p.waitFor(custom, 3000));
+        await clickOn(p, custom, 'the Custom field');
+        await p.evaluate(`${custom}.select()`);
+        await p.type('16');
+        await p.press('Enter');
+        assert.ok(await p.waitFor(`${sizeButton}?.textContent.trim() === 'Body'`, 3000));
+        for (let i = 0; i < 50 && stored() !== 'body'; i++) await new Promise(resolve => setTimeout(resolve, 100));
+        assert.equal(stored(), 'body');
+        await p.evaluate(`${sizeButton}.focus()`);
+        await p.press('ArrowDown');
+        assert.ok(await p.waitFor(`document.activeElement?.matches('[data-size-item][aria-pressed="true"]') && document.activeElement.textContent === 'Body'`, 3000), 'focus starts on the checked size');
+        await p.press('Escape');
         assert.deepEqual(p.problems, []);
       } finally { await p.close(); }
     });

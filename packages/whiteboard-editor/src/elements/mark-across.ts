@@ -15,6 +15,7 @@
 import {
   DEFAULT_TEXT_PROFILE,
   TEXT_SIZE_STYLES,
+  textStyleForSize,
   textProfileForElement,
   type BoardElement,
   type InlineToken,
@@ -75,7 +76,7 @@ export function richTextTargets(elements: readonly BoardElement[]): RichTextItem
 /** Why a mark cannot be toggled on an item (`''` when it can): text sizes that already draw bold take no bold. */
 export function markDisabledReason(mark: TextMark, element: RichTextItem): string {
   if (mark !== 'bold' || element.size === undefined) return '';
-  return TEXT_SIZE_STYLES[element.size].weight >= BOLD_WEIGHT ? ALREADY_BOLD_MESSAGE : '';
+  return textStyleForSize(element.size).weight >= BOLD_WEIGHT ? ALREADY_BOLD_MESSAGE : '';
 }
 
 /* ------------------------------------------------------------------------ */

@@ -25,7 +25,7 @@ export const MAX_STORED_IMAGE_BYTES = 1.5 * 1024 * 1024;
 export const MAX_STORED_IMAGE_EDGE = 2560;
 /** Largest inline picture, in bytes, when uploads are unavailable. */
 export const MAX_INLINE_IMAGE_BYTES = 70 * 1024;
-/** Largest video (20 MB). */
+/** Largest video stored as is (20 MB); larger ones are shrunk first where the browser can. */
 export const MAX_VIDEO_UPLOAD_BYTES = 20 * 1024 * 1024;
 
 /** First longest edge tried for an inline picture. */
@@ -82,7 +82,7 @@ export function mediaRefusalMessage(reason: MediaRefusal, video: boolean): strin
     case 'unsupported_type':
       return video ? 'The board plays MP4 and WebM videos.' : 'The board takes PNG, JPEG, GIF, WebP, SVG, AVIF and BMP pictures.';
     case 'too_large':
-      return video ? `Videos can be up to ${MAX_VIDEO_UPLOAD_BYTES / 1024 / 1024} MB.` : 'That picture is too large.';
+      return video ? `Videos over ${MAX_VIDEO_UPLOAD_BYTES / 1024 / 1024} MB can’t be added. Trim or compress it first.` : 'That picture is too large.';
     case 'old_quicktime':
       return 'That QuickTime video uses an old format. Export it as MP4 and try again.';
     case 'unplayable':
@@ -241,7 +241,6 @@ export interface VideoProbe {
 
 /** Loads a video file and grabs its first frame; a refusal when it cannot play here. */
 export async function probeVideo(file: File): Promise<VideoProbe | MediaRefusal> {
-  if (file.size > MAX_VIDEO_UPLOAD_BYTES) return 'too_large';
   const type = await videoContainerType(file);
   if (!type.includes('/')) return type as MediaRefusal;
   const url = URL.createObjectURL(file);

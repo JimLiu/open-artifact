@@ -12,7 +12,7 @@
  * Node (the agent's checks).
  */
 
-import { HEX_COLOR_PATTERN, NOTE_COLORS, type FillColor, type HexColor, type NoteColor, type TableColumn, type TableElement, type TableHeat, type TableRow, type TextSize } from './schema.ts';
+import { HEX_COLOR_PATTERN, NOTE_COLORS, type FillColor, type HexColor, type NoteColor, type TableColumn, type TableElement, type TableHeat, TEXT_SIZE_STYLES, type TableRow, type BoardTextSize, textStyleForSize } from './schema.ts';
 
 /** Most cells one table holds, and most bytes of its JSON. */
 export const TABLE_LIMITS = { cells: 3000, bytes: 194_560 } as const;
@@ -22,23 +22,21 @@ export const MAX_TABLE_KEYS = 4 * TABLE_LIMITS.cells;
 export const COLUMN_WIDTH_LIMITS = { min: 48, max: 800, fresh: 160, fitMin: 96, fitMax: 280 } as const;
 /** Cell padding and line height. */
 export const TABLE_CELL_PADDING = { padX: 12, padY: 8, line: 1.35 } as const;
-/** Font size of each text size inside a table. */
-export const TABLE_FONT_SIZES: Readonly<Record<TextSize, number>> = { small: 14, body: 16, large: 28, title: 48, huge: 96 };
 /** Row and column keys: 1–64 characters, no control characters. */
 export const TABLE_KEY_PATTERN = /^[^\u0000-\u001f\u007f]{1,64}$/;
 /** Width of an unknown glyph, in em. */
 export const FALLBACK_GLYPH_WIDTH_EM = 0.6;
 
 /** The table fields these helpers read and write. */
-export type TableData = Pick<TableElement, 'cols' | 'rows'> & { size?: TextSize };
+export type TableData = Pick<TableElement, 'cols' | 'rows'> & { size?: BoardTextSize };
 /** Which axis of a table. */
 export type TableAxis = 'rows' | 'cols';
 /** One cell edit: `[rowId, columnId, text]`. */
 export type TableCellEdit = readonly [rowId: string, columnId: string, text: string];
 
 /** Font size of a table's cells. */
-export function tableFontSize(table: { size?: TextSize }): number {
-  return TABLE_FONT_SIZES[table.size ?? 'body'];
+export function tableFontSize(table: { size?: BoardTextSize }): number {
+  return textStyleForSize(table.size ?? 'body').px;
 }
 
 /** True for a usable row or column key. */
@@ -226,7 +224,7 @@ export const COLUMN_WIDTH_GUIDE = { perLetter: 10, pad: 26 } as const;
 
 /** The least `w` the guidance gives a column (see {@link COLUMN_WIDTH_GUIDE}), within the limits. */
 export function suggestedColumnWidth(table: TableData, columnId: string): number {
-  const scale = tableFontSize(table) / TABLE_FONT_SIZES.body;
+  const scale = tableFontSize(table) / TEXT_SIZE_STYLES.body.px;
   return clampColumnWidth((COLUMN_WIDTH_GUIDE.perLetter * longestColumnPiece(table, columnId, /\s+/) + COLUMN_WIDTH_GUIDE.pad) * scale);
 }
 
