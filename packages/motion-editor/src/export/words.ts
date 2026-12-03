@@ -78,17 +78,10 @@ export const TRY_SMALL = 'Try Small, or export a video instead.';
 export const TRY_SMALL_ONLY = 'Try Small.';
 export const TRY_VIDEO = 'Try exporting a video instead.';
 export const movPerSecond = (size: string, whole: boolean): string => (whole ? `About ${size} per second` : `About ${size} per second of movement`);
-export const movSoundFills = (mb: number): string => `This animation’s sound alone leaves no room under MOV’s ${mb} MB limit.`;
-export const movStopsAt = (mb: number, seconds: number, whole: boolean): string => {
-  const what = whole ? 'animation' : 'movement';
-  if (seconds < 1) return `The export stops at the ${mb} MB limit, under a second of ${what}.`;
-  return `The export stops at the ${mb} MB limit, about ${seconds} ${seconds === 1 ? 'second' : 'seconds'} of ${what}.`;
-};
-export const MOV_SHORTER = 'A shorter animation would fit.';
-export const MOV_SHORTER_OR_STILLER = 'A shorter animation, or less movement, would fit.';
-export const MOV_TRY_720_OR_RATE = 'Try 720p or a lower frame rate.';
-export const MOV_TRY_720 = 'Try 720p.';
-export const MOV_TRY_RATE = 'Try a lower frame rate.';
+export const MOV_SMALLER_720_OR_RATE = 'Try 720p, a lower frame rate, or a shorter animation.';
+export const MOV_SMALLER_720 = 'Try 720p or a shorter animation.';
+export const MOV_SMALLER_RATE = 'Try a lower frame rate or a shorter animation.';
+export const MOV_SMALLER_SHORT = 'Try a shorter animation.';
 export const overHostLimit = (mb: number): string => `Over ${mb} MB: your browser saves it instead of the host.`;
 
 export const scenesMissing = (count: number): string =>

@@ -7,7 +7,6 @@ import { useFilm } from '../stores/film.ts';
 import { useWorking } from '../stores/working.ts';
 import { ExportOptions } from './ExportOptions.tsx';
 import { ExportStatus } from './ExportStatus.tsx';
-import { movBlocked } from './options.ts';
 import { askToFix, backToOptions, cancelExport, closeExport, downloadInstead, downloadKept, saveKeptAgain, startExport, useSmallerSettings } from './run.ts';
 import { chosenShape, shapeIdOf } from './shapes.ts';
 import { useExport, type ExportStep } from './store.ts';
@@ -19,13 +18,11 @@ function OptionsFooter(): ReactNode {
   const shape = useExport((state) => state.shape);
   const format = useExport((state) => state.format);
   const videoAvailable = useExport((state) => state.videoAvailable);
-  const estimate = useExport((state) => state.estimate);
   const own = meta === null ? null : { width: meta.width, height: meta.height };
   const made = own === null ? null : chosenShape(shape, own);
   const sameShape = shape.kind !== 'own' && made === null;
   const label = made !== null && made !== 'unusable' ? words.makeShapeLabel(shape.kind === 'named' ? shape.id : shapeIdOf(made), made.ratio) : words.EXPORT;
-  const movFull = format === 'mov' && estimate.kind === 'ready' && movBlocked(estimate.estimate);
-  const blocked = !ready || made === 'unusable' || sameShape || (made === null && ((format === 'video' && videoAvailable !== true) || movFull));
+  const blocked = !ready || made === 'unusable' || sameShape || (made === null && format === 'video' && videoAvailable !== true);
   return (
     <>
       <Button variant="ghost" onClick={closeExport}>

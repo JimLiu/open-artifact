@@ -15,7 +15,6 @@ import {
   gifSizeAdvice,
   hasClearBackground,
   isMeasured,
-  movSizeAdvice,
   offeredFormats,
   unfinishedNote,
   type ExportFormatId,
@@ -126,20 +125,12 @@ function VideoRows({ fps, quality = true, encoded = false }: { fps: number; qual
   );
 }
 
-interface FilmSizing {
-  width: number;
-  height: number;
-  fps: number;
-  duration: number;
-}
-
-function EstimateNote({ format, estimate, film, movOffered }: { format: ExportFormatId; estimate: EstimateState; film: FilmSizing; movOffered: boolean }): ReactNode {
+function EstimateNote({ format, estimate, fps, movOffered }: { format: ExportFormatId; estimate: EstimateState; fps: number; movOffered: boolean }): ReactNode {
   const picked = useExport((state) => state.video);
   const videoOnly720 = useExport((state) => state.videoOnly720);
   const video = format === 'video' ? shownVideoOptions({ video: picked, videoOnly720 }) : picked;
   const gif = useExport((state) => state.gif);
   const videoAvailable = useExport((state) => state.videoAvailable);
-  const fps = film.fps;
   if (!isMeasured(format)) return null;
   switch (estimate.kind) {
     case 'none':
@@ -152,13 +143,7 @@ function EstimateNote({ format, estimate, film, movOffered }: { format: ExportFo
     }
     case 'ready': {
       const maxBytes = GIF_SETTINGS.maxMb * MEBIBYTE;
-      const mov = format === 'mov' ? movSizeAdvice(estimate.estimate, video, film) : null;
-      const advice =
-        format === 'gif'
-          ? gifSizeAdvice(estimate.estimate.bytes, GIF_SETTINGS.heavyMb * MEBIBYTE, maxBytes, gif, videoAvailable === true)
-          : mov !== null
-            ? `${mov.warning} ${mov.suggestion}`
-            : '';
+      const advice = format === 'gif' ? gifSizeAdvice(estimate.estimate.bytes, GIF_SETTINGS.heavyMb * MEBIBYTE, maxBytes, gif, videoAvailable === true) : '';
       const downloads = maybeSession()?.downloads;
       const hostCap = downloads != null && downloads.browser !== true && estimate.estimate.bytes > HOST_SAVE_MAX_BYTES;
       return (
@@ -221,7 +206,7 @@ export function ExportOptions(): ReactNode {
           {format === 'zip' ? <Note>{words.ZIP_DESCRIPTION}</Note> : null}
           {format === 'html' ? <Note>{words.HTML_DESCRIPTION}</Note> : null}
           {blackBehind ? <Note>{words.OPAQUE_EXPORT_DESCRIPTION}</Note> : null}
-          <EstimateNote format={format} estimate={estimate} film={{ width: meta.width, height: meta.height, fps: meta.fps, duration: meta.duration }} movOffered={movOffered} />
+          <EstimateNote format={format} estimate={estimate} fps={meta.fps} movOffered={movOffered} />
           {unfinished !== null ? <Note tone="warning">{unfinished}</Note> : null}
         </>
       ) : null}

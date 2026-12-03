@@ -23,7 +23,7 @@ export const words = {
   snapshotTooLarge: 'snapshot too large',
   snapshotOutOfRange: 'snapshot size out of range',
   gifTooLarge: (mb: number): string => `The GIF passed the ${mb} MB limit, so the export stopped.`,
-  movTooLarge: (mb: number): string => `The MOV passed the ${mb} MB limit, so the export stopped.`,
+  movOutOfMemory: 'This browser couldn’t hold a MOV this large, so the export stopped.',
   sourceTooLarge: (mb: number): string => `The video’s pictures and clips are too big to download with its code: ${mb} MB at most.`,
   standaloneTooLarge: (mb: number): string => `The page would be bigger than ${mb} MB, so it was not made.`,
   assetUnreadable: (name: string): string => `${name} couldn’t be read, so the video’s code couldn’t be put together.`,

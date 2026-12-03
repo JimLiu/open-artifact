@@ -3330,3 +3330,93 @@ describe(`${TYPE} the version strip's menu`, { skip: skip() || (browserSkip && '
     assert.deepEqual(page.problems.filter((p) => !p.includes('/favicon.ico')), []);
   });
 });
+
+// A MOV has no size limit: the dialog says how big a second is and nothing about stopping, and a MOV the browser
+// cannot hold stops with a plain reason and no file, the page still there; then the same MOV is saved.
+describe(`${TYPE} MOV export`, { skip: skip() || (browserSkip && 'no Chrome') }, () => {
+  let run, browser, page, downloads;
+  const shots = screenshots();
+  const READY = `document.querySelector('[data-video-transport] button[aria-label="Play"], [data-video-transport] button[aria-label="Pause"]')`;
+  const DIALOG = `document.querySelector('[role="dialog"]')`;
+  const MOV = `document.querySelector('[role="dialog"] button[aria-label="A MOV that keeps the transparent background, for a video editor"]')`;
+  const pressExport = `[...document.querySelectorAll('[role="dialog"] button')].find((button) => button.textContent.trim() === 'Export').click()`;
+  const movFiles = () => (fs.existsSync(downloads) ? fs.readdirSync(downloads).filter((file) => file.endsWith('.mov')) : []);
+
+  before(async () => {
+    const { dir } = install(typePath(TYPE), TYPE);
+    const home = tmpDir('motion-mov-home');
+    downloads = path.join(home, 'Downloads');
+    run = cli(dir, { HOME: home, OPEN_ARTIFACT_TYPE_SERVER_HOME: tmpDir('motion-mov-state'), OPEN_ARTIFACT_USER: 'E2E' });
+    const root = path.join(tmpDir('motion-mov-film'), 'film');
+    const { url: publicUrl } = await run.json(['open', root, '--type', TYPE, '--title', 'Clear overlay', '--json']);
+    const scenes = { ...SCENES_JSON, background: 'transparent', scenes: [{ id: 'outro', name: 'Outro', dur: 2, desc: 'A line over clear ground.' }] };
+    const writes = [
+      { op: 'set', path: 'film/meta', data: { v: 1, title: 'Clear overlay', updatedAt: Date.now() } },
+      { op: 'set', path: 'modules/scenes.json', data: { kind: 'json', text: JSON.stringify(scenes) } },
+      { op: 'set', path: 'modules/base.css', data: { kind: 'css', text: '.wrap { width: 100%; height: 100%; display: grid; place-items: center; } .headline { font-size: 72px; color: #d98a3d; margin: 0; }' } },
+      { op: 'set', path: 'modules/scene-outro.js', data: { kind: 'js', text: OUTRO_SCENE } },
+      { op: 'set', path: 'modules/score.js', data: { kind: 'js', text: `kit.score((S) => {
+        S.program('keys', 'marimba');
+        S.note('keys', 'E5', { t: 0, dur: 0.5, vel: 60 });
+      });` } },
+      { op: 'set', path: 'film/script', data: { code: 'window.CUT = kit.scenes();' } },
+    ];
+    const wrote = await run.run(['write-db', root, JSON.stringify(writes)]);
+    assert.equal(wrote.code, 0, wrote.stdout + wrote.stderr);
+    browser = await launch();
+    page = await browser.load(new URL('index.html', publicUrl).href, { ready: READY });
+  });
+
+  after(async () => {
+    await browser?.close();
+    await run?.run(['stop']).catch(() => {});
+    removeTmp();
+  });
+
+  it('says a MOV’s size per second with no limit, stops plainly when the browser cannot hold it, then saves it', { ...T, timeout: 240_000 }, async () => {
+    await page.evaluate(`document.querySelector('button[aria-label="Export"]').click()`);
+    assert.ok(await page.waitFor(`${DIALOG} && !${DIALOG}.textContent.includes('Checking this browser')`, 15_000), 'the export dialog opens');
+    assert.ok(await page.waitFor(`!!${MOV}`, 5_000), 'MOV is offered');
+    await page.evaluate(`${MOV}.click()`);
+    assert.ok(await page.waitFor(`${DIALOG}.textContent.includes('per second')`, 60_000), 'the MOV estimate is said per second');
+    const said = await page.evaluate(`${DIALOG}.textContent`);
+    assert.doesNotMatch(said, /limit|stops at|would fit/i, said);
+    await shots(page, 'mov-export-options.png');
+
+    // The browser has no room for the file: the export stops with a reason, saves nothing, and the page goes on.
+    await page.evaluate(`(() => {
+      const Kept = window.Blob;
+      window.__keptBlob = Kept;
+      window.Blob = class extends Kept {
+        constructor(parts, options) {
+          if (options?.type === 'video/quicktime') throw new RangeError('Array buffer allocation failed');
+          super(parts, options);
+        }
+      };
+    })()`);
+    await page.evaluate(pressExport);
+    assert.ok(await page.waitFor(`${DIALOG}?.textContent.includes('This browser couldn’t hold a MOV this large')`, 120_000), 'the export stops with a plain reason');
+    const failed = await page.evaluate(`${DIALOG}.textContent`);
+    assert.match(failed, /Try .*shorter animation\./, failed);
+    assert.doesNotMatch(failed, /\d+ MB/, failed);
+    await shots(page, 'mov-export-out-of-memory.png');
+    assert.deepEqual(movFiles(), [], 'no part of a MOV is saved');
+    assert.ok(await page.evaluate(`!!${READY}`), 'the page is still there');
+
+    await page.evaluate(`window.Blob = window.__keptBlob`);
+    await page.evaluate(`[...document.querySelectorAll('[role="dialog"] button')].find((button) => button.textContent.trim() === 'Try again').click()`);
+    assert.ok(await page.waitFor(`!!${MOV} && ${MOV}.getAttribute('aria-pressed') === 'true'`, 10_000), 'back to the options, MOV still picked');
+    await page.evaluate(pressExport);
+    assert.ok(await until(() => movFiles().length === 1, 180_000, 500), 'a MOV file is saved');
+    const file = path.join(downloads, movFiles()[0]);
+    let size = -1;
+    await until(() => {
+      const now = fs.statSync(file).size;
+      const still = now > 0 && now === size;
+      size = now;
+      return still;
+    }, 20_000, 1000);
+    const head = fs.readFileSync(file).subarray(0, 12);
+    assert.equal(head.subarray(4, 12).toString('latin1'), 'ftypqt  ', 'a QuickTime movie');
+  });
+});

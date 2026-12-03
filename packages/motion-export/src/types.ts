@@ -60,6 +60,6 @@ export interface ExportEstimate {
   label: string;
   /** The bytes are a floor, not a guess. */
   atLeast?: boolean;
-  /** MOV only: bytes a second of movement adds, and the bytes left for frames under the limit (0 or less: none). */
-  mov?: { bytesPerSecond: number; budget: number; maxBytes: number };
+  /** MOV only: bytes a second of movement adds. */
+  mov?: { bytesPerSecond: number };
 }

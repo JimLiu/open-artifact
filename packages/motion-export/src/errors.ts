@@ -94,13 +94,11 @@ export class GifTooLargeError extends Error {
   }
 }
 
-/** The MOV passed its limit; `maxBytes` is that limit. */
-export class MovTooLargeError extends Error {
-  override name = 'MovTooLargeError';
-  readonly maxBytes: number;
-  constructor(maxBytes: number) {
-    super(words.movTooLarge(Math.max(1, Math.round(maxBytes / BYTES_PER_MEBIBYTE))));
-    this.maxBytes = maxBytes;
+/** The browser could not hold the MOV being made: it ran out of memory for the frames or the file. */
+export class MovMemoryError extends Error {
+  override name = 'MovMemoryError';
+  constructor(cause: unknown) {
+    super(words.movOutOfMemory, { cause });
   }
 }
 

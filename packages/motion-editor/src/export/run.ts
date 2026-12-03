@@ -11,7 +11,7 @@ import {
   FrameRenderError,
   FrameStallError,
   GifTooLargeError,
-  MovTooLargeError,
+  MovMemoryError,
   SourceExportError,
   VideoUnsupportedError,
   createExportEngine,
@@ -44,7 +44,7 @@ import {
   canMakeSmaller,
   fitVideoOptions,
   isMeasured,
-  movSizeAdvice,
+  movSmallerWay,
   offeredFormats,
   smallerVideoOptions,
   type ExportFormatId,
@@ -308,11 +308,10 @@ interface Failure {
   smaller: boolean;
 }
 
-/** How a MOV that passed its limit could fit, from the estimate when there is one. */
+/** How a MOV too big for this browser could come out smaller. */
 function movWayOut(state: ExportState): string {
   const film = filmFacts();
-  const advice = film !== null && state.estimate.kind === 'ready' ? movSizeAdvice(state.estimate.estimate, state.video, film) : null;
-  return advice?.suggestion ?? words.MOV_SHORTER_OR_STILLER;
+  return film === null ? words.MOV_SMALLER_SHORT : movSmallerWay(state.video, film);
 }
 
 function failure(error: unknown, format: ExportFormatId, state: ExportState): Failure {
@@ -321,7 +320,7 @@ function failure(error: unknown, format: ExportFormatId, state: ExportState): Fa
   const title = words.notSaved(format);
   if (isStaleBuildError(error)) return { title, message: words.RELOAD_TO_EXPORT, fix: null, smaller: false };
   if (error instanceof GifTooLargeError) return { title, message: `${words.gifOverLimit(Math.floor(error.maxBytes / 1_048_576))} ${words.TRY_SMALL}`, fix: null, smaller: false };
-  if (error instanceof MovTooLargeError) return { title: error.message, message: movWayOut(state), fix: null, smaller: false };
+  if (error instanceof MovMemoryError) return { title: error.message, message: movWayOut(state), fix: null, smaller: false };
   if (error instanceof VideoUnsupportedError) return { title, message: words.NO_VIDEO_HERE, fix: null, smaller: false };
   if (error instanceof ExportCheckError && error.code === 'no_film') return { title, message: words.NOT_READY, fix: null, smaller: false };
   if (error instanceof SourceExportError) return { title, message: error.message, fix: null, smaller: false };

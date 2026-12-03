@@ -1,11 +1,11 @@
 import { encodePcmWave } from '@open-artifact/motion-audio';
 import { createMovWriter } from '@open-artifact/wasm-motion';
 import type { MovSound } from '@open-artifact/wasm-motion';
-import { MovTooLargeError } from '../errors.ts';
+import { MovMemoryError } from '../errors.ts';
 import { renderExportFrames } from '../frames.ts';
 import type { SurfaceMaker } from '../gif/surface.ts';
 import type { ExportFrame, ExportProgress, HeldFrames } from '../types.ts';
-import { MOV_SETTINGS, movFrameBudget } from './plan.ts';
+import { MOV_SETTINGS } from './plan.ts';
 import type { MovPlan, MovSettings } from './plan.ts';
 import { createAlphaSurface } from './surface.ts';
 
@@ -19,6 +19,7 @@ export interface MovEncodeOptions {
   supersample: boolean;
   settings?: MovSettings;
   surface?: SurfaceMaker;
+  writer?: typeof createMovWriter;
   page?: Document;
   onProgress?: (progress: ExportProgress) => void;
   signal?: AbortSignal;
@@ -35,16 +36,41 @@ export function movSound(audio: AudioBuffer): MovSound {
   return { pcm: encodePcmWave(audio).subarray(WAVE_HEADER_BYTES), sampleRate: audio.sampleRate, channels: audio.numberOfChannels };
 }
 
-/** Draws every frame on a clear surface into a QuickTime Animation movie with the sound; stops once it passes the limit. */
+/** What the browser throws when it has no memory left for a buffer, or could not keep a file it was handed. */
+export const isOutOfMemory = (error: unknown): boolean =>
+  error instanceof RangeError || (error instanceof DOMException && error.name === 'NotReadableError');
+
+const holding = <T>(make: () => T): T => {
+  try {
+    return make();
+  } catch (error) {
+    throw isOutOfMemory(error) ? new MovMemoryError(error) : error;
+  }
+};
+
+/** The movie as a file, read back at its end so a file the browser could not keep stops here, not in the download. */
+async function movFile(parts: Uint8Array<ArrayBuffer>[]): Promise<Blob> {
+  const blob = holding(() => new Blob(parts, { type: 'video/quicktime' }));
+  try {
+    if (blob.size > 0) await blob.slice(blob.size - 1).arrayBuffer();
+  } catch (error) {
+    throw isOutOfMemory(error) ? new MovMemoryError(error) : error;
+  }
+  return blob;
+}
+
+/**
+ * Draws every frame on a clear surface into a QuickTime Animation movie with the sound. A movie too big for the
+ * browser to hold stops with a {@link MovMemoryError}, its bytes let go.
+ */
 export async function encodeMov(options: MovEncodeOptions): Promise<EncodedMov> {
   const { plan, signal } = options;
   const settings = options.settings ?? MOV_SETTINGS;
   const startedAt = performance.now();
-  const sound = options.audio === null ? null : movSound(options.audio);
-  const budget = movFrameBudget(plan.frames, sound?.pcm.byteLength ?? 0, settings.maxBytes);
-  if (budget <= 0) throw new MovTooLargeError(settings.maxBytes);
+  const audio = options.audio;
+  const sound = audio === null ? null : holding(() => movSound(audio));
   const target = (options.surface ?? createAlphaSurface)(plan);
-  const writer = createMovWriter({ width: plan.width, height: plan.height, fps: plan.fps, keyEvery: settings.keyEvery, repeats: settings.repeats });
+  const writer = (options.writer ?? createMovWriter)({ width: plan.width, height: plan.height, fps: plan.fps, keyEvery: settings.keyEvery, repeats: settings.repeats });
   try {
     const held = await renderExportFrames({
       plan,
@@ -57,12 +83,11 @@ export async function encodeMov(options: MovEncodeOptions): Promise<EncodedMov> 
         if (bitmap !== null || index === 0) target.paint(bitmap);
       },
       commit: () => {
-        writer.add(target.pixels());
-        if (writer.byteLength > budget) throw new MovTooLargeError(settings.maxBytes);
+        holding(() => writer.add(target.pixels()));
       },
     });
     options.onProgress?.({ done: plan.frames, total: plan.frames, phase: 'mux' });
-    const blob = new Blob(writer.finish(sound), { type: 'video/quicktime' });
+    const blob = await movFile(holding(() => writer.finish(sound)));
     return { blob, held, ms: performance.now() - startedAt };
   } finally {
     writer.dispose();

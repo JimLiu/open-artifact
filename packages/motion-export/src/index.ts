@@ -41,12 +41,9 @@ export type { EncoderMemory } from './video/attempts.ts';
 export type { EncodeTryListener, EncodeTryOutcome } from './visibility.ts';
 export { gifSeconds, videoSeconds } from './estimate.ts';
 export {
-  MOV_MAX_MEBIBYTES,
   MOV_SETTINGS,
   STEREO_PCM_BYTES_PER_SECOND,
   estimateMovHeaderBytes,
-  movByteLimitMebibytes,
-  movFrameBudget,
   planMovFrames,
   storesWholeFrames,
 } from './mov/plan.ts';
@@ -62,7 +59,7 @@ export {
   FrameRenderError,
   FrameStallError,
   GifTooLargeError,
-  MovTooLargeError,
+  MovMemoryError,
   SkippedVideoFramesError,
   SourceExportError,
   VideoUnsupportedError,

@@ -2,8 +2,8 @@ import { createMovWriter } from '@open-artifact/wasm-motion';
 import type { MovWriter } from '@open-artifact/wasm-motion';
 import { AUDIO_RENDER_MS_PER_SECOND } from '../estimate.ts';
 import type { ExportSurface } from '../gif/surface.ts';
-import type { MovPlan, MovSettings } from './plan.ts';
-import { MOV_SETTINGS, STEREO_PCM_BYTES_PER_SECOND, estimateMovHeaderBytes, movFrameBudget } from './plan.ts';
+import type { MovPlan } from './plan.ts';
+import { STEREO_PCM_BYTES_PER_SECOND, estimateMovHeaderBytes } from './plan.ts';
 
 /** What a MOV of the film should come to, from the frames probed. */
 export interface MovMeasure {
@@ -11,8 +11,6 @@ export interface MovMeasure {
   bytes: number;
   /** Bytes a second of movement adds. */
   bytesPerSecond: number;
-  /** Bytes left for the frames under the limit. */
-  budget: number;
   /** Milliseconds encoding a frame takes. */
   encodeMs: number;
 }
@@ -24,7 +22,7 @@ export interface MovProbe {
   dispose(): void;
 }
 
-export function createMovProbe(plan: MovPlan, duration: number, surface: ExportSurface, settings: MovSettings = MOV_SETTINGS): MovProbe {
+export function createMovProbe(plan: MovPlan, duration: number, surface: ExportSurface): MovProbe {
   const writer: MovWriter = createMovWriter({ width: plan.width, height: plan.height, fps: plan.fps, keyEvery: 1, repeats: 'whole' });
   let largest = 0;
   let encodeMs = 0;
@@ -44,7 +42,6 @@ export function createMovProbe(plan: MovPlan, duration: number, surface: ExportS
       return {
         bytes: Math.round(estimateMovHeaderBytes(plan.frames) + pcmBytes + bytesPerSecond * duration),
         bytesPerSecond,
-        budget: movFrameBudget(plan.frames, pcmBytes, settings.maxBytes),
         encodeMs: encodeMs / Math.max(1, probed),
       };
     },

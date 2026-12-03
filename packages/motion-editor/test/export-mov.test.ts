@@ -1,18 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MOV_SETTINGS } from '@open-artifact/motion-export';
 import type { ExportEstimate } from '@open-artifact/motion-export';
-import { defaultVideoOptions, describeEstimate, hasClearBackground, movBlocked, movSizeAdvice, offeredFormats } from '../src/export/options.ts';
+import { defaultVideoOptions, describeEstimate, hasClearBackground, movSmallerWay, offeredFormats } from '../src/export/options.ts';
 import * as words from '../src/export/words.ts';
 
 const film = { width: 1920, height: 1080, fps: 60, duration: 20 };
 const MB = 1_048_576;
 
-const movEstimate = (bytesPerSecond: number, budget = 40 * MB): ExportEstimate => ({
+const movEstimate = (bytesPerSecond: number): ExportEstimate => ({
   bytes: bytesPerSecond * film.duration,
   seconds: 30,
   label: 'MOV',
-  mov: { bytesPerSecond, budget, maxBytes: MOV_SETTINGS.maxBytes },
+  mov: { bytesPerSecond },
 });
 
 test('MOV is offered next to MP4 and GIF only while its flag is on', () => {
@@ -34,19 +33,20 @@ test('a MOV estimate is said per second of movement', () => {
   assert.equal(describeEstimate('mov', movEstimate(3 * MB), options, 60, 0), 'About 3.0 MB per second of movement · under a minute');
 });
 
-test('a MOV over the limit says where it stops and how it could fit', () => {
-  const at1080 = { height: 1080 as const, fps: 60 };
-  assert.equal(movSizeAdvice(movEstimate(1 * MB), at1080, film), null, 'twenty seconds at 1 MB fit under 40 MB');
-  const over = movSizeAdvice(movEstimate(4 * MB), at1080, film);
-  assert.deepEqual(over, { warning: 'The export stops at the 50 MB limit, about 10 seconds of movement.', suggestion: words.MOV_TRY_720_OR_RATE });
-  assert.equal(movSizeAdvice(movEstimate(4 * MB), { height: 720, fps: 60 }, film)?.suggestion, words.MOV_TRY_RATE);
-  assert.equal(movSizeAdvice(movEstimate(4 * MB), { height: 720, fps: 15 }, film)?.suggestion, words.MOV_SHORTER_OR_STILLER);
-  assert.equal(movSizeAdvice(movEstimate(80 * MB), { height: 720, fps: 15 }, film)?.warning, 'The export stops at the 50 MB limit, under a second of movement.');
-  const full = movEstimate(1 * MB, -5);
-  assert.deepEqual(movSizeAdvice(full, at1080, film), { warning: words.movSoundFills(50), suggestion: words.MOV_SHORTER });
-  assert.equal(movBlocked(full), true);
-  assert.equal(movBlocked(movEstimate(1 * MB)), false);
-  assert.equal(movBlocked(null), false);
+test('a big MOV is said per second, with no limit', () => {
+  const options = { ...defaultVideoOptions(60), height: 1080 as const, fps: 60 };
+  const said = describeEstimate('mov', movEstimate(80 * MB), options, 60, 0);
+  assert.equal(said, 'About 80.0 MB per second of movement · under a minute');
+  assert.doesNotMatch(said, /limit|stops|fit/);
+});
+
+test('a MOV too big for the browser is told what is left to lower', () => {
+  assert.equal(movSmallerWay({ height: 1080, fps: 60 }, film), words.MOV_SMALLER_720_OR_RATE);
+  assert.equal(movSmallerWay({ height: 1080, fps: 15 }, film), words.MOV_SMALLER_720);
+  assert.equal(movSmallerWay({ height: 720, fps: 60 }, film), words.MOV_SMALLER_RATE);
+  assert.equal(movSmallerWay({ height: 720, fps: 15 }, film), words.MOV_SMALLER_SHORT);
+  assert.equal(movSmallerWay({ height: 1080, fps: 15 }, { ...film, width: 1280, height: 720 }), words.MOV_SMALLER_SHORT, 'a 720p film is no smaller at 720p');
+  assert.equal(words.MOV_SMALLER_720_OR_RATE, 'Try 720p, a lower frame rate, or a shorter animation.');
 });
 
 test('held frames in a MOV that start the film are clear', () => {

@@ -1,7 +1,7 @@
 /** What the export dialog offers and advises, worked out from the film and the person's picks. */
 
 import { SEND_SETTINGS, parseCssColor, type VideoFlags } from '@open-artifact/motion-core';
-import { fitExportDimensions, movByteLimitMebibytes, storesWholeFrames } from '@open-artifact/motion-export';
+import { fitExportDimensions, storesWholeFrames } from '@open-artifact/motion-export';
 import type { ExportDimensions, ExportEstimate, GifPresetName, HeldFrames, VideoHeight, VideoQuality } from '@open-artifact/motion-export';
 import type { SceneReport } from '@open-artifact/motion-stage';
 import { videoFlags } from '../host/flags.ts';
@@ -106,36 +106,14 @@ export function gifSizeAdvice(bytes: number, heavyBytes: number, maxBytes: numbe
   return way === '' ? said : `${said} ${way}`;
 }
 
-/** A MOV's size warning and its way out; null when the whole animation fits under the limit. */
-export function movSizeAdvice(
-  estimate: ExportEstimate,
-  options: Pick<VideoOptions, 'height' | 'fps'>,
-  film: ExportDimensions & { fps: number; duration: number },
-): { warning: string; suggestion: string } | null {
-  const mov = estimate.mov;
-  if (mov === undefined) return null;
-  const limit = movByteLimitMebibytes(mov.maxBytes);
-  const whole = storesWholeFrames();
-  if (mov.budget <= 0) return { warning: words.movSoundFills(limit), suggestion: words.MOV_SHORTER };
-  if (mov.bytesPerSecond * film.duration <= mov.budget) return null;
-  const seconds = Math.floor(mov.budget / Math.max(1, mov.bytesPerSecond));
+/** How a MOV too big for this browser could come out smaller, from the picks still left to lower. */
+export function movSmallerWay(options: Pick<VideoOptions, 'height' | 'fps'>, film: ExportDimensions & { fps: number }): string {
   const rates = frameRates(film.fps);
   const lowerRate = options.fps > (rates.quarter ?? rates.half);
   const smallerAt720 = fitExportDimensions(film, 720).width < fitExportDimensions(film, options.height).width;
-  const suggestion = smallerAt720
-    ? lowerRate
-      ? words.MOV_TRY_720_OR_RATE
-      : words.MOV_TRY_720
-    : lowerRate
-      ? words.MOV_TRY_RATE
-      : whole
-        ? words.MOV_SHORTER
-        : words.MOV_SHORTER_OR_STILLER;
-  return { warning: words.movStopsAt(limit, seconds, whole), suggestion };
+  if (smallerAt720) return lowerRate ? words.MOV_SMALLER_720_OR_RATE : words.MOV_SMALLER_720;
+  return lowerRate ? words.MOV_SMALLER_RATE : words.MOV_SMALLER_SHORT;
 }
-
-/** The MOV cannot be made at all: its sound alone fills the limit. */
-export const movBlocked = (estimate: ExportEstimate | null): boolean => estimate?.mov !== undefined && estimate.mov.budget <= 0;
 
 /** The note on a film that is not finished: scenes still to make, or a rough cut; null for a finished film. */
 export function unfinishedNote(scenes: readonly SceneReport[] | null): string | null {

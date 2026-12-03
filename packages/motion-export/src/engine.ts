@@ -10,7 +10,7 @@ import { encodeGif } from './gif/encode.ts';
 import { createGifEstimator } from './gif/estimator.ts';
 import { encodeMov } from './mov/encode.ts';
 import { createMovProbe, movSeconds } from './mov/estimate.ts';
-import { MOV_SETTINGS, planMovFrames } from './mov/plan.ts';
+import { planMovFrames } from './mov/plan.ts';
 import type { MovChoices } from './mov/plan.ts';
 import { createAlphaSurface } from './mov/surface.ts';
 import type { GifMeasureTools } from './gif/estimator.ts';
@@ -182,7 +182,7 @@ export function createExportEngine(options: ExportEngineOptions): ExportEngine {
           bytes: measure.bytes,
           seconds: movSeconds(plan.frames, frameMs, measure.encodeMs, film.duration, withAudio),
           label: formatLabels.mov,
-          mov: { bytesPerSecond: measure.bytesPerSecond, budget: measure.budget, maxBytes: MOV_SETTINGS.maxBytes },
+          mov: { bytesPerSecond: measure.bytesPerSecond },
         };
       } finally {
         probe.dispose();
