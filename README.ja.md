@@ -229,4 +229,4 @@ npm にまだ存在しないパッケージは、最初のリリースの前に�
 
 ## ライセンス
 
-[Apache License 2.0](LICENSE)。Copyright 2026 Jim Liu 宝玉。[NOTICE](NOTICE) を参照してください。
+[Apache License 2.0](LICENSE)。[NOTICE](NOTICE) を参照してください。

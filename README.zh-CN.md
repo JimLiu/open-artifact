@@ -229,4 +229,4 @@ GitHub 检查桌面应用更新；有更新时，侧边栏“设置”右边显�
 
 ## 许可证
 
-[Apache License 2.0](LICENSE)。Copyright 2026 Jim Liu 宝玉，详见 [NOTICE](NOTICE)。
+[Apache License 2.0](LICENSE)，详见 [NOTICE](NOTICE)。

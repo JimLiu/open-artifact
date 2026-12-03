@@ -248,4 +248,4 @@ See [desktop release setup](apps/desktop/RELEASING.md).
 
 ## License
 
-[Apache License 2.0](LICENSE). Copyright 2026 Jim Liu 宝玉; see [NOTICE](NOTICE).
+[Apache License 2.0](LICENSE). See [NOTICE](NOTICE).

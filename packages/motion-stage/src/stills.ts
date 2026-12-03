@@ -150,7 +150,10 @@ const CHROMIUM_ARGS = [
 ];
 
 function launch(binary: string, profile: string): Promise<{ child: ChildProcess; url: string }> {
-  const child = spawn(binary, [...CHROMIUM_ARGS, '--user-data-dir=' + profile, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // Keep this temporary profile independent of the macOS login keychain: under a HOME that has none, Chrome stops to
+  // ask the person for one.
+  const keychain = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
+  const child = spawn(binary, [...CHROMIUM_ARGS, ...keychain, '--user-data-dir=' + profile, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   return new Promise((done, fail) => {
     let said = '';
     const timer = setTimeout(() => fail(new Error('Chromium did not start within 30 s:\n' + said.slice(-2000))), 30000);
