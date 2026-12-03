@@ -77,6 +77,8 @@ export { STANDALONE_MAX_BYTES, standaloneFile, standaloneFilm, standaloneHtml } 
 export type { FontLicenceNotice, StandaloneInput } from './standalone/html.ts';
 export { SOURCE_MAX_BYTES, buildSourceZip } from './source/zip.ts';
 export type { SourceZip, SourceZipInput } from './source/zip.ts';
+export { captionsFile, captionsTrackNames } from './captions-file.ts';
+export type { CaptionsTrack } from './captions-file.ts';
 export { SCORE_MIDI_FILE, sourceFolder } from './source/layout.ts';
 export type { SourceAsset, SourceFolder, SourceFolderInput, SourceFont, SourceModule } from './source/layout.ts';
 

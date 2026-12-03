@@ -423,7 +423,8 @@ export function createLocalProvider(options: LocalProviderOptions = {}): Capabil
           thread(API.commentsEdit, { threadId, messageId, text, ...(options?.to ? { to: options.to } : {}) } satisfies CommentEditRequest),
         react: (threadId, messageId, emoji, on) => thread(API.commentsReact, { threadId, messageId, emoji, on } satisfies CommentReactRequest),
         setResolved: (threadId, resolved) => thread(API.commentsResolve, { threadId, resolved } satisfies CommentResolveRequest),
-        move: (threadId, anchor, location) => thread(API.commentsMove, { threadId, anchor, ...(location ? { location } : {}) } satisfies CommentMoveRequest),
+        move: (threadId, anchor, location, options) =>
+          thread(API.commentsMove, { threadId, anchor, ...(location ? { location } : {}), ...(typeof options?.from === 'string' ? { from: options.from } : {}) } satisfies CommentMoveRequest),
         remove: async (threadId, messageId) => {
           await post<CommentsResponse>(API.commentsRemove, { threadId, ...(messageId ? { messageId } : {}) } satisfies CommentRemoveRequest);
         },

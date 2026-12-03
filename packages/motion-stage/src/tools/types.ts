@@ -1,4 +1,4 @@
-import type { PlaySeconds, ScoreTempo } from '@open-artifact/motion-core';
+import type { BandTrack, PlaySeconds, ScoreTempo } from '@open-artifact/motion-core';
 import type { ConsoleLevel, ErrorPhase, RenderMode, StageMeta } from '../protocol.ts';
 
 /** The global the tools page sets: `window.filmTools`. */
@@ -57,6 +57,20 @@ export interface ScoreReport {
   narration: { lines: number; seconds: number } | null;
 }
 
+/**
+ * How loud the band is over one scene, in dB against the whole band's average over the film: `all` for every track
+ * together, and per track heard there its average and its loudest 0.4 s. A track under -45 dB is left out.
+ */
+export interface SceneLevels {
+  /** The scene's id (or the part's name in a film not made of scenes). */
+  scene: string;
+  /** Where it starts and how long it plays, played seconds. */
+  at: PlaySeconds;
+  dur: number;
+  all: number;
+  tracks: Partial<Record<BandTrack, readonly [mean: number, loudest: number]>>;
+}
+
 /** What the tools page sets as `window.filmTools`. Every call that waits returns a promise. */
 export interface FilmTools {
   version: 1;
@@ -67,5 +81,7 @@ export interface FilmTools {
   frame(t: number, options?: ToolsFrameOptions): Promise<string>;
   /** null before a load succeeds. */
   scoreReport(): ScoreReport | null;
+  /** The band's levels scene by scene; null for a score with no band, before a load, or when they cannot be measured. */
+  soundLevels(): Promise<SceneLevels[] | null>;
   consoleLog(): ToolsLogLine[];
 }

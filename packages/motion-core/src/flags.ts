@@ -8,9 +8,22 @@ export interface VideoFlags {
   midiExport: boolean;
   /** Run the stage on the page's own origin instead of an opaque one. */
   stageSameOrigin: boolean;
+  /** Other versions of a film: the strip above the player, the grid and the version menu. */
+  versions: boolean;
+  /** A film's other aspect ratios, shown and asked for from the strip. */
+  ratios: boolean;
+  /** After the agent changes the film, offer to undo what it changed. */
+  undoAgent: boolean;
 }
 
-export const DEFAULT_VIDEO_FLAGS: VideoFlags = { movExport: true, midiExport: true, stageSameOrigin: true };
+export const DEFAULT_VIDEO_FLAGS: VideoFlags = {
+  movExport: true,
+  midiExport: true,
+  stageSameOrigin: true,
+  versions: true,
+  ratios: true,
+  undoAgent: true,
+};
 
 const FLAG_NAMES = Object.keys(DEFAULT_VIDEO_FLAGS) as (keyof VideoFlags)[];
 

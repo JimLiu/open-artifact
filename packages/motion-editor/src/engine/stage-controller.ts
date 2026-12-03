@@ -62,6 +62,9 @@ export interface StageControllerOptions {
   origin?: StageOrigin;
 }
 
+/** Set on the element holding the frames while the film plays. */
+export const PLAYING_ATTRIBUTE = 'data-animation-playing';
+
 /** The origin the flags give the stage. */
 export const flaggedStageOrigin = (): StageOrigin => (videoFlags().stageSameOrigin ? 'same' : 'opaque');
 
@@ -77,6 +80,8 @@ export class StageController {
   #failed: LoadFailure | undefined;
   /** What a person did by hand to how things look (`retouched.json`), as last given. */
   #retouched: RetouchedRecord | null = null;
+  /** A person's titles, as last given. */
+  #titles: string | null = null;
   #seq = 0;
   #heard = 0;
   readonly #pulls = new Map<number, FramePull>();
@@ -114,6 +119,7 @@ export class StageController {
   detach(container: HTMLElement): void {
     if (this.#container !== container) return;
     this.#drop();
+    container.removeAttribute(PLAYING_ATTRIBUTE);
     this.#container = null;
   }
 
@@ -172,9 +178,18 @@ export class StageController {
     this.send({ type: 'retouch', record });
   }
 
+  /** Gives the frame on show a person's titles (`hand-titles.json`'s text), when they changed; a frame that comes up later takes them too. */
+  titles(text: string | null): void {
+    if (text === this.#titles) return;
+    this.#titles = text;
+    this.send({ type: 'titles', text });
+  }
+
   /** Shows the moment `t`; returns the render's `seq`. */
   render(t: PlaySeconds, playing: boolean): number {
     const seq = ++this.#seq;
+    // The frames' holder says whether the film plays, for styles and for checks of the page.
+    this.#container?.toggleAttribute(PLAYING_ATTRIBUTE, playing);
     this.send({ type: 'render', seq, t, playing });
     return seq;
   }
@@ -188,7 +203,7 @@ export class StageController {
    * A snapshot of the stage at `t` (an SVG document). Rejects with a {@link StageFrameError} when the stage fails it,
    * does not answer in time or loads another film meanwhile, and with a {@link StageGoneError} when there is no film.
    */
-  pullFrame(request: { t: PlaySeconds; scale: number; smallMedia?: boolean; readFx?: boolean; smooth?: boolean }): Promise<FrameMessage> {
+  pullFrame(request: { t: PlaySeconds; scale: number; smallMedia?: boolean; readFx?: boolean; smooth?: boolean; lift?: boolean }): Promise<FrameMessage> {
     const port = this.#current?.port;
     if (port == null) return Promise.reject(new StageGoneError(NO_FILM_ON_STAGE));
     const seq = ++this.#seq;
@@ -205,6 +220,7 @@ export class StageController {
         smallMedia: request.smallMedia ?? true,
         readFx: request.readFx ?? false,
         smooth: request.smooth ?? false,
+        ...(request.lift === true ? { lift: true } : {}),
       });
     });
   }
@@ -259,6 +275,7 @@ export class StageController {
         if (isPending) {
           this.#promote(instance);
           if (this.#retouched !== null) instance.port?.send({ type: 'retouch', record: this.#retouched });
+          if (this.#titles !== null) instance.port?.send({ type: 'titles', text: this.#titles });
         }
         this.#events.ready?.(message);
         return;
@@ -290,6 +307,8 @@ export class StageController {
       case 'texts':
       case 'layers':
       case 'looked':
+      case 'clip-sound':
+      case 'titles':
         this.#events.other?.(message);
         return;
       default: {

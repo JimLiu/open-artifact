@@ -85,7 +85,7 @@ async function convertOnce(file: Blob, options: VideoPartOptions, plan: VideoEnc
     options.signal?.throwIfAborted();
     const bytes = mp4.file();
     if (bytes === null) throw new VideoPartError('failed');
-    return { bytes, width: plan.width, height: plan.height };
+    return { bytes, width: plan.width, height: plan.height, sound: audioOk && conversion.utilizedTracks.some((track) => track.isAudioTrack()) };
   } finally {
     input.dispose();
   }

@@ -3,7 +3,7 @@
  * so a pick made just after another, an undo, or a take-back reads and writes here.
  */
 
-import { toast } from '@open-artifact/ui';
+import { errorToast, toast } from '@open-artifact/ui';
 import { MAX_MODULES, isModuleDocument, moduleDocumentPath } from '@open-artifact/motion-core';
 import { filmSource, writeFilmDocument } from '../host/live-film.ts';
 import { useFilm } from '../stores/film.ts';
@@ -31,7 +31,7 @@ export function roomForRecord(name: string): boolean {
 /** Writes the record's text, or deletes the module for `null`; a toast says so when the page may not write now. */
 export function writeRecord(name: string, text: string | null): boolean {
   const written = writeFilmDocument(moduleDocumentPath(name), text === null ? null : { kind: 'json', text });
-  if (!written) toast.add({ title: CANNOT_SAVE });
+  if (!written) errorToast(CANNOT_SAVE);
   return written;
 }
 

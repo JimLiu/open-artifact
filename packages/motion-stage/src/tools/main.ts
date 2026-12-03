@@ -6,6 +6,7 @@ import { STAGE_PROTOCOL_VERSION } from '../protocol.ts';
 import type { HostToStage, NarrationReport, PlayedScore, StageFilm, StageMeta, StageToHost } from '../protocol.ts';
 import { drawSnapshot, makeHoldFirstDraw, whyNoDecode } from '../raster.ts';
 import { toolsFilm } from './film.ts';
+import { sceneLevels } from './levels.ts';
 import { scoreReport } from './score.ts';
 import { TOOLS_GLOBAL } from './types.ts';
 import type { FilmTools, ToolsFiles, ToolsLoad, ToolsLogLine } from './types.ts';
@@ -124,6 +125,8 @@ function hear(own: Mounted, message: StageToHost): void {
     case 'layers':
     case 'looked':
     case 'link':
+    case 'clip-sound':
+    case 'titles':
       return;
     default: {
       const never: never = message;
@@ -239,6 +242,10 @@ const tools: FilmTools = {
   scoreReport() {
     const loaded = mounted?.loaded ?? null;
     return loaded === null ? null : scoreReport(loaded.score, loaded.narration);
+  },
+  async soundLevels() {
+    const loaded = mounted?.loaded ?? null;
+    return loaded === null ? null : sceneLevels(loaded.meta, loaded.score);
   },
   consoleLog() {
     return log.slice();

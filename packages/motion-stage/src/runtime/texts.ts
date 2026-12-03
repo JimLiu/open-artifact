@@ -1,5 +1,6 @@
 import type { StageText } from '../protocol.ts';
 import { filmTime, realNow } from './determinism.ts';
+import { captionBox } from './caption-box.ts';
 import { srect } from './kit/geometry.ts';
 import { say } from './port.ts';
 import { inOwnColors } from './snapshot/serialize.ts';
@@ -60,7 +61,7 @@ function sendTexts(stage: HTMLElement): void {
         return textNodes(stage, true);
       })
     : textNodes(stage, false);
-  say({ type: 'texts', nodes });
+  say({ type: 'texts', nodes, caption: captionBox(stage) });
 }
 
 /**
@@ -176,7 +177,7 @@ export function textNodes(stage: HTMLElement, places: boolean): StageText[] {
     if (!(node instanceof Text)) continue;
     let holder = node.parentElement;
     // A caption is skipped, the stage's or one the cut draws with that class: its words are spoken.
-    if (!holder || !/\S/.test(node.data) || holder.closest('style,script,.film-caption')) continue;
+    if (!holder || !/\S/.test(node.data) || holder.closest('style,script,.film-caption,[data-film-title],[data-film-placed]')) continue;
     // display: contents has no box of its own to hide or to hit.
     while (holder && holder !== stage && getComputedStyle(holder).display === 'contents') holder = holder.parentElement;
     if (!holder) continue;

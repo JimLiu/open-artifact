@@ -1,9 +1,10 @@
 /**
  * A stage of its own for flash checks, so frames pulled for a check never redraw the one on show. It loads the film
- * as the page shows it but without its recut, so it plays at the film's own pace, and is let go once checks rest.
+ * as the page shows it but with only the entrances of its recut, so it plays at the film's own pace yet brings scenes
+ * on as they are played, and is let go once checks rest.
  */
 
-import { RECUT_MODULE, type Film, type FilmSeconds, playSeconds } from '@open-artifact/motion-core';
+import { type Film, type FilmSeconds, playSeconds } from '@open-artifact/motion-core';
 import type { StageFilm } from '@open-artifact/motion-stage';
 import { applyFilmRecords } from '../engine/applied-film.ts';
 import { filmStageFaces } from '../engine/film-faces.ts';
@@ -13,14 +14,15 @@ import { buildStageFilm } from '../engine/stage-film.ts';
 import { assetBytes, assetUrl } from '../host/assets.ts';
 import { pageFontsIo } from '../host/fonts.ts';
 import type { PulledFrame } from './inspect.ts';
+import { checkedModules } from './verdict.ts';
 import { CHECK_STAGE_TITLE } from './words.ts';
 
 /** The check stage is let go after this long without a check (ms). */
 export const CHECK_STAGE_IDLE_MS = 20_000;
 
-/** What the check stage loads for `film`: its code with a person's records applied, its recut left out. */
+/** What the check stage loads for `film`: its code with a person's records applied, of its recut only the entrances. */
 export async function checkStageFilm(film: Film): Promise<StageFilm> {
-  const unrecut = { ...film, modules: film.modules.filter((module) => module.name !== RECUT_MODULE) };
+  const unrecut = { ...film, modules: checkedModules(film.modules) };
   const applied = applyFilmRecords(unrecut, readFilmRecords(unrecut));
   const fonts = await filmStageFaces(applied.script, applied.modules, pageFontsIo).catch(() => null);
   const code = { script: applied.script, modules: applied.modules, faces: fonts?.faces ?? null };
@@ -72,7 +74,7 @@ export class CheckStage {
   pull(t: FilmSeconds, scale: number): Promise<PulledFrame> {
     const stage = this.#stage;
     if (stage === null) return Promise.reject(new Error('no check stage'));
-    // Without its recut, the check stage plays the film at its own pace: a moment as played is the film's moment.
+    // Lengths and trims left out, the check stage plays at the film's own pace: a moment as played is the film's moment.
     return stage.pullFrame({ t: playSeconds(t), scale, smallMedia: true, readFx: true, smooth: false });
   }
 

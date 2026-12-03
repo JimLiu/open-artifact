@@ -8,15 +8,26 @@ import { MAX_ASSETS, MAX_FILM_SECONDS, MAX_MODULES, MAX_SCENES } from '../limits
 import { SCENES_MODULE, sceneModuleName } from '../names.ts';
 import { isVideoSceneId, videoSceneAsset, videoSceneModule } from './add.ts';
 import { readRawScenes, writeRawScenes, type RawScenes } from './film.ts';
+import { withoutClipCaptions } from './captions.ts';
 import { withClipFrom } from './form.ts';
+import { isPhotoSceneId, parsePhotoSceneModule } from './photo.ts';
 
 const LEADING_FROM = /^const FROM = (\d+(?:\.\d+)?);\n/;
 
 /** Whether a scene's module is still the one written when its video was added, whatever start a trim gave it since. */
 export function isAddedVideoModule(sceneId: string, text: string): boolean {
   if (!isVideoSceneId(sceneId)) return false;
-  const leading = LEADING_FROM.exec(text);
-  return leading !== null && withClipFrom(videoSceneModule(sceneId), Number(leading[1])) === text;
+  const plain = withoutClipCaptions(text);
+  const leading = LEADING_FROM.exec(plain);
+  return leading !== null && withClipFrom(videoSceneModule(sceneId), Number(leading[1])) === plain;
+}
+
+/** The file an added video or photo scene shows, when its module is still as the page wrote it; else `null`. */
+export function addedSceneAsset(sceneId: string, text: string): string | null {
+  if (isAddedVideoModule(sceneId, text)) return videoSceneAsset(sceneId);
+  if (!isPhotoSceneId(sceneId)) return null;
+  const photo = parsePhotoSceneModule(text);
+  return photo !== null && photo.sceneId === sceneId ? photo.asset : null;
 }
 
 /** The film as taking a video scene out, or putting it back, reads it. */
@@ -40,6 +51,8 @@ export interface RemovedVideoScene {
   module: string;
   /** Its asset goes with it: nothing else in the film names that file. */
   assetGone: boolean;
+  /** The file it shows (a video's, else a photo's). */
+  asset?: string;
 }
 
 const scenesOf = (film: VideoSceneFilm): RawScenes | null => {
@@ -49,19 +62,19 @@ const scenesOf = (film: VideoSceneFilm): RawScenes | null => {
 
 /** The new `scenes.json` without the scene, and what went; `null` when the page may not take it out. */
 export function removeVideoScene(film: VideoSceneFilm, sceneId: string): { scenes: string; removed: RemovedVideoScene } | null {
-  const raw = scenesOf(film);
   const moduleName = sceneModuleName(sceneId);
-  const module = film.modules.get(moduleName);
-  if (raw === null || module === undefined || !isAddedVideoModule(sceneId, module)) return null;
+  const module = film.modules.get(moduleName) ?? '';
+  const asset = addedSceneAsset(sceneId, module);
+  const raw = asset === null ? null : scenesOf(film);
+  if (raw === null || asset === null) return null;
   const index = raw.scenes.findIndex((scene) => scene.id === sceneId);
   const entry = raw.scenes[index];
   if (entry === undefined || raw.scenes.length === 1) return null;
-  const asset = videoSceneAsset(sceneId);
   const namedElsewhere = film.script.includes(asset) || [...film.modules].some(([name, text]) => name !== moduleName && text.includes(asset));
   const before = raw.scenes[index - 1]?.id;
   return {
     scenes: writeRawScenes(raw, raw.scenes.filter((scene) => scene !== entry)),
-    removed: { sceneId, entry, after: typeof before === 'string' ? before : null, index, module, assetGone: film.assets.has(asset) && !namedElsewhere },
+    removed: { sceneId, entry, after: typeof before === 'string' ? before : null, index, module, assetGone: film.assets.has(asset) && !namedElsewhere, ...(asset === videoSceneAsset(sceneId) ? {} : { asset }) },
   };
 }
 
@@ -79,7 +92,7 @@ export function restoreVideoBlock(film: VideoSceneFilm, removed: RemovedVideoSce
   let seconds = typeof removed.entry.dur === 'number' ? removed.entry.dur : 0;
   for (const scene of raw.scenes) if (typeof scene.dur === 'number' && Number.isFinite(scene.dur)) seconds += scene.dur;
   if (seconds > MAX_FILM_SECONDS + 1e-9) return 'length';
-  const assetBack = !film.assets.has(videoSceneAsset(removed.sceneId));
+  const assetBack = !film.assets.has(removed.asset ?? videoSceneAsset(removed.sceneId));
   if (film.modules.size + 1 > MAX_MODULES || (assetBack && film.assets.size + 1 > MAX_ASSETS)) return 'files';
   return null;
 }

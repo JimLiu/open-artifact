@@ -15,6 +15,7 @@ import {
   ASSET_MIMES,
   BLOB_REFERENCE_PATTERN,
   BLOB_URL_PATTERN,
+  LOCAL_VIDEO_REF_PATTERN,
   MODULE_KINDS,
   isAssetMime,
   isFilmName,
@@ -200,7 +201,13 @@ function assetDocumentProblem(id: string, data: Record<string, unknown>, options
     return `assets/${id}: mime ${JSON.stringify(data.mime)} is not one the player reads (${ASSET_MIMES.join(', ')}); it would drop the asset. Use the upload's content type, verbatim.`;
   const ref = typeof data.ref === 'string' ? data.ref : '';
   const blob = BLOB_URL_PATTERN.exec(ref);
-  if (blob) {
+  const local = LOCAL_VIDEO_REF_PATTERN.exec(ref);
+  if (local) {
+    if (!mime.startsWith('video/')) return `assets/${id}: only a video can have a local: ref.`;
+    // The byte count is written twice, in the ref and in local.bytes: the two must agree.
+    const counted = isPlainObject(data.local) && Number.isSafeInteger(data.local.bytes) ? Number(data.local.bytes) : 0;
+    if (counted <= 0 || `${counted}` !== local[1]) return `assets/${id}: local.bytes must be the positive byte count in the local: ref.`;
+  } else if (blob) {
     if (mime === 'image/svg+xml')
       return `assets/${id}: an SVG is never uploaded; put its <svg> markup in an html module, or a data:image/svg+xml;base64,… ref.`;
     if (options.blobExists && !options.blobExists(blob[1]!))
@@ -210,7 +217,8 @@ function assetDocumentProblem(id: string, data: Record<string, unknown>, options
       return `assets/${id}: the player plays no audio stored inside the film's data (a data: ref). Upload the file and use the url the upload gives.`;
     if (!ASSET_DATA_URI_PATTERN.test(ref)) return `assets/${id}: the data: ref is not data:<image, font, video or audio type>;base64,…; the player drops it.`;
     if (!ref.startsWith(`data:${mime};`)) return `assets/${id}: mime ${mime} does not match the data: URI's own type (${ref.slice(5, ref.indexOf(';'))}).`;
-  } else return `assets/${id}: ref must be this video's own /_blob/<32 hex> (from an upload) or a small data:…;base64, URI; never an external URL.`;
+  } else
+    return `assets/${id}: ref must be this video's own /_blob/<32 hex> (from an upload), a small data:…;base64, URI, or a kept video's local:v1-<bytes>-<32 hex> with local.bytes; never an external URL.`;
   for (const side of ['w', 'h'] as const) {
     const value = data[side];
     if (value !== undefined && (!isFiniteNumber(value) || value < 1)) return `assets/${id}: ${side} is a number of pixels (optional).`;

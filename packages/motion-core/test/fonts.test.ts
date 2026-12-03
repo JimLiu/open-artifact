@@ -6,6 +6,10 @@ import {
   buildFilmFaces,
   catalogFamilyLicence,
   createGoogleFontFetcher,
+  googleFontFileLimit,
+  isUsableWoff2,
+  prepareFilmFonts,
+  GOOGLE_FONT_LIMITS,
   describeFontFallbacks,
   findCatalogFamily,
   fontFaceCss,
@@ -28,6 +32,8 @@ import {
   FONT_WORDS,
   SYSTEM_FONT_STACKS,
   type FontFetchIo,
+  type FontFetchResult,
+  type PreparedFontFace,
   type FontModule,
   type GoogleFontFace,
 } from '../src/fonts/index.ts';
@@ -297,5 +303,73 @@ describe('the Google Fonts fetcher', () => {
     );
     const [result] = await createGoogleFontFetcher(io)([{ family: 'Inter', weights: [400] }], () => [72]);
     assert.ok(result !== undefined && result.faces === null && result.cause === 'invalid_content');
+  });
+});
+
+describe('room for a film’s fonts', () => {
+  const fileBytes = new Uint8Array(readFileSync(builtinFontFileUrl('DMMono-500.woff2')));
+
+  it('lets a whole face be larger than one cut of a face', () => {
+    assert.equal(googleFontFileLimit(''), GOOGLE_FONT_LIMITS.wholeBytes);
+    assert.equal(googleFontFileLimit('U+0000-00FF'), GOOGLE_FONT_LIMITS.fileBytes);
+    assert.equal(googleFontFileLimit(undefined), GOOGLE_FONT_LIMITS.fileBytes);
+    assert.equal(isUsableWoff2(fileBytes), true);
+    assert.equal(isUsableWoff2(fileBytes, fileBytes.length - 1), false);
+  });
+
+  it('does not give up for good on a whole face that found no room beside the others', async () => {
+    const wholeUrl = 'https://fonts.gstatic.com/s/inter/v13/whole400.woff2';
+    const wholeBlock = block([`font-family: 'Inter'`, 'font-style: normal', 'font-weight: 400', `src: url(${wholeUrl}) format('woff2')`]);
+    const io: FontFetchIo = {
+      fetch: async (url) =>
+        url === googleFontStylesheetUrl('Inter')
+          ? new Response(wholeBlock)
+          : url === wholeUrl || url === FILE_URL
+            ? new Response(fileBytes)
+            : new Response('', { status: 404 }),
+      now: () => 0,
+      after: () => () => undefined,
+    };
+    const full = new Map([['Lora', [1, GOOGLE_FONT_LIMITS.filmBytes - 10]] as const]);
+    const [whole] = await createGoogleFontFetcher(io)([{ family: 'Inter', weights: [400] }], () => [72], full);
+    assert.ok(whole !== undefined && whole.faces === null);
+    assert.equal(whole.final, undefined);
+    assert.match(whole.why, /with those of the film’s other families/);
+
+    const cutIo: FontFetchIo = { ...io, fetch: async (url, init) => (url === googleFontStylesheetUrl('Inter') ? new Response(interBlock(400, FILE_URL)) : io.fetch(url, init)) };
+    const [cut] = await createGoogleFontFetcher(cutIo)([{ family: 'Inter', weights: [400] }], () => [72], full);
+    assert.ok(cut !== undefined && cut.faces === null && cut.final === true);
+  });
+
+  it('shares out the room so a whole face takes only what the other families leave', async () => {
+    const scenes = json('scenes.json', { v: 1, scenes: [], fonts: { sans: 'Inter', serif: 'Lora' } });
+    const face = (name: string, size: number, range: string): PreparedFontFace => ({
+      url: `https://fonts.gstatic.com/s/x/v1/${name}.woff2`,
+      weight: '400',
+      range,
+      sample: 'A',
+      bytes: new Uint8Array(size),
+      data: 'data:font/woff2;base64,',
+    });
+    const big = GOOGLE_FONT_LIMITS.filmBytes - 100_000;
+    const answers: Record<string, FontFetchResult> = {
+      Inter: { family: 'Inter', faces: [face('inter-whole', 200_000, '')] },
+      Lora: { family: 'Lora', faces: [face('lora', big, 'U+0000-00FF')] },
+    };
+    const fetcher = async (requests: readonly { family: string }[]): Promise<FontFetchResult[]> => requests.map((request) => answers[request.family]!);
+    const prepared = await prepareFilmFonts([scenes], [], fetcher, { record: null, bytes: async () => null });
+    // Lora asked second, but the whole face of Inter waits for it, finds too little room and is left out.
+    assert.equal(prepared.of.get('serif'), 'Lora');
+    assert.equal(prepared.of.has('sans'), false);
+    assert.ok(prepared.notes.some((note) => note.includes('leave it too little of the room')));
+    assert.deepEqual(
+      prepared.store?.families.map((family) => family.family),
+      ['Lora'],
+    );
+
+    answers.Lora = { family: 'Lora', faces: [face('lora', 100_000, 'U+0000-00FF')] };
+    const both = await prepareFilmFonts([scenes], [], fetcher, { record: null, bytes: async () => null });
+    assert.equal(both.of.get('sans'), 'Inter');
+    assert.equal(both.of.get('serif'), 'Lora');
   });
 });

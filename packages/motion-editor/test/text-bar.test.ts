@@ -110,3 +110,16 @@ test('Cmd+B and Cmd+I (Ctrl elsewhere) are told apart from other keys', () => {
   // A Latin letter on a moved key: the letter.
   assert.equal(boldItalicKey({ ...press('b', { metaKey: true }), code: 'KeyN' }, true), 'b');
 });
+
+test('a word asked for by a tap is scrolled to quietly, one asked for otherwise takes the focus', async () => {
+  const { askForWord, useText } = await import('../src/text/text-store.ts');
+  askForWord('w1', true);
+  const quiet = useText.getState().asked;
+  assert.equal(quiet?.id, 'w1');
+  assert.equal(quiet?.quiet, true);
+  askForWord('w1');
+  const loud = useText.getState().asked;
+  assert.equal(loud?.quiet, undefined);
+  assert.equal(loud?.seq, (quiet?.seq ?? 0) + 1);
+  useText.setState({ asked: null });
+});

@@ -11,6 +11,8 @@ export interface MoreItem {
   group: number;
   order: number;
   render: () => ReactNode;
+  /** Whether the row is in the menu, asked as the menu opens; no answer: always. */
+  shown?: () => boolean;
 }
 
 export const useMoreItems = create<{ items: readonly MoreItem[] }>()(() => ({ items: [] }));
@@ -32,4 +34,4 @@ export function moreGroups<T extends Pick<MoreItem, 'group' | 'order'>>(items: r
 }
 
 /** Groups of the More menu. */
-export const MORE_GROUP = { reading: 10, keys: 20 } as const;
+export const MORE_GROUP = { time: 0, playback: 5, reading: 10, keys: 20 } as const;

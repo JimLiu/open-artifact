@@ -6,9 +6,10 @@ scenes, words, colors, typeface, shapes or times.
 
 ## The first batch
 
-Send it at once, before you design any scene, in this order. The film then plays, with a plain card for each scene
-still to come. Under a host it is one ArtifactData call; standalone, one `open-artifact write-db <root> '<writes>'`
-with the same writes (`path` in place of `collection` and `doc_id`):
+It goes out as soon as the brief and the story are settled in thought (finalize.md §1), before a single drawing, in this
+order. From then on the film plays, a plain card standing in for each scene not yet written. Under a host it is one
+ArtifactData call; standalone, one `open-artifact write-db <root> '<writes>'` with the same writes (`path` in place of
+`collection` and `doc_id`):
 
 ```
 {action:"batch", url, writes:[
@@ -21,43 +22,87 @@ with the same writes (`path` in place of `collection` and `doc_id`):
 **`film/meta`**, then **`modules/scenes.json`** (`kind` json):
 
 ```json
-{"v":1,"stage":"rough","look":"First bell: A drawn brick yard in morning light, with smoke and long shadows",
+{"v":1,"stage":"rough","prompt":"2","look":"First bell: A drawn brick yard in morning light, with smoke and long shadows",
  "palettes":[["#17455C","#FFC24B","#FFF1DE","#2A1410"],["#10201D","#3E8F84","#C9E4DC","#D98A3D"],["#F3EFE6","#7A4B2A","#2B211A","#C8962E"]],"theirs":0,
  "width":1920,"height":1080,"fps":60,"background":"#F3EFE6",
- "fonts":{"display":{"family":"…","or":"…"},"sans":{"family":"…","or":"…"}},"scenes":[
+ "fonts":{"sans":{"family":"…","or":"…"}},"scenes":[
   {"id":"yard","name":"The yard","dur":3,"desc":"Gates open on the foundry yard; the date sets in."},
   {"id":"pour","name":"The pour","dur":4.5,"desc":"The ladle tips; bronze runs into the mould."},
   {"id":"ring","name":"First ring","dur":4,"desc":"The bell swings once; the birds go up."},
   {"id":"come","name":"Come and see","dur":3.5,"desc":"End card: day, place, free entry."}]}
 ```
 
-**Scenes.** Plan two or three for 10 seconds, three or four for 20 and five or six for 30; the player takes 24 at most, and the seconds add
-up to the Length answer, 36000 (10 hours) at most. Judge how rich the film should be (motion.md), and say "rich" or "plain" in `look`. Each scene makes one clear point, not one symbol, that the viewer can take in at once: cut what doesn't serve it, and keep the detail that does. Many films go from an establishing
-open, through the subject arriving and the thing happening, to an end card held 3 s or more, but that's a habit, not a
-rule: a poem may want one long drifting shot. A film that explains plans its scenes by explainer.md: the viewer's
-question in the first, then one action on its subject a scene, each `desc` naming the action and the state it leaves.
-Nothing blinks or cuts more than three times a second, rough or finished.
+**Scenes.** Each scene is a single shot, and a shot usually lasts 2 to 5 seconds: so roughly three to five scenes for 10
+seconds, five to eight for 20, seven to twelve for 30. The player reads 24 at most, and the seconds sum to the Length
+answer, 36000 (10 hours) at most. Every scene paints its picture (paint.md), flatly where the look or the brand is flat
+(motion.md); only an overlay's scenes don't. Each scene makes one clear point, not one symbol, that the viewer can take
+in at once: cut what doesn't serve it, and keep the detail that does. When the film sells or explains software, most
+scenes show its screens being used (finalize.md). A common shape runs from a shot that establishes the place, through
+the subject's arrival and the event itself, to an end card held for 3 s or longer; that is a habit, not a rule: a poem
+may want one long drifting shot. A film that explains plans its scenes by explainer.md: the viewer's question in the
+first, then one action on its subject a scene, each `desc` naming the action and the state it leaves. Nothing blinks or
+cuts more than three times a second, rough or finished.
+
+The aim: one good idea, a look and a light that belong to this film, and every shot finished.
+
+**Ask yourself two things before the list goes out,** each its own step of thought. First: *which real event could this
+setting or metaphor call up?* If it would recall an atrocity, a terror attack, a mass disaster, relocate the film,
+however light its tone, unless that event is what it is about. Little is needed for it: an aircraft close to tall
+towers, a single freight wagon on bare tracks, or empty straight track that runs past a tower on stilts or a long brick
+shed toward the horizon. Rails that appear in a film bend or run across the frame, with a train, people or greenery on
+them. Second, when the film launches, sells or explains something: *what would a viewer who knows nothing take away from
+the pictures alone?* Wherever the ask provides them, give each of these a moment that shows it: what the thing is, whom
+it serves, why it matters, and what the viewer should do next. A link, claim or feature only they could supply stays
+out.
+
+**With a score, and no voice and no clip that has sound, the film is cut to its music.** Every film gets a score, unless
+they asked for silence or the film will run as a loop, a GIF, or on a booth or lobby screen. Choose the tempo now,
+unless they gave a tempo or a style, by the second letter of the title's last word (passing over words like launch,
+reel, update or video). Calm films, explainers, stories: a → 75, e h n → 80, o → 85.71, i u y r l → 96, any other letter
+→ 100. Everything else (launches, promos, updates, sizzle reels): a → 114.29 (100 when the third letter falls in n to
+z), e → 96, i → 133.33, n u y → 125, r l → 106.67, h t s → 100, any other → 120; where the mood plainly argues against
+the result, take another tempo from these lists. One bar of four beats lasts 3.2 s at 75, 3 at 80, 2.8 at 85.71, 2.5 at
+96, 2.4 at 100, 2.25 at 106.67, 2.1 at 114.29, 2 at 120, 1.92 at 125 and 1.8 at 133.33. Except for the last scene, and
+any whose seconds they gave, each `dur` is a whole number of those bars, so that the song's sections begin on cuts;
+where half a bar lasts a second or more, two half-bar scenes may split one bar. In an upbeat film, give most scenes one
+or two bars, and at the climax a burst of half-bar cuts when the tempo is 120 bpm or less.
 
 - `id`: lower-case letters, digits and `-`, a letter first, 32 at most. It never changes and no two are alike, because
   comments and the user's own edits hang on it. A bad `id`, `dur` or count stops the whole film.
 - `name`: one to three words (48 characters at most), for a listener: "The pour", not "Scene 2".
-- `dur`: seconds, above 0. `desc`: one plain sentence on what happens, in the language of the film and readable by
-  someone who can't see the picture: what appears, plus any text or color that means something. Revise it after you
-  draw the scene. A person is in it only if the ask needs one (motion.md).
+- `dur`: seconds, greater than 0. `desc`: a single sentence saying what happens, written in the film's language and
+  readable by someone who can't see the picture: what appears, plus any text or color that means something. Revise it
+  after you draw the scene. A person in it follows motion.md's rule on people, with head and body in the frame; no scene
+  is a hand or a limb on its own.
 
 One continuous action (one window, one camera move, one cursor's errand) is ONE scene, however long: nothing carries
 over a cut. The one exception: a character or object that moves about or travels (a window, screen, cursor, card or logo
-is not one). Where two scenes in a row show it, the second must **open in the same framing, with it as the first's code
-left it**: place, size, pose, speed; plan none of its moves ahead, in thought or in `shared.js`.
+is not one). Where two scenes in a row show it, the second **begins with it exactly where the first's code left it**
+(place, pose, speed), framed the same or seen closer or wider at that same instant; its keys in the plan pick up where
+the previous scene's keys stopped.
+
+**How a scene comes on.** Most scenes just cut in. Give a scene an `enter` when the entire picture changes and a hard
+cut would jar: `"push"` for the next step in a series, `"wipe"` for a before and after, `"fade"` when time passes or the
+place changes, `"iris"` to reveal something in the middle of the frame. It uses the first 0.6 s of the scene, or the
+seconds you give: `"enter":{"kind":"fade","dur":1}`, up to 1.5. Meanwhile the previous scene stands frozen, so its
+motion should settle before it ends, and this scene's words should arrive once the transition is over. If the outgoing
+and incoming scenes share a set, a screen or a moving thing, use a cut, since a transition would show it twice. Cuts
+that land on an action or a beat are never turned into transitions. Use few of them: the player gets 1.5 s at load to
+prepare them all, and one it hasn't prepared plays as a cut.
 
 **Other fields.**
 
-- `stage`: `"rough"` until the film's last write: to the page, "not done yet".
+- `prompt`: `"2"`, on every film: it marks the film as written the way these pages describe. Keep it each time you write
+  `scenes.json`.
+- `stage`: stays `"rough"` until the batch that follows the last scene (finalize.md §4); the page reads it as "not done
+  yet".
 - `width`, `height`: vertical (Reels, TikTok, Shorts) is 1080 by 1920.
-- `background`: the picked ground; `"transparent"` for graphics made to lay over footage (motion.md, "Overlays").
+- `background`: the picked ground; `"transparent"` for graphics made to lay over footage (motion.md, "Overlays"), whose
+  `.ground` paints nothing and carries no backdrop.
 - `look`: the look in words, for whoever draws the scenes, perhaps in another conversation: the picked option's name and
   line, plus their Style text about the look or feel, copied exactly (a named style, artist or era is kept as
-  typed); leave out the rest of what they typed in it, their subject and their facts included. If you decided, a name and line of your own. Either way, add rich or plain. Before you write the look line, hold it against motion.md's never-draw list: no red rising sun with rays; no spread eagle or heroic figure against a red or pale disc, rays or a field of red. A sunset, a moon or a sunrise that the person asks for stays.
+  typed); leave out the rest of what they typed in it, their subject and their facts included. When the choice was yours (or they
+  handed it to you), give it a name and line you made up. Check the look line, before writing it, against motion.md's never-draw list: no red rising sun with rays; no spread eagle or heroic figure against a red or pale disc, rays or a field of red. A sunset, a moon or a sunrise that the person asks for stays.
 - `palettes`: every palette the Colors question offered, picked or not, in the order shown (the picked one is not moved
   up), each its four colors as `#rrggbb` in role order (ground, main, second, accent); for a palette offered in words alone, settle its
   four now. `theirs`: how many of them, from the first, are the user's. If they answered Other or in words of their
@@ -77,15 +122,13 @@ The ten. Text: `plus-jakarta-sans` (wide), `manrope` (round), `space-grotesk` (a
 `fraunces` (serif), `dm-mono`, `departure-mono` (pixel), these two of one weight. Headlines: `fraunces-display` (hairline,
 one weight, the only italic), `inter-display` (loud, to 900), `shantell-sans` (hand-drawn, slants from 600 up). `manrope` goes to 800.
 
-**Plain films lean to Inter for their text.** If the words are in a Western European language, there's no design
-system, and neither the request nor `Style (other)` names a family or lettering, a plain film begins with `sans`
-`{"family":"Inter","or":"instrument-sans"}` and the clean sans that suits it best as `display`. A rich film, or one whose look or Style pick wants other lettering, picks for
-itself: think what kind of face is at home there (a hymn book, a shop sign), then a family of that kind fit for work.
-Space Grotesk and Bricolage Grotesque have been seen too often: reach for them only on request, as the brand's own
-face, or when no other family fits. Inter sets wider than
-`instrument-sans`, so leave each line room for it. If only `display` is named, `sans` still takes Inter; if a text face is
-named, leave `display` unnamed. Two faces are enough; a third only as `mono`, for code or figures in
-columns; figures that count up need `tabular-nums` in a mono, `instrument-sans`, `space-grotesk`, `plus-jakarta-sans` or
+**Each film chooses its own face.** Picture the kind of lettering that belongs in its world (a hymn book, a shop sign),
+and choose a single family in that spirit that is fit for work and has a bold weight for headlines, and put it in
+`sans`, serif or not. Space Grotesk, Bricolage Grotesque and IBM Plex have been seen too often: reach for them only on
+request, as the brand's own face, or when no other family fits. Set `display` only if a headline face comes from them or
+their design system, or the film plainly calls for a second face. Put a handwritten or novelty face (such as
+`shantell-sans`) in any slot only on request, or when it is their brand's own. Keep `mono` for code and numbers. A
+counting number uses `tabular-nums`, in a mono face or in `instrument-sans`, `space-grotesk`, `plus-jakarta-sans` or
 `inter-display`.
 
 If the user names a family, use it, spelt right, in the slot they mean (titles: `display`; the text: `sans`; the whole film:
@@ -114,7 +157,7 @@ away from, so that a line that wraps has room on any shape of film.
 ## A scene
 
 One document per scene: `modules/scene-pour.js` (`kind` js) for the scene `pour`. The player looks for that name and no
-other. finalize.md has a whole one; this is the bare shape.
+other. For a complete example see paint.md; below is only the skeleton.
 
 ```js
 const { seg, eio, lerp } = kit;
@@ -129,8 +172,8 @@ kit.scene('pour', {
 });
 ```
 
-- One `kit.scene` call per module, for its own id. At the top level: constants, the drawings it adds to `W` for
-  later scenes (finalize.md) and that call, no DOM.
+- One `kit.scene` call per module, for its own id. Top-level code holds only constants and that call, never DOM work. Drawings that
+  go on `W` belong in the shared modules (finalize.md), never in a scene's file.
 - `init(kit)` builds the scene once inside `kit.stage`. It's optional and may be async. The whole film loads again at
   every write, so keep it light, and await whatever `render` needs: the player tries `render(0)` as soon as `init` settles,
   and a throw there fails the scene.
@@ -143,8 +186,8 @@ kit.scene('pour', {
 - Scenes cut from one to the next. Open what moves about as it was left; else build each to stand alone, holding its
   first and last picture for a `t` below 0 or past `kit.dur` (`seg` does). The first scene at `t` 0 is the poster and
   thumbnail: never blank.
-- A scene's class names and ids begin with its id (`pour-ladle`). `scenes.json`, `base.css`, `shared.js`, `score.js` and any
-  name that begins `scene-` or `layer-` are the player's: name no other module so.
+- A scene's class names and ids begin with its id (`pour-ladle`). `scenes.json`, `base.css`, `shared.js`, `score.js` and names
+  starting `scene-`, `shared-` or `layer-` belong to the player; don't give another module such a name.
 - Helpers: `kit.el`, `kit.h` (wrap siblings in one root), `seg(t,a,b)` (0 to 1 across a to b), `lerp`,
   `clamp01`, `eo` `ei` `eio` (eases). The rest is in film-api.md.
 
@@ -158,8 +201,8 @@ Three things the page's own tools depend on:
 - **Markup goes in single-quoted strings, `style="…"` in double quotes, no quotes inside a style:** a nested quote silently
   ends the style, and the rest is lost.
 
-`modules/{retyped,recolored,refaced,fetched-fonts,recut,retouched}.json` are the page's own records: never write or
-delete them (the store refuses them for you). If the film holds one besides fetched-fonts.json, first read
+`modules/{retyped,recolored,refaced,fetched-fonts,recut,laid,hand-titles,retouched}.json` belong to the page and record its edits:
+you never write or delete them (the store refuses them for you). If the film holds one besides fetched-fonts.json, first read
 `reference/by-hand.md`.
 
 A change, Scenes missing or broken, How rough, Finalize ("A rough cut redrawn"), Cut short: now in `reference/later.md`.

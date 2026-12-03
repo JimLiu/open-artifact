@@ -26,7 +26,7 @@ async function run(job: VideoJob): Promise<void> {
       facts: job.facts,
       onProgress: (value) => answer({ kind: 'progress', value }),
     });
-    answer({ kind: 'converted', bytes: part.bytes, width: part.width, height: part.height }, [part.bytes.buffer]);
+    answer({ kind: 'converted', bytes: part.bytes, width: part.width, height: part.height, sound: part.sound }, [part.bytes.buffer]);
   } catch (error) {
     answer({ kind: 'failed', problem: error instanceof VideoPartError ? error.problem : 'failed' });
   }

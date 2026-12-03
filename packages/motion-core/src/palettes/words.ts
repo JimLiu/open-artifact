@@ -10,6 +10,8 @@ export const PALETTE_WORDS = {
   ownYours: 'This animation’s own palette, yours',
   yours: 'Yours',
   yoursNumbered: (count: number): string => `Yours ${count}`,
+  edited: 'Edited palette',
+  editedTag: 'Edited',
   named: (hue: HueName, form: PaletteNameForm): string => {
     switch (form) {
       case 'palette':

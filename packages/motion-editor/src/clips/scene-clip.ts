@@ -28,7 +28,8 @@ export interface SceneClip {
   ref: string;
 }
 
-const moduleText = (documents: FilmDocuments, name: string): string | null => {
+/** A module's text as the documents hold it, or `null`. */
+export const moduleText = (documents: FilmDocuments, name: string): string | null => {
   const document = documents.get(moduleDocumentPath(name));
   return isModuleDocument(document) ? document.text : null;
 };
@@ -103,6 +104,16 @@ export function useClipLength(ref: string | null): number | null {
     if (ref !== null) probe(ref);
   }, [ref]);
   return length;
+}
+
+/** The own lengths of several videos by ref, read as needed: seconds, `null` when unreadable, absent while reading. */
+export function useClipLengths(refs: readonly string[]): Readonly<Record<string, number | null>> {
+  const byRef = useLengths((state) => state.byRef);
+  const wanted = refs.join('\n');
+  useEffect(() => {
+    for (const ref of wanted.split('\n')) if (ref !== '') probe(ref);
+  }, [wanted]);
+  return byRef;
 }
 
 /** The length as known now, without reading it. */

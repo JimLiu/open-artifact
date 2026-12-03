@@ -9,14 +9,28 @@ import { usePlayback } from '../stores/playback.ts';
 import { writePreferences } from '../stores/preferences.ts';
 import { filmEngine } from './engine-context.ts';
 
+const moveListeners = new Set<() => void>();
+
+/** Calls `listener` whenever the page plays, pauses or moves the playhead through these actions; returns the way to stop. */
+export function onPlaybackMoved(listener: () => void): () => void {
+  moveListeners.add(listener);
+  return () => moveListeners.delete(listener);
+}
+
+const moved = (): void => {
+  for (const listener of moveListeners) listener();
+};
+
 export function play(): void {
   const engine = filmEngine();
   if (engine === null) return;
+  moved();
   engine.sound.prime();
   engine.playback.play();
 }
 
 export function pause(): void {
+  moved();
   filmEngine()?.playback.pause();
 }
 
@@ -27,6 +41,7 @@ export function togglePlay(): void {
 
 /** Moves the playhead to `t` seconds as played; playing goes on from there. */
 export function seekTo(t: number): void {
+  moved();
   filmEngine()?.playback.seek(t);
 }
 

@@ -26,8 +26,18 @@ export const center =
     return [box.x + box.w / 2 + dx, box.y + box.h / 2 + dy];
   };
 
-const unzoomed = (box: StageRect, camera: { state: CameraState }): StageRect => {
+/** A stage box as it was before a gliding camera's slant, from the box the browser reports for it. */
+export function unslanted<Box extends StageRect>(box: Box, state: CameraState): Box {
+  const slant = state.slant;
+  if (slant === undefined) return box;
+  const my = stageSize.height / 2;
+  const h = (box.h - box.w * slant.tan) / slant.taller;
+  return { ...box, y: my + (box.y - my - (box.x - stageSize.width / 2) * slant.tan) / slant.taller, h };
+}
+
+const unzoomed = (seen: StageRect, camera: { state: CameraState }): StageRect => {
   const c = camera.state;
+  const box = unslanted(seen, c);
   return { x: (box.x - c.tx) / c.z, y: (box.y - c.ty) / c.z, w: box.w / c.z, h: box.h / c.z };
 };
 

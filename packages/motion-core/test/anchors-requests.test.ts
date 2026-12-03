@@ -89,7 +89,7 @@ describe('requests', () => {
     assert.equal(deleteSceneRequest(2, 5).title, 'Delete scene 2');
     assert.deepEqual(customFilmShape(21, 9), { ratio: '21:9', width: 1920, height: 822 });
     assert.equal(customFilmShape(4, 1), null);
-    assert.equal(shapeRequest(FILM_SHAPES.vertical).text, 'Make this animation again in another aspect ratio: 9:16, 1080 by 1920 pixels.');
+    assert.equal(shapeRequest(FILM_SHAPES.vertical).text, 'Make this animation again in another aspect ratio: 9:16, 1080 by 1920 pixels. Read it as it is now first, and keep what was changed by hand.');
   });
 
   it('words a layer request', () => {

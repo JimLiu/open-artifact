@@ -12,7 +12,7 @@
 
 
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type UIEvent, type WheelEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type UIEvent, type WheelEvent } from 'react';
 import { isComposingKey } from '@open-artifact/ui';
 import type { CommentMessage, CommentThread } from '@open-artifact/runtime';
 import { Avatar, Button, cn, Icon, Menu, MenuItems, MenuPopup, Tooltip, type MenuItemSpec } from './cds/cds.tsx';
@@ -388,10 +388,12 @@ function PinButton({
   expanded?: boolean;
   faded?: boolean;
   screenTransform?: boolean;
-  onClick?(): void;
+  onClick?(event: ReactMouseEvent<HTMLButtonElement>): void;
   onPointerDown?(event: ReactPointerEvent<HTMLButtonElement>): void;
   onPointerMove?(event: ReactPointerEvent<HTMLButtonElement>): void;
   onPointerUp?(event: ReactPointerEvent<HTMLButtonElement>): void;
+  onPointerCancel?(event: ReactPointerEvent<HTMLButtonElement>): void;
+  onLostPointerCapture?(event: ReactPointerEvent<HTMLButtonElement>): void;
   pinId?: string;
 }): ReactNode {
   const { pinId, ...events } = handlers;
@@ -488,8 +490,9 @@ export interface CommentPinsProps<A> {
   highlight?(anchor: A): (Box & { rotate?: number }) | null;
   /** What lies under a world point (where a dragged pin lands); without it (and {@link onMove}) pins are not dragged. */
   anchorAt?(world: Point): A;
-  /** Pins can be dragged to move their thread (default: when {@link anchorAt} or {@link onMove} is given). */
-  movable?: boolean;
+  /** Pins can be dragged to move their thread (default: when {@link anchorAt} or {@link onMove} is given); a function
+   * decides it thread by thread. */
+  movable?: boolean | ((thread: CommentThread) => boolean);
   /** A pin dropped at a screen point: the host moves the thread itself (instead of `comments.move(anchorAt(…))`). */
   onMove?(id: string, screen: Point): void;
   agent: AgentBadge;
@@ -517,7 +520,8 @@ interface Anchored<A> {
 
 
 export function CommentPins<A>({ comments, camera, viewport, place, highlight, anchorAt, movable, onMove, agent, revision, screenTransform = false, piles = true, insets }: CommentPinsProps<A>): ReactNode {
-  const canMove = (movable ?? true) && Boolean(anchorAt || onMove);
+  const canMove = movable !== false && Boolean(anchorAt || onMove);
+  const movableThread = (thread: CommentThread): boolean => canMove && (typeof movable !== 'function' || movable(thread));
   const available = comments.store((s) => s.available);
   const threads = comments.store((s) => s.threads);
   const active = comments.store((s) => s.active);
@@ -623,7 +627,7 @@ export function CommentPins<A>({ comments, camera, viewport, place, highlight, a
               expanded={active === thread.id}
               detached={p.state === 'detached'}
               onDrag={(delta) => setDrag(delta ? { id: thread.id, ...delta } : null)}
-              movable={canMove}
+              movable={movableThread(thread)}
               screenTransform={screenTransform}
               onDrop={(delta) => {
                 const screen = { x: p.screen.x + delta.x, y: p.screen.y + delta.y };
@@ -700,6 +704,14 @@ function ThreadPin<A>({
   /** The last press was a drag: the click that follows it does nothing. */
   const dragged = useRef(false);
   const resolved = thread.status === 'resolved';
+  const dropUnmoved = (): void => {
+    const p = press.current;
+    press.current = null;
+    if (!p?.moved) return;
+    // A click that still arrives belongs to the drag, as after a drop.
+    dragged.current = true;
+    onDrag(null);
+  };
   return (
     <PinButton
       pinId={thread.id}
@@ -737,11 +749,14 @@ function ThreadPin<A>({
         onDrag(null);
         onDrop({ x: event.clientX - p.x, y: event.clientY - p.y });
       }}
-      onClick={() => {
-        if (dragged.current) {
-          dragged.current = false;
-          return;
-        }
+      // A drag the browser takes away (a cancelled touch, capture lost to another element) puts the pin back unmoved.
+      onPointerCancel={() => dropUnmoved()}
+      onLostPointerCapture={() => dropUnmoved()}
+      onClick={(event) => {
+        const wasDrag = dragged.current;
+        dragged.current = false;
+        // Only the click that ends a drag is the drag's: Enter or Space on the pin (no pointer, `detail` 0) opens it.
+        if (wasDrag && event.detail !== 0) return;
         const state = comments.store.getState();
         state.setActive(state.active === thread.id ? null : thread.id);
       }}

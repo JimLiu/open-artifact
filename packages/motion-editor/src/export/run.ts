@@ -23,6 +23,7 @@ import {
   type ExportedFile,
   type ExportProgress,
   type MovChoices,
+  type VideoFormat,
   type VideoSettings,
 } from '@open-artifact/motion-export';
 import type { FilmSound } from '@open-artifact/motion-audio';
@@ -35,6 +36,7 @@ import { maybeSession } from '../host/session.ts';
 import { useFilm } from '../stores/film.ts';
 import { agentName } from '../stores/working.ts';
 import { formatPlaybackTime } from '../transport/time-format.ts';
+import { filmLaidOut } from '../versions/use-strip.ts';
 import { exportSourceZip, exportStandalonePage, type CodeInput } from './code-files.ts';
 import { deliverFile, downloadInBrowser, saveRefused, saveWithRetry, type Delivery } from './deliver.ts';
 import { editorFrameSource, filmFacts } from './frame-source.ts';
@@ -49,11 +51,16 @@ import {
   type VideoOptions,
 } from './options.ts';
 import { scoreMidi } from './score-file.ts';
-import { chosenShape } from './shapes.ts';
-import { OPTIONS_STEP, useExport, type ExportState, type FixableProblem, type MadeFile, type NoEstimate, type Progress } from './store.ts';
+import { chosenShape, OWN_SHAPE } from './shapes.ts';
+import { OPTIONS_STEP, shownVideoOptions, useExport, type ExportState, type FixableProblem, type MadeFile, type NoEstimate, type Progress } from './store.ts';
 import * as words from './words.ts';
 
 const ESTIMATE_DELAY_MS = 300;
+/**
+ * How long a video export waits for the sound of the film's clips to be decoded before it goes on without it: as
+ * long as reading a clip's file may take, and then some.
+ */
+export const FOOTAGE_EXPORT_WAIT_MS = 360_000;
 
 /** Which encoder set-up worked last, kept from one dialog to the next. */
 const memory = newEncoderMemory();
@@ -98,12 +105,13 @@ const noEstimate = (error: unknown): NoEstimate =>
 
 async function estimateNow(run: AbortController): Promise<void> {
   const { format, video, gif } = useExport.getState();
+  const shown = shownVideoOptions(useExport.getState());
   const exporter = await exportEngine();
   if (exporter === null || run.signal.aborted || !isMeasured(format)) return;
   try {
     const estimate =
       format === 'video'
-        ? await exporter.estimateVideo(videoSettings(video), run.signal)
+        ? await exporter.estimateVideo(videoSettings(shown), run.signal)
         : format === 'mov'
           ? await exporter.estimateMov(movChoices(video), run.signal)
           : await exporter.estimateGif(gif, run.signal);
@@ -136,8 +144,12 @@ export function scheduleEstimate(): void {
 async function checkVideo(): Promise<void> {
   const exporter = await exportEngine();
   const { video } = useExport.getState();
-  const format = exporter === null || filmFacts() === null ? null : await exporter.videoFormat(videoSettings(video)).catch(() => null);
-  set({ videoAvailable: format !== null });
+  // Asked at 1080p first: a browser that only manages 720p still exports, at 720p.
+  const formatAt = (height: VideoOptions['height']): Promise<VideoFormat | null> =>
+    exporter === null || filmFacts() === null ? Promise.resolve(null) : exporter.videoFormat(videoSettings({ ...video, height })).catch(() => null);
+  const full = await formatAt(1080);
+  const format = full ?? (await formatAt(720));
+  set({ videoAvailable: format !== null, videoOnly720: full === null && format !== null });
   scheduleEstimate();
 }
 
@@ -150,6 +162,7 @@ export function openExport(): void {
     videoAvailable: null,
     estimate: { kind: 'none' },
     ...(offeredFormats().includes(format) ? {} : { format: 'video' as const }),
+    ...(filmLaidOut() ? { shape: OWN_SHAPE } : {}),
     ...(facts !== null ? { video: fitVideoOptions(video, facts.fps) } : {}),
   });
   void checkVideo();
@@ -234,6 +247,7 @@ export function saveKeptAgain(): void {
  */
 function finish(format: ExportFormatId, made: MadeFile, delivery: Delivery): void {
   const { file, held, fix, leftOut } = made;
+  if (made.clipsSilent === true) toast.add({ title: words.FOOTAGE_SOUND_LOST, type: 'warning', timeout: 0 });
   if (held !== null || fix !== null || leftOut.fonts.length > 0 || leftOut.files.length > 0) {
     set({ step: { kind: 'done', format, filename: file.filename, delivery, held, fix, leftOut } });
     return;
@@ -338,14 +352,29 @@ async function produce(format: ExportFormatId, state: ExportState, signal: Abort
     case 'mov': {
       const exporter = await exportEngine();
       if (exporter === null) throw new ExportCheckError(words.NOT_READY, 'no_film');
+      // A GIF has no sound; a video or MOV waits for the clips' sound, and goes on without it if it doesn't come.
+      const stage = filmEngine();
+      let clipsSilent = false;
+      if (format !== 'gif' && stage !== null) {
+        if (stage.footage === 'coming') report({ phase: 'probe', done: 0, total: 1 });
+        const footage = await stage.whenFootageSettled(FOOTAGE_EXPORT_WAIT_MS, signal);
+        if (signal.aborted) throw new DOMException('cancelled', 'AbortError');
+        clipsSilent = footage === 'coming' || footage === 'lost';
+      }
       const run = { onProgress, signal };
       const result =
         format === 'video'
-          ? await exporter.exportVideo(videoSettings(state.video), run)
+          ? await exporter.exportVideo(videoSettings(shownVideoOptions(state)), run)
           : format === 'mov'
             ? await exporter.exportMov(movChoices(state.video), run)
             : await exporter.exportGif(state.gif, run);
-      return { file: result, held: result.held.count > 0 ? result.held : null, fix: result.problem === null ? null : { problem: result.problem, format: result.format }, leftOut: { fonts: [], files: [] } };
+      return {
+        file: result,
+        held: result.held.count > 0 ? result.held : null,
+        fix: result.problem === null ? null : { problem: result.problem, format: result.format },
+        leftOut: { fonts: [], files: [] },
+        ...(clipsSilent ? { clipsSilent } : {}),
+      };
     }
     case 'zip':
     case 'html': {

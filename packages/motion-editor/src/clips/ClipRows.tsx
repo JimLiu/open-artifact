@@ -2,10 +2,12 @@ import type { ReactElement } from 'react';
 import { Scissors } from 'lucide-react';
 import { ChromeButton, Tip } from '@open-artifact/editor-kit/react';
 import { ScrubNumberField } from '@open-artifact/ui';
-import { CLIP_TRIM_STEP, clipTrimRange } from '@open-artifact/motion-core';
+import { CLIP_TRIM_STEP, clipTrimRange, isPhotoSceneId } from '@open-artifact/motion-core';
 import { useFilm } from '../stores/film.ts';
 import { usePlayback } from '../stores/playback.ts';
 import { PanelRow } from '../tweaks/PanelSection.tsx';
+import { SceneCaptionRows } from '../captions/CaptionsSection.tsx';
+import { PhotoDescRow } from './PhotoDescRow.tsx';
 import { announceSplitBlock, splitBlock, splitScene, trimScene } from './edits.ts';
 import { useClipLength, useSceneClip } from './scene-clip.ts';
 import * as words from './words.ts';
@@ -38,8 +40,14 @@ function SplitButton({ sceneId, off }: { sceneId: string; off: boolean }): React
   );
 }
 
-/** A video scene's start and end in its video, split at the playhead, and a note on what trimming keeps. */
+/** A video scene's trim rows and captions, or a photo scene's description. */
 export function ClipRows({ sceneId, number, off }: { sceneId: string | null; number: number; off: boolean }): ReactElement | null {
+  if (sceneId !== null && isPhotoSceneId(sceneId)) return <PhotoDescRow sceneId={sceneId} off={off} />;
+  return <VideoClipRows sceneId={sceneId} number={number} off={off} />;
+}
+
+/** A video scene's start and end in its video, split at the playhead, and a note on what trimming keeps. */
+function VideoClipRows({ sceneId, number, off }: { sceneId: string | null; number: number; off: boolean }): ReactElement | null {
   const clip = useSceneClip(sceneId);
   const length = useClipLength(clip?.ref ?? null);
   if (clip === null || sceneId === null) return null;
@@ -85,6 +93,7 @@ export function ClipRows({ sceneId, number, off }: { sceneId: string | null; num
         <SplitButton sceneId={sceneId} off={off} />
       </div>
       <p className="text-xs leading-4 text-chrome-muted">{words.TRIM_NOTE}</p>
+      <SceneCaptionRows sceneId={sceneId} off={off} />
     </>
   );
 }

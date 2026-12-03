@@ -1,7 +1,9 @@
 import { FILM_SCHEMA_VERSION, MAX_ASSETS, MAX_FILM_SECONDS, MAX_FILM_SIDE, MAX_MODULES, MAX_SCENES, MIN_FILM_SIDE } from '../limits.ts';
 import { isSceneId } from '../names.ts';
+import { FILM_PROMPT } from '../scenes-file.ts';
 import { readRawScenes, writeRawScenes } from './film.ts';
 import { roundToMs } from './form.ts';
+import { saidLineCode, type SaidLine } from './said.ts';
 import { MIN_CLIP_SCENE_SECONDS } from './trim.ts';
 
 /** Scenes added from a video file on the page are called `video-` and six letters or digits. */
@@ -38,10 +40,25 @@ export function newVideoSceneId(taken: (id: string) => boolean, random: () => nu
   return null;
 }
 
-/** An added scene's module: its video filling the frame, with its sound, from its first second (a bare clip scene). */
-export function videoSceneModule(sceneId: string): string {
+/** What an added scene's video says, as captions, and in what language (a BCP 47 tag). */
+export interface VideoSceneWords {
+  said?: readonly SaidLine[];
+  lang?: string;
+}
+
+const LANG_TAG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,3}$/;
+
+/**
+ * An added scene's module: its video filling the frame, with its sound, from its first second (a bare clip scene);
+ * with captions, a SAID line its video shows.
+ */
+export function videoSceneModule(sceneId: string, words: VideoSceneWords = {}): string {
   const asset = JSON.stringify(videoSceneAsset(sceneId));
-  return `const FROM = 0;\nkit.scene(${JSON.stringify(sceneId)}, {\n  init(kit) {\n    kit.stage.append(kit.video(${asset}, { sound: true, from: FROM, style: '${VIDEO_STYLE}' }));\n  },\n  render() {},\n});\n`;
+  const said = words.said !== undefined && words.said.length > 0 ? words.said : null;
+  const lang = said !== null && words.lang !== undefined && LANG_TAG.test(words.lang) ? `, lang: ${JSON.stringify(words.lang)}` : '';
+  const head = `const FROM = 0;\n${said === null ? '' : saidLineCode(said)}`;
+  const options = said === null ? 'sound: true, from: FROM' : `sound: true, from: FROM, captions: SAID${lang}`;
+  return `${head}kit.scene(${JSON.stringify(sceneId)}, {\n  init(kit) {\n    kit.stage.append(kit.video(${asset}, { ${options}, style: '${VIDEO_STYLE}' }));\n  },\n  render() {},\n});\n`;
 }
 
 /** A film's frame for a video `width` × `height`: its long side 1920, the video's shape, even sides within bounds. */
@@ -93,6 +110,9 @@ export interface AddedVideoScene {
   height: number;
   /** Put it after this scene; `null`: last. */
   after: string | null;
+  /** Captions for it, in the stored video's seconds. */
+  said?: readonly SaidLine[];
+  lang?: string;
 }
 
 /** The documents an add writes, as module texts and the cut. */
@@ -110,11 +130,11 @@ export function addVideoScene(film: AddVideoFilm, scene: AddedVideoScene): Added
   const room = addVideoRoom(film);
   if (!room.ok || !isSceneId(scene.id) || scene.dur > room.longest + 1e-9 || scene.dur < MIN_CLIP_SCENE_SECONDS) return null;
   const entry = { id: scene.id, name: VIDEO_SCENE_NAME, dur: roundToMs(scene.dur) };
-  const module = videoSceneModule(scene.id);
+  const module = videoSceneModule(scene.id, { ...(scene.said ? { said: scene.said } : {}), ...(scene.lang ? { lang: scene.lang } : {}) });
   const raw = film.scenes === null ? null : readRawScenes(film.scenes);
   if (raw === null) {
     const size = videoFilmSize(scene.width, scene.height);
-    const record = { v: FILM_SCHEMA_VERSION, stage: 'final', ...size, fps: VIDEO_FILM_FPS, background: VIDEO_FILM_BACKGROUND, scenes: [entry] };
+    const record = { v: FILM_SCHEMA_VERSION, stage: 'final', prompt: FILM_PROMPT, ...size, fps: VIDEO_FILM_FPS, background: VIDEO_FILM_BACKGROUND, scenes: [entry] };
     return { script: SCENES_CUT, scenes: `${JSON.stringify(record, null, 2)}\n`, module, index: 0 };
   }
   const ids = raw.scenes.map((item) => item.id);
@@ -132,4 +152,51 @@ export function looksLikeVideoFile(head: Uint8Array): boolean {
   if (head.length < 8) return false;
   const box = String.fromCharCode(head[4]!, head[5]!, head[6]!, head[7]!);
   return ['ftyp', 'moov', 'mdat', 'wide', 'free', 'skip', 'pnot'].includes(box);
+}
+
+/** One of several files added at once: its own length, and whether it is a video (a photo takes no video room). */
+export interface MediaToFit {
+  length: number;
+  video: boolean;
+}
+
+/**
+ * Several files added at once, each held to what is left: the room is shared in order, a video keeping its own length
+ * up to the longest one add may keep, until less than half a second is left. The seconds each keeps; 0 when none.
+ */
+export function fitMediaToRoom(items: readonly MediaToFit[], film: AddVideoFilm): number[] {
+  return placeMediaInRoom(items, film).map((placed) => placed.seconds);
+}
+
+/** {@link fitMediaToRoom}, with why each file that keeps nothing is left out (`null` for one that fits). */
+export function placeMediaInRoom(items: readonly MediaToFit[], film: AddVideoFilm): Array<{ seconds: number; block: AddVideoBlock | null }> {
+  const raw = film.scenes === null ? null : readRawScenes(film.scenes);
+  if (!blankScript(film.script) && raw === null) return items.map(() => ({ seconds: 0, block: 'form' }));
+  const scenes = raw?.scenes ?? [];
+  const room = {
+    seconds: MAX_FILM_SECONDS - scenes.reduce((sum, scene) => sum + (typeof scene.dur === 'number' && Number.isFinite(scene.dur) ? scene.dur : 0), 0),
+    files: Math.min(MAX_MODULES - film.moduleCount, MAX_ASSETS - film.assetCount),
+    scenes: MAX_SCENES - scenes.length,
+    videos: MAX_VIDEO_SCENES - scenes.filter((scene) => typeof scene.id === 'string' && isVideoSceneId(scene.id)).length,
+  };
+  return items.map(({ length, video }) => {
+    const block: AddVideoBlock | null =
+      room.files < 1 ? 'files' : room.scenes < 1 ? 'scenes' : video && room.videos < 1 ? 'videos' : room.seconds < MIN_CLIP_SCENE_SECONDS ? 'length' : null;
+    const kept = roundToMs(Math.min(length, MAX_ADDED_VIDEO_SECONDS, room.seconds));
+    if (block !== null) return { seconds: 0, block };
+    if (!(length > 0) || kept < MIN_CLIP_SCENE_SECONDS) return { seconds: 0, block: 'length' };
+    room.seconds -= kept;
+    room.files -= 1;
+    room.scenes -= 1;
+    if (video) room.videos -= 1;
+    return { seconds: kept, block: null };
+  });
+}
+
+/** {@link fitMediaToRoom} for videos alone. */
+export function fitVideosToRoom(lengths: readonly number[], film: AddVideoFilm): number[] {
+  return fitMediaToRoom(
+    lengths.map((length) => ({ length, video: true })),
+    film,
+  );
 }

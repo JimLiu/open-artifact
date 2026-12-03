@@ -5,21 +5,35 @@
  */
 
 import { announce } from '@open-artifact/editor-kit';
+import type { VoiceoverLine } from '@open-artifact/motion-audio';
 import { toast } from '@open-artifact/ui';
 import {
   RECUT_MODULE,
+  goneSceneIds,
+  goneScenes,
   parseRecutRecord,
   partRecut,
   playSeconds,
   serializeRecutRecord,
   setRecutScene,
+  setSceneGone,
   snapSceneDuration,
+  splitScenes,
   type ClockPart,
+  type FilmClock,
+  type ListedPiece,
+  type EnterChoice,
   type RecutChange,
+  type SceneEntry,
+  sceneLengthAtSpeed,
 } from '@open-artifact/motion-core';
+import { agentName } from '../stores/working.ts';
+import { showToolbarNote } from '../edit-tools/notes.ts';
 import { pushUndo } from '../engine/undo.ts';
 import { checkShorterScene } from '../flash/index.ts';
 import { useFilm } from '../stores/film.ts';
+import { useVoiceover } from '../voiceover/store.ts';
+import { voiceLinesPastScenes } from './voice-fit.ts';
 import { usePlayback } from '../stores/playback.ts';
 import { readRecord, refusesLaterRecord, writeRecord } from '../tweaks/record-documents.ts';
 import { clampSceneLength, findScene, sceneLengthBounds, stableSceneKey } from './bounds.ts';
@@ -29,11 +43,25 @@ import * as words from './words.ts';
 const NO_PARTS: readonly ClockPart[] = [];
 
 export const clockParts = (): readonly ClockPart[] => useFilm.getState().clock?.parts ?? NO_PARTS;
+export const listedScenes = (): readonly SceneEntry[] | null => useFilm.getState().scenes?.scenes ?? null;
+/** The scenes as people see them: `scenes.json`'s, with the scenes split by hand as their pieces. */
+export function listedPieces(): ListedPiece[] | null {
+  const listed = listedScenes();
+  return listed === null ? null : splitScenes(listed, readRecord(RECUT_MODULE, parseRecutRecord));
+}
+const partsForRecut = (parts: readonly ClockPart[] = clockParts()) => recutParts(parts, listedScenes());
 
-/** What the record says of the scene now: its length and name set by hand, `null` where none. */
-function setByHand(index: number): { dur: number | null; name: string | null } {
-  const values = partRecut(readRecord(RECUT_MODULE, parseRecutRecord), recutParts(clockParts()), index);
-  return { dur: values.dur?.v ?? null, name: values.name?.v ?? null };
+/** What the record says of the scene now: its length, name and entrance set by hand, `null` where none. */
+function setByHand(index: number): { dur: number | null; name: string | null; enter: EnterChoice | null } {
+  const values = partRecut(readRecord(RECUT_MODULE, parseRecutRecord), partsForRecut(), index);
+  return { dur: values.dur?.v ?? null, name: values.name?.v ?? null, enter: values.enter?.v ?? null };
+}
+
+/** How the scene at `index` comes on now (`cut` for none), and how the film itself brings it on; `null` for a scene with none before it. */
+export function sceneEntrance(index: number): { now: EnterChoice; own: EnterChoice } | null {
+  const own = partsForRecut()[index]?.enter;
+  if (own === undefined) return null;
+  return { now: setByHand(index).enter ?? own, own };
 }
 
 /** Writes one scene's change; `true` when the record now says it (written, or already so). */
@@ -42,7 +70,7 @@ function writeChange(key: string, change: RecutChange): boolean {
   const index = findScene(parts, key);
   if (index < 0 || refusesLaterRecord(RECUT_MODULE, 'scenes')) return false;
   const record = readRecord(RECUT_MODULE, parseRecutRecord);
-  const text = serializeRecutRecord(setRecutScene(record, recutParts(parts), index, change));
+  const text = serializeRecutRecord(setRecutScene(record, partsForRecut(parts), index, change));
   if (text === serializeRecutRecord(record)) return true;
   return writeRecord(RECUT_MODULE, text);
 }
@@ -67,6 +95,43 @@ async function flashAllows(index: number, label: string, playDur: number, length
   return Math.max(length, minimum);
 }
 
+const VOICE_WAIT_MS = 10_000;
+let stopVoiceFit: (() => void) | null = null;
+
+/** The voiceover's lines, with how many run past their scene's end and the clock they were counted on; `null` without a voiceover. */
+function voiceFitBefore(): { lines: readonly VoiceoverLine[]; past: number; clock: FilmClock } | null {
+  const { lines } = useVoiceover.getState();
+  const { clock } = useFilm.getState();
+  if (lines === null || clock === null) return null;
+  return { lines, past: voiceLinesPastScenes(lines, clock.parts), clock };
+}
+
+/**
+ * Once the film's clock has the new length, says so when more lines run past their scene's end than before. A line
+ * keeps its place in the film's own seconds and its length as said.
+ */
+function watchVoiceFit(before: ReturnType<typeof voiceFitBefore>): void {
+  stopVoiceFit?.();
+  if (before === null) return;
+  const check = (): boolean => {
+    const { clock } = useFilm.getState();
+    if (clock === null || clock === before.clock) return false;
+    const moved = before.lines.map((line) => ({ at: clock.toPlay(before.clock.toFilm(line.at)), dur: line.dur }));
+    if (voiceLinesPastScenes(moved, clock.parts) > before.past) toast.add({ title: words.VOICE_NO_LONGER_FITS });
+    return true;
+  };
+  const unsubscribe = useFilm.subscribe(() => {
+    if (check()) stop();
+  });
+  const timer = setTimeout(() => stop(), VOICE_WAIT_MS);
+  const stop = (): void => {
+    unsubscribe();
+    clearTimeout(timer);
+    if (stopVoiceFit === stop) stopVoiceFit = null;
+  };
+  stopVoiceFit = stop;
+}
+
 /**
  * Plays the scene at `index` over `seconds` (snapped and kept within bounds), or over its own length for `null`.
  * Making a scene faster than its own pace waits for the flash check, and only while paused. Resolves to the length
@@ -80,6 +145,7 @@ export async function setSceneLength(index: number, seconds: number | null): Pro
   const key = stableSceneKey(part, index);
   let length = seconds === null ? part.filmDur : clampSceneLength(bounds, seconds);
   const before = setByHand(index).dur;
+  let held = false;
   if (Math.abs(length - part.playDur) < 1e-6 && (before === null) === (length === part.filmDur)) return null;
   if (length < part.filmDur - 1e-6 && length < part.playDur - 1e-6) {
     if (usePlayback.getState().playing) {
@@ -88,12 +154,15 @@ export async function setSceneLength(index: number, seconds: number | null): Pro
     }
     const allowed = await flashAllows(index, part.label, part.playDur, length);
     if (allowed === null) return null;
+    held = allowed > length + 1e-6;
     length = allowed;
   }
   const dur = (value: number | null): RecutChange => ({ kind: 'dur', dur: value === null ? null : playSeconds(value) });
+  const fits = voiceFitBefore();
   if (!writeChange(key, dur(length))) return null;
+  watchVoiceFit(fits);
   pushUndo({ label: words.LENGTH_CHANGE, undo: () => void writeChange(key, dur(before)), redo: () => void writeChange(key, dur(length)) });
-  announce(words.sceneLasts(index + 1, length));
+  announce(held ? words.sceneLastsWhy(index + 1, length, words.FLASH_SHORTER) : words.sceneLasts(index + 1, length));
   return length;
 }
 
@@ -111,3 +180,137 @@ export function setSceneName(index: number, name: string | null): boolean {
   announce(words.sceneRenamed(index + 1));
   return true;
 }
+
+/** Brings the scene at `index` on with `enter` instead of the film's own (`null`: the film's own again), as one undo step. */
+export function setSceneEnter(index: number, enter: EnterChoice | null): boolean {
+  const part = clockParts()[index];
+  const entrance = sceneEntrance(index);
+  if (part === undefined || entrance === null) return false;
+  const key = stableSceneKey(part, index);
+  const before = setByHand(index).enter;
+  const change = (value: EnterChoice | null): RecutChange => ({ kind: 'enter', enter: value });
+  if (!writeChange(key, change(enter))) return false;
+  const after = setByHand(index).enter;
+  if (after === before) return true;
+  pushUndo({
+    label: words.TRANSITION_CHANGE,
+    undo: () => {
+      writeChange(key, change(before));
+      announce(words.TRANSITION_UNDONE);
+    },
+    redo: () => {
+      writeChange(key, change(after));
+      announce(words.TRANSITION_REDONE);
+    },
+  });
+  announce(`${words.TRANSITION}: ${words.ENTER_NAMES[after ?? entrance.own]}`);
+  return true;
+}
+
+/** Plays the scene at `index` at `speed` times its own pace (1: its own length). */
+export async function setSceneSpeed(index: number, speed: number): Promise<number | null> {
+  const parts = clockParts();
+  const part = parts[index];
+  const bounds = sceneLengthBounds(parts, index);
+  if (part === undefined || bounds === null) return null;
+  const length = sceneLengthAtSpeed(part.filmDur, bounds, speed);
+  return setSceneLength(index, Math.abs(length - part.filmDur) < 1e-3 ? null : length);
+}
+
+/** The hidden scenes of the film as it is now, with what people call each one. */
+export function hiddenScenesNow(): ReturnType<typeof goneScenes> {
+  const listed = listedPieces();
+  return listed === null ? [] : goneScenes(readRecord(RECUT_MODULE, parseRecutRecord), listed);
+}
+
+function writeGone(id: string, hide: boolean): boolean {
+  const listed = listedPieces();
+  if (listed === null || refusesLaterRecord(RECUT_MODULE, 'scenes')) return false;
+  const record = readRecord(RECUT_MODULE, parseRecutRecord);
+  const next = setSceneGone(record, listed, id, hide);
+  if (next === record) return goneSceneIds(record, listed).has(id) === hide;
+  return writeRecord(RECUT_MODULE, serializeRecutRecord(next));
+}
+
+const ADD_VIDEO_TOOL = '[data-edit-tools] button[aria-label="Add video or photo"], [data-video-transport] button[aria-label="Play"]';
+const SHOWN_WAIT_MS = 10_000;
+
+/**
+ * Where focus goes after a hidden scene comes back: its card once the strip shows it again. Until then (and if it
+ * never does) the add-video tool holds it.
+ */
+function backToScene(id: string): HTMLElement | null {
+  const fallback = document.querySelector<HTMLElement>(ADD_VIDEO_TOOL);
+  const cardOf = (): HTMLElement | null => {
+    const index = clockParts().findIndex((part) => part.key === id);
+    return index < 0 ? null : document.querySelector<HTMLElement>(`[data-scene-menu="${index}"]`);
+  };
+  const stop = useFilm.subscribe((state) => {
+    if (state.stage !== 'ready' || !(state.clock?.parts ?? []).some((part) => part.key === id)) return;
+    stop();
+    clearTimeout(timer);
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (active === null || active === document.body || active === fallback) cardOf()?.focus({ preventScroll: true });
+    }, 0);
+  });
+  const timer = setTimeout(stop, SHOWN_WAIT_MS);
+  return fallback;
+}
+
+/** Leaves the scene at `index` out of the film as played, as one undo step, with a note that can take it back. */
+export function hideScene(index: number): boolean {
+  const part = clockParts()[index];
+  const listed = listedPieces();
+  if (part === undefined || part.key === null || listed === null) return false;
+  if (usePlayback.getState().playing) return false;
+  const id = part.key;
+  const shown = listed.filter((scene) => !goneSceneIds(readRecord(RECUT_MODULE, parseRecutRecord), listed).has(scene.id));
+  if (shown.length !== clockParts().length) {
+    toast.add({ title: words.STILL_UPDATING });
+    return false;
+  }
+  const record = readRecord(RECUT_MODULE, parseRecutRecord);
+  if (setSceneGone(record, listed, id, true) === record) {
+    toast.add({ title: words.CANT_HIDE });
+    return false;
+  }
+  if (!writeGone(id, true)) return false;
+  const name = part.label;
+  pushUndo({
+    label: words.HIDE_SCENE,
+    undo: () => {
+      writeGone(id, false);
+      announce(words.sceneShown(name));
+    },
+    redo: () => {
+      writeGone(id, true);
+      announce(words.sceneHidden(name));
+    },
+  });
+  showToolbarNote({ key: `hidden:${id}`, text: words.sceneHidden(name), action: words.UNDO, back: () => backToScene(id) });
+  announce(words.sceneHidden(name));
+  return true;
+}
+
+/** Shows a hidden scene again, as one undo step. */
+export function showScene(id: string): boolean {
+  const scene = hiddenScenesNow().find((each) => each.id === id);
+  if (scene === undefined || !writeGone(id, false)) return false;
+  pushUndo({
+    label: words.SHOW_SCENE,
+    undo: () => {
+      writeGone(id, true);
+      announce(words.sceneHidden(scene.name));
+    },
+    redo: () => {
+      writeGone(id, false);
+      announce(words.sceneShown(scene.name));
+    },
+  });
+  announce(words.sceneShown(scene.name));
+  return true;
+}
+
+/** What the agent's last change did to scenes hidden by hand: names of those it showed again (their length changed). */
+export const shownAgainNote = (name: string): string => words.showsAgain(agentName(), name);

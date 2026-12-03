@@ -5,10 +5,10 @@
  */
 
 import type { ChromeCommand, ChromeReport } from '@open-artifact/runtime';
-import { createLiveStore, localStorageCache, type DocumentValue, type LiveCodec, type LiveSnapshot, type LiveStore, type SyncTransport } from '@open-artifact/live-store';
+import { createLiveStore, localStorageCache, LiveWriteError, type DocumentValue, type LiveCodec, type LiveSnapshot, type LiveStore, type SyncTransport } from '@open-artifact/live-store';
 import { jsonValueDepth } from '@open-artifact/live-store/json';
 import { DB_LIMITS } from '@open-artifact/runtime/capabilities';
-import { FILM_COLLECTIONS, FILM_META_PATH, FILM_SCRIPT_PATH, isReplaceOnlyPath } from '@open-artifact/motion-core';
+import { FILM_COLLECTIONS, FILM_META_PATH, FILM_SCRIPT_PATH, VERSION_COLLECTIONS, isReplaceOnlyPath, storeWriteRefusal } from '@open-artifact/motion-core';
 import { toast } from '@open-artifact/ui';
 import { useWorking } from '../stores/working.ts';
 import { session } from './session.ts';
@@ -43,7 +43,7 @@ function sameDocuments(a: FilmDocuments, b: FilmDocuments): boolean {
 
 export function createFilmCodec(): LiveCodec<FilmDocuments> {
   return {
-    collections: FILM_COLLECTIONS,
+    collections: [...FILM_COLLECTIONS, ...VERSION_COLLECTIONS],
     metaPath: FILM_META_PATH,
     keepsNulls: true,
     decompose: (value) => new Map(value),
@@ -58,8 +58,38 @@ let store: LiveStore<FilmDocuments> | null = null;
 let stopSync: (() => void) | null = null;
 const listeners = new Set<(remote: boolean) => void>();
 
+/**
+ * What the page shows of the stored documents and where its writes go: another version or aspect ratio is read
+ * through one, the film itself without.
+ */
+export interface FilmLens {
+  view(stored: FilmDocuments): FilmDocuments;
+  route(changes: ReadonlyMap<string, DocumentValue | null>, stored: FilmDocuments): ReadonlyMap<string, DocumentValue | null>;
+}
+
+let lens: FilmLens | null = null;
+let seen: { stored: FilmDocuments; lens: FilmLens | null; view: FilmDocuments } | null = null;
+
+/** Every stored document, versions included, whatever the page shows. */
+export const storedFilmDocuments = (): FilmDocuments => store?.value() ?? EMPTY;
+
+function viewOf(stored: FilmDocuments): FilmDocuments {
+  if (lens === null) return stored;
+  if (seen !== null && seen.stored === stored && seen.lens === lens) return seen.view;
+  const view = lens.view(stored);
+  seen = { stored, lens, view: seen !== null && sameDocuments(seen.view, view) ? seen.view : view };
+  return seen.view;
+}
+
+/** Reads and writes the film through `next` (`null`: as stored); what the page shows changes at once. */
+export function setFilmLens(next: FilmLens | null): void {
+  if (lens === next) return;
+  lens = next;
+  for (const listener of [...listeners]) listener(false);
+}
+
 export const filmSource: FilmSource = {
-  documents: () => store?.value() ?? EMPTY,
+  documents: () => viewOf(storedFilmDocuments()),
   loaded: () => {
     const state = store?.getSnapshot().loadState;
     return state === 'live' || state === 'cached';
@@ -70,18 +100,25 @@ export const filmSource: FilmSource = {
   },
 };
 
-/** Replaces a document, or with `null` deletes it; `false` when the page may not write now. */
-export function writeFilmDocument(path: string, data: DocumentValue | null): boolean {
-  if (store === null) return false;
-  const next = new Map(store.value());
-  if (data === null) next.delete(path);
-  else next.set(path, data);
-  return store.commit(next);
-}
+let lastRefusal: { reason: string; at: number } | null = null;
 
-/** Replaces or deletes (`null`) several documents in one change, so the film never shows half of it. */
-export function writeFilmDocuments(changes: ReadonlyMap<string, DocumentValue | null>): boolean {
+/** What a person is told when a change would grow a document or a collection past what the store holds. */
+export const storeFullMessage = (reason: string): string => `Not saved: ${reason}. Make it smaller or delete something first.`;
+
+/**
+ * Replaces or deletes (`null`) stored documents as they are, in one change. A change the store would refuse (a
+ * document or a collection grown past its size) is not made: the person is told why, and nothing changes.
+ */
+export function writeStoredFilmDocuments(changes: ReadonlyMap<string, DocumentValue | null>): boolean {
   if (store === null) return false;
+  const refusal = storeWriteRefusal(store.value(), changes);
+  if (refusal !== null) {
+    const now = Date.now();
+    // Typing on past the size refuses every key: one toast says it, not one per key.
+    if (lastRefusal === null || lastRefusal.reason !== refusal || now - lastRefusal.at > 4000) toast.add({ title: storeFullMessage(refusal), type: 'error' });
+    lastRefusal = { reason: refusal, at: now };
+    return false;
+  }
   const next = new Map(store.value());
   for (const [path, data] of changes) {
     if (data === null) next.delete(path);
@@ -90,9 +127,41 @@ export function writeFilmDocuments(changes: ReadonlyMap<string, DocumentValue | 
   return store.commit(next);
 }
 
+/** Replaces a document, or with `null` deletes it; `false` when the page may not write now. */
+export function writeFilmDocument(path: string, data: DocumentValue | null): boolean {
+  return writeFilmDocuments(new Map([[path, data]]));
+}
+
+/** Replaces or deletes (`null`) several documents in one change, so the film never shows half of it. */
+export function writeFilmDocuments(changes: ReadonlyMap<string, DocumentValue | null>): boolean {
+  if (store === null) return false;
+  return writeStoredFilmDocuments(lens === null ? changes : lens.route(changes, store.value()));
+}
+
 /** Writes this page made that the store has not confirmed yet. */
 export function filmPending(): number {
   return store?.getSnapshot().pending ?? 0;
+}
+
+/** How a write ended: the store has it, refused it, or the page can no longer write. */
+export type FilmSaveOutcome = 'saved' | 'refused' | 'locked';
+
+/** Ends once the store has the page's changes of these documents. */
+export async function whenFilmWritten(paths: readonly string[]): Promise<FilmSaveOutcome> {
+  if (store === null) return 'locked';
+  void store.flush();
+  try {
+    await store.whenWritten(paths);
+    return 'saved';
+  } catch (error) {
+    return error instanceof LiveWriteError && error.code === 'refused' ? 'refused' : 'locked';
+  }
+}
+
+/** Where the store stands: its sync status and whether the page has it live. */
+export function filmSaveState(): { status: LiveSnapshot<FilmDocuments>['status']; live: boolean } {
+  const snapshot = store?.getSnapshot();
+  return { status: snapshot?.status ?? 'loading', live: snapshot?.loadState === 'live' };
 }
 
 /** Sends every waiting write now. */
@@ -222,6 +291,7 @@ export function startLiveFilm(): () => void {
     stopSync?.();
     stopSync = null;
     store = null;
+    seen = null;
     void live.flush().finally(() => live.dispose());
   };
 }

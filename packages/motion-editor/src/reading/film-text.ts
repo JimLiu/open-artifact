@@ -4,7 +4,7 @@
  * readers reads it, and Save text writes it out. Pure.
  */
 
-import type { ClockPart, SceneEntry } from '@open-artifact/motion-core';
+import { partSceneId, sceneKeyOrIndex, type ClockPart, type HandTitle, type SceneEntry } from '@open-artifact/motion-core';
 import type { LayerRow, SceneReport } from '@open-artifact/motion-stage/protocol';
 
 /** One scene (or chapter, or the whole film) as text. */
@@ -17,8 +17,19 @@ export interface SceneText {
   note: string;
   /** The words on screen: `undefined` not read yet, `null` could not be read. */
   shown: readonly string[] | null | undefined;
-  /** The voiceover lines that start in it. */
+  /** The lines said in it (the voiceover's and its video's captions), in order. */
   spoken: readonly string[];
+  /** The language of each spoken line, where it is known. */
+  spokenLang?: readonly (string | undefined)[];
+}
+
+/** A line said in the film: a voiceover line, or a video scene's caption with the language it is in. */
+export interface SpokenLine {
+  at: number;
+  /** How long it is said; 0 where not known. */
+  dur: number;
+  text: string;
+  lang?: string;
 }
 
 /** What a reading of one stretch found: its lines and whether each was already on as the stretch began. */
@@ -33,7 +44,14 @@ export interface TextPart {
   label: string;
   from: number;
   to: number;
+  /** How a person's titles name it (its id, or `_<n>`). */
+  titleKey: string;
+  /** Its length on the film's own clock, the seconds its titles are timed in. */
+  span: number;
 }
+
+/** What the scene list needs of a line said: when it starts, its words, and their language. */
+export type SaidWords = Pick<SpokenLine, 'at' | 'text'> & { lang?: string };
 
 /** A moment counts as a stretch's start within this much. */
 const START_SLACK = 0.05;
@@ -44,8 +62,16 @@ export function plainWords(text: string): string {
 }
 
 export function textParts(parts: readonly ClockPart[], duration: number): TextPart[] {
-  if (parts.length === 0) return [{ key: null, label: '', from: 0, to: Math.max(0, duration) }];
-  return parts.map((part) => ({ key: part.key, label: part.label, from: part.playStart, to: part.playStart + part.playDur }));
+  if (parts.length === 0) return [{ key: null, label: '', from: 0, to: Math.max(0, duration), titleKey: sceneKeyOrIndex(null, 0), span: Math.max(0, duration) }];
+  // A part cut from a scene by hand reads as that scene; its titles are its own.
+  return parts.map((part, index) => ({
+    key: partSceneId(part),
+    label: part.label,
+    from: part.playStart,
+    to: part.playStart + part.playDur,
+    titleKey: sceneKeyOrIndex(part.key, index),
+    span: part.filmDur,
+  }));
 }
 
 /** Tells one reading of a stretch from another: a changed cut reads again. */
@@ -83,11 +109,39 @@ export function shownLines(mine: readonly ReadLine[], before: readonly ReadLine[
   return mine.filter((line) => !(line.atStart && earlier.has(line.text))).map((line) => line.text);
 }
 
-/** The lines said from `from` up to `to`. */
-export function spokenBetween(lines: readonly { at: number; text: string }[], from: number, to: number): string[] {
-  return lines
-    .filter((line) => line.at >= from - 1e-6 && line.at < to - 1e-6)
-    .map((line) => plainWords(line.text))
+/** The lines said from `from` up to `to`, with words. */
+function saidIn<T extends SaidWords>(lines: readonly T[], from: number, to: number): T[] {
+  return lines.filter((line) => line.at >= from - 1e-6 && line.at < to - 1e-6 && plainWords(line.text) !== '');
+}
+
+/** The words of the lines said from `from` up to `to`. */
+export function spokenBetween(lines: readonly SaidWords[], from: number, to: number): string[] {
+  return saidIn(lines, from, to).map((line) => plainWords(line.text));
+}
+
+/** The voiceover's lines and the videos' captions as one list, in the order they are said. */
+export function spokenLines(voiceover: readonly SpokenLine[], captions: readonly SpokenLine[]): SpokenLine[] {
+  return [...voiceover, ...captions].sort((a, b) => a.at - b.at);
+}
+
+/** The lines said, one list for each language they are in (lines with none given first), in the order they come. */
+export function linesByLanguage<T extends { lang?: string }>(lines: readonly T[]): { lang?: string; lines: T[] }[] {
+  const groups = new Map<string | undefined, T[]>();
+  for (const line of lines) {
+    const list = groups.get(line.lang);
+    if (list === undefined) groups.set(line.lang, [line]);
+    else list.push(line);
+  }
+  return [...groups]
+    .sort(([a], [b]) => (a === undefined ? -1 : b === undefined ? 1 : 0))
+    .map(([lang, list]) => (lang === undefined ? { lines: list } : { lang, lines: list }));
+}
+
+/** The words of a person's titles that show at some moment of the part, in the order they were made. */
+export function titlesIn(titles: readonly Pick<HandTitle, 'scene' | 'text' | 'from' | 'to'>[], part: TextPart): string[] {
+  return titles
+    .filter((title) => title.scene === part.titleKey && (title.from ?? 0) < part.span && (title.to ?? Number.POSITIVE_INFINITY) > 0)
+    .map((title) => plainWords(title.text))
     .filter((text) => text !== '');
 }
 
@@ -99,7 +153,9 @@ export interface SceneTextInput {
   reports: readonly SceneReport[] | null;
   /** What was read, by {@link partKey}: the lines, or null where the reading failed. */
   read: ReadonlyMap<string, readonly ReadLine[] | null>;
-  spoken: readonly { at: number; text: string }[];
+  spoken: readonly SaidWords[];
+  /** A person's titles (hand-titles.json): on screen with the words the scene draws. */
+  titles?: readonly Pick<HandTitle, 'scene' | 'text' | 'from' | 'to'>[];
 }
 
 export function sceneTexts(input: SceneTextInput): SceneText[] {
@@ -107,14 +163,18 @@ export function sceneTexts(input: SceneTextInput): SceneText[] {
     const state = part.key === null ? null : (input.reports?.find((report) => report.id === part.key)?.state ?? null);
     const mine = input.read.get(partKey(part, index));
     const previous = index === 0 ? null : (input.read.get(partKey(input.parts[index - 1]!, index - 1)) ?? null);
-    const shown = state === 'todo' ? [] : state === 'failed' ? null : mine === undefined ? undefined : mine === null ? null : shownLines(mine, previous);
+    const read = state === 'todo' ? [] : state === 'failed' ? null : mine === undefined ? undefined : mine === null ? null : shownLines(mine, previous);
+    const titles = state === 'todo' || state === 'failed' ? [] : titlesIn(input.titles ?? [], part);
+    const shown = read === null || read === undefined ? read : [...titles, ...read.filter((line) => !titles.includes(line))];
     const entry = part.key === null ? undefined : input.scenes?.find((scene) => scene.id === part.key);
+    const said = saidIn(input.spoken, part.from, index === input.parts.length - 1 ? Number.POSITIVE_INFINITY : part.to);
     return {
       name: part.label,
       from: part.from,
       note: plainWords(entry?.desc ?? ''),
       shown,
-      spoken: spokenBetween(input.spoken, part.from, index === input.parts.length - 1 ? Number.POSITIVE_INFINITY : part.to),
+      spoken: said.map((line) => plainWords(line.text)),
+      spokenLang: said.map((line) => line.lang),
     };
   });
 }

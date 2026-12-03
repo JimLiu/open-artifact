@@ -1,6 +1,6 @@
 /** Lengths set by hand that stop counting when the agent gives a scene another length of its own. Pure. */
 
-import { partRecut, type ClockPart, type RecutPart, type RecutRecord } from '@open-artifact/motion-core';
+import { partRecut, type ClockPart, type ListedPiece, type RecutPart, type RecutRecord, type SceneEntry } from '@open-artifact/motion-core';
 import { findScene, stableSceneKey } from './bounds.ts';
 
 /** A change of the scene's own length smaller than this plays the same, so it says nothing. */
@@ -12,7 +12,26 @@ export interface HandLength {
   v: number;
 }
 
-export const recutParts = (parts: readonly ClockPart[]): RecutPart[] => parts.map((part) => ({ key: part.key, own: part.own, filmDur: part.filmDur }));
+/**
+ * What the record needs of the parts. With `scenes.json`'s list, each scene that has one before it also says how the
+ * film brings it on (`cut` for none), so a picked entrance can be told from one that lapsed. A piece of a scene split
+ * by hand, after its first, comes on from the piece before it with a cut of its own.
+ */
+export const recutParts = (parts: readonly ClockPart[], scenes: readonly SceneEntry[] | null = null): RecutPart[] =>
+  parts.map((part) => {
+    const at = scenes === null || part.key === null ? -1 : scenes.findIndex((scene) => scene.id === part.key);
+    const laterPiece = scenes !== null && part.piece !== undefined && part.key !== part.piece.of;
+    const enter = laterPiece ? 'cut' : at > 0 ? (scenes?.[at]?.enter?.kind ?? 'cut') : undefined;
+    return {
+      key: part.key,
+      own: part.own,
+      filmDur: part.filmDur,
+      ...(enter !== undefined ? { enter } : {}),
+      ...(part.whole !== undefined ? { whole: part.whole } : {}),
+      ...(part.trimFrom !== undefined ? { trimFrom: part.trimFrom } : {}),
+      ...(part.piece !== undefined ? { piece: part.piece } : {}),
+    };
+  });
 
 /** The lengths set by hand that count now, by the scene's stable key. */
 export function handLengths(record: RecutRecord, parts: readonly ClockPart[]): Map<string, HandLength> {
@@ -48,3 +67,16 @@ export function lapsedHandLengths(
   }
   return lapsed;
 }
+
+/** The scenes split by hand in `listed`, with the length each was split at. */
+export const splitLengths = (listed: readonly ListedPiece[]): Map<string, number> =>
+  new Map(listed.flatMap((scene) => (scene.piece === undefined ? [] : [[scene.piece.of, scene.piece.was] as const])));
+
+/**
+ * Some scene split by hand `before` plays whole `now` because its own length in `own` changed (the agent gave it
+ * another one); a split taken back by hand, or a scene taken out, says nothing.
+ */
+export function splitRejoined(before: ReadonlyMap<string, number>, now: ReadonlyMap<string, number>, own: readonly SceneEntry[]): boolean {
+  return [...before].some(([id, was]) => !now.has(id) && own.some((scene) => scene.id === id && Math.abs(scene.dur - was) > 0.001));
+}
+

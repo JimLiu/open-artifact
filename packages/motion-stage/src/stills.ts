@@ -10,8 +10,9 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { BAND_TRACKS, documentsInViewRatio, filmExtraRatios, FILM_COLLECTIONS, isPlainObject, readFilmVersions, VERSION_COLLECTIONS, versionFilmDocuments, type JsonObject } from '@open-artifact/motion-core';
 import type { RenderMode } from './protocol.ts';
-import type { ToolsFiles, ToolsLoad, ToolsLogLine } from './tools/types.ts';
+import type { SceneLevels, ScoreReport, ToolsFiles, ToolsLoad, ToolsLogLine } from './tools/types.ts';
 
 /** A stills request that cannot be met: printed as it is, without a stack. */
 export class StillsError extends Error {}
@@ -26,6 +27,27 @@ export interface StillsRequest {
   mode: RenderMode;
   /** Where the PNGs go; a new temporary folder when `null`. */
   out: string | null;
+  /** A version other than the first, by its id; the first when left out. */
+  version?: string;
+  /** An aspect ratio the film lists besides its own (`9:16`); its own when left out. */
+  ratio?: string;
+  /** Print one JSON object at the end ({@link StillsJson}) instead of lines. */
+  json?: boolean;
+}
+
+/** What `stills --json` prints: one object, once everything is drawn. */
+export interface StillsJson {
+  problems: string[];
+  /** Set when the film did not load; nothing else is then filled in. */
+  error?: string;
+  film: { width: number; height: number; fps: number; duration: number; scenes: unknown } | null;
+  /** The version drawn (`null`: the first) and the aspect ratio drawn (`null`: the film's own). */
+  view: { version: string | null; ratio: string | null };
+  stills: Array<{ t: number; file: string } | { t: number; error: string }>;
+  score: ScoreReport | null;
+  /** The band's levels per scene; null for a score with no band, or when they could not be measured. */
+  levels: SceneLevels[] | null;
+  log: ToolsLogLine[];
 }
 
 export const STILLS_MAX_SCALE = 4;
@@ -51,12 +73,12 @@ export const stillFileName = (t: number): string => 't_' + t.toFixed(3) + '.png'
 
 const plainFile = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
 
-/** The film's documents (film/, modules/, assets/; never people's own data/) and the uploads its assets name. */
-export function readStillsFilm(root: string, warn: (line: string) => void = () => undefined): Required<Pick<ToolsFiles, 'documents' | 'blobs'>> {
+/** The film's documents (film/, modules/, assets/ and its versions; never people's own data/) and the uploads its assets name. */
+export function readStillsFilm(root: string, warn: (line: string) => void = () => undefined): { documents: Record<string, string>; blobs: Record<string, string> } {
   const db = join(root, 'db');
   if (!plainFile(join(db, 'film', 'meta.json'))) throw new StillsError(root + ' is not a motion artifact: it has no db/film/meta.json.');
   const documents: Record<string, string> = {};
-  for (const collection of ['film', 'modules', 'assets']) {
+  for (const collection of [...FILM_COLLECTIONS, ...VERSION_COLLECTIONS]) {
     const folder = join(db, collection);
     if (!existsSync(folder)) continue;
     for (const name of readdirSync(folder)) {
@@ -86,6 +108,40 @@ export function readStillsFilm(root: string, warn: (line: string) => void = () =
     if (file !== undefined && plainFile(join(uploads, file))) blobs[id] = readFileSync(join(uploads, file)).toString('base64');
   }
   return { documents, blobs };
+}
+
+const parsed = (text: string): JsonObject | null => {
+  try {
+    const value: unknown = JSON.parse(text);
+    return isPlainObject(value) ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The documents the view draws: version `version` (the first when left out) at aspect ratio `ratio` (its own when left out). */
+export function stillsDocumentsFor(documents: Readonly<Record<string, string>>, view: { version?: string; ratio?: string }): Record<string, string> {
+  const isFilm = (path: string): boolean => FILM_COLLECTIONS.some((collection) => path.startsWith(collection + '/'));
+  if (view.version === undefined && view.ratio === undefined) return Object.fromEntries(Object.entries(documents).filter(([path]) => isFilm(path)));
+  const stored = new Map<string, JsonObject>();
+  for (const [path, text] of Object.entries(documents)) {
+    const value = parsed(text);
+    if (value !== null) stored.set(path, value);
+  }
+  const versions = readFilmVersions(stored);
+  const version = view.version ?? null;
+  if (version !== null && !versions.records.some((record) => record.id === version)) {
+    const ids = versions.records.map((record) => record.id);
+    throw new StillsError(ids.length === 0 ? 'The film has no other versions.' : `No version ${version}: the film's other versions are ${ids.join(', ')}.`);
+  }
+  const film = versionFilmDocuments(stored, version, versions);
+  const ratio = view.ratio ?? null;
+  if (ratio !== null) {
+    const listed = filmExtraRatios(film).map((shape) => shape.ratio);
+    if (!listed.includes(ratio)) throw new StillsError(listed.length === 0 ? 'The film is laid out in its own aspect ratio only.' : `The film is not laid out in ${ratio}: it lists ${listed.join(', ')}.`);
+  }
+  const drawn = documentsInViewRatio(film, { version, ratio });
+  return Object.fromEntries([...drawn].filter(([path]) => isFilm(path)).map(([path, value]) => [path, JSON.stringify(value)]));
 }
 
 const safeList = (dir: string): string[] => {
@@ -233,20 +289,46 @@ async function connect(url: string): Promise<Browser> {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+const signed = (db: number): string => (db > 0 ? '+' : '') + String(db);
+const seconds = (t: number): string => String(Math.round(t * 100) / 100);
+
+/**
+ * One scene's levels as a line: `levels dawn 0-2.5s: all -1 dB; drums -4 (loudest -1), keys -12 (loudest -9)`, every
+ * number in dB against the whole band's average over the film.
+ */
+export function levelsLine(scene: SceneLevels): string {
+  const tracks = BAND_TRACKS.flatMap((track) => {
+    const level = scene.tracks[track];
+    return level === undefined ? [] : [track + ' ' + signed(level[0]) + ' (loudest ' + signed(level[1]) + ')'];
+  });
+  return (
+    'levels ' + scene.scene + ' ' + seconds(scene.at) + '-' + seconds(scene.at + scene.dur) + 's: all ' + signed(scene.all) + ' dB; ' +
+    (tracks.length === 0 ? 'no track heard' : tracks.join(', '))
+  );
+}
+
 /**
  * Draws the stills asked for with the tools page's HTML (`buildToolsPage`, or the copy a build ships), printing
- * through `say`: the film's problems, its size and length, each PNG's path, the score's counts and the film's own
- * warnings and errors. Resolves to the exit code: 1 when the film did not load.
+ * through `say`: the film's problems, its size and length, each PNG's path, the score's counts, the band's levels
+ * scene by scene (when the score has a band) and the film's own warnings and errors; with `json`, all of it as one
+ * {@link StillsJson} at the end. Resolves to the exit code: 1 when the film did not load.
  */
 export async function drawStills(request: StillsRequest, toolsPage: string, say: (line: string) => void = (line) => console.log(line)): Promise<number> {
   const root = resolve(request.root);
-  const files: ToolsFiles = { ...readStillsFilm(root, (line) => console.warn(line)), mode: request.mode };
+  const film = readStillsFilm(root, (line) => console.warn(line));
+  const view = { ...(request.version !== undefined ? { version: request.version } : {}), ...(request.ratio !== undefined ? { ratio: request.ratio } : {}) };
+  const files: ToolsFiles = { documents: stillsDocumentsFor(film.documents, view), blobs: film.blobs, mode: request.mode };
   const binary = findChromium();
   const work = mkdtempSync(join(tmpdir(), 'film-tools-'));
   const out = request.out === null ? mkdtempSync(join(tmpdir(), 'film-stills-')) : resolve(request.out);
   mkdirSync(out, { recursive: true });
   const page = join(work, 'tools.html');
   writeFileSync(page, toolsPage);
+  const json = request.json === true;
+  const report: StillsJson = { problems: [], film: null, view: { version: request.version ?? null, ratio: request.ratio ?? null }, stills: [], score: null, levels: null, log: [] };
+  const line = (text: string): void => {
+    if (!json) say(text);
+  };
   let child: ChildProcess | null = null;
   let browser: Browser | null = null;
   try {
@@ -256,25 +338,36 @@ export async function drawStills(request: StillsRequest, toolsPage: string, say:
     await browser.navigate(pathToFileURL(page).href);
     for (let i = 0; i < 100 && (await browser.evaluate<string>('typeof window.filmTools')) !== 'object'; i++) await new Promise((next) => setTimeout(next, 100));
     const loaded = await browser.evaluate<ToolsLoad>('window.filmTools.load(' + JSON.stringify(files) + ')');
-    for (const problem of loaded.problems) say('problem: ' + problem);
+    report.problems = loaded.problems;
+    for (const problem of loaded.problems) line('problem: ' + problem);
     if ('error' in loaded) throw new Error('the film did not load: ' + loaded.error.message);
     const { width, height, fps, duration, scenes } = loaded.meta;
-    say(JSON.stringify({ width, height, fps, duration, scenes }));
+    report.film = { width, height, fps, duration, scenes };
+    line(JSON.stringify(report.film));
     for (const t of request.times) {
       try {
         const png = await browser.evaluate<string>('window.filmTools.frame(' + String(t) + ', { scale: ' + String(request.scale) + ' })');
         const file = join(out, stillFileName(t));
         writeFileSync(file, Buffer.from(png.slice(png.indexOf(',') + 1), 'base64'));
-        say(file);
+        report.stills.push({ t, file });
+        line(file);
       } catch (error) {
-        say('frame ' + String(t) + ' failed: ' + messageOf(error));
+        report.stills.push({ t, error: messageOf(error) });
+        line('frame ' + String(t) + ' failed: ' + messageOf(error));
       }
     }
-    say('score: ' + JSON.stringify(await browser.evaluate<unknown>('window.filmTools.scoreReport()')));
-    for (const line of await browser.evaluate<ToolsLogLine[]>('window.filmTools.consoleLog()')) if (line.level !== 'log') say('film ' + line.level + ': ' + line.text);
+    report.score = await browser.evaluate<ScoreReport | null>('window.filmTools.scoreReport()');
+    line('score: ' + JSON.stringify(report.score));
+    // Levels are extra: a page that cannot measure them leaves them out and the stills stand.
+    report.levels = await browser.evaluate<SceneLevels[] | null>('window.filmTools.soundLevels?.() ?? null').catch(() => null);
+    for (const scene of report.levels ?? []) line(levelsLine(scene));
+    report.log = (await browser.evaluate<ToolsLogLine[]>('window.filmTools.consoleLog()')).filter((entry) => entry.level !== 'log');
+    for (const entry of report.log) line('film ' + entry.level + ': ' + entry.text);
+    if (json) say(JSON.stringify(report));
     return 0;
   } catch (error) {
     console.error(messageOf(error));
+    if (json) say(JSON.stringify({ ...report, error: messageOf(error) }));
     return 1;
   } finally {
     await browser?.close();

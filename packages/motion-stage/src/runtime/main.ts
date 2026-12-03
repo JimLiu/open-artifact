@@ -1,17 +1,20 @@
 import type { HostToStage } from '../protocol.ts';
 import { captureConsole, catchErrors } from './console.ts';
-import { installFilmClock } from './determinism.ts';
+import { installFilmClock, realNow } from './determinism.ts';
 import { film } from './film.ts';
 import { containFocus, holdLinks, watchNavigation } from './focus.ts';
 import { pullFrame } from './frame.ts';
+import { guardFilm } from './guard.ts';
+import { fxRepaint } from './fx/index.ts';
+import { setTitles } from './hand-titles/index.ts';
 import { loadFilm } from './load.ts';
 import { connect } from './port.ts';
 import { lookAt, readLayers, tryLook } from './questions.ts';
-import { askRender, redraw, showsAsked } from './render.ts';
+import { askRender, isPlaying, redraw, showsAsked, syncClips, takeTurn } from './render.ts';
 import { scanStage } from './scan.ts';
 import { makeHoldFirstDraw } from './snapshot/hold-first-draw.ts';
 import { watchForcedColors } from './snapshot/serialize.ts';
-import { fit } from './stage.ts';
+import { fit, stageParts } from './stage.ts';
 import { retell, setTextsGuard, setWatch, tellTexts } from './texts.ts';
 
 // Both are taken before the film clock and the film's own code can replace what they read.
@@ -23,12 +26,22 @@ captureConsole();
 catchErrors();
 containFocus();
 holdLinks();
+guardFilm();
 setTextsGuard(showsAsked);
 
 window.addEventListener('resize', () => {
   fit();
+  fxRepaint(realNow);
   retell();
 });
+
+/** What is laid over the film, drawn again on the moment on show without rendering the film. */
+function drawLaid(): void {
+  const parts = stageParts();
+  if (!film.loaded || parts === null) return;
+  film.laid?.draw(film.played, parts.stage);
+  if (!isPlaying()) void syncClips('hold');
+}
 
 function dispatch(message: HostToStage): void {
   switch (message.type) {
@@ -59,8 +72,15 @@ function dispatch(message: HostToStage): void {
     case 'retouch':
       tryLook(message.record);
       return;
+    case 'laid':
+      film.laid?.set(message.record);
+      drawLaid();
+      return;
     case 'look':
       lookAt(message);
+      return;
+    case 'titles':
+      takeTurn(async () => setTitles(message.text));
       return;
     default: {
       const never: never = message;

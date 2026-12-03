@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { RotateCcw, Shapes } from 'lucide-react';
 import { Button, Menu, MenuItem } from '@open-artifact/ui';
 import { FILM_SHAPES, FILM_SHAPE_IDS } from '@open-artifact/motion-core';
-import { askShape } from '../agent/requests.ts';
+import { askShapeOrRatio, shapesToOffer } from '../ratios/offer.ts';
 import { restart } from '../engine/actions.ts';
 import { useFilm } from '../stores/film.ts';
 import { usePlayback } from '../stores/playback.ts';
@@ -21,7 +21,7 @@ export function EndedOffers(): ReactElement | null {
   const height = useFilm((s) => s.meta?.height ?? 0);
   const canAsk = useWorking((s) => s.canAsk);
   if (!ended) return null;
-  const shapes = canAsk && width > 0 && height > 0 ? otherShapes(width, height) : [];
+  const shapes = canAsk && width > 0 && height > 0 ? shapesToOffer(otherShapes(width, height)) : [];
   return (
     <div className="absolute inset-x-0 bottom-4 z-[6] flex justify-center gap-2">
       <Button variant="primary" size="lg" icon={<RotateCcw className="size-4" aria-hidden="true" />} onClick={() => restart()}>
@@ -38,7 +38,7 @@ export function EndedOffers(): ReactElement | null {
           }
         >
           {shapes.map((id) => (
-            <MenuItem key={id} onSelect={() => void askShape(FILM_SHAPES[id])}>
+            <MenuItem key={id} onSelect={() => askShapeOrRatio(FILM_SHAPES[id])}>
               {words.shapeLabel(FILM_SHAPES[id].ratio, words.SHAPE_NAMES[id])}
             </MenuItem>
           ))}

@@ -124,5 +124,5 @@ export async function convertVideoPart(file: Blob, options: VideoPartOptions): P
     ...(options.startWorker ? { start: options.startWorker } : {}),
   });
   if (answer.kind !== 'converted') throw new VideoPartError('failed');
-  return { bytes: answer.bytes, width: answer.width, height: answer.height };
+  return { bytes: answer.bytes, width: answer.width, height: answer.height, sound: answer.sound };
 }

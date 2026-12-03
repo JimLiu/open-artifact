@@ -1,0 +1,1 @@
+{"kind":"css","text":":root {\n  --ground: #f5efe6;\n  --main: #1c2430;\n  --second: #4f8a5b;\n  --accent: #d98a3d;\n}\n.wrap {\n  position: absolute;\n  inset: 0;\n  display: grid;\n  place-content: center;\n  justify-items: center;\n  background: var(--ground);\n  color: var(--main);\n  font: 600 28px system-ui;\n}\n.clip { width: 320px; height: 180px; }"}

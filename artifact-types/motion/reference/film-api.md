@@ -26,12 +26,14 @@ filmed) and upload an MP4 no bigger than 20 MB; don't mix in an audio file or an
 
 **Store limits.** Names match `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`. `modules/<file>`: 200 KiB each, split as
 `<file>~1` … `~99` beyond that; 500 modules and 16 MiB in all. `film/script`: 200 KiB. `film` and `assets`: 2 MiB each.
-A batch: 50 writes and 1 MB.
+A batch: 50 writes and 1 MB. A batch that would grow a collection past its size (`modules` and `version-modules` 16 MiB,
+`version-edits` 8 MiB, any other 2 MiB) is refused whole, naming the collection; shrink or delete documents first.
 
 **`assets/<file>`** `{"ref":"/_blob/<32 hex>", "mime":"image/webp", "w":1440, "h":900}`, one per image or font the cut uses, 96 at most. `ref` is this film's own upload or a small `data:…;base64,` URI. An SVG is never uploaded: put its markup in an html module. `mime` is required and exact, the upload reply's content type or the `data:` URI's own (`image/png|jpeg|gif|webp|svg+xml`, `font/woff2|woff|ttf|otf`, `video/mp4|webm`); missing or misspelt, the asset is silently dropped. There is no audio type for pictures: `audio/wav` and `audio/mpeg` are for voice clips alone, as uploads, never `data:` (voice.md). The cut reads an image as `kit.assets.url('<file>')` and places a clip with `kit.video('<file>')`, whose sound narration lines can play (voice.md); a font becomes a face named by its file's stem.
 
 ## 2. One film, one size
 
+A film can carry its other shapes inside itself when `scenes.json` turns on `"ratios"` (ratios.md).
 One film has one size. A second aspect ratio is a second film, recomposed, never cropped: stack what sat side by side, and
 let words flow from an edge rather than sit at a fixed height. On Reels and TikTok the apps draw over about the top 250,
 bottom 420 and right 120 px (Shorts: bottom 670). An overlay for words sits above that. Where the person asks for one of those apps, keep words and logos clear of those areas. A film with no list of scenes sets `window.CUT`: later.md has its form.
@@ -48,7 +50,7 @@ clip for you to add to the stage (its options below), coming on at film time `st
 `(kit.fonts.display || kit.fonts.sans)` hold double quotes, so inside a `style="…"` write the stack as `base.css` does. `kit.W`, `kit.H`.
 
 **A clip's options.** Create it in `init`; the options object takes `start`, `from`, `dur`, `loop`, `sound`, `speed`,
-`captions`, `class` and `style`. At `start` (scene time in a scene) it begins at its own second `from` (0 when left out)
+`captions`, `lang`, `class` and `style`. At `start` (scene time in a scene) it begins at its own second `from` (0 when left out)
 and plays for `dur` film seconds, or on to its end. `speed`, 0.25 to 4, runs it faster or slower while `dur` still counts the film's seconds: `{from: 40,
 dur: 3, speed: 3}` covers 9 s of the file in 3, and a clip that carries on after it starts at `from` 49, which is `from +
 dur × speed`. A clip that runs across several scenes gets one `kit.video` in each, each `from` picking up where the
@@ -62,7 +64,8 @@ one before stopped, so no second of it plays twice.
   never both over the same seconds. The player warns once in the console where they overlap.
 - `captions: [{at, dur, text}]` puts words said in it over the film, in the player and in every export; `at` counts in
   the file's own seconds. Where someone speaks, ask what the words are and the second they start: only the person knows,
-  and every caption line must be words they supplied.
+  and every caption line must be words they supplied. When the speech is in another language than the film's, give its
+  language tag too, `lang: 'es'`.
 
 **Time and easing,** all pure. `clamp01`, `clamp(x,a,b)`, `seg(t,a,b)` (0 to 1 across a to b), `lerp`, `smoothstep(a,b,x)`, `eo`,
 `ei`, `eio`, `eoq`, `eox` (whips), `eob(x, overshoot = 1.4)`, `spring(x)`, `step(t,a)`, `pulse(t,a,b)`, `rng(seed)` (gives a function
@@ -106,100 +109,28 @@ styles, and never reads layout to decide. Measure once in `init`. Periodic thing
 
 ## 5. What the runner enforces
 
-Exported frames are a snapshot of your DOM with `kit.fx` on top. To keep them identical to the live view, the runner kills
-CSS transitions and animations in the stage, freezes `Date.now` and `performance.now` to t, reseeds `Math.random` each frame (use
-`kit.rng`), reaches nothing but the film's own assets, and refuses `<img>` or CSS `url()` that isn't `data:`, `<iframe>`, external
-stylesheets and scrolled elements (animate `translateY` instead). Clips and your own canvases snapshot as their current frame,
-and a canvas left on the stage costs a full image copy in every frame, so leave none there.
+Exported frames are a snapshot of your DOM with `kit.fx` on top. To keep them identical to the live view, the runner
+kills CSS transitions and animations in the stage, freezes `Date.now` and `performance.now` to t, reseeds `Math.random`
+each frame (use `kit.rng`), reaches nothing but the film's own assets, and refuses `<img>` or CSS `url()` that isn't
+`data:` (which is what `kit.assets.url` hands you), `<iframe>`, external stylesheets and scrolled elements (animate
+`translateY` instead). The stage is a picture, not a page: your code hears no keys, typing, paste or drops and gets no
+selection; an `<iframe>`, `<embed>` or `<object>` is taken out as soon as it is added; and `window.open`,
+`document.open`/`write`, `execCommand` and `designMode` do nothing but log an error. Interaction belongs to the player
+around the film. Clips and your own canvases snapshot as their current frame, and a canvas left on the stage costs a
+full image copy in every frame: paint it a single time and display the result as an `<img>`. The only canvas that
+belongs on the stage is each scene's `FX.backdrop` (paint.md).
 
-## 6. A worked world
+## 6. The kit and the world
 
-A foundry's world, for its scene in finalize.md. Copy how it's built, never its things, words or colors. `base.css` grew by these:
+`modules/shared.js` begins `window.W ||= {};` and after that holds nothing but `W.plan` and the runner that goes with it
+(`W.layer` among its parts). The film's own kit goes in `modules/shared-1-kit.js`. Any place, thing or small group of
+things that appears in more than one scene becomes a function on `W` in a later module of its own,
+`modules/shared-<n>-<thing>.js`, each written whole by one `set`. Before any scene, the player runs `shared.js` and then
+those modules in the order of their numbers, each in a scope of its own (a name with no number never runs), so every
+module also opens with `window.W ||= {};` and does nothing except add to `W`. A scene's own file never adds to `W`. For
+the plan, the runner, the kit, and a complete painted scene with its things, see paint.md: learn the construction from
+them, and bring none of their objects, wording or palette into a film. A drawing on `W` that needs `kit` receives `kit`
+as an argument from the scene that calls it, since the `kit` it could reach at the module's head is not that scene's.
 
-```css
-#stage { --sky:color-mix(in srgb, var(--ground) 70%, var(--accent)); --hill:color-mix(in srgb, var(--main) 60%, var(--sky)); --brick:color-mix(in srgb, var(--main) 62%, var(--accent)); --mortar:color-mix(in srgb, var(--ground) 78%, var(--main));
-  --timber:color-mix(in srgb, var(--main) 70%, var(--second)); --bronze:color-mix(in srgb, var(--accent) 70%, var(--main)); --shine:color-mix(in srgb, var(--accent) 45%, var(--ground)); --shade:color-mix(in srgb, var(--second) 22%, transparent) }
-.art { position:absolute; inset:0; width:100%; height:100%; overflow:visible }
-.air { position:absolute; inset:0; background:linear-gradient(var(--sky), color-mix(in srgb, var(--sky) 35%, var(--ground)) 62%) }
-.pool { position:absolute; border-radius:50%; background:radial-gradient(closest-side, color-mix(in srgb, var(--ground) 70%, transparent), transparent) }
-.edge { position:absolute; inset:0; background:radial-gradient(95% 85% at 50% 50%, transparent 55%, color-mix(in srgb, var(--second) 30%, transparent)) }
-.calm { position:absolute; left:0; bottom:0; width:72%; height:50%; background:radial-gradient(100% 100% at 0 100%, color-mix(in srgb, var(--ground) 94%, transparent) 60%, transparent) }
-```
-
-The tones set the hour. To set the same drawings at night, change the tones; no code needs to change:
-
-```css
-#stage { --sky:color-mix(in srgb, var(--second) 82%, var(--accent)); --hill:color-mix(in srgb, var(--main) 20%, var(--sky)); --mortar:color-mix(in srgb, var(--sky) 70%, var(--main)) }
-```
-
-`modules/shared.js`, the backdrop:
-
-```js
-// The foundry. Scenes stage these drawings; none of them redraws one.
-window.W = {
-  // Far roofs from a seeded loop: five lines of code, a whole town, the same at every frame.
-  town(kit, seed) {
-    const r = kit.rng(seed); let s = '<path class="hill" d="M0 560 Q420 440 900 520 T1920 470 V760 H0 Z" style="fill:var(--hill)"/><g class="town">';
-    for (let x = -20; x < 1940; x += 56 + r() * 60) {
-      const w = 50 + r() * 60, y = 520 + r() * 50;
-      s += '<path d="M' + x + ' 760 V' + y + ' l' + w / 2 + ' -34 l' + w / 2 + ' 34 V760 Z" style="fill:color-mix(in srgb, var(--brick) ' + Math.round(18 + r() * 30) + '%, var(--sky))"/>';
-    }
-    return s + '</g>';
-  },
-  // The yard wall: one pattern paints every brick, so it costs a frame almost nothing.
-  wall(id) {
-    const b = (x, y) => '<rect x="' + x + '" y="' + y + '" width="62" height="20" rx="2" style="fill:var(--brick)"/>';
-    return '<defs><pattern id="' + id + '" width="68" height="48" patternUnits="userSpaceOnUse"><rect width="68" height="48" style="fill:var(--mortar)"/>' + b(2, 2) + b(-32, 26) + b(36, 26) + '</pattern></defs>' +
-      '<g class="wall"><rect y="640" width="1920" height="300" fill="url(#' + id + ')"/><rect y="626" width="1920" height="22" style="fill:var(--timber)"/></g>';
-  },
-  // The stack and its smoke. Each puff has its own seed, so any frame is worked out from t alone.
-  smoke(kit, n, x, y) {
-    const r = kit.rng(n + 1), list = Array.from({ length: n }, () => ({ at: r() * 5, x: (r() - 0.5) * 30, dx: 110 + r() * 170, up: 220 + r() * 180, s: 24 + r() * 30 }));
-    return {
-      markup: '<g class="stack"><path d="M' + (x - 34) + ' 660 L' + (x - 24) + ' ' + y + ' H' + (x + 24) + ' L' + (x + 34) + ' 660 Z" style="fill:var(--brick)"/></g><g class="smoke">' + list.map(() => '<circle style="fill:var(--mortar)"/>').join('') + '</g>',
-      bind(g) { list.forEach((p, i) => { p.el = g.children[i]; }); },
-      render(t) {
-        for (const p of list) {
-          const q = (((t - p.at) / 5) % 1 + 1) % 1;
-          p.el.setAttribute('cx', (x + p.x + p.dx * q).toFixed(1));
-          p.el.setAttribute('cy', (y - p.up * q).toFixed(1));
-          p.el.setAttribute('r', (p.s * (0.5 + q)).toFixed(1));
-          p.el.style.opacity = (q < 0.15 ? q * 5 : 1 - q) * 0.6;
-        }
-      },
-    };
-  },
-  // Each bird has its own seed, so any frame is worked out from t alone.
-  birds(kit, n, x0, y0) {
-    const r = kit.rng(n), list = Array.from({ length: n }, () => ({ at: r() * 0.8, x: x0 + (r() - 0.5) * 360, dx: 240 + r() * 420, up: 180 + r() * 240, f: 7 + r() * 4 }));
-    return {
-      markup: '<g class="birds">' + list.map(() => '<path style="fill:none;stroke:var(--second);stroke-width:5;stroke-linecap:round"/>').join('') + '</g>',
-      bind(g) { list.forEach((p, i) => { p.el = g.children[i]; }); },
-      render(t) {
-        for (const p of list) {
-          const q = Math.max(0, t - p.at) / 3, x = p.x + p.dx * q, y = y0 - p.up * q + 40 * q * q, w = 13 * Math.sin(t * p.f);
-          p.el.setAttribute('d', 'M' + (x - 20) + ' ' + (y - w) + ' Q' + (x - 8) + ' ' + (y + 2) + ' ' + x + ' ' + y + ' Q' + (x + 8) + ' ' + (y + 2) + ' ' + (x + 20) + ' ' + (y - w));
-        }
-      },
-    };
-  },
-};
-```
-
-A drawing at a head that uses `kit` takes the calling scene's as a parameter, because the `kit` in reach there is its own scene's. The head of `modules/scene-ring.js`, the first scene to show the bell and its ringer, follows; a head stands under the file's first line, `const { … } = kit;`, and above `kit.scene`. The end card shows them again, and calls these:
-
-```js
-Object.assign(W, {
-  // The bell hangs from (0,0), so a scene swings it by rotating one group. Lit on the left, shaded on the right.
-  bell(cls) {
-    return '<g class="' + cls + '"><defs><linearGradient id="' + cls + '-metal"><stop offset="0" style="stop-color:var(--shine)"/><stop offset=".45" style="stop-color:var(--bronze)"/><stop offset="1" style="stop-color:var(--timber)"/></linearGradient></defs>' +
-      '<rect x="-26" y="-6" width="52" height="40" rx="8" style="fill:var(--timber)"/>' +
-      '<path d="M-62 34 Q-112 40 -122 150 Q-130 250 -196 300 H196 Q130 250 122 150 Q112 40 62 34 Z" fill="url(#' + cls + '-metal)"/>' +
-      '<path d="M-121 170 H121 M-150 262 H150" style="stroke:var(--timber);stroke-width:7;fill:none"/><path d="M-92 74 Q-112 160 -150 250" style="stroke:var(--ground);stroke-width:9;opacity:.55;fill:none;stroke-linecap:round"/></g>';
-  },
-  // The ringer, a backlit silhouette at work on the rope beside the tower: one dark path, so there's no neck, face or joint to get wrong. Its feet stand at (0,0), so a scene leans the whole figure by turning one group.
-  ringer(cls, x, y) {
-    return '<path class="' + cls + '" d="M-12 -256 Q-16 -236 -26 -226 L-72 -208 Q-84 -200 -80 -186 Q-72 -178 -60 -182 L-26 -190 Q-24 -160 -20 -128 Q-28 -108 -30 -90 L-44 -14 L-70 -6 Q-74 0 -66 0 H-22 L-6 -60 L6 -96 L22 -56 L22 -14 L12 -4 Q12 0 18 0 H62 L58 -14 L52 -64 L42 -122 Q48 -180 36 -232 Q28 -246 20 -256 Z M4 -294 a20 22 0 1 0 .1 0 Z" transform="translate(' + x + ' ' + y + ')" style="fill:var(--timber)"/>';
-  },
-});
-```
+People and animals have no ready-made model here: draw each by hand, as a thing of the plan in its own shared module
+(paint.md, "Sets and things"), by motion.md §2.

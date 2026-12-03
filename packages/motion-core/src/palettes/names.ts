@@ -54,15 +54,24 @@ export function paletteOptionNames(hues: readonly PaletteHue[]): string[] {
 
 /**
  * The names of the cards as listed: the film's own palette first (marked as the person's when they asked for it),
- * then the person's palettes as Yours, Yours 2…, and the others by hue.
+ * then the person's palettes as Yours, Yours 2…, the colors they set row by row as an edited palette, and the others
+ * by hue.
  */
-export function paletteCardNames(cards: ReadonlyArray<Pick<PaletteChoice, 'bars' | 'role'>>): string[] {
+export function paletteCardNames(cards: ReadonlyArray<Pick<PaletteChoice, 'bars' | 'role' | 'edited'>>): string[] {
   const rest = cards.slice(1);
-  const byHue = paletteOptionNames(paletteOptionHues(rest.filter((card) => card.role?.theirs !== true)));
+  const byHue = paletteOptionNames(paletteOptionHues(rest.filter((card) => card.role?.theirs !== true && card.edited !== true)));
   let yours = 0;
   let others = 0;
   return [
     cards[0]?.role?.theirs === true ? PALETTE_WORDS.ownYours : PALETTE_WORDS.own,
-    ...rest.map((card) => (card.role?.theirs === true ? (++yours > 1 ? PALETTE_WORDS.yoursNumbered(yours) : PALETTE_WORDS.yours) : byHue[others++]!)),
+    ...rest.map((card) =>
+      card.edited === true
+        ? PALETTE_WORDS.edited
+        : card.role?.theirs === true
+          ? ++yours > 1
+            ? PALETTE_WORDS.yoursNumbered(yours)
+            : PALETTE_WORDS.yours
+          : byHue[others++]!,
+    ),
   ];
 }

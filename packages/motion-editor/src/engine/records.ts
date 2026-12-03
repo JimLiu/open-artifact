@@ -1,5 +1,6 @@
 import {
   FETCHED_FONTS_MODULE,
+  HAND_TITLES_MODULE,
   RECOLORED_MODULE,
   RECUT_MODULE,
   REFACED_MODULE,
@@ -7,6 +8,7 @@ import {
   RETYPED_MODULE,
   filmModule,
   parseFetchedFontsRecord,
+  parseHandTitles,
   parseRecoloredRecord,
   parseRecutRecord,
   parseRefacedRecord,
@@ -14,6 +16,7 @@ import {
   parseRetypedRecord,
   type FetchedFontsRecord,
   type Film,
+  type HandTitle,
   type RecoloredRecord,
   type RecutRecord,
   type RefacedRecord,
@@ -29,9 +32,10 @@ export interface FilmRecords {
   recolored: RecoloredRecord | null;
   refaced: RefacedRecord | null;
   fetchedFonts: FetchedFontsRecord | null;
+  handTitles: HandTitle[] | null;
 }
 
-export const NO_RECORDS: FilmRecords = { recut: null, retouched: null, retyped: null, recolored: null, refaced: null, fetchedFonts: null };
+export const NO_RECORDS: FilmRecords = { recut: null, retouched: null, retyped: null, recolored: null, refaced: null, fetchedFonts: null, handTitles: null };
 
 function readJson(film: Pick<Film, 'modules'>, name: string): unknown {
   const module = filmModule(film, name);
@@ -56,6 +60,7 @@ export function readFilmRecords(film: Pick<Film, 'modules'>): FilmRecords {
     recolored: read(film, RECOLORED_MODULE, parseRecoloredRecord),
     refaced: read(film, REFACED_MODULE, (input) => parseRefacedRecord(input)),
     fetchedFonts: read(film, FETCHED_FONTS_MODULE, (input) => parseFetchedFontsRecord(input)),
+    handTitles: read(film, HAND_TITLES_MODULE, parseHandTitles),
   };
 }
 
@@ -67,5 +72,6 @@ export function recordsWithChanges(records: FilmRecords): string[] {
   if (records.retyped !== null) names.push(`modules/${RETYPED_MODULE}`);
   if (records.recolored !== null) names.push(`modules/${RECOLORED_MODULE}`);
   if (records.refaced !== null) names.push(`modules/${REFACED_MODULE}`);
+  if (records.handTitles !== null && records.handTitles.length > 0) names.push(`modules/${HAND_TITLES_MODULE}`);
   return names;
 }

@@ -17,8 +17,11 @@ export interface TextState {
   /** The line under the pointer on the picture or in the panel. */
   near: string | null;
   /** A word clicked on the picture: its field takes focus (`seq` tells two clicks on one word apart). */
-  asked: { id: string; seq: number } | null;
+  /** The line whose field the panel shows; `quiet`: scrolled to without focus (a tap, which would raise the keyboard). */
+  asked: { id: string; seq: number; quiet?: true } | null;
 }
+
+let asks = 0;
 
 export const useText = create<TextState>()(() => ({ nodes: [], shown: [], typed: null, held: null, order: null, near: null, asked: null }));
 
@@ -47,7 +50,23 @@ export function useEditableWords(): { words: EditableWord[]; fieldless: TextBox[
   }, [film, scenes, nodes, shown, typed, held, order]);
 }
 
-/** Asks the panel to focus the field of the line `id`. */
-export function askForWord(id: string): void {
-  useText.setState((state) => ({ asked: { id, seq: (state.asked?.seq ?? 0) + 1 } }));
+/** The word tapped last on the picture (asked for quietly): it stays marked, and typing on it goes to its field. */
+export const tappedWord = (state: Pick<TextState, 'asked'>): string | null => (state.asked?.quiet === true ? state.asked.id : null);
+
+/** A key that types or moves the caret in a field (no shortcut, and not Space, which presses the word). */
+export function isWordTypingKey(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey'>): boolean {
+  if (event.metaKey || (event.ctrlKey && !event.altKey)) return false;
+  return (event.key.length === 1 && event.key !== ' ') || CARET_KEYS.has(event.key);
+}
+
+const CARET_KEYS = new Set(['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
+
+/** Tab with no modifier. */
+export const isPlainTabKey = (event: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey'>): boolean =>
+  event.key === 'Tab' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey;
+
+/** Asks the panel to focus the field of the line `id`, or with `quiet` only to scroll to it. */
+export function askForWord(id: string, quiet = false): void {
+  asks += 1;
+  useText.setState({ asked: { id, seq: asks, ...(quiet ? { quiet: true as const } : {}) } });
 }

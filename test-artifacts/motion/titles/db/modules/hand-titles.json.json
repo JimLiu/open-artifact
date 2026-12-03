@@ -1,0 +1,1 @@
+{"kind":"json","text":"{\"v\":1,\"titles\":[{\"id\":\"hello\",\"scene\":\"open\",\"text\":\"Hello there\",\"x\":0.5,\"y\":0.22,\"size\":0.09,\"ink\":\"main\"},{\"id\":\"bars\",\"scene\":\"middle\",\"text\":\"Three bars\",\"x\":0.5,\"y\":0.2,\"size\":0.07,\"ink\":\"#ffffff\",\"label\":true,\"from\":0.5,\"to\":2}]}\n"}

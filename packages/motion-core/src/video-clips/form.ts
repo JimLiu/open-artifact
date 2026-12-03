@@ -1,11 +1,13 @@
 import { CLIP_SPEED_RANGE } from '../clip-sound.ts';
 import { isSceneId } from '../names.ts';
+import { readSaidLine, type SaidLine } from './said.ts';
 
 /**
  * A scene that plays one stretch of an uploaded video, written so the page can move that stretch by hand:
  *
  *     const FROM = 12.5;          // the video's second the scene starts at
  *     const SPEED = 2;            // optional: the video's seconds per film second
+ *     const SAID = [{ at, dur, text }, …];   // optional: what is said in the video, as captions
  *     kit.scene('id', { … kit.video('asset', { from: FROM, speed: SPEED, … }) … });
  *
  * A trim changes FROM's number and the scene's `dur` in scenes.json; nothing else of the module.
@@ -21,6 +23,8 @@ export interface ClipSceneForm {
   hasSpeed: boolean;
   /** Nothing but the video: the scene can be cut in two. */
   bare: boolean;
+  /** The captions of its SAID line, when it has one its `kit.video` shows. */
+  said?: readonly SaidLine[];
 }
 
 /** Where the number of line 1 sits in the module's text. */
@@ -29,13 +33,14 @@ interface Header {
   speed: number | null;
   numberAt: number;
   numberEnd: number;
+  said: SaidLine[] | null;
   body: string;
 }
 
 const FROM_LINE = /^const FROM = (\d+(?:\.\d+)?);(?:[ \t]*\/\/[^\n]*)?[ \t]*\r?$/;
 const SPEED_LINE = /^const SPEED = (\d+(?:\.\d+)?);(?:[ \t]*\/\/[^\n]*)?[ \t]*\r?$/;
 const FORBIDDEN_OPTIONS: readonly string[] = ['dur', 'start', 'loop', '__proto__'];
-const SIMPLE_VALUE = /^(?:FROM|SPEED|true|false|null|-?\d+(?:\.\d+)?|'[^'\\\n]*'|"[^"\\\n]*")$/;
+const SIMPLE_VALUE = /^(?:FROM|SPEED|SAID|true|false|null|-?\d+(?:\.\d+)?|'[^'\\\n]*'|"[^"\\\n]*")$/;
 const MEMBER = /^\s*(?:([A-Za-z_$][\w$]*)|'([^'\\\n]*)'|"([^"\\\n]*)")\s*:\s*([\s\S]*?)\s*$/;
 
 /** The text up to the first line break (or all of it) and what follows that break. */
@@ -50,7 +55,7 @@ function readHeader(text: string): Header | null {
   if (fromMatch === null) return null;
   const from = Number(fromMatch[1]);
   const numberAt = first.indexOf('=') + 2;
-  const header: Header = { from, speed: null, numberAt, numberEnd: numberAt + fromMatch[1]!.length, body: rest };
+  const header: Header = { from, speed: null, numberAt, numberEnd: numberAt + fromMatch[1]!.length, said: null, body: rest };
   const [second, after] = splitLine(rest);
   const speedMatch = SPEED_LINE.exec(second);
   if (speedMatch !== null) {
@@ -58,6 +63,12 @@ function readHeader(text: string): Header | null {
     if (!(speed >= CLIP_SPEED_RANGE[0] && speed <= CLIP_SPEED_RANGE[1])) return null;
     header.speed = speed;
     header.body = after;
+  }
+  if (header.body.startsWith('const SAID = ')) {
+    const said = readSaidLine(header.body);
+    if (said === null || said.start !== 0) return null;
+    header.said = said.lines;
+    header.body = header.body.slice(said.end);
   }
   return Number.isFinite(from) && restAt > 0 ? header : null;
 }
@@ -158,8 +169,8 @@ export function clipSceneForm(text: string, sceneId: string, videoMime: (asset: 
   const named = quoted(body, skipSpace(body, scenes[0]!.index + scenes[0]![0].length));
   if (named === null || named.value !== sceneId) return null;
   if (/\bkit\s*\.\s*seek\b/.test(body)) return null;
-  if (count(body, /\b(?:const|let|var|function|class)\s+(?:FROM|SPEED)\b/g) > 0) return null;
-  if (/\b(?:FROM|SPEED)\s*(?:=(?!=)|\+\+|--|[-+*%&|^]=)/.test(body)) return null;
+  if (count(body, /\b(?:const|let|var|function|class)\s+(?:FROM|SPEED|SAID)\b/g) > 0) return null;
+  if (/\b(?:FROM|SPEED|SAID)\s*(?:=(?!=)|\+\+|--|[-+*%&|^]=)/.test(body)) return null;
   const call = videoCall(body);
   if (call === null || call.options.get('from') !== 'FROM') return null;
   if (header.speed === null ? call.options.has('speed') : call.options.get('speed') !== 'SPEED') return null;
@@ -172,6 +183,7 @@ export function clipSceneForm(text: string, sceneId: string, videoMime: (asset: 
     speed: header.speed ?? 1,
     hasSpeed: header.speed !== null,
     bare: bareScene(body, sceneId, call.options),
+    ...(header.said !== null && call.options.get('captions') === 'SAID' ? { said: header.said } : {}),
   };
 }
 

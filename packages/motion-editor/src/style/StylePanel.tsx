@@ -1,4 +1,5 @@
 import { useLayoutEffect, type ReactElement } from 'react';
+import { ColorsSection } from '../colors/ColorsSection.tsx';
 import { reportPanelContent } from '../panels/registry.ts';
 import { useFilm } from '../stores/film.ts';
 import { useWorking } from '../stores/working.ts';
@@ -15,7 +16,7 @@ function Message({ children }: { children: string }): ReactElement {
 }
 
 /**
- * The Theme tab: the film's palette and its typefaces, picked by hand.
+ * The Theme tab: the film's colors one by one, its palette and its typefaces, picked by hand.
  * It stays rendered while the side panel is open on Properties too, so its previews run and its tab can come and go.
  */
 export function StylePanel(): ReactElement {
@@ -27,16 +28,17 @@ export function StylePanel(): ReactElement {
   const fonts = useFonts();
   // A film that sets no text has no Font section.
   const fontRows = fonts.rows !== null && fonts.rows.length > 0 ? fonts.rows : null;
-  const content = themeContent({ hasScript, stopped, sections: palette.view !== null || fontRows !== null, looking: palette.looking, working });
+  const content = themeContent({ hasScript, stopped, sections: palette.view !== null || palette.named.length > 0 || fontRows !== null, looking: palette.looking, working });
   // Said before paint, so the tab comes or goes with the frame that shows the panel.
   useLayoutEffect(() => reportPanelContent(STYLE_PANEL_ID, content), [content]);
   useLayoutEffect(() => () => reportPanelContent(STYLE_PANEL_ID, null), []);
 
   if (!hasScript) return <Message>{NO_ANIMATION_YET}</Message>;
   if (stopped) return <Message>{FILM_STOPPED(agent)}</Message>;
-  if (palette.view === null && fontRows === null) return <Message>{palette.looking ? FINDING_STYLE : NOTHING_TO_STYLE(agent)}</Message>;
+  if (palette.view === null && palette.named.length === 0 && fontRows === null) return <Message>{palette.looking ? FINDING_STYLE : NOTHING_TO_STYLE(agent)}</Message>;
   return (
     <div className="flex flex-col gap-5 px-4 py-3">
+      {palette.named.length === 0 ? null : <ColorsSection named={palette.named} pairs={palette.pairs} written={palette.written} canEdit={palette.canEdit} />}
       {palette.view === null ? null : <PaletteSection view={palette.view} canEdit={palette.canEdit} />}
       {palette.looking ? (
         <p role="status" className="-mt-3 text-[13px] text-chrome-muted">

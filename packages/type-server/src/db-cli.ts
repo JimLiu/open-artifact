@@ -169,7 +169,11 @@ export async function cmdWriteDb(positional: string[]): Promise<number> {
         if (write.data !== undefined) write.data = resolveFileRefs(write.data, `writes[${index}].data`);
       }
       checkIdeas(store, writes);
-      const problem = TYPES[type].writesProblem?.(writes, (path) => store.readDoc(path));
+      const problem = TYPES[type].writesProblem?.(
+        writes,
+        (path) => store.readDoc(path),
+        (collection) => store.listCollection(collection).map((doc) => doc.data),
+      );
       if (problem) throw new Refusal(problem.code, `${problem.message} Nothing was written.`);
     }
     console.log(JSON.stringify({ writes: store.writeDb(writes) }, null, 2));

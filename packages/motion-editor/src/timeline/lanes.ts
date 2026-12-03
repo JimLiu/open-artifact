@@ -8,13 +8,28 @@ import type { ReactNode } from 'react';
 import { create } from 'zustand';
 import type { PartSpan } from './timeline-math.ts';
 
+/**
+ * What every row of the timeline draws by. A row draws in the content's pixels, from 0 to `width` for the whole
+ * film (use `timeToX(t, total, width)`); the timeline zooms and scrolls all rows together, so a row never moves
+ * itself. `offset` and `seen` say which seconds are in the window now, for a row that draws only what shows.
+ */
 export interface LaneContext {
-  /** The film's length as played, and the strip's width in pixels. */
+  /** The film's length as played, and the content's width in pixels (the window's width times the zoom). */
   total: number;
   width: number;
   spans: readonly PartSpan[];
+  /** Pixels per second as drawn. */
+  pxPerSecond: number;
+  /** The second at the window's left edge, and how many seconds the window shows. */
+  offset: number;
+  seen: number;
 }
 
+/**
+ * A row of the timeline, under the scene cards. Register one with {@link registerTimelineLane}: rows are stacked by
+ * `order` (entrances 10, voiceover after), each `height` pixels tall, and drawn by `render` with the shared
+ * {@link LaneContext}. A row handles its own keys: its controls are ordinary buttons and sliders in tab order.
+ */
 export interface TimelineLane {
   id: string;
   order: number;

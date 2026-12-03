@@ -5,6 +5,8 @@ export const GOOGLE_FONT_LIMITS = {
   weights: 4,
   files: 12,
   fileBytes: 153_600,
+  /** A face Google serves whole (no unicode-range) may be bigger than one cut of a face. */
+  wholeBytes: 409_600,
   filmBytes: 409_600,
   sheetChars: 131_072,
   blocks: 256,
@@ -12,6 +14,9 @@ export const GOOGLE_FONT_LIMITS = {
   points: 1000,
   shownChars: 2_097_152,
 } as const;
+
+/** The most bytes one font file may have: more for a whole face (an empty range). */
+export const googleFontFileLimit = (range: string | undefined): number => (range === '' ? GOOGLE_FONT_LIMITS.wholeBytes : GOOGLE_FONT_LIMITS.fileBytes);
 
 export const DEFAULT_FONT_WEIGHTS: readonly number[] = [400, 700];
 export const ALLOWED_FONT_LICENCES = ['OFL-1.1', 'OFL-1.0', 'Apache-2.0', 'UFL-1.0'] as const;

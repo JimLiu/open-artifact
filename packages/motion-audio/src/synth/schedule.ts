@@ -1,3 +1,4 @@
+import { scheduleBand } from './band-play.ts';
 import { synthesizeDrum } from './drums.ts';
 import { synthesizeFx } from './fx.ts';
 import { connectVoiceOutput } from './nodes.ts';
@@ -9,6 +10,7 @@ import type { Sound } from './voice.ts';
 /** Builds a sound's nodes on the bus, starting at context time `at`. False when `at` is not a time. */
 export function scheduleSound(bus: VoiceBus, patch: ResolvedPatch, sound: Sound, at: number): boolean {
   if (!Number.isFinite(at)) return false;
+  if (patch.kind === 'band') return scheduleBand(bus, patch, sound, Math.max(0, at));
   const output = connectVoiceOutput(bus, sound, patch.preset, Math.max(0, at));
   switch (patch.kind) {
     case 'note':

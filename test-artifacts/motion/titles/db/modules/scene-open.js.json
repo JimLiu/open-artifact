@@ -1,0 +1,1 @@
+{"kind":"js","text":"let shape;\nkit.scene('open', {\n  init(kit) {\n    shape = T.shape(T.field(kit, 'Opening'));\n  },\n  render(t) {\n    const k = T.ease(Math.min(1, t / T.length));\n    shape.style.left = (60 + k * 420).toFixed(1) + 'px';\n    shape.style.top = '120px';\n  },\n});"}

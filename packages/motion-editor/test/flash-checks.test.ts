@@ -4,7 +4,7 @@ import type { FlashFrameAnalyzer } from '@open-artifact/wasm-motion';
 import { FlashChecks } from '../src/flash/checks.ts';
 import { inspectScene, type PulledFrame } from '../src/flash/inspect.ts';
 import { flashProgress } from '../src/flash/progress.ts';
-import { checkBudgetMs, flashCacheKey, flashSignature, flashVerdict, isFinished, leastScale, needsNoCheck, type FlashOutcome } from '../src/flash/verdict.ts';
+import { checkBudgetMs, checkedModules, flashCacheKey, flashSignature, flashVerdict, isFinished, leastScale, needsNoCheck, type FlashOutcome } from '../src/flash/verdict.ts';
 
 test('a check is on course, behind, or late by the pace of its frames', () => {
   const steady = Array.from({ length: 20 }, (_, index) => index * 10);
@@ -45,6 +45,25 @@ test('the cache key leaves out the recut, and changes with what the film draws',
   assert.notEqual(flashSignature(base), flashSignature({ ...base, script: 'cut(1)' }));
   assert.notEqual(flashSignature(base), flashSignature({ ...base, assets: [{ name: 'p.png', ref: '_blob/2' }] }));
   assert.equal(flashCacheKey('s', { start: 2, nat: 3 }), 's 2+3');
+});
+
+test('a check plays the entrances picked by hand, of whole scenes and of split pieces, at the film’s own pace', () => {
+  const base = { script: 'cut()', modules: [{ name: 'a.js', kind: 'js' as const, text: 'a' }], assets: [] };
+  const recut = (scenes: unknown[]) => ({ ...base, modules: [...base.modules, { name: 'recut.json', kind: 'json' as const, text: JSON.stringify({ v: 1, scenes }) }] });
+  const lengths = recut([{ id: 'one', dur: { was: 3, v: 2 } }, { id: 'one-2', split: { of: 'one', was: 3, at: 1 } }]);
+  assert.deepEqual(
+    checkedModules(lengths.modules).map((module) => module.name),
+    ['a.js'],
+  );
+  assert.equal(flashSignature(lengths), flashSignature(base));
+  const picked = recut([{ id: 'two', enter: { was: 'cut', v: 'fade' }, dur: { was: 3, v: 2 } }]);
+  const [, entrances] = checkedModules(picked.modules);
+  assert.deepEqual(JSON.parse(entrances?.text ?? 'null'), { v: 1, scenes: [{ id: 'two', enter: { was: 'cut', v: 'fade' } }] });
+  assert.notEqual(flashSignature(picked), flashSignature(base));
+  assert.equal(flashSignature(picked), flashSignature(recut([{ id: 'two', enter: { was: 'cut', v: 'fade' }, dur: { was: 3, v: 4 } }])));
+  const piece = recut([{ id: 'one-2', split: { of: 'one', was: 3, at: 1 }, enter: { was: 'cut', v: 'wipe' } }]);
+  assert.deepEqual(JSON.parse(checkedModules(piece.modules)[1]?.text ?? 'null').scenes, [{ id: 'one-2', split: { of: 'one', was: 3, at: 1 }, enter: { was: 'cut', v: 'wipe' } }]);
+  assert.notEqual(flashSignature(piece), flashSignature(picked));
 });
 
 test('checks are kept, shared while running, and tried again with more time', async () => {

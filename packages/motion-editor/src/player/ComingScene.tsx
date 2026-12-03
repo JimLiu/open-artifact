@@ -1,4 +1,5 @@
 import { useMemo, type ReactElement } from 'react';
+import { partSceneId } from '@open-artifact/motion-core';
 import { useFilm } from '../stores/film.ts';
 import { usePlayback } from '../stores/playback.ts';
 import { useWorking } from '../stores/working.ts';
@@ -12,10 +13,11 @@ function useComingScene(): { name: string; desc: string | null } | null {
   const index = usePlayback((s) => clock?.partAtPlay(s.time) ?? -1);
   return useMemo(() => {
     const part = clock?.parts[index];
-    if (part === undefined || part.key === null || reports === null) return null;
-    const report = reports.find((scene) => scene.id === part.key);
+    const id = part === undefined ? null : partSceneId(part);
+    if (part === undefined || id === null || reports === null) return null;
+    const report = reports.find((scene) => scene.id === id);
     if (report === undefined || (report.state !== 'todo' && report.state !== 'failed')) return null;
-    const entry = scenes?.scenes.find((scene) => scene.id === part.key);
+    const entry = scenes?.scenes.find((scene) => scene.id === id);
     return { name: part.label, desc: entry?.desc ?? null };
   }, [clock, reports, scenes, index]);
 }

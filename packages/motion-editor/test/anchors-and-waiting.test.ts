@@ -12,6 +12,7 @@ import {
   stageCamera,
   timelineMark,
   FILM_ANCHOR,
+  movedPointAnchor,
 } from '../src/comments/anchor-place.ts';
 import { filmView, seemsStopped, workingBarView } from '../src/player/waiting.ts';
 
@@ -88,4 +89,28 @@ test('the working bar counts scenes and offers the next step', () => {
   assert.equal(workingBarView({ summary: left, asked: null, waitsOnYou: true })?.says, 'Waiting for you');
   const done = { rough: false, count: null, button: null, left: [], closing: false, pips: [] };
   assert.equal(workingBarView({ summary: done, asked: null, waitsOnYou: false }), null);
+});
+
+test('a dragged point comment moves by how far its pin went, at the same moment, its box kept in the frame', () => {
+  const film = { width: 1000, height: 500 };
+  const at = filmSeconds(2.5);
+  const pin = makePointCommentAnchor(at, { x: 0.2, y: 0.4 });
+  assert.deepEqual(movedPointAnchor(pin, { x: 245, y: 230 }, film), makePointCommentAnchor(at, { x: 0.245, y: 0.46 }));
+  const boxed = makePointCommentAnchor(at, { x: 0.5, y: 0.5, w: 0.3, h: 0.2 });
+  const pushed = movedPointAnchor(boxed, { x: 990, y: 490 }, film);
+  assert.ok(pushed !== null && pushed.kind === 'point');
+  assert.equal(pushed.x, 0.7);
+  assert.equal(pushed.y, 0.8);
+  assert.deepEqual(pushed.box, { w: 0.3, h: 0.2 });
+  assert.equal(pushed.t, at);
+});
+
+test('a pin dropped outside the frame, barely moved, or on a stretch does not move its comment', () => {
+  const film = { width: 1000, height: 500 };
+  const pin = makePointCommentAnchor(filmSeconds(1), { x: 0.2, y: 0.4 });
+  assert.equal(movedPointAnchor(pin, { x: 1001, y: 100 }, film), null);
+  assert.equal(movedPointAnchor(pin, { x: 100, y: -1 }, film), null);
+  assert.equal(movedPointAnchor(pin, { x: 200.5, y: 199.6 }, film), null);
+  assert.equal(movedPointAnchor({ kind: 'range', from: filmSeconds(0), to: filmSeconds(2) }, { x: 10, y: 10 }, film), null);
+  assert.equal(movedPointAnchor({ kind: 'film' }, { x: 10, y: 10 }, film), null);
 });

@@ -212,6 +212,23 @@ describe('LAN sharing', () => {
     assert.equal((await post(cookie, '_api/db/write', { client: 'c', writes: [{ op: 'set', path: 'elements/c1', data: note }] })).status, 403);
   });
 
+  // 2026-12-02: a dragged pin names where it was; the host checks who moves it and that nobody moved it first.
+  it('moves a dragged comment only for its starter or the owner, and only from where it still is', async () => {
+    const view = await share();
+    const cam = await joinAs(view.links.commenter!.url, 'Cam');
+    const dee = await joinAs(view.links.commenter!.url, 'Dee');
+    const { thread } = (await (await post(cam, '_api/comments/create', comment)).json()) as { thread: { id: string; anchor: string } };
+    const move = (cookie: string, body: Record<string, unknown>): Promise<Response> => post(cookie, '_api/comments/move', { threadId: thread.id, ...body });
+    assert.equal((await move(dee, { anchor: '{"element":"n2"}', from: thread.anchor })).status, 403, 'not their comment');
+    const stale = await move(cam, { anchor: '{"element":"n2"}', from: '{"element":"elsewhere"}' });
+    assert.equal(stale.status, 409);
+    assert.match(((await stale.json()) as { message: string }).message, /changed before it could be moved/);
+    assert.equal((await move(cam, { anchor: '{"element":"n2"}', from: thread.anchor })).status, 200);
+    const owner = await fetch(new URL('_api/comments/move', page), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ threadId: thread.id, anchor: '{"element":"n3"}', from: '{"element":"n2"}' }) });
+    assert.equal(owner.status, 200, 'the owner moves anyone’s');
+    assert.equal((await move(dee, { anchor: '{"element":"n4"}' })).status, 200, 'a move that names no place is not checked');
+  });
+
   it('lets an editor edit, but not reach the agent or this computer', async () => {
     const view = await share();
     const cookie = await joinAs(view.links.editor!.url, 'Eve');

@@ -141,3 +141,6 @@ export const fontsLeftOut = (families: readonly string[]): string =>
 export const NOT_READY = 'The animation isn’t ready yet. Try again in a moment.';
 export const filesLeftOut = (files: readonly string[]): string => `Left out, too large to carry: ${files.join(', ')}.`;
 export const EXPORT_FAILED = 'The export failed.';
+
+/** Said, in a toast that stays, when a file was made without the sound of an added video. */
+export const FOOTAGE_SOUND_LOST = 'The sound of an added video couldn’t be loaded, so the file won’t include it.';

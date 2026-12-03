@@ -22,6 +22,8 @@ interface NarrationCodeLine {
   audio: string;
   text: CodeSpan;
   at: CodeSpan | undefined;
+  /** The take's length in the film's seconds. */
+  dur: number;
 }
 
 interface NarrationCode {
@@ -109,14 +111,13 @@ function scanLines(source: string, index: number): NarrationCodeLine[] | null {
       at = skipSpaces(source, source[end] === ',' ? end + 1 : end);
     }
     at += 1;
-    const text = properties.get('text');
-    const audio = properties.get('audio');
-    const dur = properties.get('dur');
+    const [text, audio, dur] = (['text', 'audio', 'dur'] as const).map((key) => properties.get(key));
     if (text === undefined || audio === undefined || dur === undefined) return null;
-    if (!QUOTES.includes(source[text.start] ?? ' ') || skipQuoted(source, text.start) !== text.end) return null;
     const audioCode = source.slice(audio.start, audio.end);
-    if (!AUDIO_PATTERN.test(audioCode) || !NUMBER_PATTERN.test(source.slice(dur.start, dur.end))) return null;
-    lines.push({ audio: audioCode.slice(1, -1), text, at: properties.get('at') });
+    const durCode = source.slice(dur.start, dur.end);
+    const quotedText = QUOTES.includes(source[text.start] ?? ' ') && skipQuoted(source, text.start) === text.end;
+    if (!quotedText || !AUDIO_PATTERN.test(audioCode) || !NUMBER_PATTERN.test(durCode)) return null;
+    lines.push({ audio: audioCode.slice(1, -1), text, at: properties.get('at'), dur: Number(durCode) });
   }
 }
 
@@ -162,6 +163,28 @@ function lineAtCode(code: NarrationCode, audio: string): string | null {
   return shiftNarrationAt(value, 0) === null ? null : value;
 }
 
+/** A line's place in the code: its take, its `at` code (`undefined`: it has none) and its length in film seconds. */
+export interface NarrationAt {
+  audio: string;
+  at: string | undefined;
+  dur: number;
+}
+
+/** Every line of the narration code with its `at` code as written; null when the code is not in the plain form read here. */
+export function narrationAts(film: NarrationFilm): NarrationAt[] | null {
+  const code = findNarrationCode(film);
+  if (code === null) return null;
+  return code.lines.map((line) => ({ audio: line.audio, at: line.at === undefined ? undefined : code.source.slice(line.at.start, line.at.end), dur: line.dur }));
+}
+
+/** `T.name` or `T["name"]` plus or minus seconds, as the scene's id and the seconds; null for any other code. */
+export function sceneAtParts(code: string): { scene: string; by: number } | null {
+  const match = SCENE_AT_PATTERN.exec(code);
+  if (match === null) return null;
+  const name = match[1]!.startsWith('T.') ? match[1]!.slice(2) : match[1]!.slice(3, -2);
+  return { scene: name, by: (match[2] === '-' ? -1 : 1) * Number(match[3] ?? 0) };
+}
+
 /** The `at` code of the narration line with this take, when it is one the page can move. */
 export function narrationAtFor(film: NarrationFilm, audio: string): string | null {
   const code = findNarrationCode(film);
@@ -196,7 +219,28 @@ export interface NarrationWrite {
  * it to the agent).
  */
 export function narrationAtWrite(film: NarrationFilm, audio: string, was: string, now: string): NarrationWrite | null {
-  const moved = withNarrationAt(film, audio, was, now);
+  return narrationAtsWrite(film, [{ audio, was, now }]);
+}
+
+/** One line's `at` code from `was` to `now`. */
+export interface NarrationAtChange {
+  audio: string;
+  was: string;
+  now: string;
+}
+
+/** {@link narrationAtWrite} for several lines at once: null when any of them no longer reads its `was`. */
+export function narrationAtsWrite(film: NarrationFilm, changes: readonly NarrationAtChange[]): NarrationWrite | null {
+  let moved: { source: string; inScript: boolean } | null = null;
+  let current = film;
+  for (const change of changes) {
+    const next = withNarrationAt(current, change.audio, change.was, change.now);
+    if (next === null) return null;
+    moved = next;
+    current = next.inScript
+      ? { ...current, script: next.source }
+      : { ...current, modules: current.modules.map((module) => (module.name === NARRATION_MODULE ? { ...module, text: next.source } : module)) };
+  }
   if (moved === null) return null;
   if (moved.inScript) {
     const data = { code: moved.source };

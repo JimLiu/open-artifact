@@ -5,7 +5,7 @@ import { mergeFontRequests, parseCatalogFontRequest } from './catalog.ts';
 import { collectShownCodePoints, coversLatinCharacters, hashShownFontText, type SelectedFontFace } from './coverage.ts';
 import type { FontFetchResult, FontFetcher, PreparedFontFace } from './fetcher.ts';
 import { filmShownText, readFilmFontSlots, readRefacedSlotValues, type FontModule } from './film-fonts.ts';
-import { GOOGLE_FONT_LIMITS, type FontRequest } from './google.ts';
+import { GOOGLE_FONT_LIMITS, googleFontFileLimit, type FontRequest } from './google.ts';
 import { DEFAULT_FONT_WAITS, type FontWaits } from './request-cache.ts';
 import { confirmedFontAxis, isUsableWoff2, woff2DataUri } from './woff2.ts';
 import { FONT_NOTE_WORDS, FONT_WORDS } from './words.ts';
@@ -178,7 +178,11 @@ export async function prepareFilmFonts(
             ),
           ]);
         const files = results.map((result) => (result === null || result === 'late' ? null : new Uint8Array(result)));
-        if (match === undefined || !files.every((bytes): bytes is Uint8Array<ArrayBuffer> => bytes !== null && isUsableWoff2(bytes))) return null;
+        if (
+          match === undefined ||
+          !files.every((bytes, index): bytes is Uint8Array<ArrayBuffer> => bytes !== null && isUsableWoff2(bytes, googleFontFileLimit(match.faces[index]?.range)))
+        )
+          return null;
         const axes = match.faces.map((face, index) => confirmedFontAxis(face.axis, files[index]!));
         return {
           stored: match,
@@ -208,34 +212,52 @@ export async function prepareFilmFonts(
     const fetchedList: FontFetchResult[] =
       toFetch.length === 0 || fetcher === undefined ? [] : await Promise.resolve().then(() => fetcher(toFetch, points, existing)).catch(() => []);
     const fetched = new Map(fetchedList.map((result) => [result.family, result] as const));
-    for (const result of fetched.values())
-      if (result.faces !== null) lateWaits.delete(result.family);
-      else if (result.coming !== undefined) lateWaits.set(result.family, [...(lateWaits.get(result.family) ?? []), result.coming]);
+    for (const result of fetched.values()) {
+      if (result.faces !== null || result.coming === undefined) continue;
+      const waits = lateWaits.get(result.family) ?? [];
+      lateWaits.set(result.family, [...waits, result.coming]);
+    }
 
+    // A family Google sent as a whole face takes no room ahead of the others: it gets what they leave, and its stored
+    // files stay in use when the whole face does not fit.
+    const fetchedFaces = (family: string): PreparedFontFace[] | null => fetched.get(family)?.faces ?? null;
+    const yieldsRoom = (family: string): boolean => fetchedFaces(family)?.some((face) => face.range === '') ?? false;
     let [filesLeft, bytesLeft] = [...fetched.values()].reduce(
-      ([files, bytes], result) => [files - (result.faces?.length ?? 0), bytes - facesBytes(result.faces ?? [])],
+      ([files, bytes], result) => (yieldsRoom(result.family) ? [files, bytes] : [files - (result.faces?.length ?? 0), bytes - facesBytes(result.faces ?? [])]),
       [GOOGLE_FONT_LIMITS.files as number, GOOGLE_FONT_LIMITS.filmBytes as number],
     );
+    const takeRoom = (faces: PreparedFontFace[] | null): PreparedFontFace[] | null => {
+      if (faces === null || faces.length > filesLeft || facesBytes(faces) > bytesLeft) return null;
+      [filesLeft, bytesLeft] = [filesLeft - faces.length, bytesLeft - facesBytes(faces)];
+      return faces;
+    };
     const finalFailure = (result: FontFetchResult | undefined): boolean => result !== undefined && result.faces === null && result.final === true;
+    const storedFaces = (request: FontRequest, index: number): PreparedFontFace[] | null => {
+      const budget = budgets[index];
+      return budget == null || finalFailure(fetched.get(request.family)) || (!storedFresh && !coversLatinCharacters(budget.faces, points())) ? null : budget.faces;
+    };
     const chosen = new Map<string, PreparedFontFace[] | null>(
       wanted.map((request, index) => {
-        const [result, budget] = [fetched.get(request.family), budgets[index]];
-        if (result?.faces != null) return [request.family, result.faces];
-        if (
-          budget == null ||
-          finalFailure(result) ||
-          (!storedFresh && !coversLatinCharacters(budget.faces, points())) ||
-          budget.faces.length > filesLeft ||
-          facesBytes(budget.faces) > bytesLeft
-        )
-          return [request.family, null];
-        [filesLeft, bytesLeft] = [filesLeft - budget.faces.length, bytesLeft - facesBytes(budget.faces)];
-        return [request.family, budget.faces];
+        const faces = fetchedFaces(request.family);
+        return [request.family, faces !== null && !yieldsRoom(request.family) ? faces : takeRoom(storedFaces(request, index))];
       }),
     );
+    for (const request of wanted) {
+      const faces = fetchedFaces(request.family);
+      if (faces === null || !yieldsRoom(request.family)) continue;
+      const now = chosen.get(request.family) ?? null;
+      if (now !== null) [filesLeft, bytesLeft] = [filesLeft + now.length, bytesLeft + facesBytes(now)];
+      chosen.set(request.family, takeRoom(faces) ?? takeRoom(now));
+    }
+    /** The family plays with the faces Google just sent. */
+    const usesFetched = (family: string): boolean => {
+      const faces = fetchedFaces(family);
+      return faces !== null && chosen.get(family) === faces;
+    };
+    for (const family of fetched.keys()) if (usesFetched(family)) lateWaits.delete(family);
 
     const storedFiles = budgets.flatMap((budget) => budget?.faces.map((face, index) => ({ bytes: face.bytes, ref: budget.stored.faces[index]!.ref })) ?? []);
-    const fetchedNow = (family: string): PreparedFontFace[] | null => (lateStored.has(family) ? null : (fetched.get(family)?.faces ?? null));
+    const fetchedNow = (family: string): PreparedFontFace[] | null => (lateStored.has(family) || !usesFetched(family) ? null : fetchedFaces(family));
     let storeFilesLeft = GOOGLE_FONT_LIMITS.files - wanted.reduce((sum, request) => sum + (fetchedNow(request.family)?.length ?? 0), 0);
     const storeFamilies: FontStoreFamily[] = wanted.flatMap((request, index): FontStoreFamily[] => {
       const [result, storedFamily] = [fetched.get(request.family), storedFamilies.find((family) => family.family === request.family)];
@@ -288,6 +310,7 @@ export async function prepareFilmFonts(
       if (result !== undefined && result.faces === null && result.final === true) return result.why;
       if (isStored(family)) return FONT_WORDS.storedUnusable;
       if (result !== undefined && result.faces === null) return result.why;
+      if (result !== undefined) return FONT_WORDS.room;
       return fetcher === undefined ? FONT_WORDS.fetchDisabled : FONT_WORDS.playerFailure;
     };
     const noteOf = ({ slot, request }: SlotRequest): string =>
@@ -298,7 +321,7 @@ export async function prepareFilmFonts(
       fallbackOf(slot) +
       (unasked(request.family) && standIns[slot] === undefined ? FONT_NOTE_WORDS.nameStandIn(request.family) : '');
     const askedFamilies = new Map(asked.map(({ slot, request }) => [slot, request.family] as const));
-    const storeChanged = [...fetched.values()].some((result) => result.faces !== null || (finalFailure(result) && isStored(result.family)));
+    const storeChanged = [...fetched.values()].some((result) => usesFetched(result.family) || (finalFailure(result) && isStored(result.family)));
     return {
       slots: asked.map((entry) => entry.slot),
       faces: Object.fromEntries(
@@ -329,7 +352,7 @@ export async function prepareFilmFonts(
             families: storeFamilies,
             wrong: wanted.flatMap((request, index) => {
               const [result, budget] = [fetched.get(request.family), budgets[index]];
-              return result?.faces != null && budget != null && !budget.faces.every((face) => result.faces!.some((other) => sameBytes(face.bytes, other.bytes)))
+              return result?.faces != null && usesFetched(request.family) && budget != null && !budget.faces.every((face) => result.faces!.some((other) => sameBytes(face.bytes, other.bytes)))
                 ? [request.family]
                 : [];
             }),

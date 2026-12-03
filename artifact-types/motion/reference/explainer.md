@@ -9,7 +9,7 @@ page's.
 
 A good explainer has no standard shape. Why the sky is blue can be an experiment done at a kitchen table, a ride along
 one ray of sunlight, or the wrong answer ("it mirrors the sea") drawn in earnest and then knocked down. What is here
-is judgement and craft, not a template: SKILL.md says when each step happens, rough-cut.md and finalize.md how a film
+is judgement and craft, not a template: SKILL.md says when each step happens, rough-cut.md, finalize.md and paint.md how a film
 is built, motion.md how it looks and moves. This page adds what an explainer needs on top, and the sample subjects and
 numbers in it are another film's: copy how it thinks, never its things.
 
@@ -21,7 +21,7 @@ Hold the scene list, the words and the picture against these:
   told otherwise the viewer is bright and has no background, and understands a new thing by recognising a familiar
   one: every example, object and word is one they have met. A named audience changes all three.
 - **The first frame asks.** The title is the viewer's own question, and the thing that will answer it is already
-  there (motion.md, "Open on a good thumbnail frame"). No greeting, no "In today's world".
+  there (the first frame is the thumbnail: motion.md §4). No greeting, no "In today's world".
 - **One new thing at a time,** each step standing on the one before.
 - **It answers what they would really ask,** also where the answer is "no", "not yet" or "nobody knows".
 - **The picture argues.** The best picture is a thing that works, whose working is the point. Words only operate it.
@@ -127,7 +127,7 @@ as anything invented. **Their source's own diagram comes first:** where it alrea
 in the film's look and follow its order; an invented subject then only helps with the one or two steps that are
 strange. People, characters and 3D stay as motion.md says: the subject is an object, and no mascot leads the way.
 
-In finalize.md's world, the subject is the lead of the cast and the place is where it stands (a workbench, a
+In the film's plan (paint.md), the subject is the lead of the cast and the place is where it stands (a workbench, a
 cross-section, a counter). The world stays quiet round it.
 
 ## 5. The telling
@@ -187,8 +187,9 @@ what is now known. No list of points.
 
 ## 6. One place for what is drawn
 
-Whatever the film counts or places is written down once, in `W.facts` in `shared.js`, each fact with where it came
-from in a comment, and every scene draws from it. Say 20, draw 20. A line that states a number is still one whole
+Whatever the film counts or places is written down once, in `W.facts` in a shared module of its own
+(`modules/shared-2-facts.js`, say; `shared.js` keeps only the plan and its runner), each fact with where it came from
+in a comment, and every scene draws from it. Say 20, draw 20. A line that states a number is still one whole
 string literal (rough-cut.md), so it can't be built from `W`: hold each such line against the facts as you write its
 scene.
 
@@ -197,7 +198,7 @@ scene.
   function, so every scene draws the same loop and what travels it. That is all it needs.
 - **Amounts, a rate or a state that changes** (how many, how fast, when it trips, what is left): the mechanism is a
   small pure function too, and every amount, read-out and sound is computed from it. Read
-  `reference/explainer-model.md` before the world.
+  `reference/explainer-model.md` before the plan.
 
 ## 7. Restraint
 
@@ -236,7 +237,7 @@ first (SKILL.md), so nothing is drawn in place of one.
 
 ## 10. Read it as a first-time viewer
 
-Look at stills as you go (finalize.md), and read the finished scenes as a storyboard too, as someone who doesn't know
+Look at the film as look.md says, and read the finished scenes as a storyboard too, as someone who doesn't know
 the answer: at each beat, what is on screen, and would they understand it this second?
 
 - Frame 0 has the question, the subject and the title, legible as a thumbnail.
@@ -256,7 +257,7 @@ the answer: at each beat, what is on screen, and would they understand it this s
 
 ## 11. Later turns
 
-later.md decides the kind of turn; a film whose `shared.js` holds `W.facts` is an explainer, and this page holds for
+later.md decides the kind of turn; a film whose shared modules hold `W.facts` is an explainer, and this page holds for
 its changes too.
 
 - **A number changes:** in `W.facts`, once, and in each line that states it; the drawings and the score's effects

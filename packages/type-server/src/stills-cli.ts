@@ -1,5 +1,5 @@
 /**
- * `stills <dir> --at <t1,t2,…> [--scale n] [--out dir] [--rough]`: PNG stills of a motion artifact, drawn as its export
+ * `stills <dir> --at <t1,t2,…> [--version id] [--ratio w:h] [--scale n] [--out dir] [--rough] [--json]`: PNG stills of a motion artifact, drawn as its export
  * draws them, by a headless Chrome or Chromium (`@open-artifact/motion-stage/stills`). The tools page it drives is
  * built beside this command (`motion-tools.html`); run from source, it is built on the spot.
  */
@@ -8,9 +8,10 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isVersionId, RATIO_NAMES } from '@open-artifact/motion-core';
 import { STILLS_TOOLS_PAGE, StillsError, drawStills, parseStillScale, parseStillTimes, type StillsRequest } from '@open-artifact/motion-stage/stills';
 
-export const STILLS_USAGE = 'stills <dir> --at <t1,t2,…> [--scale n] [--out dir] [--rough]';
+export const STILLS_USAGE = 'stills <dir> --at <t1,t2,…> [--version id] [--ratio w:h] [--scale n] [--out dir] [--rough] [--json]';
 
 /** What `stills` was asked for: the folder, then the times by `--at` (or as a second argument). */
 export function stillsRequest(positional: readonly string[], flags: ReadonlyMap<string, string | true>): StillsRequest {
@@ -29,7 +30,20 @@ export function stillsRequest(positional: readonly string[], flags: ReadonlyMap<
   if (scale === null) throw new StillsError('--scale is above 0 and at most 4');
   const out = flags.get('out');
   if (out === true) throw new StillsError('--out takes a folder.');
-  return { root: resolve(root), times, scale, mode: flags.has('rough') ? 'rough' : 'final', out: out === undefined ? null : resolve(out) };
+  const version = flags.get('version');
+  if (version === true || (version !== undefined && !isVersionId(version))) throw new StillsError('--version takes a version id, as the view context lists them: --version v1a2b3c');
+  const ratio = flags.get('ratio');
+  if (ratio === true || (ratio !== undefined && !RATIO_NAMES.includes(ratio))) throw new StillsError(`--ratio takes one of ${RATIO_NAMES.join(', ')}: --ratio 9:16`);
+  return {
+    root: resolve(root),
+    times,
+    scale,
+    mode: flags.has('rough') ? 'rough' : 'final',
+    out: out === undefined ? null : resolve(out),
+    ...(version !== undefined ? { version } : {}),
+    ...(ratio !== undefined ? { ratio } : {}),
+    ...(flags.has('json') ? { json: true } : {}),
+  };
 }
 
 /** The tools page: the copy built beside this command, else built from the checkout's source. */

@@ -9,11 +9,13 @@ import {
   MAX_BACKGROUND_CHARS,
   MAX_FILM_SECONDS,
   MAX_FILM_SIDE,
+  MAX_SCENE_BUILDS,
   MAX_SCENES,
   MAX_SCENE_DESCRIPTION_CHARS,
   MAX_SCENE_NAME_CHARS,
   MIN_FILM_SIDE,
 } from './limits.ts';
+import { readSceneEnter, type SceneEnter } from './enter.ts';
 import { isSceneId, sceneModuleName } from './names.ts';
 import { filmSeconds, type FilmSeconds } from './units.ts';
 
@@ -26,7 +28,12 @@ export interface SceneEntry {
   name: string;
   dur: FilmSeconds;
   desc?: string;
+  /** How it comes on after the scene before it; none: a cut. */
+  enter?: SceneEnter;
 }
+
+/** The `"prompt"` a film written in the current format carries in `scenes.json`. */
+export const FILM_PROMPT = '2';
 
 /** `modules/scenes.json`: the list of scenes a film written scene by scene plays. */
 export interface ScenesFile {
@@ -38,6 +45,12 @@ export interface ScenesFile {
   scenes: SceneEntry[];
   /** The typeface slots the film names (`sans`, `serif`, `mono`, `display`), as written. */
   fonts?: Record<string, unknown>;
+  /** The format the film is written in (`"2"`: the current one), as written. */
+  prompt?: string;
+  /** The language tag of the film's words, as written. */
+  lang?: string;
+  /** Scenes (1-based) whose `"enter"` the player does not know, so they cut in. */
+  oddEnters?: number[];
 }
 
 export type ScenesFileResult = { ok: true; file: ScenesFile } | { ok: false; error: string };
@@ -57,6 +70,7 @@ export function parseScenesFile(input: unknown): ScenesFileResult {
   if (!Array.isArray(list) || list.length < 1 || list.length > MAX_SCENES)
     return { ok: false, error: `scenes.json: "scenes" must list 1 to ${MAX_SCENES} scenes` };
   const scenes: SceneEntry[] = [];
+  const oddEnters: number[] = [];
   let total = 0;
   for (const [index, item] of list.entries()) {
     const at = index + 1;
@@ -70,7 +84,9 @@ export function parseScenesFile(input: unknown): ScenesFileResult {
     if (!isFiniteNumber(item.dur) || !(item.dur > 0)) return { ok: false, error: `scenes.json: scene ${at} needs a "dur" in seconds, above 0` };
     const name = typeof item.name === 'string' ? clipCharacters(item.name.trim(), MAX_SCENE_NAME_CHARS).trim() : '';
     const desc = typeof item.desc === 'string' ? clipCharacters(item.desc.trim(), MAX_SCENE_DESCRIPTION_CHARS) : '';
-    scenes.push({ id, name: name || id, dur: filmSeconds(item.dur), ...(desc ? { desc } : {}) });
+    const { enter, odd } = readSceneEnter(item.enter);
+    if (odd) oddEnters.push(at);
+    scenes.push({ id, name: name || id, dur: filmSeconds(item.dur), ...(desc ? { desc } : {}), ...(enter ? { enter } : {}) });
     total += item.dur;
   }
   if (total > MAX_FILM_SECONDS)
@@ -88,8 +104,39 @@ export function parseScenesFile(input: unknown): ScenesFileResult {
       background,
       scenes,
       ...(isPlainObject(record.fonts) ? { fonts: record.fonts } : {}),
+      ...(typeof record.prompt === 'string' ? { prompt: record.prompt } : {}),
+      ...(typeof record.lang === 'string' ? { lang: record.lang } : {}),
+      ...(oddEnters.length > 0 ? { oddEnters } : {}),
     },
   };
+}
+
+/** Whether a film is written in the current format: its `scenes.json` says `"prompt":"2"`. */
+export const isCurrentFormat = (file: Pick<ScenesFile, 'prompt'>): boolean => file.prompt === FILM_PROMPT;
+
+/**
+ * `scenes.json`'s text with `"prompt":"2"` set and every other key and value as it was, or `null` when the text is not
+ * a JSON object. Keys keep their order; a new `prompt` goes right after `stage`.
+ */
+export function withFilmPrompt(text: string): string | null {
+  const record = parseJsonRecord(text, Number.MAX_SAFE_INTEGER);
+  if (record === null) return null;
+  const out: Record<string, unknown> = {};
+  let placed = false;
+  for (const [key, value] of Object.entries(record)) {
+    if (key === 'prompt') {
+      out[key] = FILM_PROMPT;
+      placed = true;
+      continue;
+    }
+    out[key] = value;
+    if (key === 'stage' && !('prompt' in record)) {
+      out.prompt = FILM_PROMPT;
+      placed = true;
+    }
+  }
+  if (!placed) out.prompt = FILM_PROMPT;
+  return `${JSON.stringify(out, null, 2)}\n`;
 }
 
 /** The film's length by its scenes, in its own seconds. */
@@ -131,21 +178,18 @@ export interface SceneBuild {
 export const isSceneBuildState = (value: unknown): value is SceneBuildState =>
   typeof value === 'string' && (SCENE_BUILD_STATES as readonly string[]).includes(value);
 
-/** The stage's report of each scene's state, or `null` when it is not a list of 1 to 24 `{id, state}`. */
+/**
+ * The stage's report of each scene's state, or `null` when it is not a list of 1 to MAX_SCENE_BUILDS `{id, state}`: a
+ * scene split by hand is reported part by part, so the list may run past the scenes `scenes.json` holds.
+ */
 export function parseSceneBuilds(input: unknown): SceneBuild[] | null {
-  if (!Array.isArray(input) || input.length < 1 || input.length > MAX_SCENES) return null;
-  const builds: SceneBuild[] = [];
-  for (const item of input) {
-    if (!isPlainObject(item) || !isSceneId(item.id) || !isSceneBuildState(item.state)) return null;
-    builds.push({ id: item.id, state: item.state });
-  }
-  return builds;
+  if (!Array.isArray(input) || input.length === 0 || input.length > MAX_SCENE_BUILDS) return null;
+  const builds = input.flatMap((item): SceneBuild[] => (isPlainObject(item) && isSceneId(item.id) && isSceneBuildState(item.state) ? [{ id: item.id, state: item.state }] : []));
+  return builds.length === input.length ? builds : null;
 }
 
 /** What the working bar shows of a film written scene by scene. */
 export interface SceneBuildSummary {
-  /** Some scene is still a rough sketch. */
-  rough: boolean;
   /** Progress while the agent works: scenes made or finalized, of all. */
   count: { what: 'making' | 'finalizing'; n: number; of: number } | null;
   /** The button that asks the agent to go on, when it is not working. */
@@ -156,21 +200,27 @@ export interface SceneBuildSummary {
   closing: boolean;
   /** One mark per scene while the agent works. */
   pips: Array<'next' | 'todo' | 'failed' | 'in'> | null;
+  /** Some scene is still a rough sketch. */
+  rough: boolean;
 }
 
 /**
  * What the working bar says of the scenes, or `null` when the film is done. `working`: the agent is on it now;
- * `readOnly`: the viewer may not ask for more.
+ * `readOnly`: the viewer may not ask for more; `played`: the scenes the film plays, when known. A scene hidden or cut
+ * away by hand is left out: it neither counts nor holds up Continue, and the others are numbered as played.
  */
 export function sceneBuildSummary(
   file: ScenesFile | null,
   builds: readonly SceneBuild[] | null,
   working: boolean,
   readOnly: boolean = false,
+  played: ReadonlySet<string> | null = null,
 ): SceneBuildSummary | null {
   if (file === null) return null;
   const ids = file.scenes.map((scene) => scene.id);
-  const matched = builds !== null && builds.length === ids.length && builds.every((build, index) => build.id === ids[index]) ? builds : null;
+  const all = builds !== null && builds.length === ids.length && builds.every((build, index) => build.id === ids[index]) ? builds : null;
+  const shown = all?.filter((build) => played === null || played.has(build.id)) ?? null;
+  const matched = shown !== null && shown.length > 0 ? shown : all;
   const states = matched ?? [];
   const count = (...wanted: SceneBuildState[]): number => states.filter((build) => wanted.includes(build.state)).length;
   const rough = count('rough') > 0;

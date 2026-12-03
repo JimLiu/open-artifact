@@ -41,6 +41,23 @@ export function spokenPosition(seconds: number, total: number, chapter: string |
   return chapter === null || chapter === '' ? position : `${position}, ${chapter}`;
 }
 
+/** Seconds as said aloud: whole when within a hair of a whole second, else cut down to hundredths. */
+export function spokenSeconds(seconds: number): number {
+  const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  const whole = Math.floor(safe + EPSILON);
+  return safe - whole < 1 / 120 ? whole : floorCentiseconds(safe);
+}
+
+const secondsWord = (n: number): string => (n === 1 ? 'second' : 'seconds');
+
+/** What is said after a jump to a cut: `3 seconds of 12 seconds, Intro`. */
+export function spokenJump(seconds: number, total: number, scene: string | null): string {
+  const at = spokenSeconds(seconds);
+  const whole = spokenSeconds(total);
+  const position = `${at} ${secondsWord(at)} of ${whole} ${secondsWord(whole)}`;
+  return scene === null || scene === '' ? position : `${position}, ${scene}`;
+}
+
 /** `0:03 / 0:12`. */
 export function formatPosition(seconds: number, total: number): string {
   return `${formatPlaybackTime(seconds)} / ${formatPlaybackTime(total)}`;

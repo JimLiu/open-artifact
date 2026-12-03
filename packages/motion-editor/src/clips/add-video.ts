@@ -12,10 +12,20 @@ import {
   ASSETS_COLLECTION,
   FILM_SCRIPT_PATH,
   MIN_CLIP_SCENE_SECONDS,
+  MAX_LAID_SECONDS,
   MODULES_COLLECTION,
   SCENES_MODULE,
+  TIMELINE_SETTINGS,
   addVideoRoom,
   addVideoScene,
+  cleanSaidText,
+  partTimedCaptions,
+  saidLinesFit,
+  splitSaidText,
+  timeSaidLines,
+  timeSaidToSpeech,
+  type CaptionCueRead,
+  type SaidLine,
   assetDocumentPath,
   isFilmScriptDocument,
   isModuleDocument,
@@ -32,15 +42,79 @@ import { filmSource, type FilmDocuments } from '../host/live-film.ts';
 import { maybeSession } from '../host/session.ts';
 import { agentName, useWorking } from '../stores/working.ts';
 import { moduleDocuments, writeStep } from './edits.ts';
+import { addBlock as rowBlock, layVideoPart } from '../laid/add.ts';
+import { hearSpeech } from './speech.ts';
 import * as words from './words.ts';
 
 /** What a file chooser and a drop take. */
 export const VIDEO_FILE_ACCEPT = 'video/*,.mov,.m4v,.mp4,.webm,.mkv';
+/** With photos too. */
+export const MEDIA_FILE_ACCEPT = `${VIDEO_FILE_ACCEPT},image/png,image/jpeg,image/webp,image/gif,image/avif,image/svg+xml,.png,.jpg,.jpeg,.webp,.gif,.avif,.svg`;
+export const PHOTO_FILE_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/avif,image/svg+xml,.png,.jpg,.jpeg,.webp,.gif,.avif,.svg';
+/** Photos can be added too. */
+export const ADD_PHOTOS = true;
+/** The most files one add takes. */
+export const ADD_AT_ONCE = 12;
 const VIDEO_EXTENSIONS = /\.(mov|m4v|mp4|webm|mkv)$/i;
 
 export const isVideoFileLike = (file: { name: string; type: string }): boolean => file.type.startsWith('video/') || VIDEO_EXTENSIONS.test(file.name);
 
-type Phase = 'pick' | 'reading' | 'choose' | 'preparing' | 'saving' | 'added';
+type Phase = 'pick' | 'reading' | 'choose' | 'photo' | 'batch' | 'preparing' | 'saving' | 'added';
+
+/** What an add put in: the first scene (from 1), whether the film was blank, how many, and of what. */
+export interface AddedMedia {
+  scene: number;
+  blank: boolean;
+  count?: number;
+  photo?: boolean;
+  /** Every one added is a video. */
+  videos?: boolean;
+  /** Laid on its own row at the playhead, not added as a scene. */
+  row?: boolean;
+}
+
+/** What the dialog was opened to add. */
+export type AddKind = 'video' | 'photo';
+
+/** A photo picked to add: its picture read, its length and words chosen. */
+export interface PickedPhoto {
+  file: Blob;
+  /** An object URL, for the preview. */
+  url: string;
+  width: number;
+  height: number;
+  /** Enough is see-through to show it inset; and how light it is. */
+  logo: boolean;
+  light: number;
+  /** Seconds it shows, and what it shows (for screen readers). */
+  length: number;
+  desc: string;
+}
+
+/** One of several files picked at once: what it is and how much of it goes in, or why it is left out. */
+export interface BatchFile {
+  /** Stays with the file when rows move. */
+  key: number;
+  file: File;
+  kind: AddKind | null;
+  /** Seconds it adds; 0 when it is left out. */
+  seconds: number;
+  /** For a video, where the part it adds starts in the file. */
+  start: number;
+  /** Why it is left out, or `null`. */
+  skip: string | null;
+  facts: VideoFileFacts | null;
+  /** For a photo, what it shows (for screen readers). */
+  desc: string;
+}
+
+/** What happened to one file of several once the add is over: not added (`off`), or added without its sound. */
+export interface BatchNote {
+  key: number;
+  name: string;
+  said: string;
+  off: boolean;
+}
 
 export interface AddVideoState {
   open: boolean;
@@ -59,8 +133,22 @@ export interface AddVideoState {
   /** 0–1 through the conversion. */
   progress: number;
   error: string | null;
-  /** The scene it became (from 1), and whether it is all the film has. */
-  added: { scene: number; blank: boolean } | null;
+  /** The scene it became (from 1), and whether it is all the film has; `count` scenes from there. */
+  added: AddedMedia | null;
+  kind: AddKind;
+  photo: PickedPhoto | null;
+  batch: readonly BatchFile[] | null;
+  /** The file of the batch being added now, from 1. */
+  batchAt: number;
+  /** The row of the batch being trimmed or edited, by key; `null` while the list shows. */
+  editing: number | null;
+  /** The row whose Trim or Edit to focus once the list is back. */
+  backTo: number | null;
+  notes: readonly BatchNote[];
+  /** Words typed for what the video says, shown as its captions. */
+  said: string;
+  /** Captions read from an SRT or VTT file, in the file's seconds; used instead of the typed words. */
+  cues: readonly CaptionCueRead[] | null;
 }
 
 const CLOSED: AddVideoState = {
@@ -76,16 +164,36 @@ const CLOSED: AddVideoState = {
   progress: 0,
   error: null,
   added: null,
+  kind: 'video',
+  photo: null,
+  batch: null,
+  batchAt: 0,
+  editing: null,
+  backTo: null,
+  notes: [],
+  said: '',
+  cues: null,
 };
 
 export const useAddVideo = create<AddVideoState>()(() => CLOSED);
 
 let running: AbortController | null = null;
 
+/** The add under way, so only the latest one writes. */
+export function startRun(): AbortController {
+  running?.abort();
+  running = new AbortController();
+  return running;
+}
+export const isRunning = (controller: AbortController): boolean => running === controller;
+export function endRun(controller: AbortController): void {
+  if (running === controller) running = null;
+}
+
 const prefix = (collection: string): string => `${collection}/`;
 const count = (documents: FilmDocuments, collection: string): number => [...documents.keys()].filter((path) => path.startsWith(prefix(collection))).length;
 
-function filmFor(documents: FilmDocuments): AddVideoFilm {
+export function filmFor(documents: FilmDocuments): AddVideoFilm {
   const script = documents.get(FILM_SCRIPT_PATH);
   const scenes = documents.get(moduleDocumentPath(SCENES_MODULE));
   return {
@@ -96,7 +204,7 @@ function filmFor(documents: FilmDocuments): AddVideoFilm {
   };
 }
 
-const roomWords = (reason: AddVideoBlock): string => {
+export const roomWords = (reason: AddVideoBlock): string => {
   switch (reason) {
     case 'files':
       return words.NO_ROOM_FILES;
@@ -146,22 +254,35 @@ export function openAddVideo(after: string | null): void {
   useAddVideo.setState({ ...CLOSED, open: true, after, longest: block.longest });
 }
 
+/** Opens the dialog to add a photo after scene `after` (`null`: last). */
+export function openAddPhoto(after: string | null): void {
+  if (!addVideoAvailable() || !ADD_PHOTOS) return;
+  closeAddVideo();
+  if (useWorking.getState().activity === 'working') {
+    toast.add({ title: words.AGENT_WORKING_MEDIA(agentName()) });
+    return;
+  }
+  useAddVideo.setState({ ...CLOSED, open: true, after, kind: 'photo' });
+}
+
 export function closeAddVideo(): void {
   running?.abort();
   running = null;
-  const { url } = useAddVideo.getState();
+  const { url, photo } = useAddVideo.getState();
   if (url !== null) URL.revokeObjectURL(url);
+  if (photo !== null) URL.revokeObjectURL(photo.url);
   useAddVideo.setState(CLOSED);
 }
 
 /** Back to picking a file, keeping the dialog open. */
-function backToPick(error: string): void {
-  const { url } = useAddVideo.getState();
+export function backToPick(error: string): void {
+  const { url, photo } = useAddVideo.getState();
   if (url !== null) URL.revokeObjectURL(url);
-  useAddVideo.setState({ phase: 'pick', file: null, url: null, facts: null, start: 0, end: 0, progress: 0, error });
+  if (photo !== null) URL.revokeObjectURL(photo.url);
+  useAddVideo.setState({ phase: 'pick', file: null, url: null, facts: null, start: 0, end: 0, progress: 0, error, photo: null, batch: null, batchAt: 0, editing: null, backTo: null, notes: [] });
 }
 
-const problemWords = (error: unknown): string => {
+export const problemWords = (error: unknown): string => {
   if (!(error instanceof VideoPartError)) return words.COULDNT_ADD;
   switch (error.problem) {
     case 'not-video':
@@ -189,7 +310,7 @@ export async function pickVideoFile(file: File): Promise<void> {
   }
   const { url } = useAddVideo.getState();
   if (url !== null) URL.revokeObjectURL(url);
-  useAddVideo.setState({ phase: 'reading', file, url: null, facts: null, error: null });
+  useAddVideo.setState({ phase: 'reading', file, url: null, facts: null, error: null, cues: null, said: '' });
   let facts: VideoFileFacts;
   try {
     facts = await readVideoFile(file);
@@ -223,7 +344,7 @@ export function setVideoPart(start: number, end: number, moved: 'start' | 'end')
 }
 
 /** The scene's place, from 1, once the film has it. */
-function placeOf(documents: FilmDocuments, id: string): number {
+export function placeOf(documents: FilmDocuments, id: string): number {
   const scenes = documents.get(moduleDocumentPath(SCENES_MODULE));
   if (!isModuleDocument(scenes)) return 1;
   try {
@@ -234,17 +355,31 @@ function placeOf(documents: FilmDocuments, id: string): number {
   }
 }
 
-/** Converts, stores and adds the chosen part. */
-export async function addVideoPart(): Promise<void> {
+/** Why the video cannot go on its own row now, or `null` when the dialog may offer it. */
+export function onRowBlock(): string | null {
+  return TIMELINE_SETTINGS.rows ? rowBlock() : words.COULDNT_ADD;
+}
+
+/**
+ * Converts, stores and adds the chosen part: as a scene, or with `onRow` laid on its own row at the playhead (the same
+ * part and conversion, shown whole inside the picture, with no captions).
+ */
+export async function addVideoPart(onRow = false): Promise<void> {
   const state = useAddVideo.getState();
   const assets = maybeSession()?.assets ?? null;
   if (state.file === null || state.facts === null || state.phase !== 'choose' || assets === null) return;
-  const block = addBlock();
+  const rowRefused = onRow ? onRowBlock() : null;
+  const block = onRow ? (rowRefused === null ? { longest: MAX_LAID_SECONDS, blank: false } : { said: rowRefused }) : addBlock();
   if ('said' in block) {
     useAddVideo.setState({ error: block.said });
     return;
   }
   const seconds = state.end - state.start;
+  const typed = !onRow && state.facts.hasSound && state.cues === null ? cleanSaidText(state.said) : '';
+  if (typed !== '' && !saidLinesFit(typed)) {
+    useAddVideo.setState({ error: words.SAID_TOO_LONG });
+    return;
+  }
   if (seconds > block.longest + 1e-6) {
     setVideoPart(state.start, state.start + block.longest, 'start');
     useAddVideo.setState({ longest: block.longest, error: words.TOO_LONG_TO_STORE });
@@ -276,6 +411,18 @@ export async function addVideoPart(): Promise<void> {
   }
   if (running !== controller) return;
   useAddVideo.setState({ phase: 'saving' });
+  if (onRow) {
+    const laid = await layVideoPart(new Blob([part.bytes], { type: 'video/mp4' }), { w: part.width, h: part.height }, seconds, words.VIDEO_ADDED_ON_ROW);
+    if ('problem' in laid) {
+      fail(laid.problem);
+      return;
+    }
+    if (running !== controller) return;
+    running = null;
+    if (state.facts.hasSound && !part.sound) toast.add({ title: words.SOUND_NOT_KEPT });
+    useAddVideo.setState({ phase: 'added', progress: 1, added: { scene: 0, blank: false, row: true } });
+    return;
+  }
   const documents = filmSource.documents();
   const scenesNow = new Set([...documents.keys()]);
   const id = newVideoSceneId(
@@ -296,9 +443,11 @@ export async function addVideoPart(): Promise<void> {
     return;
   }
   if (running !== controller) return;
+  const said = await captionsFor(state, part, typed);
+  if (running !== controller) return;
   // The film may have changed while the video was converted: the scene goes into the film as it is now.
   const film = filmFor(filmSource.documents());
-  const texts = addVideoScene(film, { id, dur: seconds, width: part.width, height: part.height, after: state.after });
+  const texts = addVideoScene(film, { id, dur: seconds, width: part.width, height: part.height, after: state.after, ...(said !== undefined && said.length > 0 ? { said } : {}) });
   if (texts === null) {
     const room = addVideoRoom(film);
     fail(room.ok ? words.COULDNT_ADD : roomWords(room.reason));
@@ -322,5 +471,33 @@ export async function addVideoPart(): Promise<void> {
   const scene = placeOf(filmSource.documents(), id);
   const blank = film.script.trim() === '' && film.scenes === null;
   announce(words.videoAddedAs(scene));
+  if (state.facts.hasSound && !part.sound) toast.add({ title: words.SOUND_NOT_KEPT });
   useAddVideo.setState({ phase: 'added', progress: 1, added: { scene, blank } });
+}
+
+/**
+ * The added part's captions, in its own seconds: a caption file's that fall in the part, else the typed words timed to
+ * the speech heard in it (spread evenly when none is heard in time).
+ */
+async function captionsFor(state: AddVideoState, part: { bytes: Uint8Array<ArrayBuffer>; sound: boolean }, typed: string): Promise<SaidLine[] | undefined> {
+  const seconds = state.end - state.start;
+  if (state.cues !== null) {
+    const lines = partCaptions(state.cues, state.start, state.end);
+    return lines.length > 0 ? lines : undefined;
+  }
+  if (typed === '') return undefined;
+  if (!part.sound) return timeSaidLines(splitSaidText(typed), 0, seconds);
+  return timeSaidToSpeech(typed, 0, seconds, await hearSpeech(part.bytes));
+}
+
+const partCaptions = (cues: readonly CaptionCueRead[], start: number, end: number): SaidLine[] => partTimedCaptions(cues, start, end).lines;
+
+/** Keeps the captions read from a file for the video being added; `null` takes them away. */
+export function setVideoCues(cues: readonly CaptionCueRead[] | null): void {
+  useAddVideo.setState({ cues, error: null });
+}
+
+/** Keeps the words typed for what the video says. */
+export function setVideoSaid(text: string): void {
+  useAddVideo.setState({ said: text, error: null });
 }

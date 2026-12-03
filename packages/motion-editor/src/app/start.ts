@@ -17,6 +17,8 @@ import { startVideoPage } from '../host/boot.ts';
 import { filmSource } from '../host/live-film.ts';
 import { installShortcuts } from '../keyboard/install.ts';
 import { registerLetterKeysRow } from '../keyboard/LetterKeysRow.tsx';
+import { registerMorePlaybackRows } from '../transport/MorePlaybackRows.tsx';
+import { watchFullscreenTab } from '../keyboard/fullscreen-tab.ts';
 import { registerPlaybackShortcuts } from '../keyboard/shortcuts.ts';
 import { startComments } from '../comments/comments.ts';
 import { registerCommentShortcuts } from '../comments/keys.ts';
@@ -28,9 +30,15 @@ import { installVoiceover } from '../voiceover/install.ts';
 import { installExport } from '../export/install.ts';
 import { installReading } from '../reading/install.ts';
 import { installClips } from '../clips/install.ts';
+import { installLaid } from '../laid/install.ts';
+import { installTitles } from '../titles/install.ts';
+import { installCaptions } from '../captions/install.ts';
+import { installSceneMoves } from '../timeline/SceneMoves.tsx';
+import { installTransitionRow } from '../timeline/TransitionRow.tsx';
 import { markInspector } from '../panels/inspector.ts';
 import { watchStaleBuild } from './stale-build.ts';
 import { startViewContext } from './view-context.ts';
+import { installVersions } from '../versions/install.ts';
 
 export type AppPhase = 'starting' | 'ready' | 'failed';
 
@@ -56,6 +64,7 @@ export async function startVideoApp(): Promise<() => void> {
     registerCommentShortcuts(),
     startComments(),
     watchFullscreen(),
+    watchFullscreenTab(),
     registerUndoShortcuts(),
     installTweaks(),
     installLayers(),
@@ -64,9 +73,16 @@ export async function startVideoApp(): Promise<() => void> {
     installExport(),
     installReading(),
     installClips(),
+    installLaid(),
+    installTitles(),
+    installCaptions(),
+    installTransitionRow(),
+    installSceneMoves(),
     registerLetterKeysRow(),
+    registerMorePlaybackRows(),
   ];
   if (page.session !== null) {
+    stops.push(installVersions());
     engine.start();
     stops.push(startViewContext(), startRetypedUpkeep());
   }

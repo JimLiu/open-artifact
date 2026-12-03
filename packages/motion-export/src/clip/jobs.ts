@@ -9,5 +9,5 @@ export type VideoJob =
 export type VideoJobAnswer =
   | { kind: 'progress'; value: number }
   | { kind: 'read'; facts: VideoFileFacts }
-  | { kind: 'converted'; bytes: Uint8Array<ArrayBuffer>; width: number; height: number }
+  | { kind: 'converted'; bytes: Uint8Array<ArrayBuffer>; width: number; height: number; sound: boolean }
   | { kind: 'failed'; problem: VideoPartProblem };

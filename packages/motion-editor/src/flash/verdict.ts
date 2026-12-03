@@ -4,7 +4,7 @@
  * may play over. Pure.
  */
 
-import { RECUT_MODULE, playSeconds, type FilmModule, type PlaySeconds } from '@open-artifact/motion-core';
+import { RECUT_MODULE, playSeconds, recutEntrancesText, type FilmModule, type PlaySeconds } from '@open-artifact/motion-core';
 
 /**
  * How a check ended: the least share of its length the scene may play over (0 any, 1 none); `long`, a scene too long
@@ -60,15 +60,29 @@ export function hashText(text: string): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
 
+type ModuleText = Pick<FilmModule, 'name' | 'kind' | 'text'>;
+
 export interface FlashFilm {
   script: string;
-  modules: readonly Pick<FilmModule, 'name' | 'kind' | 'text'>[];
+  modules: readonly ModuleText[];
   assets: readonly { name: string; ref: string }[];
 }
 
-/** What the film draws, its recut aside: lengths set by hand change how fast a scene plays, never what it shows. */
+/**
+ * The modules a check plays: of the recut, only the entrances picked by hand (and the splits they may be picked for).
+ * Lengths and trims set by hand are left out, so the film plays at its own pace; an entrance changes what is drawn.
+ */
+export function checkedModules<M extends ModuleText>(modules: readonly M[]): M[] {
+  return modules.flatMap((module): M[] => {
+    if (module.name !== RECUT_MODULE) return [module];
+    const entrances = recutEntrancesText(module.text);
+    return entrances === null ? [] : [{ ...module, text: entrances }];
+  });
+}
+
+/** What the film draws as a check plays it: its own code and assets, and the entrances picked by hand. */
 export function flashSignature(film: FlashFilm): string {
-  const modules = film.modules.filter((module) => module.name !== RECUT_MODULE).map((module) => `${module.name}\u0000${module.kind}\u0000${module.text}`);
+  const modules = checkedModules(film.modules).map((module) => `${module.name}\u0000${module.kind}\u0000${module.text}`);
   const assets = film.assets.map((asset) => `${asset.name}=${asset.ref}`);
   return hashText([film.script, modules.join('\u0001'), assets.join('\u0001')].join('\u0002'));
 }

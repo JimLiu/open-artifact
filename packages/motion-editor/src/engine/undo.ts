@@ -13,6 +13,7 @@ import { UndoStack, type UndoEntry } from './undo-stack.ts';
 import { NOTHING_TO_REDO, NOTHING_TO_UNDO, redid, undid } from './words.ts';
 
 export type { UndoDeclined, UndoEntry } from './undo-stack.ts';
+export { UNDO_QUIET } from './undo-stack.ts';
 
 const stack = new UndoStack();
 
@@ -27,7 +28,26 @@ export function pushUndo(entry: UndoEntry): void {
   publish();
 }
 
-function run(step: () => UndoEntry | null, said: (label: string) => string, none: string): void {
+/** The entry an undo would take back, or `null`. */
+export const topUndo = (): UndoEntry | null => stack.top;
+
+/** The entry a redo would bring back, or `null`. */
+export const nextRedo = (): UndoEntry | null => stack.next;
+
+/** The entry waits to be redone. */
+export const undoneEntry = (entry: UndoEntry): boolean => stack.undone(entry);
+
+/** The entry is still in the history. */
+export const heldEntry = (entry: UndoEntry): boolean => stack.holds(entry);
+
+/** Takes an entry out of what can be undone. */
+export function dropUndo(entry: UndoEntry): boolean {
+  const dropped = stack.drop(entry);
+  if (dropped) publish();
+  return dropped;
+}
+
+function run(step: () => UndoEntry | null, said: (entry: UndoEntry) => string, none: string): void {
   let entry: UndoEntry | null;
   try {
     entry = step();
@@ -36,15 +56,19 @@ function run(step: () => UndoEntry | null, said: (label: string) => string, none
     entry = null;
   }
   publish();
-  toast.add({ title: entry === null ? none : (stack.declined?.said ?? said(entry.label)) });
+  if (entry === null) return void toast.add({ title: none });
+  if (stack.quiet) return;
+  const declined = stack.declined;
+  if (declined === null) toast.add({ title: said(entry) });
+  else if (declined.said !== null) toast.add({ title: declined.said });
 }
 
 export function undo(): void {
-  run(() => stack.undo(), undid, NOTHING_TO_UNDO);
+  run(() => stack.undo(), (entry) => entry.undid ?? undid(entry.label), NOTHING_TO_UNDO);
 }
 
 export function redo(): void {
-  run(() => stack.redo(), redid, NOTHING_TO_REDO);
+  run(() => stack.redo(), (entry) => entry.redid ?? redid(entry.label), NOTHING_TO_REDO);
 }
 
 /** Forgets every entry (the film was replaced). */

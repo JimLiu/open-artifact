@@ -57,12 +57,14 @@ test('converting passes progress through and hands back the bytes', async () => 
   const worker = fakeWorker(() => [
     { kind: 'progress', value: 0.25 },
     { kind: 'progress', value: 0.75 },
-    { kind: 'converted', bytes, width: 640, height: 360 },
+    { kind: 'converted', bytes, width: 640, height: 360, sound: false },
   ]);
   const seen: number[] = [];
   const part = await convertVideoPart(mp4Head(), { start: 1, end: 3, facts: FACTS, onProgress: (value) => seen.push(value), startWorker: worker.start });
   assert.deepEqual(seen, [0.25, 0.75]);
   assert.deepEqual([...part.bytes], [1, 2, 3]);
+  // The page hears that the sound did not survive, so it can say the scene is silent.
+  assert.equal(part.sound, false);
   assert.deepEqual(worker.jobs[0], { job: 'convert', file: worker.jobs[0]?.file, start: 1, end: 3, facts: FACTS });
   assert.equal(worker.terminated(), 1);
 });

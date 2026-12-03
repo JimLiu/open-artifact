@@ -1,0 +1,1 @@
+{"kind":"js","text":"kit.scene('intro', {\n  init(kit) {\n    const wrap = kit.h('<div class=\"wrap\"><h1>Laid layers</h1></div>');\n    wrap.append(kit.video('clip', { sound: true, class: 'clip' }));\n    kit.stage.append(wrap);\n  },\n  render() {},\n});"}

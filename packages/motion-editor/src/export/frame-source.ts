@@ -48,7 +48,7 @@ export function editorFrameSource(engine: FilmEngine): FrameSource {
       if (!engine.stage.live) return { kind: 'unloaded' };
       try {
         const answer = await engine.stage.pullFrame({ t, ...request });
-        return { kind: 'picture', svg: answer.svg, pw: answer.pw, ph: answer.ph };
+        return { kind: 'picture', svg: answer.svg, pw: answer.pw, ph: answer.ph, ...(answer.under === undefined ? {} : { under: answer.under }) };
       } catch (error) {
         return frameFailure(error);
       }

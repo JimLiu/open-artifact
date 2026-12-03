@@ -153,6 +153,25 @@ describe('loading footage', () => {
     }
   });
 
+  it('names a clip whose file could not be read, not one that has no sound', async () => {
+    const decoder = { decodeAudioData: async (): Promise<AudioBuffer> => Promise.reject(new Error('no audio track')) };
+    const bytesOf = async (name: string): Promise<ArrayBuffer | null> => {
+      if (name === 'gone.mp4') return null;
+      if (name === 'broken.mp4') throw new Error('network');
+      return new ArrayBuffer(3);
+    };
+    const unread: string[] = [];
+    const warn = console.warn;
+    console.warn = (): void => undefined;
+    try {
+      const uses = [use({ name: 'quiet.mp4' }), use({ name: 'gone.mp4' }), use({ name: 'broken.mp4' })];
+      assert.equal(await loadFootage(uses, bytesOf, { decoder, make, onUnread: (name) => void unread.push(name) }), null);
+    } finally {
+      console.warn = warn;
+    }
+    assert.deepEqual(unread, ['gone.mp4', 'broken.mp4']);
+  });
+
   it('raises a quiet clip by 10 dB at most', () => {
     assert.ok(Math.abs(footageGain(fakeBuffer([tone(2, 1000, 0.001)])) - Math.pow(10, 10 / 20)) < 1e-6);
     assert.equal(footageGain(fakeBuffer([new Float32Array(RATE)])), 1);
@@ -216,5 +235,16 @@ describe('playing footage in a session', () => {
     assert.deepEqual(sources[1]?.started, [5, 0]);
     assert.ok(duck.gain.events.some(([kind, v]) => kind === 'set' && Math.abs(v - 0.2) < 1e-9));
     assert.ok(duck.gain.events.some(([kind, v, t]) => kind === 'ramp' && v === 1 && t === 1.75));
+  });
+
+  it('ducks a score with no band deeper under a clip’s sound when it is mastered loud', async () => {
+    const { createScoreSession } = await import('../src/session.ts');
+    const footage = { pieces: [], duck: [{ t: playSeconds(0), v: 0.2 }, { t: playSeconds(3), v: 0.2 }] };
+    const duck = new Node();
+    const master = { context, duck, speech: new Node(), input: new Node(), reverbInput: new Node() } as never;
+    const session = createScoreSession(master, { master: { gain: 0, fadeOut: 0, loudness: -10 }, speech: null, footage, duration: playSeconds(20), origin: 0, rate: 1 });
+    session.speak(playSeconds(1));
+    const deeper = 0.2 * Math.pow(10, -6 / 20);
+    assert.ok(duck.gain.events.some(([kind, v]) => kind === 'set' && Math.abs(v - deeper) < 1e-9), JSON.stringify(duck.gain.events));
   });
 });

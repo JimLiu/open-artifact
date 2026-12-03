@@ -18,6 +18,22 @@ export interface MasterBus {
   readonly speech: GainNode;
   /** The listener's volume (0 when muted). */
   readonly output: GainNode;
+  /** The band's tracks: past the compressor, normalized, then held by a limiter of their own before the duck. */
+  readonly band: GainNode;
+  /** The band's loudness normalization gain, set with the score's ({@link setNormalization}). */
+  readonly bandNormalization: GainNode;
+}
+
+/** The band's limiter, and how far under it the band then sits. */
+export const BAND_LIMITER = { threshold: -5, knee: 0, ratio: 20, attack: 0.001, release: 0.09 } as const;
+export const BAND_TRIM_DB = -2.85;
+
+/** Sets the score's normalization gain, the band's with it; `smoothing`: seconds to glide there, from now. */
+export function setNormalization(master: MasterBus, gain: number, smoothing = 0): void {
+  for (const node of [master.normalization, master.bandNormalization]) {
+    if (smoothing > 0) node.gain.setTargetAtTime(gain, master.context.currentTime, smoothing);
+    else node.gain.value = gain;
+  }
 }
 
 const CLIP_KNEE = 0.85;
@@ -88,5 +104,19 @@ export function createMasterBus(context: BaseAudioContext, destination: AudioNod
   clipInput.connect(clipper);
   clipper.connect(output);
   output.connect(destination);
-  return { context, input, reverbInput: reverb.input, normalization, duck, speech, output };
+  const band = context.createGain();
+  const bandNormalization = context.createGain();
+  const bandLimiter = context.createDynamicsCompressor();
+  bandLimiter.threshold.value = BAND_LIMITER.threshold;
+  bandLimiter.knee.value = BAND_LIMITER.knee;
+  bandLimiter.ratio.value = BAND_LIMITER.ratio;
+  bandLimiter.attack.value = BAND_LIMITER.attack;
+  bandLimiter.release.value = BAND_LIMITER.release;
+  const bandTrim = context.createGain();
+  bandTrim.gain.value = Math.pow(10, BAND_TRIM_DB / 20);
+  band.connect(bandNormalization);
+  bandNormalization.connect(bandLimiter);
+  bandLimiter.connect(bandTrim);
+  bandTrim.connect(duck);
+  return { context, input, reverbInput: reverb.input, normalization, duck, speech, output, band, bandNormalization };
 }

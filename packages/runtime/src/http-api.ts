@@ -325,6 +325,8 @@ export interface CommentMoveRequest {
   threadId: string;
   anchor: string;
   location?: JsonRecord;
+  /** The anchor the page saw before the move: when given, the server checks the thread is still open there (else 409). */
+  from?: string;
 }
 
 /** `POST _api/comments/remove` request body. */

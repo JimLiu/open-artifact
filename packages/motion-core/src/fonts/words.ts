@@ -1,4 +1,5 @@
 import type { FontSlot } from './builtin.ts';
+import { GOOGLE_FONT_LIMITS } from './google.ts';
 
 /** Why a Google Fonts family is not used, as the notes for the agent end ("…is not in use: <why>."). */
 export const FONT_WORDS = {
@@ -12,9 +13,10 @@ export const FONT_WORDS = {
     'Google Fonts gave nothing usable: a blocked network, a family it does not serve, and a file that is too big or holds pictures (a color or emoji font) all look the same, and it is not asked again for a minute or more',
   late: 'it did not come from Google Fonts in time. The page is still waiting for it and, if it comes, loads the film again with it by itself when nothing is in the way: there is nothing to change in the film for now',
   overFilmBytes: (afterOthers: boolean, kib: number): string =>
-    `its files${afterOthers ? ', with those of the families before it,' : ''} come to more than the ${kib} KB a film may bring in: name fewer weights or families`,
+    `its files${afterOthers ? ', with those of the film’s other families,' : ''} come to more than the ${kib} KB a film may bring in: name fewer weights or families`,
   playerFailure: 'it could not be fetched, which is a fault in the player, not in the film',
   fetchDisabled: 'this page or tool fetches nothing, and no files of the family are stored with the film, so nothing is wrong with the name',
+  room: `it came from Google Fonts, but the film’s other families leave it too little of the room that a film has for fonts (${GOOGLE_FONT_LIMITS.files} files and ${GOOGLE_FONT_LIMITS.filmBytes / 1024} KB). Nothing is wrong with the name`,
   storedUnusable:
     'its files are stored with the film but cannot be used here: they could not be read (one of the agent’s own tools never can), lack a letter that the film now shows, or found no room beside the others. Nothing is wrong with the name',
 } as const;

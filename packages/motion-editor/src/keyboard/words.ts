@@ -11,3 +11,4 @@ export const NEXT_CHAPTER = 'Next chapter';
 export const PREVIOUS_CHAPTER = 'Previous chapter';
 export const TOGGLE_PANEL = 'Show or hide the panel';
 export const SINGLE_KEY_SHORTCUTS = 'Single-key shortcuts';
+export const letterKeysDescription = (comments: boolean): string => (comments ? 'F for full screen, C for comments' : 'F for full screen');

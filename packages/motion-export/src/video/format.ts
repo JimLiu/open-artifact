@@ -4,6 +4,7 @@ import { EXPORT_AUDIO_BITRATE, planVideoFrames } from '../plan.ts';
 import type { VideoFramePlan, VideoSettings } from '../plan.ts';
 import type { ExportDimensions } from '../types.ts';
 import { formatLabels } from '../words.ts';
+import { avcBaselineCodecString, supportsEncoderAttempt } from './attempts.ts';
 
 export type ExportVideoCodec = 'avc' | 'vp9' | 'av1';
 export type ExportAudioCodec = 'aac' | 'opus';
@@ -14,6 +15,8 @@ export interface VideoFormat {
   note?: string;
   videoCodec: ExportVideoCodec;
   audioCodec: ExportAudioCodec | null;
+  /** The H.264 encoder takes the Constrained Baseline profile only. */
+  baselineOnly?: true;
 }
 
 export interface VideoPlan extends VideoFramePlan {
@@ -37,13 +40,20 @@ export function describeVideoFormat(videoCodec: ExportVideoCodec, audioCodec: Ex
 /** The best codecs this browser encodes at that size; null when it encodes no video at all. */
 export async function chooseExportCodecs(size: ExportDimensions, bitrate: number): Promise<VideoFormat | null> {
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
-  const videoCodec = await getFirstEncodableVideoCodec(['avc', 'vp9', 'av1'], { width: size.width, height: size.height, bitrate });
+  const asked = { width: size.width, height: size.height, bitrate };
+  const avc = await getFirstEncodableVideoCodec(['avc'], asked);
+  // An encoder that takes H.264 only as Constrained Baseline, at the level the size needs, still makes H.264.
+  const baselineOnly =
+    avc === null &&
+    (await supportsEncoderAttempt({ ...size, videoBitrate: bitrate, format: { videoCodec: 'avc' } }, { fullCodecString: avcBaselineCodecString(size) }, undefined));
+  const videoCodec = avc !== null || baselineOnly ? 'avc' : await getFirstEncodableVideoCodec(['vp9', 'av1'], asked);
   if (!isVideoCodec(videoCodec)) return null;
   const audioCodec =
     typeof AudioEncoder === 'undefined'
       ? null
       : await getFirstEncodableAudioCodec(videoCodec === 'avc' ? ['aac', 'opus'] : ['opus'], { numberOfChannels: 2, sampleRate: 48_000, bitrate: EXPORT_AUDIO_BITRATE });
-  return describeVideoFormat(videoCodec, isAudioCodec(audioCodec) ? audioCodec : null);
+  const format = describeVideoFormat(videoCodec, isAudioCodec(audioCodec) ? audioCodec : null);
+  return baselineOnly ? { ...format, baselineOnly: true } : format;
 }
 
 export async function planVideoExport(film: FilmFacts, settings: VideoSettings): Promise<VideoPlan | null> {

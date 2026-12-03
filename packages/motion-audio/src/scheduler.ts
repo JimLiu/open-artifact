@@ -37,7 +37,13 @@ export interface ScorePass {
 
 /** Sounds hold their length in play time; at another rate they are heard over that length divided by the rate. */
 function atRate(heard: PlayedSound, rate: number): PlayedSound['sound'] {
-  return rate === 1 ? heard.sound : { ...heard.sound, dur: heard.sound.dur / rate };
+  if (rate === 1) return heard.sound;
+  const { cut } = heard.sound;
+  return {
+    ...heard.sound,
+    dur: heard.sound.dur / rate,
+    ...(cut === undefined ? {} : { cut: { after: cut.after / rate, length: cut.length / rate } }),
+  };
 }
 
 /**
@@ -55,6 +61,8 @@ export function startScorePass(options: ScorePassOptions): ScorePass {
     duration: sound.score.duration,
     origin: passOrigin(context.currentTime, from, rate),
     rate,
+    band: sound.score.band ?? null,
+    from,
   });
   session.speak(from);
   const { sounds } = sound.score;

@@ -14,6 +14,7 @@ import {
   SCENES_MODULE,
   assetDocumentPath,
   isFilmScriptDocument,
+  isPhotoSceneId,
   isModuleDocument,
   removeVideoScene,
   restoreVideoBlock,
@@ -60,7 +61,7 @@ function takeOut(sceneId: string): Map<string, DocumentValue | null> | null {
   const result = removeVideoScene(videoSceneFilm(documents), sceneId);
   if (result === null) return null;
   const changes = moduleDocuments(new Map([[SCENES_MODULE, result.scenes], [sceneModuleName(sceneId), null]]), documents);
-  if (result.removed.assetGone) changes.set(assetDocumentPath(videoSceneAsset(sceneId)), null);
+  if (result.removed.assetGone) changes.set(assetDocumentPath(result.removed.asset ?? videoSceneAsset(sceneId)), null);
   return changes;
 }
 
@@ -68,12 +69,13 @@ function putBack(removed: RemovedVideoScene, asset: DocumentValue | null): UndoD
   if (useWorking.getState().activity === 'working') return { said: words.UNDO_WHILE_WORKING(agentName()), keep: true };
   const documents = filmSource.documents();
   const film = videoSceneFilm(documents);
+  const kind = isPhotoSceneId(removed.sceneId) ? 'photo' : 'video';
   const block = restoreVideoBlock(film, removed);
-  if (block === 'scenes' || block === 'length' || block === 'files') return { said: words.NO_ROOM_TO_PUT_BACK, keep: true };
+  if (block === 'scenes' || block === 'length' || block === 'files') return { said: words.noRoomToPutBack(kind, block, agentName()), keep: true };
   const scenes = restoreVideoScene(film, removed);
-  if (scenes === null) return { said: words.REMOVE_STALE, keep: false };
+  if (scenes === null) return { said: words.putBackGone(kind), keep: false };
   const changes = moduleDocuments(new Map([[SCENES_MODULE, scenes], [sceneModuleName(removed.sceneId), removed.module]]), documents);
-  const assetPath = assetDocumentPath(videoSceneAsset(removed.sceneId));
+  const assetPath = assetDocumentPath(removed.asset ?? videoSceneAsset(removed.sceneId));
   if (asset !== null && !documents.has(assetPath)) changes.set(assetPath, asset);
   return writeFilmDocuments(changes) ? undefined : { said: words.NOT_WRITTEN, keep: true };
 }
@@ -95,13 +97,14 @@ export function removeVideo(sceneId: string): boolean {
   const result = removeVideoScene(videoSceneFilm(documents), sceneId);
   const changes = takeOut(sceneId);
   if (result === null || changes === null || !addVideoAvailable()) return false;
-  const asset = documents.get(assetDocumentPath(videoSceneAsset(sceneId))) ?? null;
+  const asset = documents.get(assetDocumentPath(result.removed.asset ?? videoSceneAsset(sceneId))) ?? null;
   if (!writeFilmDocuments(changes)) {
     toast.add({ title: words.NOT_WRITTEN });
     return false;
   }
   const { removed } = result;
-  pushUndo({ label: words.REMOVE_VIDEO, undo: () => putBack(removed, asset), redo: () => takeOutAgain(sceneId) });
-  announce(words.VIDEO_REMOVED);
+  const photo = isPhotoSceneId(sceneId);
+  pushUndo({ label: photo ? words.REMOVE_PHOTO : words.REMOVE_VIDEO, undo: () => putBack(removed, asset), redo: () => takeOutAgain(sceneId) });
+  announce(photo ? words.PHOTO_REMOVED : words.VIDEO_REMOVED);
   return true;
 }

@@ -1,3 +1,4 @@
+import type { BandTrack } from '@open-artifact/motion-core';
 import { NOISE_SECONDS } from './noise.ts';
 import type { PatchPreset } from './presets.ts';
 import { voiceGain } from './voice.ts';
@@ -11,6 +12,13 @@ export interface VoiceBus {
   readonly noise: AudioBuffer;
   /** Keeps a source so the session can stop it early. */
   track(source: AudioScheduledSourceNode): void;
+  /** The band's tracks, for a score that has a band. */
+  readonly band?: BandInputs;
+}
+
+/** Where a band note goes: the input of its track's chain, or null when the session has no such track. */
+export interface BandInputs {
+  input(track: BandTrack): AudioNode | null;
 }
 
 /** A sound's own input (its level and pan already set) and the context time it starts at. */

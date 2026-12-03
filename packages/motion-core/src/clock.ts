@@ -1,6 +1,6 @@
 import { clipVisibleText, isFiniteNumber, isPlainObject } from './json.ts';
 import { MAX_CHAPTERS, MAX_CHAPTER_LABEL_CHARS } from './limits.ts';
-import { recutByPart, recutExceedsFilmLimit, type RecutPart, type RecutRecord } from './records/recut.ts';
+import { recutByPart, recutExceedsFilmLimit, type RecutPart, type RecutPiece, type RecutRecord } from './records/recut.ts';
 import type { SceneEntry } from './scenes-file.ts';
 import { filmSeconds, playSeconds, type FilmSeconds, type PlaySeconds } from './units.ts';
 
@@ -11,6 +11,13 @@ export interface ClockPartInput {
   /** Its own name, as the film gives it. */
   name: string;
   dur: FilmSeconds;
+  /** Where it starts in the film's own seconds; missing: where the part before it ends. Later than that: the film between is hidden. */
+  start?: FilmSeconds;
+  /** Trimmed: its whole length, and the second of it where `dur` begins. */
+  whole?: FilmSeconds;
+  trimFrom?: FilmSeconds;
+  /** A piece of a split scene. */
+  piece?: RecutPiece;
 }
 
 /** A part as it plays. */
@@ -28,6 +35,11 @@ export interface ClockPart {
   playDur: PlaySeconds;
   /** Shown over another length than the film gives it. */
   retimed: boolean;
+  /** Trimmed: its whole length (`filmDur` is the stretch shown), and the second of it where that stretch begins. */
+  whole?: FilmSeconds;
+  trimFrom?: FilmSeconds;
+  /** A piece of a split scene: the scene it is cut from, where it starts in it, and that scene's length. */
+  piece?: RecutPiece;
 }
 
 /** The film's own seconds and the seconds as played, one from the other. */
@@ -64,7 +76,8 @@ function mapThroughParts(spans: readonly Span[], t: number): number {
   let found = spans[0]!;
   for (const span of spans) if (span.fromStart <= t) found = span;
   if (found.fromDur <= 0) return found.toStart;
-  return found.toStart + ((t - found.fromStart) * found.toDur) / found.fromDur;
+  // Inside what is left out after a part (a hidden scene), the moment is that part's end.
+  return found.toStart + (Math.min(t - found.fromStart, found.fromDur) * found.toDur) / found.fromDur;
 }
 
 function lastStartingBy(starts: readonly number[], t: number): number {
@@ -75,9 +88,16 @@ function lastStartingBy(starts: readonly number[], t: number): number {
   return index;
 }
 
+/** A part's trim and split, only where it has them. */
+const cutOf = (part: Pick<ClockPartInput, 'whole' | 'trimFrom' | 'piece'>): Pick<ClockPart, 'whole' | 'trimFrom' | 'piece'> => ({
+  ...(part.whole !== undefined ? { whole: part.whole } : {}),
+  ...(part.trimFrom !== undefined ? { trimFrom: part.trimFrom } : {}),
+  ...(part.piece !== undefined ? { piece: part.piece } : {}),
+});
+
 /** The clock for these parts, with the lengths and names a person set by hand. */
 export function buildClock(inputs: readonly ClockPartInput[], recut: RecutRecord | null = null): FilmClock {
-  const recutParts: RecutPart[] = inputs.map((part) => ({ key: part.key, own: part.name, filmDur: part.dur }));
+  const recutParts: RecutPart[] = inputs.map((part) => ({ key: part.key, own: part.name, filmDur: part.dur, ...cutOf(part) }));
   const values = recut === null ? inputs.map(() => ({ dur: null, name: null })) : recutByPart(recut, recutParts);
   const overLimit = recut !== null && recutExceedsFilmLimit(recut, recutParts);
   let filmAt = 0;
@@ -85,6 +105,7 @@ export function buildClock(inputs: readonly ClockPartInput[], recut: RecutRecord
   const parts: ClockPart[] = inputs.map((input, index) => {
     const value = values[index]!;
     const playDur = !overLimit && value.dur !== null ? value.dur.v : input.dur;
+    if (input.start !== undefined && input.start > filmAt) filmAt = input.start;
     const part: ClockPart = {
       key: input.key,
       own: input.name,
@@ -95,12 +116,13 @@ export function buildClock(inputs: readonly ClockPartInput[], recut: RecutRecord
       playStart: playSeconds(round6(playAt)),
       playDur: playSeconds(playDur),
       retimed: playDur !== input.dur,
+      ...cutOf(input),
     };
     filmAt += input.dur;
     playAt += playDur;
     return part;
   });
-  const retimed = parts.some((part) => part.retimed);
+  const retimed = parts.some((part) => part.retimed || Math.abs(part.filmStart - part.playStart) > 1e-6);
   const toPlaySpans: Span[] = parts.map((part) => ({ fromStart: part.filmStart, fromDur: part.filmDur, toStart: part.playStart, toDur: part.playDur }));
   const toFilmSpans: Span[] = parts.map((part) => ({ fromStart: part.playStart, fromDur: part.playDur, toStart: part.filmStart, toDur: part.filmDur }));
   const filmStarts = parts.map((part) => part.filmStart as number);

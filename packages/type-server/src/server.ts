@@ -95,6 +95,7 @@ import { McpError } from './mcp-client.ts';
 import { SHEET_API, SHEET_WALKTHROUGH_EVENT, type SheetReadRequest, type SheetSendRequest, type SheetWalkthrough, type WidgetRequest } from '@open-artifact/runtime/sheet-api';
 import { SheetRefusalError } from '@open-artifact/sheets-core';
 import { SheetStore, type Viewer as SheetViewer } from './sheets/store.ts';
+import { upgradeFilm } from './upgrade-cli.ts';
 import { SHEET_ACTIONS, SheetsCommandError, assertSheetFor, isSheetsCommand, runSheetCall, type SheetCall, type SheetCallHost } from './sheets/cli.ts';
 import { DOC_API, type DocCallRequest, type DocHistoryRequest, type DocReadRequest, type DocRestoreRequest, type DocSessionRequest, type DocVersionRequest } from '@open-artifact/runtime/doc-api';
 import { DocHost, DocRequestError } from './docs/host.ts';
@@ -176,6 +177,17 @@ export const SERVER_ACTIONS = [
   },
 ] as const;
 
+/** A motion film's own operations. */
+export const MOTION_ACTIONS = [
+  {
+    name: 'upgrade',
+    title:
+      'Mark a film written in the older format as current ("prompt":"2" in scenes.json, one write kept in its history); returns {upgraded, already, wrote, findings, notes}: the check and what is still written the older way',
+    effect: 'write',
+    schema: { type: 'object', properties: { dry_run: { type: 'boolean', description: 'true: say what it would do, and write nothing.' } } },
+  },
+] as const;
+
 /** One operation the agent can `call` on an artifact: its name, what it does, whether it writes, its arguments. */
 export interface TypeAction {
   name: string;
@@ -190,7 +202,7 @@ export interface TypeAction {
  * types a server hosts; this is the list per type, for a caller that must know whose action is whose.
  */
 export function actionsOfType(type: TypeName): readonly TypeAction[] {
-  const own: readonly TypeAction[] = type === 'sheets' ? SHEET_ACTIONS : type === 'docs' ? DOC_ACTIONS : type === 'design' ? DESIGN_ACTIONS : [];
+  const own: readonly TypeAction[] = type === 'sheets' ? SHEET_ACTIONS : type === 'docs' ? DOC_ACTIONS : type === 'design' ? DESIGN_ACTIONS : type === 'motion' ? MOTION_ACTIONS : [];
   return [...SERVER_ACTIONS, ...own];
 }
 
@@ -1930,7 +1942,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       return runSheetAction(name as SheetCall['name'], body, res);
     }
     if (name === 'show') return runShow(body, res);
-    if (!SERVER_ACTIONS.some((action) => action.name === name)) throw new HttpError(404, 'unknown_action', `No action ${name}.`);
+    const motionAction = MOTION_ACTIONS.some((action) => action.name === name);
+    if (!motionAction && !SERVER_ACTIONS.some((action) => action.name === name)) throw new HttpError(404, 'unknown_action', `No action ${name}.`);
     const opened = typeof body.id === 'string' ? byId.get(body.id) : undefined;
     const root = typeof body.root === 'string' && isAbsolute(body.root) ? resolve(body.root) : opened?.root;
     if (!root) throw new HttpError(400, 'invalid_argument', 'root (an absolute path) is required.');
@@ -1956,6 +1969,21 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     if (name === 'snapshot') {
       if (hosting) throw unsupported('snapshot');
       return sendJson(res, 200, await snapshot(root, type, opened, args));
+    }
+    if (motionAction) {
+      if (type !== 'motion') throw new HttpError(404, 'unknown_action', `No action ${name}: only a motion film has it.`);
+      const open = opened?.root === root ? opened : [...byId.values()].find((a) => a.root === root);
+      if (open) requireAuthorized(open);
+      // An open film is written through its own db write, so its pages hear it as the agent's and its history keeps it.
+      const write = open?.db
+        ? async (writes: readonly Record<string, unknown>[]): Promise<void> => {
+            const db = open.db!;
+            await open.run(() => db.runReserved('open-artifact.db.write', { writes: [...writes] }));
+          }
+        : undefined;
+      if (hosting && !write) throw unsupported('upgrade of a film that is not open');
+      const { root: _root, failed: _failed, ...report } = await upgradeFilm(root, { dryRun: args.dry_run === true, ...(write ? { write } : {}) });
+      return sendJson(res, 200, report);
     }
     if (name === 'check') {
       // Hosted: no stale-copy notes, which read the folder a design system was installed from.
@@ -2048,7 +2076,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
           artifacts: [...byId.values()].map((a) => ({ id: a.id, type: a.type, root: a.root, title: a.title, url: pageUrl(a), pages: a.clients.size })),
         });
       case 'actions':
-        if (req.method === 'GET') return sendJson(res, 200, { actions: [...SERVER_ACTIONS, ...(hosted.has('design') ? DESIGN_ACTIONS : []), ...(hosted.has('sheets') ? SHEET_ACTIONS : []), ...(hosted.has('docs') ? DOC_ACTIONS : [])] });
+        if (req.method === 'GET') return sendJson(res, 200, { actions: [...SERVER_ACTIONS, ...(hosted.has('design') ? DESIGN_ACTIONS : []), ...(hosted.has('sheets') ? SHEET_ACTIONS : []), ...(hosted.has('docs') ? DOC_ACTIONS : []), ...(hosted.has('motion') ? MOTION_ACTIONS : [])] });
         throw new HttpError(404, 'unknown_action', 'Name the action: /__open-artifact/actions/<name>.');
       default:
         // Reserved `open-artifact.*` actions (db, comments) are answered in runReserved.

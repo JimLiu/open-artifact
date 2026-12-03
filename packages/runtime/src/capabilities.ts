@@ -627,6 +627,12 @@ export interface CommentCreate {
   assignee?: string;
 }
 
+/** Options of {@link CommentsCapability.move}. */
+export interface CommentMoveOptions {
+  /** The anchor the viewer saw before dragging the pin: the move is refused (409) when the thread is no longer there. */
+  from?: string;
+}
+
 /** The `comments` capability, granted to types whose manifest declares `comments: true`. */
 export interface CommentsCapability {
   /** Every thread, open and resolved. */
@@ -638,8 +644,12 @@ export interface CommentsCapability {
   /** Adds (`on`) or takes back the viewer's reaction to a message. */
   react(threadId: string, messageId: string, emoji: string, on: boolean): Promise<CommentThread>;
   setResolved(threadId: string, resolved: boolean): Promise<CommentThread>;
-  /** Re-anchors a thread (its content moved or was replaced). */
-  move(threadId: string, anchor: string, location?: JsonRecord): Promise<CommentThread>;
+  /**
+   * Re-anchors a thread (its content moved or was replaced). With `options.from` (a pin the person dragged), the
+   * server refuses the move unless the thread is still open at that anchor and the viewer started it or owns the
+   * artifact.
+   */
+  move(threadId: string, anchor: string, location?: JsonRecord, options?: CommentMoveOptions): Promise<CommentThread>;
   /** Deletes one message, or the whole thread when `messageId` is omitted. */
   remove(threadId: string, messageId?: string): Promise<void>;
   /** Hands the thread to the agent (status `pending` until it reads it; `unasked` keeps the status). */

@@ -20,6 +20,8 @@ export interface PaletteChoice {
   bars: string[];
   /** `theirs`: the person asked for this palette. */
   role?: { theirs: boolean };
+  /** The person's own colors, set row by row under Colors. */
+  edited?: true;
 }
 
 /** The palettes `scenes.json` offers, each `[ground, main, second, accent]`; the first `theirs` are the person's. */

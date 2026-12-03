@@ -81,8 +81,12 @@ function withFileData(write: unknown): unknown {
 }
 
 /** Refuses an agent's batch that the player would drop part of, or that writes what only the page writes. */
-export function motionTypeWritesProblem(writes: readonly unknown[], read: (path: string) => unknown): WriteRefusal | null {
-  return videoWritesProblem(writes.map(withFileData), read);
+export function motionTypeWritesProblem(
+  writes: readonly unknown[],
+  read: (path: string) => unknown,
+  collection?: (collection: string) => readonly unknown[],
+): WriteRefusal | null {
+  return videoWritesProblem(writes.map(withFileData), read, {}, collection);
 }
 
 const MIB = 1024 * 1024;

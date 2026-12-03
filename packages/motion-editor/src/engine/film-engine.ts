@@ -9,8 +9,10 @@
 
 import { FilmSoundPlayer, type FilmSoundInput } from '@open-artifact/motion-audio';
 import {
+  HAND_TITLES_MODULE,
   buildClock,
   decodeFilm,
+  filmModule,
   filmSeconds,
   paletteFallback,
   type Film,
@@ -29,8 +31,9 @@ import { filmStageFaces, type FilmFontsIo } from './film-faces.ts';
 import { PlaybackLoop } from './playback-loop.ts';
 import { readFilmRecords, type FilmRecords } from './records.ts';
 import { loadFilmSound } from './sound.ts';
-import { withClipSound } from './clip-sound.ts';
+import { withClipSound, type FootageState } from './clip-sound.ts';
 import { StageController, type FrameMessage, type ReadyMessage } from './stage-controller.ts';
+import { readStageMeta } from './stage-meta.ts';
 import { buildStageFilm, stageKey, stageModules, type AssetReader } from './stage-film.ts';
 import { ThumbnailCache } from './thumbnails.ts';
 import { SOUND_FAILED, STAGE_TITLE } from './words.ts';
@@ -48,7 +51,14 @@ export interface FilmEngineOptions {
 
 export function clockFromMeta(meta: StageMeta, records: FilmRecords): ReturnType<typeof buildClock> {
   return buildClock(
-    meta.parts.map((part) => ({ key: part.key, name: part.own, dur: filmSeconds(part.nat) })),
+    meta.parts.map((part) => ({
+      key: part.key,
+      name: part.own,
+      dur: filmSeconds(part.nat),
+      start: part.a0,
+      ...(part.trim !== undefined ? { whole: filmSeconds(part.trim.was), trimFrom: filmSeconds(part.trim.from) } : {}),
+      ...(part.split !== undefined ? { piece: { of: part.split.of, from: filmSeconds(part.split.from), was: filmSeconds(part.split.was) } } : {}),
+    })),
     records.recut,
   );
 }
@@ -83,6 +93,8 @@ export class FilmEngine {
   readonly #stageListeners = new Set<(message: StageToHost) => void>();
   readonly #loadListeners = new Set<(load: FilmLoad) => void>();
   readonly #soundListeners = new Set<(input: FilmSoundInput) => void>();
+  readonly #footageListeners = new Set<(state: FootageState) => void>();
+  #footage: FootageState = 'none';
   #film: Film | null = null;
   #stageFilm: StageFilm | null = null;
   #holds = 0;
@@ -170,6 +182,36 @@ export class FilmEngine {
   }
 
   /** Hears what the sound player is given: the score once a film is ready, then the narration once decoded. */
+  /** Where the sound of the film's video clips stands. */
+  get footage(): FootageState {
+    return this.#footage;
+  }
+
+  /**
+   * Ends once the clips' sound is no longer being decoded, after `ms` at most, or when `signal` aborts; with where it
+   * stands then (`coming` when it gave up waiting).
+   */
+  whenFootageSettled(ms: number, signal: AbortSignal): Promise<FootageState> {
+    return new Promise((resolve) => {
+      if (this.#footage !== 'coming' || signal.aborted) {
+        resolve(this.#footage);
+        return;
+      }
+      const done = (): void => {
+        clearTimeout(timer);
+        this.#footageListeners.delete(heard);
+        signal.removeEventListener('abort', done);
+        resolve(this.#footage);
+      };
+      const heard = (state: FootageState): void => {
+        if (state !== 'coming') done();
+      };
+      const timer = setTimeout(done, ms);
+      this.#footageListeners.add(heard);
+      signal.addEventListener('abort', done, { once: true });
+    });
+  }
+
   onSoundLoad(listener: (input: FilmSoundInput) => void): () => void {
     this.#soundListeners.add(listener);
     return () => void this.#soundListeners.delete(listener);
@@ -238,6 +280,7 @@ export class FilmEngine {
     const hasScript = film.script.trim() !== '';
     // Before the stores tell of it: a reading of the layers they set off is of the film with the record laid.
     this.stage.retouch(records.retouched);
+    this.stage.titles(filmModule(film, HAND_TITLES_MODULE)?.text ?? null);
     useFilm.setState({
       film,
       problems: film.problems,
@@ -314,7 +357,8 @@ export class FilmEngine {
     this.#cameUp();
     const { records } = useFilm.getState();
     // The frame took the record as it came up (StageController.retouch), ahead of what this sets off.
-    useFilm.setState({ stage: 'ready', meta: message.meta, clock: clockFromMeta(message.meta, records), stageProblem: null, loadMs: message.loadMs });
+    const meta = readStageMeta(message.meta);
+    useFilm.setState({ stage: 'ready', meta, clock: clockFromMeta(meta, records), stageProblem: null, loadMs: message.loadMs });
     this.playback.stageReady();
     const token = this.#loadToken;
     const film = this.#film;
@@ -327,7 +371,12 @@ export class FilmEngine {
       assets: film?.assets ?? [],
       bytes: (ref: string) => this.#assets.bytes(ref),
     };
-    loadFilmSound(withClipSound(give, message, load), message, load).catch((error: unknown) => {
+    const told = (state: FootageState): void => {
+      if (token !== this.#loadToken) return;
+      this.#footage = state;
+      for (const listener of [...this.#footageListeners]) listener(state);
+    };
+    loadFilmSound(withClipSound(give, message, load, told), message, load).catch((error: unknown) => {
       console.warn('video: the sound could not be prepared', error);
       toast.add({ title: SOUND_FAILED });
     });

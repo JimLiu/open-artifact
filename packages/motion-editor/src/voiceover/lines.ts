@@ -5,6 +5,7 @@
 
 import type { VoiceoverLine } from '@open-artifact/motion-audio';
 import type { FilmSeconds, PlaySeconds, VoiceoverChange } from '@open-artifact/motion-core';
+import { MOVE_NOT_WRITTEN, MOVE_STALE, moveRedoOff, moveUndoOff } from './words.ts';
 
 /** A line on the lane may not come nearer the line before or after it than this (seconds). */
 export const LINE_GAP = 0.3;
@@ -152,4 +153,29 @@ export interface LastMove {
  */
 export function movedFrom(last: LastMove | undefined, code: string, shown: unknown): number | null {
   return last !== undefined && last.on === shown && last.code === code ? last.at : null;
+}
+
+/** A line's start as its field shows it: to the hundredth. */
+export const startValue = (seconds: number): number => Math.round(seconds * 100) / 100;
+
+/** Where a line moved to `to` starts: within its room, to the hundredth. */
+export const lineStartFor = (room: readonly [number, number], to: number): number => startValue(clampTo(room, to));
+
+/** How putting a moved line back (or moving it again) went: written, its code no longer the move's, or not written. */
+export type LineMoveWrite = 'done' | 'stale' | 'unwritten';
+
+/**
+ * Why undoing (`back`) or redoing a line move changed nothing, or `undefined` when it went through: off while the
+ * agent works (the step stays), the line edited since (the step goes), or the page could not write (the step stays).
+ */
+export function lineMoveDeclined(
+  working: string | null,
+  back: boolean,
+  write: () => LineMoveWrite,
+): { said: string; keep: boolean } | undefined {
+  if (working !== null) return { said: back ? moveUndoOff(working) : moveRedoOff(working), keep: true };
+  const wrote = write();
+  if (wrote === 'stale') return { said: MOVE_STALE, keep: false };
+  if (wrote === 'unwritten') return { said: MOVE_NOT_WRITTEN, keep: true };
+  return undefined;
 }

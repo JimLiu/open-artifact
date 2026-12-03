@@ -376,7 +376,8 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
           edit: (threadId, messageId, text, options) => c('edit', options ? [threadId, messageId, text, options] : [threadId, messageId, text]),
           react: (threadId, messageId, emoji, on) => c('react', [threadId, messageId, emoji, on]),
           setResolved: (threadId, resolved) => c('setResolved', [threadId, resolved]),
-          move: (threadId, anchor, location) => c('move', location ? [threadId, anchor, location] : [threadId, anchor]),
+          move: (threadId, anchor, location, options) =>
+            c('move', options?.from !== undefined ? [threadId, anchor, location, { from: options.from }] : location ? [threadId, anchor, location] : [threadId, anchor]),
           remove: (threadId, messageId) => c('remove', messageId ? [threadId, messageId] : [threadId]),
           // A host hears only threads people send: one the page would send unasked is not handed over there. The
           // person's words and selection go along (the type server checks the words against the thread).

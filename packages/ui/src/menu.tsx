@@ -1,7 +1,7 @@
 import { Menu as BaseMenu } from '@base-ui/react/menu';
 import type { BaseUIEvent } from '@base-ui/react/types';
 import { Check, ChevronRight } from 'lucide-react';
-import { createContext, useContext, useId, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, useId, useMemo, type KeyboardEvent, type ReactElement, type ReactNode, type WheelEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { swallowFollowUpClicks } from './clicks.ts';
 import { cn } from './cn.ts';
@@ -67,6 +67,20 @@ export interface MenuProps {
   align?: 'start' | 'center' | 'end';
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /**
+   * Whether the open menu holds the page (outside clicks and scrolling blocked, focus kept in it). Left out: as a
+   * menu does by default.
+   */
+  modal?: boolean;
+  /** A point in the viewport (px) to open at, as a menu opened by a right-click does; left out: by the trigger. */
+  at?: { x: number; y: number };
+  /** A wheel turned over the open menu. */
+  onPopupWheel?: (event: WheelEvent<HTMLDivElement>) => void;
+}
+
+/** A spot with no size at `at`, for the menu to open from. */
+function pointAnchor(at: { x: number; y: number }): { getBoundingClientRect: () => DOMRect } {
+  return { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) };
 }
 
 /**
@@ -74,15 +88,18 @@ export interface MenuProps {
  * Space typed mid-search is part of the search). A held Enter or Space
  * presses the trigger and each row once.
  */
-export function Menu({ trigger, children, side = 'bottom', align = 'start', open, onOpenChange }: MenuProps) {
+export function Menu({ trigger, children, side = 'bottom', align = 'start', open, onOpenChange, modal, at, onPopupWheel }: MenuProps) {
   const handoffRef = useEscapeHandoffRef();
   const { tree, popupProps } = useMenuShortcutPopup();
+  const x = at?.x;
+  const y = at?.y;
+  const anchor = useMemo(() => (x === undefined || y === undefined ? undefined : pointAnchor({ x, y })), [x, y]);
   return (
-    <BaseMenu.Root open={open} onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined}>
+    <BaseMenu.Root open={open} onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined} {...(modal === undefined ? {} : { modal })}>
       <BaseMenu.Trigger render={trigger} onKeyDown={preventRepeatedActivation} />
       <BaseMenu.Portal>
-        <BaseMenu.Positioner side={side} align={align} sideOffset={6} className="z-[1000]">
-          <BaseMenu.Popup ref={handoffRef} className={POPUP_CLASS} {...popupProps}>
+        <BaseMenu.Positioner side={side} align={align} sideOffset={anchor === undefined ? 6 : 2} className="z-[1000]" {...(anchor === undefined ? {} : { anchor })}>
+          <BaseMenu.Popup ref={handoffRef} className={POPUP_CLASS} {...popupProps} {...(onPopupWheel === undefined ? {} : { onWheel: onPopupWheel })}>
             <MenuTreeProvider value={tree}>{children}</MenuTreeProvider>
           </BaseMenu.Popup>
         </BaseMenu.Positioner>

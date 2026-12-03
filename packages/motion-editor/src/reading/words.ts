@@ -15,6 +15,8 @@ export const PAUSE_TO_READ = 'Pause to read the rest of the words.';
 export const PICTURE_WORDS = 'Words inside pictures aren’t listed.';
 export const notesBy = (agent: string): string => `${agent} wrote the scene descriptions.`;
 export const SAVE_TEXT = 'Save text';
+export const SAVE_SUBTITLES = 'Save subtitles';
+export const UNTITLED = 'Untitled';
 export const savedFile = (name: string): string => `Saved ${name}`;
 export const SAVE_FAILED = 'The file wasn’t saved. Try again.';
 export const SAVE_WHEN_DONE = 'The text can be saved once every scene is read.';

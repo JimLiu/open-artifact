@@ -42,6 +42,8 @@ export interface VideoOptions {
   sound?: boolean | number;
   /** What is said in it, `at` a second of the clip: shown over the film like the narration's captions. */
   captions?: ReadonlyArray<{ at: number; dur: number; text: string }>;
+  /** The language its words are in, as a tag like "es"; its captions say so. */
+  lang?: string;
   class?: string;
   style?: string;
 }
@@ -206,7 +208,7 @@ export function makeKit(): Kit {
       prepareClip(video);
       let src = String(source || '');
       const asset = assetUrl(src);
-      noteClip(video, asset !== null ? src : null, options.sound, options.captions);
+      noteClip(video, asset !== null ? src : null, options.sound, options.captions, options.lang);
       if (asset !== null) src = asset;
       else if (!/[:/]/.test(src)) console.error('kit.video: no asset ' + src);
       watchVideo(video);

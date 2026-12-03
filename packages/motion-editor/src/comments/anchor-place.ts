@@ -94,6 +94,25 @@ export function boxAnchorAt(a: Point, b: Point, film: FilmSize, t: FilmSeconds):
   return makePointCommentAnchor(t, { x: left, y: top, w, h });
 }
 
+/**
+ * A point comment dragged so its pin lands on `drop` (film pixels): the same moment, moved by how far the pin went,
+ * its box kept inside the frame. `null` when it does not move: a stretch or the whole film, a drop outside the frame,
+ * or one less than a pixel from where the pin was.
+ */
+export function movedPointAnchor(anchor: VideoAnchor, drop: Point, film: FilmSize): CommentAnchor | null {
+  if (anchor.kind !== 'point' || !(film.width > 0 && film.height > 0)) return null;
+  if (!(drop.x >= 0 && drop.y >= 0 && drop.x <= film.width && drop.y <= film.height)) return null;
+  const dx = drop.x - anchor.x * film.width;
+  const dy = drop.y - anchor.y * film.height;
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return null;
+  const w = anchor.box?.w ?? 0;
+  const h = anchor.box?.h ?? 0;
+  const within = (value: number, room: number): number => Math.min(Math.max(0, value), Math.max(0, 1 - room));
+  const x = within(anchor.x + dx / film.width, w);
+  const y = within(anchor.y + dy / film.height, h);
+  return { kind: 'point', t: anchor.t, x, y, ...(anchor.box !== undefined ? { box: anchor.box } : {}) };
+}
+
 /** The box a point-with-box anchor outlines, in film pixels. */
 export function anchorWorldBox(anchor: VideoAnchor, film: FilmSize): { x: number; y: number; w: number; h: number } | null {
   if (anchor.kind !== 'point' || anchor.box === undefined) return null;

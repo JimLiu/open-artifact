@@ -10,6 +10,8 @@ import { maybeSession } from '../host/session.ts';
 import { useFilm } from '../stores/film.ts';
 import { usePlayback } from '../stores/playback.ts';
 import { useUi } from '../stores/ui.ts';
+import { versionContext } from '../versions/context.ts';
+import { useVersions } from '../versions/store.ts';
 import { videoViewContext, type ViewInputs } from './view-shape.ts';
 
 export const VIEW_CONTEXT_EVERY_MS = 750;
@@ -24,7 +26,7 @@ function currentInputs(): ViewInputs {
     playing,
     sceneKey: part?.key ?? null,
     dirty: filmPending() > 0,
-    handEditRecords: recordsWithChanges(records),
+    ...versionContext(recordsWithChanges(records)),
   };
 }
 
@@ -49,7 +51,7 @@ export function startViewContext(): () => void {
   const schedule = (): void => {
     if (timer === undefined) timer = setTimeout(publish, VIEW_CONTEXT_EVERY_MS);
   };
-  const stops = [useFilm.subscribe(schedule), usePlayback.subscribe(schedule), useUi.subscribe(schedule), filmSource.subscribe(schedule)];
+  const stops = [useFilm.subscribe(schedule), usePlayback.subscribe(schedule), useUi.subscribe(schedule), filmSource.subscribe(schedule), useVersions.subscribe(schedule)];
   schedule();
   return () => {
     stopped = true;

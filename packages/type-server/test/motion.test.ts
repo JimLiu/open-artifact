@@ -10,6 +10,8 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { detectType, main } from '../src/index.ts';
 import { TYPES } from '../src/types.ts';
+import { DbHost } from '../src/db-host.ts';
+import { HttpError } from '../src/http.ts';
 import { motionHistoryIgnores, motionSyntaxError, motionUploadNext, motionUploadProblem } from '../src/motion.ts';
 
 const none = (): unknown => undefined;
@@ -53,6 +55,28 @@ describe('motion type', () => {
       assert.equal(refuse([{ op: 'set', path: 'modules/a.js', data: { kind: 'js', text: '' } }], none), null);
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses an agent batch that would grow a collection past its budget, naming it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'oa-motion-budget-'));
+    try {
+      // 86 modules of about 195 000 bytes stay under the 16 MiB a modules collection holds.
+      await mkdir(join(root, 'db', 'modules'), { recursive: true });
+      const text = 'x'.repeat(195_000);
+      for (let i = 0; i < 86; i++) await writeFile(join(root, 'db', 'modules', `m${i}.json`), JSON.stringify({ kind: 'text', text }));
+      const host = new DbHost({ root, viewerName: 'Ada', emit: () => undefined, writesProblem: TYPES.motion.writesProblem! });
+      const write = (writes: unknown[]) => host.runReserved('open-artifact.db.write', { writes });
+      await assert.rejects(write([{ op: 'set', path: 'modules/more', data: { kind: 'text', text: 'y'.repeat(190_000) } }]), (error: unknown) => {
+        assert.ok(error instanceof HttpError);
+        assert.equal(error.status, 400);
+        assert.match(error.message, /^modules would hold 16\.\d+ MiB; the store refuses a modules collection over 16 MiB\..* Nothing was written\.$/);
+        return true;
+      });
+      // A small one still fits.
+      await write([{ op: 'set', path: 'modules/small', data: { kind: 'text', text: 'ok' } }]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 

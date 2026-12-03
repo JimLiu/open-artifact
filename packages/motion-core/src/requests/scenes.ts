@@ -22,6 +22,54 @@ export function addedVideoRequest(scene: number, blank: boolean): VideoAgentRequ
   };
 }
 
+/** A photo the person added as scene `scene` (from 1); `blank`: it is all the film has. */
+export function addedPhotoRequest(scene: number, blank: boolean): VideoAgentRequest {
+  return {
+    title: 'Added photo',
+    text: blank ? 'Make an animation around the photo I added.' : `Fit the photo I added into the animation. It is scene ${scene}.`,
+    context: { scene },
+  };
+}
+
+/** Photos and videos the person added at once, as scenes `first` to `last` (from 1); `blank`: they are all the film has. */
+export function addedScenesRequest(first: number, last: number, blank: boolean): VideoAgentRequest {
+  return {
+    title: 'Added scenes',
+    text: blank
+      ? 'Make an animation around the photos and videos I added.'
+      : `Fit the photos and videos I added into the animation. They are scenes ${first} to ${last}.`,
+    context: { scene: first, last },
+  };
+}
+
+/** What one add put in: one video or photo, or several of one kind, or both kinds. */
+export type AddedMediaKind = 'video' | 'videos' | 'photo' | 'photos' | 'both';
+
+const ADDED_MEDIA_NOUN: Record<AddedMediaKind, string> = {
+  video: 'video',
+  videos: 'videos',
+  photo: 'photo',
+  photos: 'photos',
+  both: 'photos and videos',
+};
+
+/** The short words for an add: around them when the film was blank, else into it (what the chat shows). */
+export function addedMediaWords(kind: AddedMediaKind, blank: boolean): string {
+  const noun = ADDED_MEDIA_NOUN[kind];
+  return blank ? `Make an animation around the ${noun} I added` : `Fit the ${noun} I added into the animation`;
+}
+
+/** {@link addedScenesRequest} for any add: scenes `first` to `last` (from 1), named by what they are. */
+export function addedMediaRequest(kind: AddedMediaKind, first: number, last: number, blank: boolean): VideoAgentRequest {
+  const one = kind === 'video' || kind === 'photo';
+  const where = blank ? '' : one || first === last ? ` It is scene ${first}.` : ` They are scenes ${first} to ${last}.`;
+  return {
+    title: `Added ${ADDED_MEDIA_NOUN[kind]}`,
+    text: `${addedMediaWords(kind, blank)}.${where}`,
+    context: one || first === last ? { scene: first } : { scene: first, last },
+  };
+}
+
 /** Take scene `scene` (from 1) out of a film of `count` scenes. */
 export function deleteSceneRequest(scene: number, count: number): VideoAgentRequest {
   return {
@@ -71,6 +119,6 @@ export function customFilmShape(across: number, down: number): FilmShape | null 
 export function shapeRequest(shape: FilmShape): VideoAgentRequest {
   return {
     title: `Make this again in ${shape.ratio}`,
-    text: `Make this animation again in another aspect ratio: ${shape.ratio}, ${shape.width} by ${shape.height} pixels.`,
+    text: `Make this animation again in another aspect ratio: ${shape.ratio}, ${shape.width} by ${shape.height} pixels. Read it as it is now first, and keep what was changed by hand.`,
   };
 }

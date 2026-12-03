@@ -22,7 +22,7 @@ measuring. It has to be THEIR product or an original design.
   each surface; the design tokens actually referenced (CSS custom
   properties → hex, including alpha greys for hairlines and hover
   washes); font stacks and the type scale (and get the font FILES — they
-  become assets); the icon set and the icon names used; radii, paddings,
+  become assets; a family Google hosts is named, not shipped as files); which icon set, and which icon names, are in use; radii, paddings,
   gaps, shadows, border colors; the real copy (i18n files included);
   state variants (hover, selected, loading, streaming, disabled) and
   what toggles them.
@@ -128,7 +128,7 @@ and ellipsis behavior, scrollbars that should not be there, a selection
 ring hugging the row instead of the text, a drag ghost under instead of
 over. At a 2× camera a 1 px error is 2 px. Fix these as content bugs.
 Where you have a real screenshot, hold a still of the scene beside it
-(finalize.md, "Look as you go").
+when you look at the film (look.md).
 
 ## 5. When the input is a design, not shipped code
 

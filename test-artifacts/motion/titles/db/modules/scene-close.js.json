@@ -1,0 +1,1 @@
+{"kind":"js","text":"let shape;\nkit.scene('close', {\n  init(kit) {\n    shape = T.shape(T.field(kit, 'Closing'));\n  },\n  render(t) {\n    const k = T.ease(Math.min(1, t / T.length));\n    shape.style.left = '275px';\n    shape.style.top = (300 - k * 165).toFixed(1) + 'px';\n    shape.style.transform = 'rotate(' + (90 - k * 90).toFixed(1) + 'deg)';\n  },\n});"}

@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { maybeSession } from '../host/session.ts';
 import { useFilm } from '../stores/film.ts';
 import { useWorking } from '../stores/working.ts';
+import { useLaidOut } from '../versions/use-strip.ts';
 import { HOST_SAVE_MAX_BYTES } from './deliver.ts';
 import {
   describeEstimate,
@@ -21,7 +22,7 @@ import {
 } from './options.ts';
 import { pick } from './run.ts';
 import { chosenShape, ratioOf, shapeIdOf, typedStart, type FilmSize, type ShapeChoice } from './shapes.ts';
-import { useExport, type EstimateState } from './store.ts';
+import { shownVideoOptions, useExport, type EstimateState } from './store.ts';
 import * as words from './words.ts';
 
 type ShapeValue = FilmShapeId | 'own' | 'custom';
@@ -84,8 +85,10 @@ function ShapeRow({ own }: { own: FilmSize }): ReactNode {
   );
 }
 
-function VideoRows({ fps, quality = true }: { fps: number; quality?: boolean }): ReactNode {
+function VideoRows({ fps, quality = true, encoded = false }: { fps: number; quality?: boolean; encoded?: boolean }): ReactNode {
   const video = useExport((state) => state.video);
+  // A video the browser encodes only at 720p shows 720p, with 1080p there but not to be picked.
+  const only720 = useExport((state) => encoded && state.videoOnly720);
   const rates = frameRates(fps);
   const rateOptions: Option<string>[] = [
     { value: String(rates.full), label: words.fpsLabel(rates.full), title: words.FRAME_RATE_TIPS.full },
@@ -96,8 +99,8 @@ function VideoRows({ fps, quality = true }: { fps: number; quality?: boolean }):
     <>
       <Row label={words.RESOLUTION}>
         <Segmented
-          value={String(video.height)}
-          options={HEIGHTS.map((height) => ({ value: String(height), label: `${height}p` }))}
+          value={String(only720 ? 720 : video.height)}
+          options={HEIGHTS.map((height) => ({ value: String(height), label: `${height}p`, ...(only720 && height !== 720 ? { disabled: true } : {}) }))}
           onChange={(value) => pick({ video: { ...video, height: value === '1080' ? 1080 : 720 } })}
           aria-label={words.RESOLUTION}
         />
@@ -131,7 +134,9 @@ interface FilmSizing {
 }
 
 function EstimateNote({ format, estimate, film, movOffered }: { format: ExportFormatId; estimate: EstimateState; film: FilmSizing; movOffered: boolean }): ReactNode {
-  const video = useExport((state) => state.video);
+  const picked = useExport((state) => state.video);
+  const videoOnly720 = useExport((state) => state.videoOnly720);
+  const video = format === 'video' ? shownVideoOptions({ video: picked, videoOnly720 }) : picked;
   const gif = useExport((state) => state.gif);
   const videoAvailable = useExport((state) => state.videoAvailable);
   const fps = film.fps;
@@ -177,6 +182,7 @@ export function ExportOptions(): ReactNode {
   const shape = useExport((state) => state.shape);
   const estimate = useExport((state) => state.estimate);
   const meta = useFilm((state) => state.meta);
+  const laid = useLaidOut();
   if (meta === null) return <Note>{words.NOT_READY}</Note>;
   const own = { width: meta.width, height: meta.height };
   const unfinished = unfinishedNote(meta.scenes);
@@ -186,7 +192,7 @@ export function ExportOptions(): ReactNode {
   const blackBehind = movOffered && (format === 'video' || format === 'gif') && hasClearBackground(meta.background);
   return (
     <div className="flex flex-col gap-3">
-      <ShapeRow own={own} />
+      {laid ? null : <ShapeRow own={own} />}
       {ownShape ? (
         <>
           <Row label={words.FORMAT}>
@@ -197,7 +203,7 @@ export function ExportOptions(): ReactNode {
               aria-label={words.FORMAT}
             />
           </Row>
-          {format === 'video' ? <VideoRows fps={meta.fps} /> : null}
+          {format === 'video' ? <VideoRows fps={meta.fps} encoded /> : null}
           {format === 'mov' ? (
             <>
               <VideoRows fps={meta.fps} quality={false} />

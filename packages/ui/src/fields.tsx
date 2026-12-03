@@ -286,7 +286,7 @@ export interface Option<T extends string> {
   label: ReactNode;
   /** Icon-only segments need an accessible name. */
   title?: string;
-  /** Listed but not to be picked (a select only). */
+  /** Listed but not to be picked. */
   disabled?: boolean;
 }
 
@@ -396,7 +396,8 @@ export function Segmented<T extends string>({ value, options, onChange, onRepick
           value={option.value}
           aria-label={option.title}
           title={option.title}
-          className="flex h-full flex-1 items-center justify-center whitespace-nowrap rounded-[4px] px-1.5 text-fg-muted outline-none hover:text-fg data-[pressed]:bg-surface data-[pressed]:text-fg data-[pressed]:shadow-sm focus-visible:outline-2 focus-visible:outline-accent"
+          disabled={option.disabled}
+          className="flex h-full flex-1 items-center justify-center whitespace-nowrap rounded-[4px] px-1.5 text-fg-muted outline-none hover:text-fg data-[pressed]:bg-surface data-[pressed]:text-fg data-[pressed]:shadow-sm focus-visible:outline-2 focus-visible:outline-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
         >
           {option.label}
         </Toggle>

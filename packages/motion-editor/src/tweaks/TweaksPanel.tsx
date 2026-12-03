@@ -5,15 +5,18 @@ import type { ClockPart } from '@open-artifact/motion-core';
 import { useComments } from '../comments/comments.ts';
 import { pause, seekTo } from '../engine/actions.ts';
 import { recordsWithChanges } from '../engine/records.ts';
+import { LaidSection } from '../laid/LaidSection.tsx';
 import { LayersSection } from '../layers/LayersSection.tsx';
 import { useFilm } from '../stores/film.ts';
 import { usePlayback } from '../stores/playback.ts';
 import { useUi } from '../stores/ui.ts';
 import { useWorking } from '../stores/working.ts';
 import { TextSection } from '../text/TextSection.tsx';
+import { TitlesSection } from '../titles/TitlesSection.tsx';
 import { VoiceoverSection } from '../voiceover/VoiceoverSection.tsx';
 import { resetAllChanges } from './reset-all.ts';
-import { SceneSection } from './SceneSection.tsx';
+import { HiddenScenes } from './HiddenScenes.tsx';
+import { SceneRowsFocus, SceneSection } from './SceneSection.tsx';
 import { hasScenes, partAt, sceneStep } from './scene-place.ts';
 import * as words from './words.ts';
 
@@ -82,7 +85,10 @@ export function TweaksPanel(): ReactElement {
   return (
     <div className="flex min-h-full flex-col" data-video-tweaks="">
       <SceneNavigation parts={parts} index={index} />
-      {index >= 0 && !commentsOn && writable ? <SceneSection parts={parts} index={index} off={playing} /> : null}
+      <SceneRowsFocus>{index >= 0 && !commentsOn && writable ? <SceneSection parts={parts} index={index} off={playing} /> : null}</SceneRowsFocus>
+      <HiddenScenes />
+      <TitlesSection />
+      <LaidSection />
       <TextSection />
       {fullscreen ? null : <LayersSection />}
       <VoiceoverSection />

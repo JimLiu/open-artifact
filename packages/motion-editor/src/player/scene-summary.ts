@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { sceneBuildSummary, type SceneBuildSummary } from '@open-artifact/motion-core';
+import { partSceneId, sceneBuildSummary, type SceneBuildSummary } from '@open-artifact/motion-core';
 import { useFilm } from '../stores/film.ts';
 import { useWorking } from '../stores/working.ts';
 
@@ -9,5 +9,8 @@ export function useSceneSummary(): SceneBuildSummary | null {
   const reports = useFilm((s) => s.meta?.scenes ?? null);
   const working = useWorking((s) => s.activity === 'working');
   const readOnly = useWorking((s) => !s.canAsk);
-  return useMemo(() => sceneBuildSummary(scenes, reports, working, readOnly), [scenes, reports, working, readOnly]);
+  const parts = useFilm((s) => s.clock?.parts ?? null);
+  // Scenes hidden or cut away by hand are not played, so they do not count.
+  const played = useMemo(() => (parts === null ? null : new Set(parts.flatMap((part) => partSceneId(part) ?? []))), [parts]);
+  return useMemo(() => sceneBuildSummary(scenes, reports, working, readOnly, played), [scenes, reports, working, readOnly, played]);
 }

@@ -1,5 +1,5 @@
 import { DEFAULT_NARRATION_LIMITS } from '@open-artifact/motion-audio';
-import { EXPORT_SETTINGS, RETOUCHED_MODULE, type Film, type FilmAsset, type FilmModule } from '@open-artifact/motion-core';
+import { EXPORT_SETTINGS, HAND_TITLES_MODULE, RETOUCHED_MODULE, type Film, type FilmAsset, type FilmModule } from '@open-artifact/motion-core';
 import type { RenderMode, StageAsset, StageFaces, StageFilm, StageModule } from '@open-artifact/motion-stage';
 
 /** Reads an asset's bytes (`null`: not to be had) and the URL a clip streams from. */
@@ -13,10 +13,10 @@ export const streamsFromUrl = (mime: string): boolean => mime.startsWith('video/
 
 /**
  * Modules the stage runs. `retouched.json` is left out: the stage takes it as a `retouch` message, so a change by
- * hand to how things look shows without a reload.
+ * hand to how things look shows without a reload. `hand-titles.json` likewise comes as a `titles` message.
  */
 export function stageModules(film: { modules: readonly FilmModule[] }): StageModule[] {
-  return film.modules.filter((module) => module.name !== RETOUCHED_MODULE).map((module) => ({ name: module.name, kind: module.kind, text: module.text }));
+  return film.modules.filter((module) => module.name !== RETOUCHED_MODULE && module.name !== HAND_TITLES_MODULE).map((module) => ({ name: module.name, kind: module.kind, text: module.text }));
 }
 
 async function stageAsset(asset: FilmAsset, reader: AssetReader): Promise<StageAsset | null> {

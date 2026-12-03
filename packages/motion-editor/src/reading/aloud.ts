@@ -1,6 +1,6 @@
 /** What Describe scenes aloud decides: the voice, the scene the film has just reached and what to say. Pure. */
 
-import type { ClockPart, SceneEntry } from '@open-artifact/motion-core';
+import { partSceneId, type ClockPart, type SceneEntry } from '@open-artifact/motion-core';
 import { partIndexAt } from '../layers/stretch.ts';
 import { plainWords } from './film-text.ts';
 
@@ -38,7 +38,8 @@ export function sceneReached(parts: readonly ClockPart[], from: number, to: numb
 
 /** What to say for a scene: its description, else nothing. */
 export function sceneWords(parts: readonly ClockPart[], scenes: readonly SceneEntry[] | null, index: number): string {
-  const key = parts[index]?.key ?? null;
+  const part = parts[index];
+  const key = part === undefined ? null : partSceneId(part);
   if (key === null) return '';
   return plainWords(scenes?.find((scene) => scene.id === key)?.desc ?? '');
 }

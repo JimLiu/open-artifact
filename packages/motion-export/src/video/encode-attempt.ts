@@ -7,7 +7,7 @@ import type { ExportFrame, ExportProgress, HeldFrames } from '../types.ts';
 import { withVisibleTimeout } from '../visibility.ts';
 import type { EncodeTryListener, HiddenWatch } from '../visibility.ts';
 import { words } from '../words.ts';
-import { FIRST_ATTEMPT, encoderAttemptOptions } from './attempts.ts';
+import { BASELINE_ONLY_ATTEMPTS, FIRST_ATTEMPT, encoderAttemptOptions } from './attempts.ts';
 import type { EncoderAttempt, EncoderMemory } from './attempts.ts';
 import { avcDecodesInOrder, repairAvcColorSpace } from './avc.ts';
 import type { VideoPlan } from './format.ts';
@@ -68,7 +68,9 @@ function context2d(canvas: HTMLCanvasElement | OffscreenCanvas): CanvasRendering
 export async function encodeVideoAttempt(options: VideoEncodeOptions, context: AttemptContext): Promise<VideoAttemptResult> {
   const { plan, signal, memory } = options;
   const { attempt } = context;
-  const isFirst = attempt === FIRST_ATTEMPT;
+  const isFirst = attempt === FIRST_ATTEMPT || (plan.format.baselineOnly === true && attempt === BASELINE_ONLY_ATTEMPTS[0]);
+  // Frames the encoder skipped send the next export back to the first attempt, unless that is the one that skipped them.
+  const offFirst = attempt !== FIRST_ATTEMPT;
   const onProgress = options.onProgress ?? (() => undefined);
   const canvas = makeCanvas(plan.width, plan.height);
   const draw = context2d(canvas);
@@ -177,9 +179,10 @@ export async function encodeVideoAttempt(options: VideoEncodeOptions, context: A
     await run(output.finalize(), audioSource !== null);
     if (isAborted(signal)) throw exportAbortError();
     if (packets === 0) throw new EncoderSilentError();
-    if (!isFirst && packets < plan.frames) {
+    const skipped = plan.frames - packets;
+    if (skipped > 0 && offFirst) {
       memory.preferred = FIRST_ATTEMPT;
-      throw new SkippedVideoFramesError(plan.frames - packets, plan.frames);
+      throw new SkippedVideoFramesError(skipped, plan.frames);
     }
   } catch (error) {
     await cancelled;

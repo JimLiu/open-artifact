@@ -173,3 +173,13 @@ test('a save the host never answered is asked for once more; a refusal is not', 
   assert.equal(saveRefused(new ArtifactError('unavailable', 'gone')), false);
   assert.equal(saveRefused(new TypeError('Failed to fetch')), false);
 });
+
+test('a browser that encodes only 720p exports at 720p whatever height was picked', async () => {
+  const { shownVideoOptions } = await import('../src/export/store.ts');
+  const picked = { ...defaultVideoOptions(30), height: 1080 as const };
+  assert.equal(shownVideoOptions({ video: picked, videoOnly720: true }).height, 720);
+  assert.equal(shownVideoOptions({ video: picked, videoOnly720: true }).fps, picked.fps);
+  assert.equal(shownVideoOptions({ video: picked, videoOnly720: false }), picked);
+  const small = { ...picked, height: 720 as const };
+  assert.equal(shownVideoOptions({ video: small, videoOnly720: true }), small);
+});

@@ -102,7 +102,7 @@ export interface DbHostOptions {
    */
   documents?: boolean;
   /** Refuses an agent's batch the type's page would drop part of (the type's `writesProblem`). */
-  writesProblem?(writes: readonly unknown[], read: (path: string) => unknown): { code: string; message: string } | null;
+  writesProblem?(writes: readonly unknown[], read: (path: string) => unknown, collection?: (collection: string) => readonly unknown[]): { code: string; message: string } | null;
   /** The documents a commenter may write, by their id (the type's `commenterWrites`); without it, none. */
   commenterWrites?(path: string, guestId: string): boolean;
   /**
@@ -183,6 +183,8 @@ export function toHttpError(error: unknown): unknown {
       return new HttpError(400, 'invalid', message, extra);
     case 'conflict':
       return new HttpError(409, 'conflict', message, extra);
+    case 'comment_changed':
+      return new HttpError(409, 'conflict', message);
     case 'not_found':
       return new HttpError(404, 'not_found', message);
     case 'forbidden':
@@ -745,7 +747,10 @@ export class DbHost {
         postOnly();
         const body = await readJson<Partial<CommentMoveRequest>>(req, MAX_COMMENT_BODY);
         if (typeof body.anchor !== 'string') throw new HttpError(400, 'invalid', 'anchor is a string.');
-        const thread = await this.writeComment(() => this.comments.move(body.threadId, body.anchor, body.location));
+        if (body.from !== undefined && typeof body.from !== 'string') throw new HttpError(400, 'invalid', 'from is a string.');
+        // A dragged pin says where it was: only its starter or the owner moves it, and only while it is still there.
+        const check = body.from === undefined ? undefined : { from: body.from, by: this.viewer(as?.name), owner: !as || as.role === 'owner' };
+        const thread = await this.writeComment(() => this.comments.move(body.threadId, body.anchor, body.location, check));
         this.commentsChanged();
         sendJson(res, 200, { thread: pageThread(thread) } satisfies CommentThreadResponse);
         return true;
@@ -800,6 +805,12 @@ export class DbHost {
             return this.db.readDoc(path);
           } catch {
             return null;
+          }
+        }, (collection) => {
+          try {
+            return this.db.listCollection(collection).map((doc) => doc.data);
+          } catch {
+            return [];
           }
         });
         if (problem) throw new HttpError(400, 'invalid', `${problem.message} Nothing was written.`, { refused: problem.code });

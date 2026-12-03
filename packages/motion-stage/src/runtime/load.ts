@@ -1,4 +1,4 @@
-import { parseRetouchedRecord } from '@open-artifact/motion-core';
+import { HAND_TITLES_MODULE, LAID_MODULE, parseLaidRecord, parseRetouchedRecord, soundWithLaid } from '@open-artifact/motion-core';
 import type { FilmSeconds, PlaySeconds, ScoreData } from '@open-artifact/motion-core';
 import type { Chapter, NarrationReport, PlayedNarrationLine, StageFilm, StageMeta } from '../protocol.ts';
 import { addAssets } from './assets.ts';
@@ -8,9 +8,13 @@ import { narrationOverlaps, playedClipSound, soundingClips } from './clips.ts';
 import { errorPhase, failedToLoad, reportError, setErrorPhase, setLateHandler } from './console.ts';
 import { chaptersOf, readCut } from './cut.ts';
 import type { Cut } from './film.ts';
-import { realNow, reseed, setFilmTime } from './determinism.ts';
+import { filmTime, realNow, reseed, setFilmTime } from './determinism.ts';
 import { film } from './film.ts';
 import { fillStacks, fontFamilies, fontsIn, resetFonts } from './fonts.ts';
+import { installFx, namesFx, ownsFx } from './fx/index.ts';
+import { setTitles } from './hand-titles/index.ts';
+import { holdEntrances } from './held.ts';
+import { laidParts, makeLaidLayer } from './laid/layer.ts';
 import { makeKit } from './kit/index.ts';
 import type { Kit } from './kit/index.ts';
 import { addModules, findModule, injectScript, setScriptKit, tryScript } from './modules.ts';
@@ -28,6 +32,7 @@ import type { HoldFirstDraw } from './snapshot/hold-first-draw.ts';
 import { setPlateHold } from './snapshot/plate.ts';
 import { sketchScene } from './sketch/pen.ts';
 import { buildStage, builtStage } from './stage.ts';
+import { stageSize } from './stage-size.ts';
 import { tellTexts } from './texts.ts';
 
 const messageOf = (error: unknown): string => String(error instanceof Error ? error.message : error);
@@ -92,7 +97,7 @@ function narrationOf(cut: Cut, given: StageFilm, clock: SceneClock): NarrationRe
     const read = readNarration(cut.narration, cut.duration, limits, clips);
     if (!read) return null;
     // A line starts on the action it speaks of, so its start moves with the picture; its length is the take's own.
-    const lines: PlayedNarrationLine[] = read.lines.map((line) => ({
+    const lines: PlayedNarrationLine[] = read.lines.filter((line) => !clock.hides(line.at)).map((line) => ({
       at: clock.back(line.at),
       dur: line.dur,
       text: line.text,
@@ -150,6 +155,8 @@ export async function loadFilm(given: StageFilm, hold: HoldFirstDraw): Promise<v
     addAssets(given.assets);
     addModules(given.modules);
     fillStacks(given.faces);
+    const texts = [given.script, ...given.modules.map((module) => module.text)];
+    if (namesFx(texts) && !ownsFx(texts)) installFx({ filmTime, reseed, ground: () => getComputedStyle(builtStage().stage).backgroundColor, fit: () => stageSize.fit });
     const kit = makeKit();
     const scenes = installScenes(kit, {
       run: (name, scopedKit, own) => {
@@ -191,6 +198,8 @@ export async function loadFilm(given: StageFilm, hold: HoldFirstDraw): Promise<v
     } catch {
       // No font loading API: carry on.
     }
+    // The pictures that scenes come on over, made while nothing is on show yet.
+    await holdEntrances(scenes.entrances);
     const painted = getComputedStyle(stage);
     const states = scenes.states();
     const chapters = chaptersOf(cut);
@@ -210,14 +219,19 @@ export async function loadFilm(given: StageFilm, hold: HoldFirstDraw): Promise<v
       scenes: states,
       background: [painted.backgroundColor, painted.backgroundImage],
       parts: clock.parts,
+      entrances: scenes.entrances.all(),
     };
     film.meta = meta;
     // No record clears one: a look may have been tried ahead of the load.
     const looks = findModule('retouched.json');
     takeRecord(looks ? parseRetouchedRecord(looks.text) : null);
+    setTitles(findModule(HAND_TITLES_MODULE)?.text ?? null);
     forgetReading();
     const narration = narrationOf(cut, given, clock);
     addClipCaptions(cut, narration, clock);
+    const laid = findModule(LAID_MODULE);
+    const laidRecord = laid ? parseLaidRecord(laid.text) : null;
+    film.laid = makeLaidLayer(laidRecord, clock.parts);
     setErrorPhase('render');
     const sampled = renderState.gavePromise;
     // track() catches this promise's failure, so the window never hears of it: it is reported here.
@@ -227,7 +241,8 @@ export async function loadFilm(given: StageFilm, hold: HoldFirstDraw): Promise<v
     // After the first render: a clip that render moves with kit.seek is known by now.
     const sounding = soundingClips(cut.duration);
     for (const overlap of narrationOverlaps(cut.narration, sounding)) console.warn(overlap);
-    const clips = playedClipSound(sounding, clock);
+    const own = playedClipSound(sounding, clock);
+    const clips = laidRecord === null ? own : soundWithLaid(own, laidRecord, laidParts(clock.parts), film.laid.plan.sounds);
     film.loaded = true;
     say({
       type: 'ready',
@@ -237,6 +252,7 @@ export async function loadFilm(given: StageFilm, hold: HoldFirstDraw): Promise<v
       loadMs: Math.round(realNow() - began),
       ...(clips.length > 0 ? { clips } : {}),
     });
+    say({ type: 'clip-sound', own });
     afterReady(sampled);
   } catch (error) {
     reportError('load', error);

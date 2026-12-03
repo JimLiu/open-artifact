@@ -1,7 +1,8 @@
 import { documentProblem } from './documents.ts';
 import { joinModule } from './film/split.ts';
 import { formatKib, formatMib, isPlainObject, parseJsonRecord, storeBytes, type JsonObject } from './json.ts';
-import { MAX_ASSETS, MAX_COLLECTION_BYTES, MAX_FILM_SECONDS, MAX_MODULES, MAX_MODULE_COLLECTION_BYTES, MAX_SCENES, MAX_SCENE_NAME_CHARS } from './limits.ts';
+import { ENTER_CHOICES } from './enter.ts';
+import { MAX_ASSETS, MAX_FILM_SECONDS, MAX_MODULES, MAX_SCENES, MAX_SCENE_NAME_CHARS, collectionBudget } from './limits.ts';
 import {
   ASSETS_COLLECTION,
   BLOB_URL_PATTERN,
@@ -9,7 +10,12 @@ import {
   FILM_META_PATH,
   FILM_SCRIPT_PATH,
   LAYER_MODULE_PREFIX,
+  LOOK_PATHS,
   MODULES_COLLECTION,
+  PIECES_COLLECTION,
+  VERSION_COLLECTIONS,
+  VERSION_MODULES_COLLECTION,
+  VERSIONS_COLLECTION,
   NON_SCENE_MODULE_BASES,
   SCENES_MODULE,
   SCENE_ID_PATTERN,
@@ -18,7 +24,9 @@ import {
   isUnsplitModule,
   modulePartOf,
 } from './names.ts';
+import { FILM_PROMPT } from './scenes-file.ts';
 import { USER_DATA_COLLECTION } from './writes.ts';
+import { VERSION_ID_PATTERN, VERSION_SCRIPT, splitVersionDocId } from './versions.ts';
 
 export interface FilmFinding {
   /** The file under the artifact: `db/modules/scene-yard.js.json`. */
@@ -45,7 +53,13 @@ export interface FilmCheckContext {
 /** The file a document is stored in, relative to the artifact. */
 export const filmDocumentFile = (path: string): string => `db/${path}.json`;
 
-const collectionBudget = (collection: string): number => (collection === MODULES_COLLECTION ? MAX_MODULE_COLLECTION_BYTES : MAX_COLLECTION_BYTES);
+/** Collections whose documents the player or the page reads; a document anywhere else is never read. */
+const READ_COLLECTIONS: readonly string[] = [...FILM_COLLECTIONS, ...VERSION_COLLECTIONS, PIECES_COLLECTION];
+
+/** Shared modules that run after `shared.js`, in number order: `shared-<n>-<thing>.js`. */
+export const SHARED_PART_PATTERN = /^shared-\d+-.+\.js$/;
+/** A module calling for a drawn person or animal, which this player does not draw. */
+const PEOPLE_CALL_PATTERN = /\bkit\s*\.\s*(person|animal)\s*\(/;
 
 interface Reporter {
   error(path: string, message: string, line?: number): void;
@@ -72,7 +86,8 @@ export function checkFilm(files: ReadonlyMap<string, string>, context: FilmCheck
     const segments = path.split('/');
     const collection = segments.slice(0, -1).join('/');
     totals.set(collection, (totals.get(collection) ?? 0) + storeBytes(data));
-    if (!FILM_COLLECTIONS.includes(collection)) report.warn(path, 'is in a collection the player does not read.');
+    const unread = !READ_COLLECTIONS.includes(collection) && !LOOK_PATHS.includes(path);
+    if (unread) report.warn(path, 'is in a collection the player does not read.');
     const problem = documentProblem(segments, data, context.blobExists !== undefined ? { blobExists: context.blobExists } : {});
     if (problem !== null) report.error(path, problem.startsWith(path) ? problem.slice(path.length).replace(/^:\s*/, '') : problem);
   }
@@ -82,14 +97,55 @@ export function checkFilm(files: ReadonlyMap<string, string>, context: FilmCheck
       findings.push({
         file: `db/${collection}`,
         level: 'error',
-        message: `holds ${formatKib(bytes)}; the store refuses ${collection === MODULES_COLLECTION ? 'a modules' : 'a'} collection over ${formatMib(budget)}.`,
+        message: `holds ${formatKib(bytes)}; the store refuses ${budget !== collectionBudget('') ? `a ${collection}` : 'a'} collection over ${formatMib(budget)}.`,
       });
   }
   const script = checkMetaAndScript(docs, report, context);
   const texts = checkModules(docs, report, context);
   checkScenes(texts, script, report);
   checkAssets(docs, findings, report, context);
+  checkVersions(docs, report, context);
   return findings;
+}
+
+/** Each other version's modules, by the film's rules, its findings filed under its own documents. */
+function checkVersions(docs: ReadonlyMap<string, JsonObject>, report: Reporter, context: FilmCheckContext): void {
+  const prefix = `${VERSION_MODULES_COLLECTION}/`;
+  const byVersion = new Map<string, Map<string, JsonObject>>();
+  for (const [path, data] of docs) {
+    if (!path.startsWith(prefix)) continue;
+    const at = splitVersionDocId(path.slice(prefix.length));
+    if (at === null) {
+      report.warn(path, 'is not named <version id>.<module>; the page never reads it.');
+      continue;
+    }
+    if (data.of !== undefined && data.of !== at.version) report.warn(path, `"of" is ${JSON.stringify(data.of)}; it is the version's id, "${at.version}".`);
+    const modules = byVersion.get(at.version) ?? new Map<string, JsonObject>();
+    modules.set(`${MODULES_COLLECTION}/${at.name}`, data);
+    byVersion.set(at.version, modules);
+  }
+  for (const [version, modules] of byVersion) {
+    const record = `${VERSIONS_COLLECTION}/${version}`;
+    if (!docs.has(record)) {
+      report.warn(`${prefix}${version}.…`, `belongs to no version: there is no ${record}, so the page shows none of it and drops it.`);
+      continue;
+    }
+    const at = (path: string): string =>
+      path.startsWith(`${MODULES_COLLECTION}/`) ? `${prefix}${version}.${path.slice(MODULES_COLLECTION.length + 1)}` : path === FILM_SCRIPT_PATH ? record : path;
+    const own: Reporter = {
+      error: (path, message, line) => report.error(at(path), message.replaceAll('modules/', `${prefix}${version}.`), line),
+      warn: (path, message) => report.warn(at(path), message.replaceAll('modules/', `${prefix}${version}.`)),
+    };
+    const texts = checkModules(modules, own, context);
+    if (texts.has(SCENES_MODULE)) checkScenes(texts, { code: VERSION_SCRIPT }, own);
+  }
+  for (const [path, data] of docs) {
+    if (!path.startsWith(`${VERSIONS_COLLECTION}/`)) continue;
+    const id = path.slice(VERSIONS_COLLECTION.length + 1);
+    if (!VERSION_ID_PATTERN.test(id)) report.warn(path, 'a version id is a lower-case letter, then up to 15 lower-case letters and digits; the page shows no other.');
+    else if (data.v !== 1) report.warn(path, 'v is 1; the page shows no other.');
+    else if (typeof data.name !== 'string' || data.name.trim() === '') report.warn(path, 'has no "name"; the strip shows the version without one.');
+  }
 }
 
 function checkMetaAndScript(docs: ReadonlyMap<string, JsonObject>, report: Reporter, context: FilmCheckContext): JsonObject | undefined {
@@ -151,6 +207,13 @@ function checkModules(docs: ReadonlyMap<string, JsonObject>, report: Reporter, c
       if (syntax !== null) report.error(label, `does not parse: ${syntax.message}`, syntax.line);
     }
     if (/\.js$/i.test(name) && found.kind !== 'js') report.warn(label, `kind is ${JSON.stringify(found.kind)}; a module the cut runs is kind "js".`);
+    if (/\.js$/i.test(name)) {
+      const people = PEOPLE_CALL_PATTERN.exec(found.text);
+      if (people !== null)
+        report.warn(label, `calls kit.${people[1]}(), but this player has no ready-made people or animals, so that figure is not drawn; draw it with SVG or CSS.`);
+      if (name.startsWith('shared') && name !== 'shared.js' && !SHARED_PART_PATTERN.test(name))
+        report.warn(label, 'never runs: after shared.js, only modules named shared-<n>-<thing>.js run, in number order.');
+    }
   }
   return texts;
 }
@@ -170,6 +233,8 @@ function checkScenes(texts: ReadonlyMap<string, string>, script: JsonObject | un
   }
   if (!isPlainObject(scenes)) return;
   if (scenes.v !== 1) report.error(label, 'v is 1.');
+  if (scenes.prompt !== FILM_PROMPT)
+    report.warn(label, `has no "prompt":"${FILM_PROMPT}": the film is written in the older format. Run \`open-artifact upgrade <root>\` to mark it current, then follow the notes it prints.`);
   if (scenes.stage !== 'rough' && scenes.stage !== 'final') report.error(label, 'stage is "rough" until the end, then "final".');
   for (const key of ['width', 'height', 'fps']) {
     const value = scenes[key];
@@ -214,10 +279,21 @@ function checkScenes(texts: ReadonlyMap<string, string>, script: JsonObject | un
       say(`name: one to three words, ${MAX_SCENE_NAME_CHARS} characters at most.`);
     if (typeof scene.dur !== 'number' || !Number.isFinite(scene.dur) || scene.dur <= 0) say('dur: seconds, above 0 (a bad dur stops the whole film).');
     else seconds += scene.dur;
+    if (scene.enter !== undefined && !knownEnter(scene.enter))
+      report.warn(label, `scenes[${index}] enter: the player cuts in here instead; use ${ENTER_CHOICES.join(', ')}, or {"kind", "dur"} with dur in seconds above 0.`);
     if (typeof scene.id === 'string' && !texts.has(`scene-${scene.id}.js`) && !renamed.has(scene.id)) missing.push(`${index + 1} (${scene.id})`);
   });
   if (seconds > MAX_FILM_SECONDS) report.error(label, `the scenes add up to ${seconds} s; a film over ${MAX_FILM_SECONDS} s won't load.`);
   if (missing.length > 0 && scenes.stage === 'final') report.error(label, `stage is "final" but scene modules are missing: ${missing.join(', ')}.`);
+}
+
+/** An `"enter"` the player plays (`cut` included), its kind any case and spacing. */
+function knownEnter(value: unknown): boolean {
+  const whole = isPlainObject(value);
+  const kind = whole ? value.kind : value;
+  const dur = whole ? value.dur : undefined;
+  if (typeof kind !== 'string' || !(ENTER_CHOICES as readonly string[]).includes(kind.trim().toLowerCase())) return false;
+  return dur === undefined || (typeof dur === 'number' && Number.isFinite(dur) && dur > 0);
 }
 
 function checkAssets(docs: ReadonlyMap<string, JsonObject>, findings: FilmFinding[], report: Reporter, context: FilmCheckContext): void {

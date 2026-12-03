@@ -18,6 +18,7 @@
     }
   },
   "dependencies": {
+    "@open-artifact/motion-audio": "0.20.0",
     "@open-artifact/motion-core": "0.20.0"
   },
   "license": "Apache-2.0"

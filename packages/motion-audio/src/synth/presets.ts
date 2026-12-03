@@ -1,5 +1,6 @@
 import { DRUM_NAMES, FX_NAMES, PATCH_NAMES } from '@open-artifact/motion-core';
 import type { DrumName, FxName, PatchName, ScoreEventKind } from '@open-artifact/motion-core';
+import type { BandPatch } from './band.ts';
 
 /** A sound's place in the mix: its level in dB, its pan (−1…1) and how much of it goes to the reverb (0…1). */
 export interface PatchPreset {
@@ -103,7 +104,8 @@ export const FX_ALIASES: Readonly<Record<string, FxName>> = {
 export type ResolvedPatch =
   | { readonly kind: 'note'; readonly name: PatchName; readonly preset: PatchPreset }
   | { readonly kind: 'drum'; readonly name: DrumName; readonly preset: PatchPreset }
-  | { readonly kind: 'fx'; readonly name: FxName; readonly preset: PatchPreset };
+  | { readonly kind: 'fx'; readonly name: FxName; readonly preset: PatchPreset }
+  | BandPatch;
 
 function lookUp<Name extends string>(names: readonly Name[], aliases: Readonly<Record<string, Name>>, wanted: string): Name | undefined {
   const own = names.find((name) => name === wanted);
@@ -143,11 +145,22 @@ export function ringSeconds(patch: ResolvedPatch): number {
       return 1.2;
     case 'drum':
       return patch.name === 'crash' ? 1.8 : 0.5;
+    case 'band':
+      return bandRing(patch);
     default: {
       const never: never = patch;
       return never;
     }
   }
+}
+
+/** How long a band note is heard past its written length: beds fade out, bells and cymbals ring on. */
+function bandRing(patch: BandPatch): number {
+  const { sort, name } = patch.instrument;
+  if (sort === 'air') return 1.2;
+  if (name === 'bell' || name === 'chime' || name === 'shimmer') return 4.6;
+  if (name === 'crash' || name === 'roll') return 2.7;
+  return 2;
 }
 
 /** The span a sound is heard over, given its onset and length: a reverse swell is heard before its onset. */

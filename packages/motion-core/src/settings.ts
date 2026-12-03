@@ -70,15 +70,83 @@ export const SCENE_SETTINGS = {
   flashUncheckedPct: 50,
   flashAhead: 4,
   flashAheadRange: [1, 8],
+  /** A scene can be hidden from the film as played, and shown again. */
+  hide: true,
+  /**
+   * Trimming a drawn scene by hand: `on` gives its Start and End in the side panel and trims to the playhead; `edges`
+   * also puts two ends on its timeline bar in place of the length grip; `off` neither.
+   */
+  trim: 'on' as SceneTrimSetting,
+  /** A drawn scene can be split at the playhead, and its parts joined again. */
+  split: true,
+  /** How far (px) a dragged scene edge is drawn to a speed of 0.5×, 1× or 2×; 0: not at all, 1 and 2 count as 3. */
+  stickPx: 8,
+  stickPxRange: [0, 16],
 } as const;
+
+/** A dragged scene edge's pull toward a speed, as a setting gives it: whole pixels within range, never a pull too small to feel. */
+export function sceneStickPx(value: unknown): number {
+  const [low, high] = SCENE_SETTINGS.stickPxRange;
+  const px = typeof value === 'number' && Number.isFinite(value) ? Math.min(high, Math.max(low, Math.round(value))) : SCENE_SETTINGS.stickPx;
+  return px > 0 && px < 3 ? 3 : px;
+}
+
+export type SceneTrimSetting = 'on' | 'edges' | 'off';
 
 export const SHAPE_SETTINGS = { label: false, afterExport: 'none' } as const;
 
-export const TIMELINE_SETTINGS = { rows: 'cards', descriptions: true, keep: true } as const;
+/** Versions of a film: how many it may have, the first counted (2 to 32). */
+export const VERSION_SETTINGS = { most: 8 } as const;
+
+/** How the scene cards show a scene: a picture of it, or only its name. */
+export type SceneCardLook = 'thumbs' | 'names';
+
+export interface TimelineSettings {
+  /** Rows under the scene cards (entrances, and whatever else registers one), on one shared zoom and scroll. */
+  rows: boolean;
+  /** Scenes can be moved: dragged, or with Alt+Shift+arrow keys. */
+  move: boolean;
+  cards: SceneCardLook;
+  /** The cards are a filmstrip of the scene's frames, with a ruler above them and a handle to make them taller. */
+  strip: boolean;
+  /** How wide each still in the filmstrip is, in pixels: a card shows as many as fit across it. */
+  stripPx: number;
+  stripPxRange: readonly [number, number];
+  descriptions: boolean;
+  keep: boolean;
+}
+
+export const TIMELINE_SETTINGS: TimelineSettings = {
+  rows: true,
+  move: true,
+  cards: 'thumbs',
+  strip: true,
+  stripPx: 160,
+  stripPxRange: [80, 360],
+  descriptions: true,
+  keep: true,
+};
+
+export interface ToolbarSettings {
+  /**
+   * Film mode: the play buttons sit in a row over the timeline (with volume, loop and zoom), and the editing tools
+   * float under the stage. Off: playback floats over the stage with the other actions.
+   */
+  floating: boolean;
+}
+
+export const TOOLBAR_SETTINGS: ToolbarSettings = { floating: true };
 
 export const SNAPSHOT_SETTINGS = { fx: 'read' } as const;
 
-export const TEXT_SETTINGS = { styles: true } as const;
+export const TEXT_SETTINGS = {
+  styles: true,
+  /** A person can write titles on a scene (`modules/hand-titles.json`). */
+  titles: true,
+} as const;
+
+/** Theme, Colors: a row for each color `base.css` names, `most` of them at most. */
+export const COLORS_SETTINGS = { rows: true, most: 16, mostRange: [4, 64] } as const;
 
 export const FONT_SETTINGS = {
   fetch: 'all',

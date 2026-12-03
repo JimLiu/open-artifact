@@ -3,7 +3,7 @@
  * being dragged on the stage without writing them, and makes each write an undo step.
  */
 
-import { toast } from '@open-artifact/ui';
+import { errorToast, toast } from '@open-artifact/ui';
 import {
   RETOUCHED_MODULE,
   serializeRetouchedRecord,
@@ -76,7 +76,8 @@ function save(record: RetouchedRecord): boolean {
   const from = useFilm.getState().records.retouched;
   const ok = writeFilmDocument(RETOUCHED_PATH, text === null ? null : { kind: 'json', text });
   if (!ok) {
-    toast.add({ title: CANNOT_WRITE, ...(useWorking.getState().readOnlyReason ? { description: useWorking.getState().readOnlyReason! } : {}) });
+    const why = useWorking.getState().readOnlyReason;
+    errorToast(why ? { title: CANNOT_WRITE, description: why } : CANNOT_WRITE);
     return false;
   }
   written = { record, from };

@@ -29,4 +29,6 @@ export interface VideoPart {
   bytes: Uint8Array<ArrayBuffer>;
   width: number;
   height: number;
+  /** The part keeps the file's sound (false when the file has none, or this browser could not write it). */
+  sound: boolean;
 }

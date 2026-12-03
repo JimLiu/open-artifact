@@ -11,7 +11,8 @@
  *     open-artifact-type-server wait <dir> [--timeout 600]
  *     open-artifact-type-server asking <dir> [--done]
  *     open-artifact-type-server context <dir>
- *     open-artifact-type-server stills <dir> --at <t1,t2,…> [--scale n] [--out dir] [--rough]
+ *     open-artifact-type-server stills <dir> --at <t1,t2,…> [--version id] [--ratio w:h] [--scale n] [--out dir] [--rough] [--json]
+ *     open-artifact-type-server upgrade <dir> [--dry-run] [--json]
  *     open-artifact-type-server history <dir> [show|restore <n> [path…]] [--json]
  *     open-artifact-type-server read|update|refresh|batch|widget|export|info <dir> …   (a Sheet's calls)
  *     open-artifact-type-server share <dir> [--off] [--enable R] [--disable R] [--reset R] [--role G=R] [--remove G] [--json]
@@ -51,6 +52,7 @@ import { ensureGitignore } from './artifact-files.ts';
 import { runCheck } from './project-check.ts';
 import { cmdStills } from './stills-cli.ts';
 import { ShowArgsError, showArgsOf, showPlaceOf } from './show.ts';
+import { cmdUpgrade } from './upgrade-cli.ts';
 import { motionUploadNext, motionUploadProblem } from './motion.ts';
 import { readEdits } from './agent.ts';
 import { SheetRefusalError } from '@open-artifact/sheets-core';
@@ -86,7 +88,7 @@ function parseArgs(argv: string[]): Args {
 }
 
 /** Flags that take a value. */
-const VALUE_FLAGS = new Set(['type', 'name', 'title', 'timeout', 'port', 'assets', 'idle', 'shell', 'id', 'group', 'enable', 'disable', 'reset', 'role', 'remove', 'out', 'from', 'tab', 'on', 'nth', 'block', 'suggestion', 'at', 'scale']);
+const VALUE_FLAGS = new Set(['type', 'name', 'title', 'timeout', 'port', 'assets', 'idle', 'shell', 'id', 'group', 'enable', 'disable', 'reset', 'role', 'remove', 'out', 'from', 'tab', 'on', 'nth', 'block', 'suggestion', 'at', 'scale', 'version', 'ratio']);
 
 const flag = (args: Args, name: string): string | undefined => {
   const value = args.flags.get(name);
@@ -733,10 +735,16 @@ const USAGE = `open-artifact-type-server <command>
                                 folders; --check only reports (exit 1 when a copy is behind).
   delete-asset <dir> </_blob/id>
                                 Remove an upload; refused ({"error":"IN_USE"}) while anything names it.
-  stills <dir> --at <t1,t2,…> [--scale n] [--out dir] [--rough]
+  stills <dir> --at <t1,t2,…> [--version id] [--ratio w:h] [--scale n] [--out dir] [--rough] [--json]
                                 PNG stills of a motion artifact at played seconds, drawn as its export draws them,
                                 by a headless Chrome or Chromium (CHROME_PATH, Playwright's cache or the system's);
-                                prints each PNG's path, the score's counts and the film's warnings and errors.
+                                --version draws another version (its id), --ratio an aspect ratio the film lists;
+                                prints each PNG's path, the score's counts, the band's levels per scene and the
+                                film's warnings and errors (--json: as one object).
+  upgrade <dir> [--dry-run] [--json]
+                                Mark a motion film written in the older format as current ("prompt":"2" in
+                                scenes.json, as one write kept in its history), check it and list what is still
+                                written the older way. A folder of films upgrades each; --dry-run writes nothing.
   share <dir> [--off] [--enable R] [--disable R] [--reset R] [--role G=R] [--remove G] [--json]
       Share on the local network (alone: turn it on) and print a link per
       role: editor, commenter, viewer (R: one, a comma list, or all). --off
@@ -811,6 +819,8 @@ export async function main(argv: string[]): Promise<number> {
         return await cmdDsSync(args.positional.slice(1), args.flags);
       case 'stills':
         return await cmdStills(args.positional.slice(1), args.flags);
+      case 'upgrade':
+        return await cmdUpgrade(args.positional.slice(1), args.flags);
       case 'delete-asset':
         return await cmdDeleteAsset(args.positional.slice(1));
       case 'status':

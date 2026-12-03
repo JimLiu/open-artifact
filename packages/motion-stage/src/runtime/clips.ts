@@ -42,6 +42,8 @@ export interface ClipCaption {
   at: FilmSeconds;
   dur: number;
   text: string;
+  /** The language its words are in, when the clip says (kit.video's `lang`). */
+  lang?: string;
 }
 
 interface Heard {
@@ -53,6 +55,23 @@ interface Heard {
 interface Said {
   video: HTMLVideoElement;
   lines: readonly unknown[];
+  lang: string | null;
+}
+
+const TAG_SHAPE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/;
+
+/** A BCP 47 tag in its usual form, or `null` for anything else. */
+export function languageTag(value: unknown): string | null {
+  const tag = typeof value === 'string' && value.length <= 35 && TAG_SHAPE.test(value) ? value : '';
+  let usual: readonly string[] = [];
+  if (tag !== '') {
+    try {
+      usual = Intl.getCanonicalLocales(tag);
+    } catch {
+      usual = [];
+    }
+  }
+  return usual[0] ?? null;
 }
 
 const heard: Heard[] = [];
@@ -120,7 +139,7 @@ export function prepareClip(video: HTMLVideoElement): void {
 }
 
 /** kit.video's `sound` and `captions`, noted for the report that goes with 'ready'. `name`: the asset, or null for a URL. */
-export function noteClip(video: HTMLVideoElement, name: string | null, sound: unknown, captions: unknown): void {
+export function noteClip(video: HTMLVideoElement, name: string | null, sound: unknown, captions: unknown, lang?: unknown): void {
   if (sound !== undefined && sound !== null && sound !== false) {
     const level = sound === true ? 1 : Number(sound);
     if (name === null) warnOnce('url', 'kit.video: sound plays only from an asset given by its name, so this clip is silent');
@@ -139,7 +158,11 @@ export function noteClip(video: HTMLVideoElement, name: string | null, sound: un
   if (captions === undefined || captions === null) return;
   if (film.loaded) warnOnce('late-said', 'kit.video: captions of a clip made after the film loaded are not shown. Make the clip in init');
   else if (!Array.isArray(captions)) warnOnce('said-list', 'kit.video: captions are a list of { at, dur, text }, so this clip has none');
-  else said.push({ video, lines: captions });
+  else {
+    const tag = languageTag(lang);
+    if (lang !== undefined && tag === null) warnOnce('lang', 'kit.video: lang is a language tag such as "es" or "pt-BR", so it is left out');
+    said.push({ video, lines: captions, lang: tag });
+  }
 }
 
 /** Made in a scene: its sound and words stay within the scene. */
@@ -251,7 +274,7 @@ export function clipCaptions(duration: number): ClipCaption[] {
         if (second < from) continue;
         const shown = Math.max(on.lo, start + (second - from) / speed);
         const gone = Math.min(on.hi, start + (second - from + dur) / speed);
-        if (gone > shown) out.push({ at: filmSeconds(shown), dur: gone - shown, text: text.slice(0, MAX_CLIP_CAPTION_CHARS) });
+        if (gone > shown) out.push({ at: filmSeconds(shown), dur: gone - shown, text: text.slice(0, MAX_CLIP_CAPTION_CHARS), ...(each.lang !== null ? { lang: each.lang } : {}) });
       }
     });
   }

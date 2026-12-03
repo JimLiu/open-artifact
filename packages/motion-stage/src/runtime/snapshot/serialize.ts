@@ -1,3 +1,4 @@
+import { clearUnder } from './lift.ts';
 import { dropSlightDisplacement, sayWholeStyle, sayWholeStyles } from './styles.ts';
 import { xmlOf } from './xml.ts';
 
@@ -42,6 +43,8 @@ export interface SerializeOptions {
   /** Over 0: the scale of a small preview, which leaves slight displacement out. */
   smoothAt: number;
   warn: (video: HTMLVideoElement, key: string, message: string) => void;
+  /** A backdrop taken out of the snapshot (see lift.ts): it and what lies under it draw nothing. */
+  lift?: HTMLCanvasElement | null;
 }
 
 /**
@@ -62,7 +65,9 @@ export function serializeForRaster(node: HTMLElement, options: SerializeOptions)
   if (options.mediaScale < 1) shrinkPictures(node, clone, options.mediaScale, standIn);
   // Read #fx afresh while a clip is on the stage: in Chromium a clip copied just after 'seeked' can still show the frame before.
   const fx = options.fx && node.querySelector('video') ? null : options.fx;
-  replaceCanvases(node, clone, options.mediaScale, fx, standIn);
+  const lift = options.lift ?? null;
+  if (lift !== null) clearUnder(node, clone, lift);
+  replaceCanvases(node, clone, options.mediaScale, fx, standIn, lift);
   replaceVideos(node, clone, options, standIn);
   keepInputs(node, clone);
   decodeFirst(clone);
@@ -113,7 +118,14 @@ function shrinkPictures(node: HTMLElement, clone: HTMLElement, scale: number, st
 }
 
 // Told by identity, not by place among the canvases: a scene may have taken #fx into its box.
-function replaceCanvases(node: HTMLElement, clone: HTMLElement, scale: number, fx: FxPicture | null, standIn: (image: HTMLImageElement, url: string) => void): void {
+function replaceCanvases(
+  node: HTMLElement,
+  clone: HTMLElement,
+  scale: number,
+  fx: FxPicture | null,
+  standIn: (image: HTMLImageElement, url: string) => void,
+  lift: HTMLCanvasElement | null,
+): void {
   const sources = node.querySelectorAll('canvas');
   const copies = clone.querySelectorAll('canvas');
   for (let i = 0; i < copies.length && i < sources.length; i++) {
@@ -121,9 +133,20 @@ function replaceCanvases(node: HTMLElement, clone: HTMLElement, scale: number, f
     const copy = copies[i];
     if (!source || !copy) continue;
     const image = document.createElement('img');
+    if (source === lift) {
+      // Taken out: the export draws it under the snapshot.
+      standIn(image, '');
+      image.alt = '';
+      sayWholeStyle(source, image);
+      image.style.setProperty('visibility', 'hidden', 'important');
+      copy.parentNode?.replaceChild(image, copy);
+      continue;
+    }
     let url = '';
     try {
-      url = scale < 1 ? copyAt(source, source.width, source.height, scale).toDataURL('image/png') : fx && fx.canvas === source ? fx.png() : source.toDataURL('image/png');
+      // A backdrop is painted at the pull's own scale already.
+      const small = scale < 1 && !source.hasAttribute('data-film-backdrop');
+      url = small ? copyAt(source, source.width, source.height, scale).toDataURL('image/png') : fx && fx.canvas === source ? fx.png() : source.toDataURL('image/png');
     } catch {
       image.alt = '';
     }

@@ -1,0 +1,1 @@
+{"kind":"css","text":"#stage {\n  --ground: #f6e7d2;\n  --main: #22303c;\n  --second: #3d5566;\n  --accent: #e2763f;\n  --grass: #6f8f55;\n  --cloth: #c8553d;\n  --cloud: #fbf6ef;\n  --flame: #ffb347;\n}\n.ground { position: absolute; inset: 0; overflow: hidden; }\n.copy { position: absolute; color: var(--main); }\n.caption { margin: 0; font: 600 76px/1.05 Georgia, serif; }"}

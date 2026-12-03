@@ -1,0 +1,16 @@
+export const EDITING_TOOLS = 'Editing tools';
+export const ADD_VIDEO_OR_PHOTO = 'Add video or photo';
+export const ADD_TITLE = 'Add title';
+export const ADD_SHAPE = 'Add shape';
+export const SPLIT_AT_PLAYHEAD = 'Split at playhead';
+export const SPLIT_PLACE = 'Move the playhead further from this scene’s start or end.';
+export const DELETE_SCENE = 'Delete scene';
+export const COMMENT = 'Comment';
+export const COMMENT_TIP = 'Add a comment, or double-click the picture with a mouse';
+export const whileWorking = (agent: string): string => `You can edit scenes once ${agent} has finished.`;
+export const WHILE_COMMENTING = 'You can edit scenes once you leave comment mode.';
+export const ONLY_VIDEO_SPLITS = 'Only video scenes can be split.';
+export const ONE_SCENE_LEFT = 'An animation needs at least one scene.';
+export const askAgent = (agent: string): string => `To change this animation’s scenes, ask ${agent}.`;
+export const SCENE_DELETED = 'Scene deleted';
+export const UNDO = 'Undo';

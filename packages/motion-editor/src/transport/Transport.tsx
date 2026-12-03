@@ -3,6 +3,7 @@ import { Maximize2, Minimize2, Pause, Play, Repeat, RotateCcw } from 'lucide-rea
 import { ChromeDivider, ToolButton } from '@open-artifact/editor-kit/react';
 import { restart, setLoop, togglePlay } from '../engine/actions.ts';
 import { useFilm } from '../stores/film.ts';
+import { useFloatingTools } from '../timeline/strip-fit.ts';
 import { usePlayback } from '../stores/playback.ts';
 import { useUi } from '../stores/ui.ts';
 import { fullscreenAvailable, toggleFullscreen } from './fullscreen.ts';
@@ -33,7 +34,7 @@ export function useToolbarRoom(page: RefObject<HTMLElement | null>): void {
   }, [page]);
 }
 
-/** Measures a top bar whenever it changes size; the volume slider counts as open. */
+/** Measures a top bar whenever it changes size; the volume slider counts as open. A bar not drawn takes no room. */
 function useBarWidth(bar: RefObject<HTMLDivElement | null>, key: 'playback' | 'actions'): void {
   useLayoutEffect(() => {
     const element = bar.current;
@@ -69,6 +70,7 @@ function PlaybackControls({ divided = false }: { divided?: boolean }): ReactElem
     <>
       <ToolButton
         label={playing ? words.PAUSE : ready ? words.PLAY : words.NO_ANIMATION_TO_PLAY}
+        data-video-play=""
         shortcut="Space"
         size="lg"
         tipSide={tipSide}
@@ -77,7 +79,7 @@ function PlaybackControls({ divided = false }: { divided?: boolean }): ReactElem
         onClick={togglePlay}
       />
       <ToolButton label={words.BACK_TO_START} shortcut="Home" size="lg" tipSide={tipSide} className="@max-[26rem]:hidden" disabled={!ready} icon={<RotateCcw />} onClick={restart} />
-      <ToolButton label={words.LOOP} size="lg" tipSide={tipSide} pressed={loop} icon={<Repeat />} onClick={() => setLoop(!loop)} />
+      <ToolButton label={words.LOOP} size="lg" tipSide={tipSide} className="@max-[22rem]:hidden" pressed={loop} icon={<Repeat />} onClick={() => setLoop(!loop)} />
       {divided ? <ChromeDivider /> : null}
       <TimeDisplay />
       <VolumeControl />
@@ -109,7 +111,10 @@ function ActionControls(): ReactElement {
   );
 }
 
-/** The two bars over the top of the page, playback on the left and actions on the right, while they fit. */
+/**
+ * The two bars over the top of the page, playback on the left and actions on the right, while they fit. With the
+ * floating tools on, playback moves to the play row over the timeline and only the actions bar stays here.
+ */
 export function TopBars(): ReactElement | null {
   const place = useToolbarPlace();
   if (place !== 'top') return null;
@@ -117,6 +122,7 @@ export function TopBars(): ReactElement | null {
 }
 
 function MeasuredTopBars(): ReactElement {
+  const floating = useFloatingTools();
   const playback = useRef<HTMLDivElement>(null);
   const actions = useRef<HTMLDivElement>(null);
   useBarWidth(playback, 'playback');
@@ -124,9 +130,13 @@ function MeasuredTopBars(): ReactElement {
   return (
     <ToolbarPlaceContext.Provider value="top">
       <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-3">
-        <div ref={playback} role="toolbar" aria-label={words.PLAYBACK} className={BAR_CLASS} data-video-transport="">
-          <PlaybackControls divided />
-        </div>
+        {floating ? (
+          <span />
+        ) : (
+          <div ref={playback} role="toolbar" aria-label={words.PLAYBACK} className={BAR_CLASS} data-video-transport="">
+            <PlaybackControls divided />
+          </div>
+        )}
         <div ref={actions} role="toolbar" aria-label={words.ACTIONS} className={BAR_CLASS} data-video-transport="">
           <ActionControls />
         </div>

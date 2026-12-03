@@ -1,6 +1,6 @@
 # Using their design system
 
-Read this when a system is in play (questions.md says when). It says how to bring a design system's real things into a
+Read this page whenever a design system is in play; SKILL.md and questions.md say when that is. It says how to bring a design system's real things into a
 film. A system steers what it covers: colors, typefaces, the logo, icons, components, real product screens. It steers
 nothing else. The idea, the world, the drawing, the time of day, the camera and the movement stay yours, as inventive
 as for any film. A real kit in a dull film is a failure, and so is a fine film with a made-up logo.
@@ -59,7 +59,7 @@ that this film isn't using it. "No such file" is different: that system just lac
 
 ## 3. Use them
 
-**Colors.** The four color variables come from the system's option. A system's colors count as colors the person
+**Colors.** Take the four color variables from the system's tokens (or, if a form was shown, from that system's option in it). A system's colors count as colors the person
 gave, wherever the pages speak of those, and they're used as given. With a palette of black, red and white, the other
 look lines in motion.md weigh the more: no rays, discs, spread birds or poster capitals. For more tones, use the
 system's other colors before you mix your own, and write each as a plain `#rrggbb` variable in `base.css`.

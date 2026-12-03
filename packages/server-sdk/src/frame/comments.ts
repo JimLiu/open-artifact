@@ -52,6 +52,13 @@ const writing = new Set<string>();
 const newId = (prefix: string): string => `${prefix}${randomBytes(5).toString('hex')}`;
 const now = (): string => new Date().toISOString();
 
+/** What a checked {@link CommentStore.move} compares: the anchor the mover saw, who moves it, and whether they own the artifact. */
+export interface CommentMoveCheck {
+  from: string;
+  by: Author;
+  owner: boolean;
+}
+
 export class CommentStore {
   readonly root: string;
   readonly file: string;
@@ -247,9 +254,19 @@ export class CommentStore {
     });
   }
 
-  move(threadId: unknown, anchor: unknown, location?: unknown): Thread {
+  /**
+   * Re-anchors a thread. With `check` (a pin dragged in the page), the move is refused unless the one moving it
+   * started the thread or owns the artifact (403), and unless the thread is still open at the anchor the page saw,
+   * `check.from` (409 `comment_changed`): someone else moved, resolved or deleted it first.
+   */
+  move(threadId: unknown, anchor: unknown, location?: unknown, check?: CommentMoveCheck): Thread {
     return this.mutate((doc) => {
       const thread = this.find(doc, threadId);
+      if (check) {
+        const first = thread.messages[0];
+        if (!check.owner && !(first && sameAuthor(first.author, check.by))) throw new FrameError('forbidden', 'Only the person who started this comment, or the owner, can move it.', 403);
+        if (thread.anchor !== check.from || thread.status !== 'open') throw new FrameError('comment_changed', 'This comment changed before it could be moved.', 409);
+      }
       thread.anchor = typeof anchor === 'string' ? anchor : JSON.stringify(anchor ?? null);
       if (isObject(location)) thread.location = location;
       thread.updatedAt = now();

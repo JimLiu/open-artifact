@@ -5,7 +5,7 @@ import type { LayerRow } from '@open-artifact/motion-stage/protocol';
 import { groupMarks, hiddenCount, nextPage } from '../src/comments/mark-groups.ts';
 import { isCharacterKey } from '../src/keyboard/letter-keys.ts';
 import { localVoice, sceneReached, sceneWords, speakingLimitMs } from '../src/reading/aloud.ts';
-import { filmTextFile, nextUnread, partKey, readLines, sceneTexts, shownLines, spokenBetween, textFileName, textParts } from '../src/reading/film-text.ts';
+import { filmTextFile, nextUnread, partKey, readLines, sceneTexts, shownLines, spokenBetween, linesByLanguage, spokenLines, textFileName, textParts, titlesIn } from '../src/reading/film-text.ts';
 import { parseSwitch } from '../src/stores/switches.ts';
 import { moreGroups } from '../src/transport/more.ts';
 import { lineAt, movedFrom } from '../src/voiceover/lines.ts';
@@ -117,7 +117,7 @@ test('the film as text: names, starts, descriptions, what was read and what is s
 });
 
 test('a film with no parts is read as one', () => {
-  assert.deepEqual(textParts([], 4), [{ key: null, label: '', from: 0, to: 4 }]);
+  assert.deepEqual(textParts([], 4), [{ key: null, label: '', from: 0, to: 4, titleKey: '_0', span: 4 }]);
 });
 
 test('the text file lists each scene, and says where words could not be read', () => {
@@ -256,4 +256,41 @@ test('showing the playhead’s moment again sends one render of it, where it sta
   loop.presented(seq);
   loop.show();
   assert.deepEqual(renders, [[1.5, false], [1.5, false]]);
+});
+
+test('a person\'s titles are on screen in the part they show in, and spoken lines keep their language', () => {
+  const parts = textParts([part('intro', 'Intro', 0, 2), part(null, 'Chapter', 2, 3)], 5);
+  const titles = [
+    { scene: 'intro', text: ' Hello  there ' },
+    { scene: 'intro', text: 'Later', from: 2.5 },
+    { scene: '_1', text: 'Second', from: 1, to: 2 },
+    { scene: 'other', text: 'Elsewhere' },
+  ];
+  assert.deepEqual(titlesIn(titles, parts[0]!), ['Hello there']);
+  assert.deepEqual(titlesIn(titles, parts[1]!), ['Second']);
+  const reports = [{ id: 'intro', state: 'final' as const }];
+  const read = new Map([[partKey(parts[0]!, 0), [{ text: 'Drawn', atStart: true }, { text: 'Hello there', atStart: true }]]]);
+  const spoken = spokenLines([{ at: 2.5, dur: 1, text: 'Narrated' }], [{ at: 0.5, dur: 1, text: 'Hola', lang: 'es' }]);
+  assert.deepEqual(spoken.map((line) => line.text), ['Hola', 'Narrated']);
+  const texts = sceneTexts({ parts, scenes: null, reports, read, spoken, titles });
+  assert.deepEqual(texts[0]!.shown, ['Hello there', 'Drawn']);
+  assert.deepEqual([texts[0]!.spoken, texts[0]!.spokenLang], [['Hola'], ['es']]);
+  assert.deepEqual([texts[1]!.spoken, texts[1]!.spokenLang], [['Narrated'], [undefined]]);
+  // Not read yet: titles wait for the reading.
+  assert.equal(texts[1]!.shown, undefined);
+});
+
+test('the lines said are saved one file per language, lines with no language first', () => {
+  const groups = linesByLanguage([
+    { at: 0, text: 'Hola', lang: 'es' },
+    { at: 1, text: 'Hello' },
+    { at: 2, text: 'Adiós', lang: 'es' },
+  ]);
+  assert.deepEqual(
+    groups.map((group) => [group.lang, group.lines.map((line) => line.text)]),
+    [
+      [undefined, ['Hello']],
+      ['es', ['Hola', 'Adiós']],
+    ],
+  );
 });

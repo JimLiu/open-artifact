@@ -37,9 +37,9 @@ function PaletteSwatch({ name, card, first, disabled, onPick }: SwatchProps): Re
         {card.bars.map((bar, index) => (
           <span key={index} aria-hidden="true" className={index === 0 && !even ? 'flex-[2]' : 'flex-1'} style={{ background: bar }} />
         ))}
-        {card.role?.theirs === true ? (
+        {card.edited === true || card.role?.theirs === true ? (
           <span aria-hidden="true" className="absolute left-1 top-1/2 -translate-y-1/2 rounded-sm bg-chrome/85 px-1 text-[10px] font-medium leading-4 text-chrome-fg">
-            {PALETTE_WORDS.yours}
+            {card.edited === true ? PALETTE_WORDS.editedTag : PALETTE_WORDS.yours}
           </span>
         ) : null}
       </button>

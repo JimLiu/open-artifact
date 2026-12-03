@@ -1,8 +1,13 @@
+import { playSeconds } from '@open-artifact/motion-core';
 import type { PlaySeconds, ScoreMaster } from '@open-artifact/motion-core';
+import { createBandMix } from './band-mix.ts';
+import type { BandMix } from './band-mix.ts';
+import type { BandPlan } from './band-plan.ts';
 import { fadeLevel, masterGain } from './mixer.ts';
 import type { MasterBus } from './mixer.ts';
 import type { Footage } from './clips/footage.ts';
 import { lowerOf } from './clips/footage.ts';
+import type { DuckPoint } from './narration/duck.ts';
 import { sampleEnvelope } from './narration/duck.ts';
 import type { Speech } from './narration/speech.ts';
 import { noiseBuffer } from './synth/noise.ts';
@@ -30,6 +35,20 @@ export interface SessionOptions {
   readonly duration: PlaySeconds;
   readonly origin: number;
   readonly rate: number;
+  /** The band's plan, when the score has a band. */
+  readonly band?: BandPlan | null;
+  /** The play time this pass starts from (0 when left out). */
+  readonly from?: PlaySeconds;
+}
+
+/**
+ * Under narration or a clip's sound a score sinks further the louder it is mastered: each point of the duck is lowered
+ * by up to the master loudness above -16 LUFS (counted to at most -6), the more so the deeper that point already ducks.
+ */
+export function deeperDuck(points: readonly DuckPoint[], loudness: number | null | undefined): DuckPoint[] {
+  const louder = Math.max(0, Math.min(-6, loudness ?? -16) + 16);
+  if (louder === 0) return [...points];
+  return points.map((point) => ({ t: point.t, v: point.v * Math.pow(10, (-louder * Math.min(1, (1 - point.v) * 4)) / 20) }));
 }
 
 const SPEECH_FADE_SECONDS = 0.02;
@@ -72,12 +91,25 @@ export function createScoreSession(masterBus: MasterBus, options: SessionOptions
     reverb.gain.linearRampToValueAtTime(0, Math.max(context.currentTime, endTime));
   }
 
+  const band: BandMix | null =
+    options.band === undefined || options.band === null
+      ? null
+      : createBandMix(context, masterBus.band, {
+          plan: options.band,
+          master: options.master,
+          duration,
+          origin,
+          rate,
+          from: options.from ?? playSeconds(0),
+        });
+
   const sources = new Set<AudioScheduledSourceNode>();
   const bus: VoiceBus = {
     context,
     dry,
     reverb,
     noise: noiseBuffer(context),
+    ...(band === null ? {} : { band: band.inputs }),
     track(source) {
       sources.add(source);
       source.onended = () => sources.delete(source);
@@ -94,8 +126,8 @@ export function createScoreSession(masterBus: MasterBus, options: SessionOptions
     footageGain.gain.value = 0;
     footageGain.connect(masterBus.speech);
   }
-  // Under narration and footage at once the score sits at the lower of the two levels.
-  const ducked = lowerOf(speech?.duck ?? [], footage?.duck ?? []);
+  // Under narration and footage at once the score sits at the lower of the two levels, the deeper for a loud master.
+  const ducked = deeperDuck(lowerOf(speech?.duck ?? [], footage?.duck ?? []), options.master.loudness);
   const duck = masterBus.duck.gain;
 
   return {
@@ -192,6 +224,7 @@ export function createScoreSession(masterBus: MasterBus, options: SessionOptions
           // A source that never started cannot be stopped.
         }
       }
+      band?.stop();
       setTimeout(() => {
         dry.disconnect();
         reverb.disconnect();

@@ -92,7 +92,7 @@ function shows(el: Element): boolean {
 function wordHolders(el: Element): Element[] {
   const out: Element[] = [];
   const walk = (at: Element): void => {
-    if (SKIP.test(at.tagName) || isPen(at) || at.classList.contains('film-caption')) return;
+    if (SKIP.test(at.tagName) || isPen(at) || at.hasAttribute('data-film-held') || at.hasAttribute('data-film-title') || at.hasAttribute('data-film-placed') || at.classList.contains('film-caption')) return;
     let worded = false;
     for (let n = at.firstChild; n; n = n.nextSibling) {
       if (n instanceof Element) walk(n);

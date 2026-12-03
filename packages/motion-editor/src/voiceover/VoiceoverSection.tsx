@@ -2,11 +2,16 @@ import { useEffect, useMemo, useRef, type KeyboardEvent, type ReactElement } fro
 import { RotateCcw } from 'lucide-react';
 import type { VoiceoverLine } from '@open-artifact/motion-audio';
 import { VOICE_SETTINGS } from '@open-artifact/motion-core';
-import { Button, IconButton, Section, Tooltip, cn, isComposingKey } from '@open-artifact/ui';
+import { announce } from '@open-artifact/editor-kit';
+import { Button, IconButton, ScrubNumberField, Section, Tooltip, cn, isComposingKey } from '@open-artifact/ui';
 import { seekTo } from '../engine/actions.ts';
+import { useComments } from '../comments/comments.ts';
+import { usePlayback } from '../stores/playback.ts';
 import { useFilm } from '../stores/film.ts';
 import { useWorking } from '../stores/working.ts';
-import { lineKeys, voiceClock, voiceWords } from './lines.ts';
+import { lineBounds, lineKeys, lineStartFor, startValue, voiceClock, voiceWords } from './lines.ts';
+import { moveVoiceLine } from './move.ts';
+import { movableTakes } from './narration-code.ts';
 import { recordVoiceChanges, voiceRequestFor } from './record.ts';
 import { useVoiceover } from './store.ts';
 import * as words from './words.ts';
@@ -26,7 +31,14 @@ function VoiceoverLines({ lines }: { lines: readonly VoiceoverLine[] }): ReactEl
   const readOnly = useWorking((s) => s.readOnlyReason !== null);
   const atWork = useWorking((s) => s.activity === 'working');
   const agent = useWorking((s) => s.name);
+  const film = useFilm((s) => s.film);
+  const live = useFilm((s) => s.stage === 'ready');
+  const fresh = useVoiceover((s) => s.fresh);
+  const commenting = useComments((s) => s.on);
   const keys = useMemo(() => lineKeys(lines), [lines]);
+  const movable = useMemo(() => (film === null ? new Set<string>() : movableTakes(film, lines)), [film, lines]);
+  const ends = clock?.playTotal ?? 0;
+  const still = !live || readOnly || atWork || commenting || !fresh;
   const pending = useMemo(() => voiceRequestFor(lines, typed, clock), [lines, typed, clock]);
   const recordable = pending !== null && !atWork && !asked;
   const record = (): void => {
@@ -44,6 +56,11 @@ function VoiceoverLines({ lines }: { lines: readonly VoiceoverLine[] }): ReactEl
             typed={typed[keys[index]!]}
             locked={readOnly || asked || out.has(keys[index]!)}
             going={out.has(keys[index]!)}
+            start={
+              movable.has(line.audio) && ends > 0
+                ? { room: lineBounds(lines, index, ends), off: still || asked || out.has(keys[index]!), onMove: (to: number) => moveVoiceLine(line, to) }
+                : null
+            }
             onEnter={record}
           />
         ))}
@@ -81,10 +98,58 @@ interface LineFieldProps {
   typed: string | undefined;
   locked: boolean;
   going: boolean;
+  /** Where a line whose take can be moved may start, and the move; `null` when it cannot be moved here. */
+  start: LineStart | null;
   onEnter: () => void;
 }
 
-function LineField({ line, lineKey, number, typed, locked, going, onEnter }: LineFieldProps): ReactElement {
+interface LineStart {
+  room: readonly [number, number];
+  off: boolean;
+  onMove: (to: number) => boolean;
+}
+
+/** A movable line's start: typed, stepped or scrubbed, or put at the playhead; said aloud once it moves. */
+function LineStartField({ number, at, start }: { number: number; at: number; start: LineStart }): ReactElement {
+  const go = (to: number): void => {
+    const next = lineStartFor(start.room, to);
+    if (start.off) return;
+    if (next !== startValue(at) && !start.onMove(next)) return;
+    announce(words.lineStartsAt(number, next));
+  };
+  return (
+    <div className="flex min-w-0 items-center gap-1" data-voice-start="">
+      <ScrubNumberField
+        key={at}
+        aria-label={words.startOfLine(number)}
+        label={words.START}
+        className="w-28"
+        value={startValue(at)}
+        unit={words.SECONDS_UNIT}
+        step={0.1}
+        largeStep={1}
+        precision={2}
+        min={startValue(start.room[0])}
+        max={startValue(start.room[1])}
+        disabled={start.off}
+        onCommit={go}
+      />
+      <Button
+        variant="ghost"
+        size="sm"
+        data-voice-to-playhead=""
+        aria-label={words.moveLineToPlayhead(number)}
+        aria-disabled={start.off || undefined}
+        className={start.off ? 'opacity-40' : undefined}
+        onClick={() => go(usePlayback.getState().time)}
+      >
+        {words.MOVE_TO_PLAYHEAD}
+      </Button>
+    </div>
+  );
+}
+
+function LineField({ line, lineKey, number, typed, locked, going, start, onEnter }: LineFieldProps): ReactElement {
   const field = useRef<HTMLTextAreaElement | null>(null);
   const focused = useRef(false);
   const own = voiceWords(line.text);
@@ -150,6 +215,7 @@ function LineField({ line, lineKey, number, typed, locked, going, onEnter }: Lin
         onChange={(event) => type(event.target.value)}
         onKeyDown={onKeyDown}
       />
+      {start !== null ? <LineStartField number={number} at={line.at} start={start} /> : null}
     </div>
   );
 }

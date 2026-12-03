@@ -373,8 +373,10 @@ describe('type server', () => {
     const list = (await (await call('/__open-artifact/actions')).json()) as { actions: { name: string }[] };
     assert.deepEqual(
       list.actions.map((a) => a.name),
-      ['check', 'upload', 'context', 'asking', 'snapshot', 'show', 'read', 'update', 'refresh', 'batch', 'widget', 'info', 'export', 'duplicate', 'create', 'read', 'update', 'delete', 'batch', 'export', 'import'],
+      ['check', 'upload', 'context', 'asking', 'snapshot', 'show', 'read', 'update', 'refresh', 'batch', 'widget', 'info', 'export', 'duplicate', 'create', 'read', 'update', 'delete', 'batch', 'export', 'import', 'upgrade'],
     );
+    // upgrade is a motion film's alone.
+    assert.equal((await call('/__open-artifact/actions/upgrade', { id: 'x', root, args: { dry_run: true } })).status, 404);
     const asking = (await (await call('/__open-artifact/actions/asking', { id: 'x', root, args: {} })).json()) as { asking: boolean };
     assert.equal(asking.asking, true);
     assert.ok(await stat(join(root, '_agent', 'asking')));

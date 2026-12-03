@@ -7,17 +7,19 @@ export interface FrameRequest {
   smallMedia: boolean;
   readFx: boolean;
   smooth: boolean;
+  /** An export's frame: the stage may take a painted backdrop out of the snapshot and give it as `under`. */
+  lift?: boolean;
 }
 
 /**
  * The stage's answer to a frame request.
- * - `picture`: the snapshot as SVG, `pw` × `ph` pixels.
+ * - `picture`: the snapshot as SVG, `pw` × `ph` pixels; `under`, when there is one, is drawn under it.
  * - `failed`: the stage's `frame-error`. `hold`: the frame before may stand in. `env`: the browser's doing (a tab in
  *   the background, or no answer in time), not the film's.
  * - `unloaded`: there is no film on the stage.
  */
 export type StageFrame =
-  | { kind: 'picture'; svg: string; pw: number; ph: number }
+  | { kind: 'picture'; svg: string; pw: number; ph: number; under?: ImageBitmap }
   | { kind: 'failed'; message: string; hold: boolean; env: boolean }
   | { kind: 'unloaded' };
 

@@ -1,9 +1,17 @@
-import type { FilmSeconds, ScoreData, ScoreEvent, ScoreEventKind, VoiceParameters } from '@open-artifact/motion-core';
+import { BAND_MOVES, BAND_TRACKS, BAND_TRACK_KINDS, MAX_PUMP_DB, isBandTrack } from '@open-artifact/motion-core';
+import type { BandTrack, FilmSeconds, ScoreData, ScoreEvent, ScoreEventKind, VoiceParameters } from '@open-artifact/motion-core';
 
 /** What a score call is given: film code's own object, read field by field. */
 export type ScoreOptions = Record<string, unknown>;
 
+/** One note of a scene's music: track, beat from the scene's first beat, length in beats, MIDI note (a list: a chord) or null, loudness 0 to 1, instrument. */
+export type BandNote = (track: unknown, beat?: unknown, beats?: unknown, pitch?: unknown, loud?: unknown, instrument?: unknown, options?: ScoreOptions) => void;
+/** The beat, counted as BandNote counts them, that falls `seconds` into the scene. */
+export type BandAt = (seconds?: unknown) => number;
+
 export interface ScoreBuilder {
+  /** The music of one scene: its beats count from the beat nearest `t`, so no cut breaks the groove. */
+  scene(t: unknown, notesOf: unknown): ScoreBuilder;
   tempo(bpm?: number, options?: ScoreOptions): ScoreBuilder;
   beat(beat: number): number;
   toBeat(time: number): number;
@@ -25,10 +33,13 @@ export type ScoreParameters = VoiceParameters;
 
 const MOST_EVENTS = 20000;
 const LONGEST_S = 72000;
+/** The longest band note, in seconds. */
+const LONGEST_NOTE_S = 600;
+
 const NOTE_STEPS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const VOICE_KEYS = ['pan', 'gain', 'rev', 'detune', 'bright'] as const;
 const FX_KEYS = [...VOICE_KEYS, 'into', 'rate'] as const;
-type ParameterKey = (typeof FX_KEYS)[number];
+type ParameterKey = (typeof FX_KEYS)[number] | 'bend';
 
 const num = (value: unknown, fallback: number): number => (typeof value === 'number' && isFinite(value) ? value : fallback);
 const field = (options: ScoreOptions | undefined, key: string): unknown => (options ? options[key] : undefined);
@@ -95,14 +106,30 @@ export function recordScore(write: (builder: ScoreBuilder) => void): ScoreData {
     const dur = given !== undefined ? num(given, defaultDur) : beats !== undefined ? num(beats, 1) * secondsPerBeat() : defaultDur;
     return [t, Math.max(0.01, dur)];
   };
-  const push = (kind: ScoreEventKind, patch: string, midi: number | null, at: number, dur: number, vel: unknown, params: ScoreParameters | null): void => {
+  const push = (kind: ScoreEventKind, patch: string, midi: number | null, at: number, dur: number, vel: unknown, params: ScoreParameters | null, track?: BandTrack): void => {
     if (midi === null) return;
     // Humanized jitter round beat 0.
     const t = at < 0 && at > -0.1 ? 0 : at;
     if (!(t >= 0) || t > LONGEST_S) return;
-    const event: ScoreEvent = { t: t as FilmSeconds, dur, kind, patch: String(patch), midi, vel: Math.max(1, Math.min(127, Math.round(num(vel, 64)))) };
-    if (params) event.params = params;
-    events.push(event);
+    const loudness = Math.max(1, Math.min(127, Math.round(num(vel, 64))));
+    events.push({ t: t as FilmSeconds, dur, kind, patch: String(patch), midi, vel: loudness, ...(params ? { params } : {}), ...(track ? { track } : {}) });
+  };
+  // One note of S.scene, `from` beats into the grid. A move (stop, filter) and a drum or effect may go without a note.
+  const bandNote = (from: number, track: unknown, beat: unknown, beats: unknown, pitch: unknown, loud: unknown, instrument: unknown, options: ScoreOptions | undefined): void => {
+    if (!isBandTrack(track)) throw new Error(JSON.stringify(textOf(track).slice(0, 24)) + ' is not a track (use ' + BAND_TRACKS.slice(0, -1).join(', ') + ' or air)');
+    const kind = BAND_TRACK_KINDS[track];
+    const name = instrument === null || instrument === undefined ? '' : textOf(instrument);
+    const move = (BAND_MOVES as readonly string[]).includes(name);
+    const loudness = num(loud, 0.5);
+    if (!(loudness > 0) && name !== 'filter') return;
+    const t = beatTime(from + num(beat, 0));
+    const dur = Math.max(0.01, Math.min(LONGEST_NOTE_S, num(beats, 1) * secondsPerBeat()));
+    const bend = merged(null, options, ['bend']);
+    for (const each of Array.isArray(pitch) ? pitch : [pitch]) {
+      if (events.length >= MOST_EVENTS) return;
+      const midi = (each === null || each === undefined) && (kind !== 'note' || move) ? 0 : midiOf(each);
+      push(kind, name, midi, t, dur, loudness * 127, bend, track);
+    }
   };
   const notes = (patch: string, pitch: unknown, t: number, dur: number, vel: unknown, params: ScoreParameters | null): void => {
     for (const each of Array.isArray(pitch) ? pitch : [pitch]) push('note', patch, midiOf(each), t, dur, vel, params);
@@ -118,6 +145,21 @@ export function recordScore(write: (builder: ScoreBuilder) => void): ScoreData {
   };
 
   const builder: ScoreBuilder = {
+    // A scene whose notes throw keeps those it wrote, and costs the other scenes nothing.
+    scene(t, notesOf) {
+      const at = num(t, 0);
+      const start = (at - grid.t0) / secondsPerBeat();
+      const from = Math.round(start);
+      if (typeof notesOf !== 'function') return builder;
+      const note: BandNote = (track, beat, beats, pitch, loud, instrument, options) => bandNote(from, track, beat, beats, pitch, loud, instrument, options);
+      const beatOf: BandAt = (seconds) => start - from + num(seconds, 0) / secondsPerBeat();
+      try {
+        Reflect.apply(notesOf, undefined, [note, beatOf]);
+      } catch (error) {
+        console.error('score: S.scene(' + textOf(t).slice(0, 24) + ') stopped, and its later notes are left out: ' + (error instanceof Error ? error.message : textOf(error)));
+      }
+      return builder;
+    },
     // The grid: beats per minute and where beat 0 sits on the film clock.
     tempo(bpm, options) {
       grid.bpm = Math.max(20, Math.min(300, num(bpm, 120)));
@@ -230,6 +272,8 @@ export function recordScore(write: (builder: ScoreBuilder) => void): ScoreData {
         fadeOut: Math.max(0, Math.min(10, num(options['fadeOut'], 1))),
         loudness: loudness === false || loudness === null ? null : Math.max(-40, Math.min(-6, num(loudness, -16))),
       };
+      const pump = num(options['pump'], 0);
+      if (pump > 0) master.pump = Math.min(MAX_PUMP_DB, pump);
       return builder;
     },
   };

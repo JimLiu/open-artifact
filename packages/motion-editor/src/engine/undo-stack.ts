@@ -7,24 +7,34 @@ export interface UndoEntry {
    */
   undo(): unknown;
   redo(): unknown;
+  /** Said once it is undone or redone, in place of the label's `Undid:` / `Redid:`. */
+  undid?: string;
+  redid?: string;
 }
 
-/** An undo or redo that changed nothing: what to say instead, and whether the entry stays where it was. */
+/** An undo or redo that changed nothing: what to say instead (`null`: the entry says it itself), and whether the entry stays where it was. */
 export interface UndoDeclined {
-  said: string;
+  said: string | null;
   keep: boolean;
 }
 
+/** An undo or redo that was done, but says so itself (later, once it is saved). */
+export const UNDO_QUIET = { quiet: true } as const;
+
 export const MAX_UNDO = 100;
 
-const declinedBy = (result: unknown): UndoDeclined | null =>
-  typeof result === 'object' && result !== null && typeof (result as UndoDeclined).said === 'string' ? (result as UndoDeclined) : null;
+function declinedBy(result: unknown): UndoDeclined | null {
+  if (typeof result !== 'object' || result === null || !('said' in result) || !('keep' in result)) return null;
+  const { said, keep } = result;
+  return (typeof said === 'string' || said === null) && typeof keep === 'boolean' ? { said, keep } : null;
+}
 
 /** The page's undo history: a new change clears what could be redone. Pure. */
 export class UndoStack {
   #done: UndoEntry[] = [];
   #undone: UndoEntry[] = [];
   #declined: UndoDeclined | null = null;
+  #quiet = false;
   readonly #max: number;
 
   constructor(max = MAX_UNDO) {
@@ -49,7 +59,9 @@ export class UndoStack {
   undo(): UndoEntry | null {
     const entry = this.#done.pop();
     if (entry === undefined) return null;
-    this.#declined = declinedBy(entry.undo());
+    const result = entry.undo();
+    this.#declined = declinedBy(result);
+    this.#quiet = result === UNDO_QUIET;
     if (this.#declined === null) this.#undone.push(entry);
     else if (this.#declined.keep) this.#done.push(entry);
     return entry;
@@ -58,10 +70,45 @@ export class UndoStack {
   redo(): UndoEntry | null {
     const entry = this.#undone.pop();
     if (entry === undefined) return null;
-    this.#declined = declinedBy(entry.redo());
+    const result = entry.redo();
+    this.#declined = declinedBy(result);
+    this.#quiet = result === UNDO_QUIET;
     if (this.#declined === null) this.#done.push(entry);
     else if (this.#declined.keep) this.#undone.push(entry);
     return entry;
+  }
+
+  /** The entry an undo would take back, or `null`. */
+  get top(): UndoEntry | null {
+    return this.#done.at(-1) ?? null;
+  }
+
+  /** The entry a redo would bring back, or `null`. */
+  get next(): UndoEntry | null {
+    return this.#undone.at(-1) ?? null;
+  }
+
+  /** The entry waits to be redone. */
+  undone(entry: UndoEntry): boolean {
+    return this.#undone.includes(entry);
+  }
+
+  /** The entry is in the history, either way. */
+  holds(entry: UndoEntry): boolean {
+    return this.#done.includes(entry) || this.#undone.includes(entry);
+  }
+
+  /** Takes the entry out of what can be undone; `false` when it is not there. */
+  drop(entry: UndoEntry): boolean {
+    const at = this.#done.indexOf(entry);
+    if (at < 0) return false;
+    this.#done.splice(at, 1);
+    return true;
+  }
+
+  /** The last undo or redo was done but says so itself. */
+  get quiet(): boolean {
+    return this.#quiet;
   }
 
   /** What the last undo or redo said when it declined, else `null`. */

@@ -1,8 +1,58 @@
 export { identityTimeline, segmentTimeline } from './timeline.ts';
 export type { FilmTimeline, TimelineSegment } from './timeline.ts';
 
-export { MAX_EVENT_SECONDS, SILENT_MASTER, playScore } from './played-score.ts';
+export { BAND_SLOT_SECONDS, BAND_SLOT_WEIGHT, BAND_TRACK_NOTES, MAX_EVENT_SECONDS, SILENT_MASTER, playScore } from './played-score.ts';
 export type { PlayedScore, PlayedSound } from './played-score.ts';
+export {
+  MOST_PUMP_HITS,
+  MOST_STOPS,
+  MOST_SWEEPS,
+  PUMP_DEPTH,
+  PUMP_MERGE_SECONDS,
+  SWEEP_HIGH_HZ,
+  SWEEP_LOW_HZ,
+  applyStops,
+  planSweeps,
+  pumpCurve,
+  pumpHits,
+  pumpLevelAt,
+  sweepHz,
+  sweepLevelAt,
+} from './band-plan.ts';
+export type { BandMoveAt, BandPlan, PlannedBandSound, PumpHit, PumpPoint, SweepPoint } from './band-plan.ts';
+export { BAND_LIFT_DB, ROOMS, TRACK_CHAINS, createBandMix, roomImpulse } from './band-mix.ts';
+export {
+  LEVEL_CHUNK_SECONDS,
+  LEVEL_FLOOR_DB,
+  LEVEL_PEAK_WINDOWS,
+  LEVEL_QUIET_DB,
+  LEVEL_RENDERS_AT_ONCE,
+  LEVEL_SAMPLE_RATE,
+  LEVEL_WINDOW_SECONDS,
+  measureSoundLevels,
+  spanLevels,
+} from './levels.ts';
+export type { LevelSpan, SpanLevels, TrackLevel, TrackPowers } from './levels.ts';
+export type { BandMix, BandMixOptions, RoomName, TrackChain } from './band-mix.ts';
+export {
+  BAND_CACHE_SAMPLES,
+  SampleCache,
+  bandCache,
+  bandGain,
+  bandPan,
+  bandRender,
+  bandSamples,
+  bandSeconds,
+  renderKey,
+  renderRateFor,
+  renderSeconds,
+  resolveBandPatch,
+  synthesize,
+  tapeSpeed,
+  tapeStop,
+} from './synth/band.ts';
+export type { BandPatch, BandRender } from './synth/band.ts';
+export { WARM_SECONDS, scheduleBand, warmBand } from './synth/band-play.ts';
 
 export {
   DRUM_ALIASES,
@@ -24,10 +74,10 @@ export { seededRandom } from './synth/noise.ts';
 export { scheduleSound } from './synth/schedule.ts';
 export type { VoiceBus, VoiceOutput } from './synth/nodes.ts';
 
-export { createMasterBus, fadeLevel, masterGain, softClipCurve } from './mixer.ts';
+export { BAND_LIMITER, BAND_TRIM_DB, createMasterBus, fadeLevel, masterGain, setNormalization, softClipCurve } from './mixer.ts';
 export type { MasterBus } from './mixer.ts';
 export { REVERB_SECONDS, reverbImpulseSamples } from './reverb.ts';
-export { createScoreSession } from './session.ts';
+export { createScoreSession, deeperDuck } from './session.ts';
 export type { ScoreSession, SessionOptions } from './session.ts';
 
 export {
@@ -86,6 +136,7 @@ export type { CaptionCue, VoiceoverLine } from './narration/captions.ts';
 export {
   DEFAULT_SAMPLE_RATE,
   filmSound,
+  guessScoreGain,
   knownScoreGain,
   measureScoreGain,
   measureSpeechGain,

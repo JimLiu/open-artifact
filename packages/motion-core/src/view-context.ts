@@ -31,6 +31,21 @@ export interface VideoViewOptions {
   at?: PlaySeconds;
   /** The scene at the playhead. */
   scene?: string;
+  /** Versions are on: how many the film may have, the other versions' ids in strip order, the one open (none: the first). */
+  versions?: { most: number; list: readonly string[]; version: string | null };
+  /** Aspect ratios are on. */
+  ratios?: boolean;
+  /** The aspect ratio on show when it is not the film's own (`9:16`). */
+  ratio?: string | null;
+}
+
+const RATIO_PATTERN = /^[1-9][0-9]{0,2}:[1-9][0-9]{0,2}$/;
+
+/** A page record's path in the first version (`modules/recut.json`) or another (`version-edits/<id>.recut.json`). */
+function isHandEditPath(path: string): boolean {
+  if (isPageOnlyPath(path)) return true;
+  const match = /^version-edits\/([a-z][a-z0-9]{0,15})\.(.+)$/.exec(path);
+  return match !== null && isPageOnlyPath(`modules/${match[2]}`);
 }
 
 /** The context a video page publishes. */
@@ -39,9 +54,20 @@ export function buildVideoViewContext(options: VideoViewOptions): VideoViewConte
     mode: options.mode,
     dirty: options.dirty,
     selected: options.selected.filter((id) => SAFE_ID_PATTERN.test(id)).slice(0, MAX_VIEW_CONTEXT_ITEMS),
-    handEditRecords: options.handEditRecords.filter(isPageOnlyPath).slice(0, MAX_VIEW_CONTEXT_ITEMS),
+    handEditRecords: options.handEditRecords.filter(isHandEditPath).slice(0, MAX_VIEW_CONTEXT_ITEMS),
     ...(options.at !== undefined && Number.isFinite(options.at) ? { at: Math.round(Math.min(MAX_FILM_SECONDS, Math.max(0, options.at)) * 100) / 100 } : {}),
     ...(options.scene !== undefined && SAFE_ID_PATTERN.test(options.scene) ? { scene: options.scene } : {}),
+    ...(options.ratios === true ? { ratios: 'on' } : {}),
+    ...(options.ratio !== undefined && options.ratio !== null && RATIO_PATTERN.test(options.ratio) ? { ratio: options.ratio } : {}),
+    ...(options.versions !== undefined
+      ? {
+          versions: 'on',
+          versionsMost: options.versions.most,
+          versionCount: options.versions.list.length,
+          versionList: options.versions.list.filter((id) => SAFE_ID_PATTERN.test(id)).slice(0, MAX_VIEW_CONTEXT_ITEMS),
+          ...(options.versions.version !== null && SAFE_ID_PATTERN.test(options.versions.version) ? { version: options.versions.version } : {}),
+        }
+      : {}),
   };
 }
 
@@ -86,7 +112,7 @@ export function validateVideoViewContext(value: unknown): VideoViewContext | nul
       continue;
     }
     if (key === 'handEditRecords') {
-      if (Array.isArray(item)) context.handEditRecords = item.filter((path): path is string => typeof path === 'string' && isPageOnlyPath(path));
+      if (Array.isArray(item)) context.handEditRecords = item.filter((path): path is string => typeof path === 'string' && isHandEditPath(path));
       continue;
     }
     const safe = sanitizeValue(item);

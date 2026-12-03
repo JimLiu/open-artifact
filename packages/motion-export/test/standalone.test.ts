@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RETYPED_MODULE } from '@open-artifact/motion-core';
+import { RECUT_MODULE, RETYPED_MODULE } from '@open-artifact/motion-core';
 import type { StageFilm } from '@open-artifact/motion-stage';
 import { escapeHtmlComment, standaloneFile, standaloneFilm, standaloneHtml } from '../src/standalone/html.ts';
 import type { StandaloneInput } from '../src/standalone/html.ts';
@@ -78,4 +78,19 @@ test('the page is a file named from the title, refused past its limit', () => {
   assert.equal(file.filename, 'A b bold b film.html');
   assert.equal(file.mime, 'text/html');
   assert.throws(() => standaloneFile(input({ maxBytes: 100 })), /bigger than/);
+});
+
+test('the scenes’ entrances picked by hand, and their split pieces’, travel in the page with the rest of the recut', () => {
+  const recut = JSON.stringify({
+    v: 1,
+    scenes: [
+      { id: 'two', enter: { was: 'cut', v: 'fade' } },
+      { id: 'two-2', split: { of: 'two', was: 4, at: 2 }, enter: { was: 'cut', v: 'wipe' } },
+    ],
+  });
+  const withRecut: StageFilm = { ...film, modules: [...film.modules, { name: RECUT_MODULE, kind: 'json', text: recut }] };
+  const carried = standaloneFilm(withRecut, []);
+  assert.deepEqual(carried.modules.find((module) => module.name === RECUT_MODULE)?.text, recut);
+  const html = standaloneHtml(input({ film: withRecut }));
+  assert.ok(html.includes('two-2'), 'the record travels inside the page');
 });

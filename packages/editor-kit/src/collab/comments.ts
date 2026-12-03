@@ -245,7 +245,12 @@ export interface CommentsController<A> {
    */
   resolve(id: string, resolved: boolean): Promise<void>;
   remove(id: string, messageId?: string): Promise<void>;
-  move(id: string, anchor: A): Promise<void>;
+  /**
+   * Re-anchors a thread. `checked` (a pin the person dragged): the host refuses the move when someone else moved,
+   * resolved or removed the thread first, or when the viewer neither started it nor owns the artifact; the thread is
+   * then read again, so its pin goes back to where it is now.
+   */
+  move(id: string, anchor: A, options?: { checked?: boolean }): Promise<void>;
   /**
    * Hands a thread to the agent; resolves whether it was sent. `parts`: the person's words in the newest message and
    * what it is on, for an app to show (the host checks them).
@@ -660,12 +665,16 @@ export function createComments<A>(adapter: CommentsAdapter<A>): CommentsControll
         failed(error);
       }
     },
-    async move(id, anchor) {
+    async move(id, anchor, options) {
       if (!capability) return;
+      const cap = capability;
+      const from = options?.checked ? stored.find((t) => t.id === id)?.anchor : undefined;
+      if (options?.checked && from === undefined) return;
       try {
-        put(await capability.move(id, adapter.serialize(anchor), adapter.location?.(anchor)));
+        put(await cap.move(id, adapter.serialize(anchor), adapter.location?.(anchor), ...(from === undefined ? [] : [{ from }])));
       } catch (error) {
         failed(error);
+        if (from !== undefined) keep(await cap.list().catch(() => stored));
       }
     },
     async sendToAgent(id, parts) {

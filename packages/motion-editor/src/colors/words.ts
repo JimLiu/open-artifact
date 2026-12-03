@@ -1,0 +1,10 @@
+export const COLORS = 'Colors';
+export const MORE_COLORS = 'More colors';
+export const colorChanged = (name: string): string => `${name} color changed`;
+export const colorReset = (name: string): string => `${name} color reset`;
+export const colorUndone = (name: string): string => `${name} color change undone`;
+export const colorRedone = (name: string): string => `${name} color change redone`;
+export const COLOR_UNDONE = 'The animation couldn’t play with that color, so the change was undone.';
+export const CHANGED_COLORS_CANNOT_PLAY = 'The animation can’t play with the changed colors. Pick the first palette to clear them.';
+export const TOO_MANY_COLOR_CHANGES = 'Too many color changes to save another. Pick the first palette to clear them.';
+export const changedWordsBlockColor = (tab: string): string => `Changed words stop the animation from playing. Reset them in ${tab}, then pick a color.`;

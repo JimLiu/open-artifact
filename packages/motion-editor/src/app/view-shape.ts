@@ -7,6 +7,9 @@ export interface ViewInputs {
   sceneKey: string | null;
   dirty: boolean;
   handEditRecords: readonly string[];
+  versions?: { most: number; list: readonly string[]; version: string | null };
+  ratios?: boolean;
+  ratio?: string | null;
 }
 
 /** The mode a panel puts the page in: Export is `export`, any other panel `tweaks`, none `player`. */
@@ -24,5 +27,7 @@ export function videoViewContext(inputs: ViewInputs): VideoViewContext {
     handEditRecords: inputs.handEditRecords,
     ...(inputs.playing ? {} : { at: playSeconds(inputs.time) }),
     ...(inputs.sceneKey !== null ? { scene: inputs.sceneKey } : {}),
+    ...(inputs.versions !== undefined ? { versions: inputs.versions } : {}),
+    ...(inputs.ratios === true ? { ratios: true, ratio: inputs.ratio ?? null } : {}),
   });
 }

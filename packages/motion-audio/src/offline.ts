@@ -3,7 +3,7 @@ import type { PlaySeconds, ScoreData } from '@open-artifact/motion-core';
 import type { Footage } from './clips/footage.ts';
 import { loudnessGain, measureIntegratedLoudness } from './loudness.ts';
 import type { LoudnessMeasurement } from './loudness.ts';
-import { createMasterBus } from './mixer.ts';
+import { createMasterBus, setNormalization } from './mixer.ts';
 import { placeSpeech } from './narration/speech.ts';
 import type { DecodedNarration, Speech, SpeechClip } from './narration/speech.ts';
 import { playScore } from './played-score.ts';
@@ -195,7 +195,7 @@ async function renderPass(
   const context = offlineContext(2, prerollFrames + frames, sampleRate);
   const output = context.createBuffer(2, frames, sampleRate);
   const master = createMasterBus(context);
-  master.normalization.gain.value = normalization;
+  setNormalization(master, normalization);
   const session = createScoreSession(master, {
     master: sound.score.master,
     speech: withSpeech ? sound.speech : null,
@@ -203,6 +203,7 @@ async function renderPass(
     duration: sound.score.duration,
     origin: prerollFrames / sampleRate,
     rate: 1,
+    band: sound.score.band ?? null,
   });
   // The narration's takes are few and start up front; the score's sounds are scheduled by stretch where they can be.
   if (withSpeech && hasVoices(sound)) session.speak(playSeconds(0));
@@ -256,6 +257,18 @@ function keptGain(score: PlayedScore, key: string | undefined): number | undefin
 /** The normalization gain already known for a score, if any. */
 export function knownScoreGain(score: PlayedScore): number | undefined {
   return scoreGains.get(score) ?? (score.sounds.length === 0 ? 1 : undefined);
+}
+
+/**
+ * A first guess at a score's normalization gain, used until it is measured: for a score mostly of band notes whose
+ * master names a loudness, from that loudness and its gain; otherwise none.
+ */
+export function guessScoreGain(score: PlayedScore): number | undefined {
+  const loudness = score.master.loudness;
+  if (loudness === undefined || loudness === null || !Number.isFinite(loudness)) return undefined;
+  const band = score.sounds.filter((heard) => heard.patch.kind === 'band').length;
+  if (band * 2 <= score.sounds.length) return undefined;
+  return Math.pow(10, (7 + Math.min(0, loudness + 16) - Math.max(0, score.master.gain + 6)) / 20);
 }
 
 /** Renders the score alone, measures it, and gives the gain that brings it to its loudness target. */

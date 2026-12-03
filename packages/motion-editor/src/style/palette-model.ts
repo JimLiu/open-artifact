@@ -4,10 +4,12 @@
  */
 
 import {
+  COLORS_SETTINGS,
   EMPTY_RECOLORED_RECORD,
   PAGE_ONLY_RECORDS,
   STYLE_CARD_FRAME_WIDTH,
   applyRecolored,
+  baseCssColors,
   collectSourceColors,
   deriveHueGroups,
   filmSources,
@@ -17,6 +19,7 @@ import {
   readScenePalettes,
   schemeForColors,
   shownRecoloredColors,
+  type BaseColor,
   type Film,
   type FilmModule,
   type HueScheme,
@@ -83,15 +86,22 @@ export interface PaletteSources {
   written: Set<string>;
   /** The film's own palette and those `scenes.json` offers, or `null`. */
   scenes: ScenePalettes | null;
+  /** The colors `base.css` names, a row each under Colors (none without color rows). */
+  named: BaseColor[];
 }
 
-export const NO_PALETTE_SOURCES: PaletteSources = { schemes: [], written: new Set(), scenes: null };
+export const NO_PALETTE_SOURCES: PaletteSources = { schemes: [], written: new Set(), scenes: null, named: [] };
 
 /** The film's palette sources; none when its code cannot be read for colors. */
 export function readPaletteSources(film: Pick<Film, 'script' | 'modules'>): PaletteSources {
   const sources = filmSources(film);
   try {
-    return { schemes: deriveHueGroups(sources), written: collectSourceColors(sources), scenes: readScenePalettes(sources) };
+    return {
+      schemes: deriveHueGroups(sources),
+      written: collectSourceColors(sources),
+      scenes: readScenePalettes(sources),
+      named: COLORS_SETTINGS.rows ? baseCssColors(sources, COLORS_SETTINGS.most) : [],
+    };
   } catch {
     return NO_PALETTE_SOURCES;
   }
@@ -137,7 +147,8 @@ export const shownColors = (sources: PaletteSources, record: RecoloredRecord | n
 /** The Palette section's cards, their names and the one on show. */
 export function paletteView(input: PaletteViewInput): PaletteViewResult {
   const colors = shownColors(input.sources, input.record);
-  const direct = schemeForColors(input.sources.schemes, input.sources.scenes, colors);
+  const rows = input.sources.named.map((color) => color.was);
+  const direct = schemeForColors(input.sources.schemes, input.sources.scenes, colors, rows.length > 0);
   if (input.rough) return { view: null, scheme: direct, kept: input.kept };
   const scheme = direct >= 0 ? direct : (input.remembered ?? input.probed ?? -1);
   const { cards, kept } = paletteCards({
@@ -147,6 +158,7 @@ export function paletteView(input: PaletteViewInput): PaletteViewResult {
     timed: input.timed,
     colors,
     kept: input.kept,
+    rows,
   });
   if (cards === null || cards.length === 0) return { view: null, scheme: direct, kept };
   return {

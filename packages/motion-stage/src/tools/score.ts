@@ -1,10 +1,16 @@
-import { DRUM_NAMES, FX_NAMES, PATCH_NAMES, type PlaySeconds, type ScoreEventKind } from '@open-artifact/motion-core';
+import { DRUM_NAMES, FX_NAMES, PATCH_NAMES, bandInstrument, isBandTrack, isQuietBandNote, type PlaySeconds, type ScoreEvent, type ScoreEventKind } from '@open-artifact/motion-core';
 import type { NarrationReport, PlayedScore } from '../protocol.ts';
 import type { ScoreReport } from './types.ts';
 
 const VOICES: Record<ScoreEventKind, readonly string[]> = { note: PATCH_NAMES, drum: DRUM_NAMES, fx: FX_NAMES };
 
 const played = (t: number): PlaySeconds => t as PlaySeconds;
+
+/** Whether a note names no voice: a pitched band track plays its usual instrument for a name it does not know, the others stay quiet. */
+function unvoiced(event: Pick<ScoreEvent, 'kind' | 'patch' | 'track'>): boolean {
+  if (isBandTrack(event.track)) return bandInstrument(event.track, event.patch) === null && !isQuietBandNote(event.track, event.patch);
+  return !VOICES[event.kind].includes(event.patch);
+}
 
 /** The score and narration a load reported, counted: enough to tell a silent or broken score at a glance. */
 export function scoreReport(score: PlayedScore | null, narration: NarrationReport | null): ScoreReport {
@@ -15,7 +21,7 @@ export function scoreReport(score: PlayedScore | null, narration: NarrationRepor
   let last = -Infinity;
   for (const event of events) {
     counts[event.kind]++;
-    if (!VOICES[event.kind].includes(event.patch)) unknown.add(event.kind + ':' + event.patch);
+    if (unvoiced(event)) unknown.add(event.kind + ':' + event.patch);
     first = Math.min(first, event.t);
     last = Math.max(last, event.t + event.dur);
   }

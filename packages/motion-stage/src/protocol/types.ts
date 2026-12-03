@@ -1,4 +1,4 @@
-import type { ClipSoundUse, FilmSeconds, PlaySeconds, RetouchedRecord, ScoreData, ScoreEvent } from '@open-artifact/motion-core';
+import type { ClipSoundUse, FilmSeconds, LaidRecord, PlaySeconds, RetouchedRecord, ScoreData, ScoreEvent } from '@open-artifact/motion-core';
 import type { AskedLook, LayersReport } from './layers.ts';
 
 export type * from './layers.ts';
@@ -90,12 +90,30 @@ export interface FilmPart {
   nat: number;
   p0: PlaySeconds;
   dur: number;
+  /** Trimmed by hand: `nat` is the stretch shown, from second `from` of its whole scene, which is `was` long. */
+  trim?: { from: number; was: number };
+  /** A piece of a scene split by hand: the scene `of`, where the piece starts in it, and the scene's length. */
+  split?: { of: string; from: number; was: number };
 }
 
 export type SceneState = 'todo' | 'failed' | 'rough' | 'final';
 export interface SceneReport {
   id: string;
   state: SceneState;
+}
+
+/**
+ * A scene that comes on over a picture of the scene before it, held at that scene's last moment (`"enter"` in
+ * scenes.json). `at` is when it starts, in the film's own seconds; `held` says the picture was made: without one the
+ * scene cuts in.
+ */
+export interface SceneEntrance {
+  from: string;
+  to: string;
+  at: number;
+  kind: 'fade' | 'push' | 'wipe' | 'iris';
+  dur: number;
+  held: boolean;
 }
 
 export interface StageMeta {
@@ -110,6 +128,8 @@ export interface StageMeta {
   /** The stage's computed background colour and image. */
   background: [string, string];
   parts: FilmPart[];
+  /** The film's entrances, in order; missing or empty: every scene cuts in. */
+  entrances?: SceneEntrance[];
 }
 
 export interface PlayedScoreEvent extends Omit<ScoreEvent, 't'> {
@@ -147,6 +167,22 @@ export interface StageText {
   seen?: boolean;
 }
 
+/** A hand title on show: its id and its size in film pixels. */
+export interface TitleBox {
+  id: string;
+  w: number;
+  h: number;
+}
+
+/** The caption on show, in film pixels: its words and the box around them. */
+export interface StageCaption {
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export type ConsoleLevel = 'log' | 'info' | 'warn' | 'error';
 export type ErrorPhase = 'load' | 'render';
 
@@ -155,8 +191,11 @@ export type HostToStage =
   /** Seek, play and pause: the moment to show and whether the film is playing on from it. */
   | { type: 'render'; seq: number; t: PlaySeconds; playing: boolean }
   | { type: 'mode'; mode: RenderMode }
-  /** A snapshot of the stage at `t`, `scale` times its size. */
-  | { type: 'frame'; seq: number; t: PlaySeconds; scale: number; smallMedia: boolean; readFx: boolean; smooth: boolean }
+  /**
+   * A snapshot of the stage at `t`, `scale` times its size. `lift`: an export's frame, which may take the backdrop out
+   * of the snapshot and answer with it as `under`.
+   */
+  | { type: 'frame'; seq: number; t: PlaySeconds; scale: number; smallMedia: boolean; readFx: boolean; smooth: boolean; lift?: boolean }
   /** Read the stage's text nodes now and after each paused frame (`watch` on), with their places if asked. */
   | { type: 'watch'; on: boolean; places: boolean }
   /** Check the stage for what a snapshot cannot show; findings come as console errors. */
@@ -172,8 +211,12 @@ export type HostToStage =
    * frame on and drawn at once on the moment on show. null: none.
    */
   | { type: 'retouch'; record: RetouchedRecord | null }
+  /** A record of what is laid over the film (modules/laid.json, parsed), tried at once on the moment on show; null: the one it loaded with. */
+  | { type: 'laid'; record: LaidRecord | null }
   /** How the film itself draws the thing `id` names in the stretch on show; `t`: the moment on show, if not the last asked. */
-  | { type: 'look'; seq: number; id: string; t: PlaySeconds | null };
+  | { type: 'look'; seq: number; id: string; t: PlaySeconds | null }
+  /** A person's titles (modules/hand-titles.json, its text), drawn over the film from now on. null: none. */
+  | { type: 'titles'; text: string | null };
 
 export type StageToHost =
   | { type: 'hello'; version: number }
@@ -181,19 +224,28 @@ export type StageToHost =
   | { type: 'ready'; meta: StageMeta; score: PlayedScore | null; narration: NarrationReport | null; loadMs: number; clips?: ClipSoundUse[] }
   /** The frame asked for with `seq` (and every one before it) is on show. */
   | { type: 'presented'; seq: number; t: PlaySeconds; ok: boolean; ms: number }
-  | { type: 'frame'; seq: number; t: FilmSeconds; svg: string; pw: number; ph: number; ms: number }
+  /**
+   * `under`: the backdrop taken out of the snapshot, `pw` × `ph`, to be drawn under it. `clipLate`: a small frame drawn
+   * before a video clip reached its frame, which may show a stale picture of the clip.
+   */
+  | { type: 'frame'; seq: number; t: FilmSeconds; svg: string; pw: number; ph: number; ms: number; under?: ImageBitmap; clipLate?: boolean }
   /** hold: this frame failed but the next may not. env: the browser's doing (a tab in the background), not the film's. */
   | { type: 'frame-error'; seq: number; hold: boolean; env: boolean; message: string }
   | { type: 'console'; level: ConsoleLevel; text: string }
   | { type: 'error'; phase: ErrorPhase; message: string; stack: string }
   /** The frame is about to navigate away: the film is gone. */
   | { type: 'navigating' }
-  | { type: 'texts'; nodes: StageText[] }
+  /** `caption`: the caption on show with the words, `null` for none; absent from a stage that does not tell it. */
+  | { type: 'texts'; nodes: StageText[]; caption?: StageCaption | null }
   | { type: 'layers'; report: LayersReport }
   /** null: nothing could be told of it (it is not there, the stage is not displayed, or the film's render gives promises). */
   | { type: 'looked'; seq: number; id: string; look: AskedLook | null; lost: string[] }
   /** A person clicked a link on the stage; the frame never follows it, the host decides. */
-  | { type: 'link'; href: string };
+  | { type: 'link'; href: string }
+  /** Sent after 'ready': the clips whose own sound plays, before what is laid over the film turns any off. */
+  | { type: 'clip-sound'; own: ClipSoundUse[] }
+  /** The size of each hand title on show, in film pixels; null while a scene comes on over a held picture. */
+  | { type: 'titles'; boxes: TitleBox[] | null };
 
 export type HostToStageType = HostToStage['type'];
 export type StageToHostType = StageToHost['type'];

@@ -2,7 +2,7 @@ import { Fragment, type ReactElement } from 'react';
 import { Ellipsis } from 'lucide-react';
 import { ToolButton } from '@open-artifact/editor-kit/react';
 import { Menu, MenuSeparator } from '@open-artifact/ui';
-import { moreGroups, useMoreItems } from './more.ts';
+import { moreGroups, useMoreItems, type MoreItem } from './more.ts';
 import { usePopupSide } from './placement.ts';
 import * as words from './words.ts';
 
@@ -11,9 +11,18 @@ export function MoreMenu(): ReactElement | null {
   const items = useMoreItems((s) => s.items);
   const side = usePopupSide();
   if (items.length === 0) return null;
-  const groups = moreGroups(items);
   return (
     <Menu side={side} align="end" trigger={<ToolButton label={words.MORE} size="lg" tipSide={side} icon={<Ellipsis />} data-video-more="" />}>
+      <MoreRows items={items} />
+    </Menu>
+  );
+}
+
+/** Drawn as the menu opens, so rows that depend on the page (what fits on the bars) are asked then. */
+function MoreRows({ items }: { items: readonly MoreItem[] }): ReactElement {
+  const groups = moreGroups(items.filter((item) => item.shown?.() ?? true));
+  return (
+    <>
       {groups.map((rows, index) => (
         <Fragment key={rows[0]!.id}>
           {index > 0 ? <MenuSeparator /> : null}
@@ -22,6 +31,6 @@ export function MoreMenu(): ReactElement | null {
           ))}
         </Fragment>
       ))}
-    </Menu>
+    </>
   );
 }

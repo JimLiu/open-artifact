@@ -22,20 +22,25 @@ const HEADINGS: Record<NonNullable<EditableWordGroup> | 'null', string> = {
 
 const heading = (group: EditableWordGroup): string => HEADINGS[group ?? 'null'];
 
+/** The last request a field answered: a field that mounts again leaves the focus where it is. */
+let answered = 0;
+
 function TextField({ word, number, order, disabled }: { word: EditableWord; number: number; order: () => string[]; disabled: boolean }): ReactElement {
   const field = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState(word.text);
   const focused = useText((s) => s.held?.id === word.id);
   const near = useText((s) => s.near === word.id);
   const asked = useText((s) => (s.asked?.id === word.id ? s.asked.seq : null));
+  const quiet = useText((s) => s.asked?.id === word.id && s.asked.quiet === true);
   useEffect(() => {
     if (!focused) setDraft(word.text);
   }, [word.text, focused]);
   useEffect(() => {
-    if (asked === null || field.current === null) return;
-    field.current.focus();
+    if (asked === null || asked === answered || field.current === null) return;
+    answered = asked;
+    if (!quiet) field.current.focus();
     field.current.scrollIntoView({ block: 'nearest' });
-  }, [asked]);
+  }, [asked, quiet]);
   const commit = (): void => {
     if (draft !== word.text && !retypeWords(word.id, draft)) setDraft(word.text);
   };
@@ -87,7 +92,7 @@ function TextField({ word, number, order, disabled }: { word: EditableWord; numb
   );
 }
 
-/** Text under Tweaks: a field per line of the picture's words, while the film is paused. */
+/** Text in the side panel: a field per line of the picture's words, while the film is paused. */
 export function TextSection(): ReactElement | null {
   const ready = useFilm((s) => s.stage === 'ready');
   const playing = usePlayback((s) => s.playing);

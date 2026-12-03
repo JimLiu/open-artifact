@@ -1,7 +1,11 @@
+import { readSceneEnter, type SceneEnter } from '@open-artifact/motion-core';
+
 export interface SceneEntry {
   id: string;
   name: string;
   dur: number;
+  /** How it comes on after the scene before; none: a cut. */
+  enter?: SceneEnter;
 }
 
 export interface ScenesRecord {
@@ -11,6 +15,10 @@ export interface ScenesRecord {
   fps: 24 | 30 | 60;
   background: string;
   scenes: SceneEntry[];
+  /** The film's language tag, as written. */
+  lang?: string;
+  /** Scenes ("scene 3") whose "enter" the player cannot read: they cut in. */
+  odd: string[];
 }
 
 const MOST_SCENES = 24;
@@ -43,6 +51,7 @@ export function readScenes(text: string): ScenesRecord {
   const list = record['scenes'];
   if (!Array.isArray(list) || list.length < 1 || list.length > MOST_SCENES) throw fault('"scenes" must list 1 to ' + MOST_SCENES + ' scenes');
   const seen = new Set<string>();
+  const odd: string[] = [];
   let total = 0;
   const scenes = list.map((entry: unknown, i): SceneEntry => {
     const label = 'scene ' + (i + 1);
@@ -56,12 +65,15 @@ export function readScenes(text: string): ScenesRecord {
     if (typeof dur !== 'number' || !isFinite(dur) || !(dur > 0)) throw fault(label + ' needs a "dur" in seconds, above 0');
     total += dur;
     const name = scene['name'];
-    return { id, name: (typeof name === 'string' ? name.trim().slice(0, 48).trim() : '') || id, dur };
+    const { enter, odd: unread } = readSceneEnter(scene['enter']);
+    if (unread) odd.push(label);
+    return { id, name: (typeof name === 'string' ? name.trim().slice(0, 48).trim() : '') || id, dur, ...(enter ? { enter } : {}) };
   });
   if (total > LONGEST_FILM_S)
     throw fault('the scenes add up to ' + Math.round(total * 100) / 100 + ' s; an animation is ' + LONGEST_FILM_S + ' s at most');
   const fps = record['fps'];
   const background = record['background'];
+  const lang = record['lang'];
   return {
     stage: record['stage'],
     width: whole(record['width'], 1920),
@@ -69,5 +81,17 @@ export function readScenes(text: string): ScenesRecord {
     fps: fps === 24 || fps === 30 ? fps : 60,
     background: typeof background === 'string' && background !== '' && background.length <= 64 ? background : '#ffffff',
     scenes,
+    ...(typeof lang === 'string' ? { lang } : {}),
+    odd,
   };
+}
+
+/** Shared modules that run after shared.js, each in its own scope, in number order. */
+const SHARED_PART = /^shared-\d+-.+\.js$/;
+
+/** shared-<n>-<thing>.js in number order (shared-2 before shared-10), and the other shared-*.js names, which never run. */
+export function sharedParts(names: readonly string[]): { run: string[]; skipped: string[] } {
+  const run = names.filter((name) => SHARED_PART.test(name)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  const skipped = names.filter((name) => /^shared-.*\.js$/.test(name) && !SHARED_PART.test(name));
+  return { run, skipped };
 }

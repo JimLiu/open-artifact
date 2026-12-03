@@ -11,6 +11,7 @@ export interface CaptionCue {
   from: PlaySeconds;
   to: PlaySeconds;
   text: string;
+  lang?: string;
 }
 
 const LONGEST_CUE = 76;
@@ -76,7 +77,7 @@ export function readNarration(
 }
 
 /** Words shown over the film for a while: a narration line, or a clip's (kit.video's captions), which plays no take. */
-export type CaptionLine = Pick<PlayedNarrationLine, 'at' | 'dur' | 'text'> & Partial<PlayedNarrationLine>;
+export type CaptionLine = Pick<PlayedNarrationLine, 'at' | 'dur' | 'text'> & Partial<PlayedNarrationLine> & { lang?: string };
 
 /** A line over LONGEST_CUE characters shows in parts of about equal length, split at spaces, each for its share of the line's time. */
 export function captionCues(lines: readonly CaptionLine[]): CaptionCue[] {
@@ -96,6 +97,7 @@ export function captionCues(lines: readonly CaptionLine[]): CaptionCue[] {
         from: (line.at + (line.dur * done) / total) as PlaySeconds,
         to: (line.at + line.dur * Math.min(1, (done + part.length + 1) / total)) as PlaySeconds,
         text: part,
+        ...(line.lang !== undefined ? { lang: line.lang } : {}),
       });
       done += part.length + 1;
       part = '';
@@ -133,6 +135,10 @@ export function captionLayer(lines: readonly CaptionLine[], style: string | unde
       if (stage.lastChild !== box) stage.appendChild(box);
       box.style.visibility = cue ? 'visible' : 'hidden';
       if (cue && words.textContent !== cue.text) words.textContent = cue.text;
+      if (cue && (words.getAttribute('lang') ?? '') !== (cue.lang ?? '')) {
+        if (cue.lang === undefined) words.removeAttribute('lang');
+        else words.lang = cue.lang;
+      }
     },
   };
 }

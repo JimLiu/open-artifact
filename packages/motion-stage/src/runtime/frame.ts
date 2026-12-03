@@ -1,14 +1,17 @@
 import type { FilmSeconds } from '@open-artifact/motion-core';
 import type { HostToStage, StageToHost } from '../protocol.ts';
 import { filmTime, realNow } from './determinism.ts';
-import { film } from './film.ts';
+import { fxPaintAt } from './fx/index.ts';
+import { film, filmAt } from './film.ts';
+import { heldForPull, heldPulled } from './held.ts';
 import { say } from './port.ts';
 import { RenderStuck, afterSample, holdStage, nextTask, releaseStage, renderAt, renderState, rendersSettle, syncClips, takeTurn, unsettledNow } from './render.ts';
 import { scanStage } from './scan.ts';
+import { liftableBackdrop, liftedPicture } from './snapshot/lift.ts';
 import { PLAIN_INK, forcedColorsActive, inOwnColors, serializeForRaster, svgForRaster } from './snapshot/serialize.ts';
 import { builtStage } from './stage.ts';
 import { stageSize } from './stage-size.ts';
-import { warnOnce } from './video-sync.ts';
+import { clipsBehind, warnOnce } from './video-sync.ts';
 
 type FrameAsk = Extract<HostToStage, { type: 'frame' }>;
 type FrameReply = Extract<StageToHost, { type: 'frame' }>;
@@ -21,23 +24,34 @@ const MOST_PASSES = 3;
 
 function snapshot(ask: FrameAsk, scale: number, t: FilmSeconds): Omit<FrameReply, 'ms'> {
   scanStage();
+  fxPaintAt(scale);
   const parts = builtStage();
   const { width, height } = stageSize;
   // The snapshot lacks the stage root, so under forced colors it is given the root's text color.
-  const { ink, xml } = inOwnColors(() => ({
-    ink: forcedColorsActive() ? getComputedStyle(document.documentElement).color || PLAIN_INK : undefined,
-    xml: serializeForRaster(parts.stage, {
-      width,
-      height,
-      mediaScale: ask.smallMedia ? scale : 1,
-      fx: ask.readFx ? null : parts.fxWatch,
-      smoothAt: ask.smooth ? scale : 0,
-      warn: warnOnce,
-    }),
-  }));
+  const { ink, xml, under } = inOwnColors(() => {
+    // An export may take the backdrop out and draw it under the snapshot (see snapshot/lift.ts).
+    const backdrop = ask.lift === true ? liftableBackdrop(parts.stage, width, height) : null;
+    const lifted = backdrop === null ? null : liftedPicture(backdrop, parts.stage, width, Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
+    return {
+      under: lifted,
+      ink: forcedColorsActive() ? getComputedStyle(document.documentElement).color || PLAIN_INK : undefined,
+      xml: serializeForRaster(parts.stage, {
+        width,
+        height,
+        mediaScale: ask.smallMedia ? scale : 1,
+        fx: ask.readFx ? null : parts.fxWatch,
+        smoothAt: ask.smooth ? scale : 0,
+        warn: warnOnce,
+        lift: lifted === null ? null : backdrop,
+      }),
+    };
+  });
   const made = svgForRaster(xml, width, height, scale, ink);
-  if (ask.smallMedia && made.svg.length > SMALL_SNAPSHOT_MAX_CHARS) throw new Error('the stage is too large to inspect: its snapshot is ' + made.svg.length + ' characters');
-  return { type: 'frame', seq: ask.seq, t, svg: made.svg, pw: made.pw, ph: made.ph };
+  if (ask.smallMedia && made.svg.length > SMALL_SNAPSHOT_MAX_CHARS) {
+    under?.close();
+    throw new Error('the stage is too large to inspect: its snapshot is ' + made.svg.length + ' characters');
+  }
+  return { type: 'frame', seq: ask.seq, t, svg: made.svg, pw: made.pw, ph: made.ph, ...(under === null ? {} : { under }) };
 }
 
 const failure = (error: unknown): Error => (error instanceof Error ? error : new Error(String(error)));
@@ -56,6 +70,8 @@ export function pullFrame(ask: FrameAsk): void {
     try {
       const wait = rendersSettle();
       if (wait) await wait;
+      // A scene coming on here comes on over a picture of the scene before, drawn at this frame's own scale.
+      await heldForPull(filmAt(ask.t).T, scale, ask);
       /*
        * A render a wait gave up on may settle while this pull draws and paint its own moment over this one: then
        * this moment is drawn again, twice at most. Only the renders pending as the pull begins count.
@@ -87,7 +103,7 @@ export function pullFrame(ask: FrameAsk): void {
           }
           rendered = true;
           drawnAt = filmTime();
-          // A pull that only inspects the picture waits at most 250 ms for a clip.
+          // A small frame waits at most SMALL_CLIP_WAIT_MS for a clip, and says when one was still on its way.
           const clips = syncClips('frame', ask.smallMedia);
           if (clips) {
             awaited = true;
@@ -104,7 +120,8 @@ export function pullFrame(ask: FrameAsk): void {
         kept = late ? snapshot(ask, scale, drawnAt) : null;
       }
       const out = kept ?? snapshot(ask, scale, drawnAt);
-      say({ ...out, ms: Math.round(realNow() - began) });
+      const clipLate = ask.smallMedia && clipsBehind();
+      say({ ...out, ms: Math.round(realNow() - began), ...(clipLate ? { clipLate } : {}) });
     } catch (error) {
       const fatal = error instanceof RenderStuck;
       const message = String(error instanceof Error ? error.message : error).slice(0, 300);
@@ -116,6 +133,7 @@ export function pullFrame(ask: FrameAsk): void {
         message: rendered || fatal ? message : 'render(' + filmTime().toFixed(3) + ') threw: ' + message,
       });
     } finally {
+      heldPulled();
       releaseStage();
     }
   });

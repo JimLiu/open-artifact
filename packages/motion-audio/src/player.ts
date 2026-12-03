@@ -2,9 +2,10 @@ import { filmSeconds, playSeconds } from '@open-artifact/motion-core';
 import type { PlaySeconds } from '@open-artifact/motion-core';
 import { createAudioKeepalive } from './keepalive.ts';
 import type { AudioKeepalive } from './keepalive.ts';
-import { createMasterBus } from './mixer.ts';
+import { createMasterBus, setNormalization } from './mixer.ts';
 import type { MasterBus } from './mixer.ts';
-import { filmSound, knownScoreGain, measureScoreGain } from './offline.ts';
+import { DEFAULT_SAMPLE_RATE, filmSound, guessScoreGain, knownScoreGain, measureScoreGain } from './offline.ts';
+import { warmBand } from './synth/band-play.ts';
 import { hasVoices } from './offline.ts';
 import type { Footage } from './clips/footage.ts';
 import type { FilmSound, FilmSoundInput } from './offline.ts';
@@ -218,6 +219,7 @@ export class FilmSoundPlayer {
   }
 
   #prepareGain(score: PlayedScore): void {
+    warmBand(score.sounds, this.#context?.sampleRate ?? DEFAULT_SAMPLE_RATE);
     if (knownScoreGain(score) !== undefined || this.#pendingGains.has(score) || typeof OfflineAudioContext === 'undefined') return;
     this.#pendingGains.add(score);
     measureScoreGain(score)
@@ -230,9 +232,8 @@ export class FilmSoundPlayer {
 
   #applyGain(smoothly: boolean): void {
     if (this.#master === null || this.#context === null) return;
-    const gain = knownScoreGain(this.#sound.score) ?? 1;
-    if (smoothly) this.#master.normalization.gain.setTargetAtTime(gain, this.#context.currentTime, NORMALIZATION_SMOOTHING_SECONDS);
-    else this.#master.normalization.gain.value = gain;
+    const gain = knownScoreGain(this.#sound.score) ?? guessScoreGain(this.#sound.score) ?? 1;
+    setNormalization(this.#master, gain, smoothly ? NORMALIZATION_SMOOTHING_SECONDS : 0);
   }
 
   #restart(from: PlaySeconds): void {

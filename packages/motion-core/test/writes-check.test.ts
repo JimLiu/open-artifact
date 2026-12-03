@@ -12,7 +12,7 @@ import {
 } from '../src/index.ts';
 
 const none = (): unknown => undefined;
-const scenes = (list: unknown[], stage = 'rough'): string => JSON.stringify({ kind: 'json', text: JSON.stringify({ v: 1, stage, scenes: list }) });
+const scenes = (list: unknown[], stage = 'rough'): string => JSON.stringify({ kind: 'json', text: JSON.stringify({ v: 1, stage, prompt: '2', scenes: list }) });
 
 describe('video writes', () => {
   it('passes what the player reads', () => {

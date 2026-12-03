@@ -4,6 +4,18 @@ export const ASSETS_COLLECTION = 'assets';
 /** The collections the player reads. */
 export const FILM_COLLECTIONS: readonly string[] = [FILM_COLLECTION, MODULES_COLLECTION, ASSETS_COLLECTION];
 
+/** A film's other versions: `versions/<id>` says what each is, `version-modules/<id>.<module>` holds its modules. */
+export const VERSIONS_COLLECTION = 'versions';
+export const VERSION_MODULES_COLLECTION = 'version-modules';
+/** Each version's records of what was set by hand (`<version id>.<record>`): the page's own, like the by-hand records. */
+export const VERSION_EDITS_COLLECTION = 'version-edits';
+export const VERSION_COLLECTIONS: readonly string[] = [VERSIONS_COLLECTION, VERSION_MODULES_COLLECTION, VERSION_EDITS_COLLECTION];
+/** Collections only the page writes. */
+export const PAGE_ONLY_COLLECTIONS: readonly string[] = [VERSION_EDITS_COLLECTION];
+/** Pieces a person kept from the film, and the page's own requests to look at a picture: not the film's, but the page's. */
+export const PIECES_COLLECTION = 'pieces';
+export const LOOK_PATHS: readonly string[] = ['look/ask', 'look/seen'];
+
 export const FILM_META_PATH = 'film/meta';
 export const FILM_SCRIPT_PATH = 'film/script';
 
@@ -18,19 +30,34 @@ export const REFACED_MODULE = 'refaced.json';
 export const FETCHED_FONTS_MODULE = 'fetched-fonts.json';
 export const RECUT_MODULE = 'recut.json';
 export const RETOUCHED_MODULE = 'retouched.json';
+/** Titles a person wrote over the film by hand. */
+export const HAND_TITLES_MODULE = 'hand-titles.json';
+/** Pictures and words a person laid on the film. */
+export const LAID_MODULE = 'laid.json';
 
 /** The records a person's hand edits live in. Only the page writes them; the agent reads them. */
-export const PAGE_ONLY_RECORDS = [RETYPED_MODULE, RECOLORED_MODULE, REFACED_MODULE, FETCHED_FONTS_MODULE, RECUT_MODULE, RETOUCHED_MODULE] as const;
+export const PAGE_ONLY_RECORDS = [
+  RETYPED_MODULE,
+  RECOLORED_MODULE,
+  REFACED_MODULE,
+  FETCHED_FONTS_MODULE,
+  RECUT_MODULE,
+  RETOUCHED_MODULE,
+  HAND_TITLES_MODULE,
+  LAID_MODULE,
+] as const;
 export type PageOnlyRecord = (typeof PAGE_ONLY_RECORDS)[number];
 export const PAGE_ONLY_RECORD_PATHS: readonly string[] = PAGE_ONLY_RECORDS.map((name) => `${MODULES_COLLECTION}/${name}`);
 
 /** Records the page writes whole and never merges field by field. */
-export const REPLACE_ONLY_RECORDS: readonly string[] = [FETCHED_FONTS_MODULE, RECOLORED_MODULE, RETOUCHED_MODULE, RETYPED_MODULE];
+export const REPLACE_ONLY_RECORDS: readonly string[] = [FETCHED_FONTS_MODULE, RECOLORED_MODULE, RETOUCHED_MODULE, RETYPED_MODULE, HAND_TITLES_MODULE, LAID_MODULE];
 
 /** Modules the player never joins from parts (`edits.json` and `tweaks.json` are older films' records). */
 export const UNSPLIT_MODULES: readonly string[] = [
   'edits.json',
   FETCHED_FONTS_MODULE,
+  HAND_TITLES_MODULE,
+  LAID_MODULE,
   RECOLORED_MODULE,
   RECUT_MODULE,
   REFACED_MODULE,
@@ -56,6 +83,8 @@ export const BLOB_URL_PATTERN = /^\/?_blob\/([0-9a-f]{32})$/;
 /** An upload as the store keeps it. */
 export const BLOB_REFERENCE_PATTERN = /^_blob\/[0-9a-f]{32}$/;
 export const BLOB_ID_PATTERN = /^[0-9a-f]{32}$/;
+/** A video kept on the person's own computer rather than uploaded: `local:v1-<bytes>-<32 hex>`. */
+export const LOCAL_VIDEO_REF_PATTERN = /^local:v1-(\d{1,16})-[0-9a-f]{32}$/;
 export const ASSET_DATA_URI_PATTERN =
   /^data:(image\/(png|jpeg|gif|webp|svg\+xml)|font\/(woff2|woff|ttf|otf)|video\/(mp4|webm)|audio\/(mpeg|wav));base64,[A-Za-z0-9+/=]+$/;
 const JSON_MODULE_NAME_PATTERN = /\.json(?:~[1-9][0-9]?)?$/i;

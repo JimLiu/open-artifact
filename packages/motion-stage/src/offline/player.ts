@@ -133,6 +133,8 @@ export function mountPlayer(options: PlayerOptions): OfflinePlayer {
       case 'texts':
       case 'layers':
       case 'looked':
+      case 'clip-sound':
+      case 'titles':
         return;
       default: {
         const never: never = message;

@@ -22,6 +22,7 @@ import {
 } from '@open-artifact/motion-core';
 import { pushUndo, type UndoDeclined } from '../engine/undo.ts';
 import { filmSource, writeFilmDocuments, type FilmDocuments } from '../host/live-film.ts';
+import { toastOnce } from '../player/toasts.ts';
 import { useFilm } from '../stores/film.ts';
 import { usePlayback } from '../stores/playback.ts';
 import { agentName, useWorking } from '../stores/working.ts';
@@ -58,8 +59,22 @@ function swap(expected: Changes, next: Changes, stale: string, working: string):
   return undefined;
 }
 
+/** What an undo step says once it has put things back (`undo`) or made them again (`redo`). */
+export interface StepSays {
+  undo: string;
+  redo: string;
+  /** Runs once an undo or a redo has written. */
+  then?: () => void;
+}
+
+function saying(declined: UndoDeclined | undefined, said: string | undefined, then?: () => void): UndoDeclined | undefined {
+  if (declined === undefined && said !== undefined) announce(said);
+  if (declined === undefined) then?.();
+  return declined;
+}
+
 /** Writes the documents at once and makes them one undo step; `false` when the page could not write them. */
-export function writeStep(next: ReadonlyMap<string, DocumentValue | null>, label: string, stale: string): boolean {
+export function writeStep(next: ReadonlyMap<string, DocumentValue | null>, label: string, stale: string, says?: StepSays): boolean {
   const documents = filmSource.documents();
   const before: Changes = new Map();
   const after: Changes = new Map();
@@ -76,8 +91,8 @@ export function writeStep(next: ReadonlyMap<string, DocumentValue | null>, label
   }
   pushUndo({
     label,
-    undo: () => swap(after, before, stale, words.UNDO_WHILE_WORKING(agentName())),
-    redo: () => swap(before, after, stale, words.REDO_WHILE_WORKING(agentName())),
+    undo: () => saying(swap(after, before, stale, words.UNDO_WHILE_WORKING(agentName())), says?.undo, says?.then),
+    redo: () => saying(swap(before, after, stale, words.REDO_WHILE_WORKING(agentName())), says?.redo, says?.then),
   });
   return true;
 }
@@ -95,8 +110,8 @@ export function trimScene(sceneId: string, from: number, to: number, number: num
   if (clip === null) return false;
   const result = trimClipScene(clip.texts, clip.form, from, to, { length: knownClipLength(clip.ref) });
   if (!result.ok) {
-    if (result.reason === 'long') toast.add({ title: words.TRIM_TOO_LONG });
-    else if (result.reason === 'past-end') toast.add({ title: words.TRIM_PAST_END });
+    if (result.reason === 'long') toastOnce(words.TRIM_TOO_LONG);
+    else if (result.reason === 'past-end') toastOnce(words.TRIM_PAST_END);
     return false;
   }
   if (result.texts === clip.texts) return true;

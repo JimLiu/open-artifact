@@ -1,6 +1,7 @@
 import type { FilmSeconds, PlaySeconds } from '@open-artifact/motion-core';
 import type { RenderMode, StageMeta } from '../protocol.ts';
 import type { CaptionLayer } from './captions.ts';
+import type { LaidLayer } from './laid/layer.ts';
 import type { Kit } from './kit/index.ts';
 import type { SceneClock } from './recut.ts';
 
@@ -26,6 +27,8 @@ export const film = {
   /** null: nobody retimed the scenes, so played time is the film's own. */
   clock: null as SceneClock | null,
   captions: null as CaptionLayer | null,
+  /** What a person laid over the film by hand (modules/laid.json). */
+  laid: null as LaidLayer | null,
   loaded: false,
   mode: 'rough' as RenderMode,
   /** Film seconds per played second at the moment drawn last. */

@@ -4,6 +4,8 @@
  * its General MIDI program, and the drums and effects on channel 10.
  * Bells play as the notes they ring; a reverse swell lands where it is first
  * heard. The score's tempo sets the beat, so its bars line up in a DAW.
+ * A band's instruments get a track each and its drums join channel 10; its
+ * effects and air beds have no notes to write and are left out.
  */
 
 import type { DrumName, FxName, PatchName, ScoreData } from '@open-artifact/motion-core';
@@ -38,6 +40,25 @@ const DRUM_KEYS: Readonly<Record<DrumName, number>> = {
   cowbell: 56,
 };
 const DRUM_SECONDS = 0.1;
+
+/** General MIDI programs of the band's instruments; any other is a piano. */
+const BAND_PROGRAMS: ReadonlyMap<string, number> = new Map(
+  (
+    [
+      [0, 'felt'], [4, 'rhodes'], [6, 'harpsi'], [8, 'celesta'], [9, 'glock'], [10, 'box'], [11, 'vibes'],
+      [12, 'marimba'], [14, 'bell chime'], [16, 'organ'], [21, 'accordion'], [24, 'guitar uke'], [27, 'eguitar'],
+      [28, 'mute'], [32, 'upright'], [33, 'ebass'], [38, 'sub synbass'], [45, 'pizz'], [46, 'harp'], [47, 'timpani'],
+      [48, 'strings'], [53, 'ooh'], [58, 'tuba'], [60, 'horn'], [61, 'brass'], [70, 'bassoon'], [71, 'clarinet'],
+      [73, 'flute'], [80, 'chip'], [81, 'supersaw'], [89, 'pad'], [98, 'fm'], [107, 'koto'], [108, 'pluck'],
+      [114, 'pan'],
+    ] as const
+  ).flatMap(([program, names]) => names.split(' ').map((name) => [name, program] as const)),
+);
+/** Percussion keys of the band's drums; any other is a side stick. */
+const BAND_DRUM_KEYS: Readonly<Record<string, number>> = {
+  ...DRUM_KEYS, punch: 36, smack: 39, open: 46, pedal: 44, brush: 40, snap: 39, tri: 81, sleigh: 54, tick: 76, tock: 77, big: 41,
+};
+const BAND_DRUM_KEY = 37;
 
 /** Percussion keys that stand in for the effects. */
 const FX_KEYS: Readonly<Partial<Record<FxName, number>>> = { tick: 77, click: 37, doubleclick: 37, pop: 76, thud: 41, whoosh: 55, revswell: 55, boing: 47, roll: 77 };
@@ -137,15 +158,15 @@ export function toMidi(score: ScoreData, options: MidiOptions = {}): Uint8Array<
   const offset = t0 - beatsBefore * secondsPerBeat;
   const tick = (seconds: number): number => Math.max(0, Math.round(((seconds - offset) / secondsPerBeat) * MIDI_TICKS_PER_BEAT));
 
-  const lanes = new Map<PatchName, Lane>();
+  const lanes = new Map<string, Lane>();
   const drums: Lane = { name: DRUM_TRACK_NAME, channel: DRUM_CHANNEL, program: null, notes: [] };
   let nextChannel = 0;
-  const lane = (patch: PatchName): Lane => {
-    let found = lanes.get(patch);
+  const lane = (name: string, program: number): Lane => {
+    let found = lanes.get(name);
     if (found === undefined) {
-      found = { name: patch, channel: nextChannel, program: PROGRAMS[patch], notes: [] };
+      found = { name, channel: nextChannel, program, notes: [] };
       nextChannel = Math.min(15, nextChannel + 1 === DRUM_CHANNEL ? DRUM_CHANNEL + 1 : nextChannel + 1);
-      lanes.set(patch, found);
+      lanes.set(name, found);
     }
     return found;
   };
@@ -170,7 +191,7 @@ export function toMidi(score: ScoreData, options: MidiOptions = {}): Uint8Array<
     const at: number = voice.t;
     switch (patch.kind) {
       case 'note':
-        play(lane(patch.name), sound.midi, sound.vel, at, sound.dur);
+        play(lane(patch.name, PROGRAMS[patch.name]), sound.midi, sound.vel, at, sound.dur);
         break;
       case 'drum':
         play(drums, DRUM_KEYS[patch.name], sound.vel, at, DRUM_SECONDS);
@@ -179,7 +200,7 @@ export function toMidi(score: ScoreData, options: MidiOptions = {}): Uint8Array<
         const bell = BELLS[patch.name];
         if (bell !== undefined) {
           const root = typeof event.midi === 'number' && event.midi > 0 ? sound.midi : bell.root;
-          bell.intervals.forEach((interval, index) => play(lane(BELL_PATCH), root + interval, sound.vel, at + index * bell.step, BELL_SECONDS));
+          bell.intervals.forEach((interval, index) => play(lane(BELL_PATCH, PROGRAMS[BELL_PATCH]), root + interval, sound.vel, at + index * bell.step, BELL_SECONDS));
         } else if (patch.name === 'doubleclick') {
           play(drums, FX_KEYS.doubleclick!, sound.vel, at, DOUBLE_CLICK_SECONDS);
           play(drums, FX_KEYS.doubleclick!, sound.vel, at + DOUBLE_CLICK_GAP, DOUBLE_CLICK_SECONDS);
@@ -187,6 +208,12 @@ export function toMidi(score: ScoreData, options: MidiOptions = {}): Uint8Array<
           const [heard] = soundExtent(patch, at, sound.dur);
           play(drums, FX_KEYS[patch.name] ?? FX_KEY, sound.vel, Math.max(0, heard), sound.dur);
         }
+        break;
+      }
+      case 'band': {
+        const { sort, name } = patch.instrument;
+        if (sort === 'pitched') play(lane(`${patch.track} (${name})`, BAND_PROGRAMS.get(name) ?? 0), sound.midi, sound.vel, at, sound.dur);
+        else if (sort === 'drum') play(drums, BAND_DRUM_KEYS[name] ?? BAND_DRUM_KEY, sound.vel, at, DRUM_SECONDS);
         break;
       }
       default: {

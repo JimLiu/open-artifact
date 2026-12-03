@@ -68,3 +68,78 @@ export function formatSceneSeconds(seconds: number): string {
   const rounded = Math.round(seconds * 10) / 10;
   return `${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1)} s`;
 }
+
+/** What moving a scene needs of a part: its scene, and for a part cut from one by hand, that scene. */
+export interface MovePart {
+  key: string | null;
+  piece?: { of: string };
+}
+
+const sceneOfPart = (part: MovePart): string | null => part.piece?.of ?? part.key;
+
+/**
+ * Where a scene goes in `scenes.json`'s list when the part at `from` moves to place `to` among the other parts:
+ * before the scene the part at that place shows, or at the end. A scene cut in parts stays whole: a move that would land
+ * between two of them lands before the first going earlier, after the last going later. Hidden scenes are not among the parts, so the list's places are not the film's. -1 when it can't.
+ */
+export function listPlaceAfterMove(parts: readonly MovePart[], from: number, to: number, listed: readonly { id: string }[]): number {
+  const moving = parts[from];
+  const id = moving === undefined ? null : sceneOfPart(moving);
+  if (id === null || to < 0) return -1;
+  const without = listed.filter((scene) => scene.id !== id);
+  const others = parts.filter((_, index) => index !== from);
+  const landing = others[to];
+  if (landing === undefined) return to === others.length ? without.length : -1;
+  const there = sceneOfPart(landing);
+  if (there === null) return -1;
+  const place = without.findIndex((scene) => scene.id === there);
+  // Dropped between two parts of one scene: to the near edge of that scene, after it when moving later.
+  const inside = to > 0 && sceneOfPart(others[to - 1]!) === there;
+  return inside && to >= from && place >= 0 ? place + 1 : place;
+}
+
+/** Where the part at `from`, its middle dragged to second `at`, lands among the other parts. */
+export function dropPlace(spans: readonly Pick<PartSpan, 'start' | 'dur'>[], from: number, at: number): number {
+  const half = (spans[from]?.dur ?? 0) / 2;
+  return spans.filter((span, index) => index !== from && (index > from ? span.start + span.dur / 2 - half : span.start + span.dur / 2 + half) < at).length;
+}
+
+/** Each part's start, in seconds as played, once the part at `from` moves to place `to`. */
+export function startsAfterMove(spans: readonly Pick<PartSpan, 'dur'>[], from: number, to: number): number[] {
+  const order = spans.map((_, index) => index).filter((index) => index !== from);
+  order.splice(to, 0, from);
+  const starts = new Array<number>(spans.length).fill(0);
+  let at = 0;
+  for (const index of order) {
+    starts[index] = at;
+    at += spans[index]!.dur;
+  }
+  return starts;
+}
+
+/**
+ * The cards a hidden scene's button sits on the end of, given the scene each hidden one plays before (`null` for the
+ * end of the film): the card before that scene, or the last card.
+ */
+export function cardsEndingOnMarks(befores: readonly (string | null)[], spans: readonly { key: string | null }[]): Set<number> {
+  const ends = new Set<number>();
+  for (const before of befores) {
+    const next = before === null ? spans.length : spans.findIndex((span) => span.key === before);
+    if (next > 0) ends.add(next - 1);
+  }
+  return ends;
+}
+
+/** How far across `box` (0 at its left edge, 1 at its right) the pointer at `x` is, kept within the box. */
+export function shareAcross(x: number, box: { left: number; width: number }): number {
+  if (!(box.width > 0)) return 0;
+  const share = (x - box.left) / box.width;
+  return share < 0 ? 0 : share > 1 ? 1 : share;
+}
+
+/** A scene counts as done unless the stage reports it still being made (`builds`: its report, `null` for none). */
+export const sceneDone = (builds: readonly { id: string; state: string }[] | null, key: string | null): boolean =>
+  key === null || builds === null || (builds.find((build) => build.id === key)?.state ?? 'final') === 'final';
+
+/** An entrance of `dur` film seconds, in seconds as played in a scene of `filmDur` played over `playDur`. */
+export const playedEntrance = (dur: number, filmDur: number, playDur: number): number => (filmDur > 0 ? (dur * playDur) / filmDur : dur);

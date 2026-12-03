@@ -1,8 +1,10 @@
-import type { RenderMode, SceneReport } from '../../protocol.ts';
+import { DEFAULT_ENTER_SECONDS, enterLook, enterProgress, enterSeconds, isSceneEnterKind, type SceneEnter, type SceneEnterKind } from '@open-artifact/motion-core';
+import { pickedEntrance, playedPieces, type PlayedPiece } from '../recut.ts';
+import type { RenderMode, SceneEntrance, SceneReport } from '../../protocol.ts';
 import type { Kit } from '../kit/index.ts';
 import { sceneSeed } from '../kit/random.ts';
 import { inkOn } from './card.ts';
-import { readScenes } from './read.ts';
+import { readScenes, sharedParts } from './read.ts';
 import type { SceneEntry } from './read.ts';
 import { scopedKit } from './scoped.ts';
 import type { Mounting } from './scoped.ts';
@@ -25,6 +27,8 @@ export interface SceneSystem {
   box(node: HTMLElement): void;
   sketch: Sketcher | null;
   mode(): RenderMode;
+  /** Told, as a scene's module is about to run, whose code it is: the scene's id, or null for a shared module or the score. */
+  scene?(id: string | null): void;
 }
 
 export interface SceneApi {
@@ -32,6 +36,25 @@ export interface SceneApi {
   score(write: unknown): void;
   narration(speak: unknown): void;
   scenes(): SceneCut;
+}
+
+/** A moment the stage holds a picture of: the last of scene `from`, whose next scene comes on over it. */
+export interface HeldNeed {
+  from: string;
+  /** Film time, just before the next scene starts. */
+  t: number;
+}
+
+/** What the stage does with entrances: the pictures to make, where to put them, and which entrance is on show. */
+export interface SceneEntrances {
+  needs(): HeldNeed[];
+  /** The picture to make for the entrance on show at film time `t`, or null. */
+  needAt(t: number): HeldNeed | null;
+  /** Where the stage finds the picture of scene `from` that the scene after it comes on over; null: it cuts in. */
+  use(pick: (from: string) => HTMLImageElement | null): void;
+  /** The entrance on show at film time `t`, or null. */
+  at(t: number): SceneEntrance | null;
+  all(): SceneEntrance[];
 }
 
 /** What `kit.scenes()` gives the film to set as window.CUT. */
@@ -61,6 +84,9 @@ const KEPT_MS = 250;
 const LATE = 'a timer, a listener or an unawaited promise threw while the film loaded: ';
 
 const sceneFile = (id: string): string => 'scene-' + id + '.js';
+/** The picture of a scene's end is taken this long before it, so it is the scene's own last frame. */
+const HELD_BEFORE_S = 1 / 240;
+
 
 function words(error: unknown): string {
   try {
@@ -86,15 +112,23 @@ function definitionOf(given: unknown): SceneDefinition | null {
   };
 }
 
+/** What installing scenes gives the load: the kit's scene calls, each scene's state, and the entrances between them. */
+export interface InstalledScenes {
+  api: SceneApi;
+  states: () => SceneReport[] | null;
+  entrances: SceneEntrances;
+}
+
 /** A film written one scene at a time. Adds kit.scene, kit.scenes, kit.score and kit.narration. */
-export function installScenes(kit: Kit, sys: SceneSystem): { api: SceneApi; states: () => SceneReport[] | null } {
-  const definitions = new Map<string, SceneDefinition>();
-  const boxes = new Map<string, HTMLElement>();
-  const kits = new Map<string, Kit>();
-  const cards = new Map<string, HTMLElement>();
-  const pens = new Map<string, () => void>();
+export function installScenes(kit: Kit, sys: SceneSystem): InstalledScenes {
+  type ById<T> = Map<string, T>;
   const said = new Set<string>();
   const greys = new WeakSet<HTMLElement>();
+  const definitions: ById<SceneDefinition> = new Map();
+  const kits: ById<Kit> = new Map();
+  const boxes: ById<HTMLElement> = new Map();
+  const pens: ById<() => void> = new Map();
+  const cards: ById<HTMLElement> = new Map();
   let list: SceneEntry[] | null = null;
   let open: string | null = null;
   let mounting: Mounting | null = null;
@@ -105,6 +139,14 @@ export function installScenes(kit: Kit, sys: SceneSystem): { api: SceneApi; stat
   let rough = false;
   let frames = 0;
   let toned: { filter: string; round: string } | null = null;
+  /** The scenes as pieces (a scene split by hand is several), each piece's entrance (null: a cut), and where each starts. */
+  let runs: PlayedPiece[] = [];
+  let ins: Array<{ kind: SceneEnterKind; dur: number } | null> = [];
+  let begins: number[] = [];
+  let held: (from: string) => HTMLImageElement | null = () => null;
+  /** The held picture on the stage, and what a push moved: [node, its own translate, its priority]. */
+  let laid: HTMLImageElement | null = null;
+  let pushed: Array<[HTMLElement, string, string]> = [];
 
   // Logged once per scene and kind of fault: a message may hold the time, and render runs every frame.
   const tell = (id: string, when: string, error: unknown): void => {
@@ -223,8 +265,10 @@ export function installScenes(kit: Kit, sys: SceneSystem): { api: SceneApi; stat
     show(stage);
     seed(scene.id, 0);
     open = scene.id;
+    sys.scene?.(scene.id);
     const thrown = sys.run(sceneFile(scene.id), scoped, true);
     open = null;
+    sys.scene?.(null);
     if (thrown) return fail(thrown);
     const definition = definitions.get(scene.id);
     if (!definition) return fail("the module must call kit.scene('" + scene.id + "', { render(t, kit) { … } })");
@@ -248,6 +292,76 @@ export function installScenes(kit: Kit, sys: SceneSystem): { api: SceneApi; stat
     } catch (error) {
       fail(error);
     }
+  };
+
+  /** Both pieces are drawn by a scene that loaded and is not a sketch. */
+  const drawn = (piece: PlayedPiece): boolean => boxes.has(piece.of) && definitions.get(piece.of)?.rough !== true;
+  /** How far into its entrance piece i is at its own time `local`, or null when it is not coming on. */
+  const entering = (i: number, local: number): { from: string; kind: SceneEnterKind; k: number } | null => {
+    const e = ins[i];
+    const piece = runs[i];
+    const before = runs[i - 1];
+    if (!e || !piece || !before || !(local < e.dur) || local < 0 || !drawn(piece) || !drawn(before)) return null;
+    return { from: before.id, kind: e.kind, k: enterProgress(local / e.dur) };
+  };
+  const unpush = (): void => {
+    for (const [node, translate, priority] of pushed) node.style.setProperty('translate', translate, priority);
+    pushed = [];
+  };
+  // The picture goes on the stage itself, above the canvas and under the captions; what a person laid on the film stays above it.
+  const lay = (e: { from: string; kind: SceneEnterKind; k: number } | null, node: HTMLElement | null): void => {
+    const picture = e ? held(e.from) : null;
+    unpush();
+    if (laid && laid !== picture) laid.remove();
+    laid = picture;
+    if (!picture || !e) return;
+    let caption: Element | null = null;
+    for (let c = kit.stage.lastElementChild; c && !caption; c = c.previousElementSibling) if (c.classList.contains('film-caption')) caption = c;
+    let next = picture.nextElementSibling;
+    while (next && next !== caption && next.hasAttribute('data-film-placed')) next = next.nextElementSibling;
+    if (picture.parentNode !== kit.stage || next !== caption) kit.stage.insertBefore(picture, caption);
+    const look = enterLook(e.kind, e.k, kit.W, kit.H);
+    picture.style.setProperty('opacity', String(look.opacity), 'important');
+    picture.style.setProperty('clip-path', look.clipPath, 'important');
+    picture.style.setProperty('translate', look.translate, 'important');
+    if (look.incoming === null || !node) return;
+    for (const moved of kit.fxCanvas.parentNode === kit.stage ? [node, kit.fxCanvas] : [node]) {
+      pushed.push([moved, moved.style.getPropertyValue('translate'), moved.style.getPropertyPriority('translate')]);
+      moved.style.setProperty('translate', look.incoming, 'important');
+    }
+  };
+  const entrance = (i: number): SceneEntrance | null => {
+    const e = ins[i];
+    const piece = runs[i];
+    const before = runs[i - 1];
+    if (!e || !piece || !before) return null;
+    return { from: before.id, to: piece.id, at: begins[i] ?? 0, kind: e.kind, dur: e.dur, held: held(before.id) !== null };
+  };
+  // The picture is keyed by the piece it shows, so two pieces of one scene never share one.
+  const need = (i: number): HeldNeed | null => {
+    const before = runs[i - 1];
+    const piece = runs[i];
+    return ins[i] && before && piece && boxes.has(before.of) && boxes.has(piece.of) ? { from: before.id, t: Math.max(0, (begins[i] ?? 0) - HELD_BEFORE_S) } : null;
+  };
+  const showing = (t: number): number => {
+    let i = 0;
+    while (i + 1 < begins.length && t >= (begins[i + 1] ?? Infinity)) i++;
+    return i;
+  };
+  const entrances: SceneEntrances = {
+    needs: () => ins.flatMap((_, i) => need(i) ?? []),
+    needAt(t) {
+      const i = showing(t);
+      return entering(i, t - (begins[i] ?? 0)) ? need(i) : null;
+    },
+    use(pick) {
+      held = pick;
+    },
+    at(t) {
+      const i = showing(t);
+      return entering(i, t - (begins[i] ?? 0)) ? entrance(i) : null;
+    },
+    all: () => ins.flatMap((_, i) => entrance(i) ?? []),
   };
 
   const api: SceneApi = {
@@ -299,6 +413,26 @@ export function installScenes(kit: Kit, sys: SceneSystem): { api: SceneApi; stat
     }
     const scenes = record.scenes;
     list = scenes;
+    for (const label of record.odd)
+      console.warn(`scenes.json: ${label} cuts in. An "enter" is one of fade, push, wipe or iris, or {"kind", "dur"} with dur in seconds (above 0, up to 1.5).`);
+    if (scenes[0]?.enter) console.warn('scenes.json: scene 1 has no scene before it, so its "enter" does nothing');
+    // A person's pick in recut.json comes before the film's own entrance. A piece of a scene split by hand cuts in
+    // from the piece before it unless a person picked otherwise. A piece cuts in when the end of the piece before it,
+    // or its own start, is not played (hidden, or trimmed off).
+    const recutText = kit.module('recut.json');
+    runs = playedPieces(scenes, recutText);
+    const entranceOf = (piece: PlayedPiece): SceneEnter | null => {
+      const own = piece.id === piece.of ? (scenes.find((scene) => scene.id === piece.id)?.enter ?? null) : null;
+      const picked = pickedEntrance(piece.id, own?.kind ?? 'cut', recutText);
+      if (picked === null) return own;
+      return isSceneEnterKind(picked) ? { kind: picked, dur: own?.dur ?? DEFAULT_ENTER_SECONDS } : null;
+    };
+    ins = runs.map((piece, i) => {
+      const before = runs[i - 1];
+      const enter = entranceOf(piece);
+      const dur = before && enter && before.end && piece.start ? enterSeconds(enter, before.nat, piece.nat) : 0;
+      return dur > 0 && enter ? { kind: enter.kind, dur } : null;
+    });
     ground = record.background;
     rough = record.stage === 'rough';
     const starts: number[] = [];
@@ -310,6 +444,7 @@ export function installScenes(kit: Kit, sys: SceneSystem): { api: SceneApi; stat
       end += scene.dur;
     }
     times['END'] = end;
+    begins = runs.map((piece) => piece.a0);
     const cut: SceneCut = {
       width: record.width,
       height: record.height,
@@ -336,7 +471,15 @@ export function installScenes(kit: Kit, sys: SceneSystem): { api: SceneApi; stat
           if (thrown) console.error(name + ': ' + words(thrown));
         };
         if (css !== null) kit.css(css);
+        sys.scene?.(null);
         aside('shared.js');
+        // Then each shared-<n>-<thing>.js, in number order, each with a seed of its own.
+        const shared = sharedParts(have);
+        for (const name of shared.skipped) console.warn(name + ': not run; only modules named shared-<n>-<thing>.js run after shared.js');
+        for (const name of shared.run) {
+          seed(name, 0);
+          aside(name);
+        }
         for (const [i, scene] of scenes.entries()) {
           if (!have.includes(sceneFile(scene.id))) continue;
           unwritten--;
@@ -376,7 +519,12 @@ export function installScenes(kit: Kit, sys: SceneSystem): { api: SceneApi; stat
         const sceneBox = boxes.get(scene.id);
         const definition = definitions.get(scene.id);
         const sceneKit = kits.get(scene.id);
-        if (!sceneBox || !definition || !sceneKit) return show(card(scene));
+        // What a push moved stands where the scene put it while the scene draws, so what it measures is its own.
+        unpush();
+        if (!sceneBox || !definition || !sceneKit) {
+          lay(null, null);
+          return show(card(scene));
+        }
         show(sceneBox);
         seed(scene.id, t - start);
         // A fault shows the card for this frame alone: a frame follows from t, never from the frames before it.
@@ -384,14 +532,25 @@ export function installScenes(kit: Kit, sys: SceneSystem): { api: SceneApi; stat
           tell(scene.id, 'render', error);
           if (frame !== frames) return;
           sys.resetFx();
+          lay(null, null);
           show(card(scene));
         };
+        // The piece before, held as a picture, laid over this one as it comes on.
+        const at = showing(t);
+        const enter = (): void => lay(entering(at, t - (begins[at] ?? 0)), sceneBox);
         try {
           const drawn = definition.render(t - start, sceneKit);
           const pen = sketching() ? pens.get(scene.id) : undefined;
           // At once, and again when a promise settles: the browser may paint in between.
           pen?.();
-          if (isThenable(drawn)) return Promise.resolve(drawn).then(pen ? () => pen() : undefined).then(undefined, fail);
+          enter();
+          if (isThenable(drawn))
+            return Promise.resolve(drawn)
+              .then(pen ? () => pen() : undefined)
+              .then(() => {
+                if (frame === frames) enter();
+              })
+              .then(undefined, fail);
           return drawn;
         } catch (error) {
           fail(error);
@@ -411,5 +570,5 @@ export function installScenes(kit: Kit, sys: SceneSystem): { api: SceneApi; stat
     }));
   };
 
-  return { api, states };
+  return { api, states, entrances };
 }

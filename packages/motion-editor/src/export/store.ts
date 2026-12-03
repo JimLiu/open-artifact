@@ -35,6 +35,8 @@ export interface MadeFile {
   held: HeldFrames | null;
   fix: FixableProblem | null;
   leftOut: { fonts: readonly string[]; files: readonly string[] };
+  /** The sound of an added video was not in time (or could not be read), so the file goes without it. */
+  clipsSilent?: boolean;
 }
 
 export type ExportStep =
@@ -73,6 +75,8 @@ export interface ExportState {
   estimate: EstimateState;
   /** null while the browser is being checked. */
   videoAvailable: boolean | null;
+  /** The browser encodes a 720p video but not a 1080p one. */
+  videoOnly720: boolean;
 }
 
 export const OPTIONS_STEP: ExportStep = { kind: 'options' };
@@ -86,7 +90,12 @@ export const useExport = create<ExportState>()(() => ({
   step: OPTIONS_STEP,
   estimate: { kind: 'none' },
   videoAvailable: null,
+  videoOnly720: false,
 }));
+
+/** The video options an export uses: 720p while the browser makes nothing larger, whatever was picked. */
+export const shownVideoOptions = (state: Pick<ExportState, 'video' | 'videoOnly720'>): VideoOptions =>
+  state.videoOnly720 && state.video.height !== 720 ? { ...state.video, height: 720 } : state.video;
 
 /** The dialog is busy with an export and may not be closed by a click outside it. */
 export const isRunning = (state: Pick<ExportState, 'step'>): boolean => state.step.kind === 'running';

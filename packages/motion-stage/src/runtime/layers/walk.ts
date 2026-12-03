@@ -4,7 +4,7 @@ import { inOwnColors } from '../snapshot/serialize.ts';
 import { paintsOver, seenAt } from '../texts.ts';
 import { FAINT, FULL, newItem, opacityOf, wordsIn } from './item.ts';
 import type { Item, Vary } from './item.ts';
-import { PAINT, PAINT_KEYS, SKIP, UNIT, drawnAs, fills, hiddenByHand, inks, isPart, isPen, isWords, kidsOf, ownText, paints, saidOf, showsPaint, styleOf } from './parts.ts';
+import { PAINT, PAINT_KEYS, SKIP, UNIT, drawnAs, fills, hiddenByHand, inks, isHeld, isPart, isPen, isWords, kidsOf, ownText, paints, saidOf, showsPaint, styleOf } from './parts.ts';
 
 /*
  * One look at the stage as drawn at one moment: every thing on it, where it is, how solid, and what of it the film
@@ -79,10 +79,10 @@ const setVary = (it: Item, key: keyof Omit<Vary, 'tags'>): void => {
 
 function walk(r: Reading, el: Element, op: number, i: number, memo: Map<Element, boolean>, state: LookState, path: number[], up: Item | null, hid: Item | false, dark: boolean): void {
   const art = !!up && !!up.easel;
-  if ((!art && state.count++ > MOST_ELS) || SKIP.test(el.tagName) || (el.id === 'fx' && el.parentNode === r.stage)) return;
+  if ((!art && state.count++ > MOST_ELS) || SKIP.test(el.tagName) || isHeld(el) || (el.id === 'fx' && el.parentNode === r.stage)) return;
   const cs = getComputedStyle(el);
   if (cs.display === 'none') return;
-  const o = op * opacityOf(cs);
+  const o = op * (el.hasAttribute('data-film-thing') ? 1 : opacityOf(cs));
   let key = path.join('.') + '/' + el.tagName.toLowerCase();
   let it = r.nodes.get(el);
   // A place and tag already taken by a node still there: the next of that name, which may be a thing whose node is gone.

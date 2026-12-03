@@ -1,6 +1,8 @@
 import { useState, type ReactElement } from 'react';
 import { Download } from 'lucide-react';
 import { saveFile } from '@open-artifact/editor-kit';
+import { subripText } from '@open-artifact/motion-core';
+import { captionsFile } from '@open-artifact/motion-export';
 import { ChromeButton } from '@open-artifact/editor-kit/react';
 import { toast } from '@open-artifact/ui';
 import { pause, seekTo } from '../engine/actions.ts';
@@ -8,18 +10,18 @@ import { maybeSession } from '../host/session.ts';
 import { useFilm } from '../stores/film.ts';
 import { usePlayback } from '../stores/playback.ts';
 import { useWorking } from '../stores/working.ts';
-import { filmTextFile, textFileName, type SceneText } from './film-text.ts';
-import { useSceneTexts } from './use-scene-texts.ts';
+import { filmTextFile, linesByLanguage, textFileName, type SceneText } from './film-text.ts';
+import { useSceneTexts, useSpokenLines } from './use-scene-texts.ts';
 import * as words from './words.ts';
 
-function Lines({ head, lines }: { head: string; lines: readonly string[] }): ReactElement | null {
+function Lines({ head, lines, langs }: { head: string; lines: readonly string[]; langs?: readonly (string | undefined)[] }): ReactElement | null {
   if (lines.length === 0) return null;
   return (
     <div className="flex flex-col gap-0.5">
       <h4 className="text-[11px] font-medium text-chrome-muted">{head}</h4>
       <ul className="flex list-none flex-col gap-0.5 text-[12px] break-words">
         {lines.map((line, index) => (
-          <li key={index} dir="auto">
+          <li key={index} dir="auto" lang={langs?.[index]}>
             {line}
           </li>
         ))}
@@ -56,7 +58,7 @@ function Scene({ scene, index }: { scene: SceneText; index: number }): ReactElem
       ) : null}
       {scene.shown === null ? <p className="text-[12px] text-chrome-muted">{words.WORDS_UNREAD}</p> : null}
       <Lines head={words.ON_SCREEN} lines={scene.shown ?? []} />
-      <Lines head={words.SPOKEN} lines={scene.spoken} />
+      <Lines head={words.SPOKEN} lines={scene.spoken} langs={scene.spokenLang} />
     </li>
   );
 }
@@ -64,6 +66,8 @@ function Scene({ scene, index }: { scene: SceneText; index: number }): ReactElem
 /** Read as text: each scene's name, start, description, the words on screen and the words spoken; a click goes there. */
 export function ReadAsTextPanel(): ReactElement {
   const scenes = useSceneTexts();
+  const spoken = useSpokenLines();
+  const duration = useFilm((s) => s.meta?.duration ?? 0);
   const title = useFilm((s) => s.film?.meta?.title ?? '');
   const ready = useFilm((s) => s.stage === 'ready');
   const playing = usePlayback((s) => s.playing);
@@ -84,6 +88,21 @@ export function ReadAsTextPanel(): ReactElement {
       setSaving(false);
     }
   };
+  const tracks = linesByLanguage(spoken)
+    .map((group) => ({ ...(group.lang === undefined ? {} : { lang: group.lang }), subrip: subripText(group.lines, duration) }))
+    .filter((track) => track.subrip !== '');
+  const saveSubtitles = async (): Promise<void> => {
+    setSaving(true);
+    try {
+      const file = await captionsFile(title.trim() === '' ? words.UNTITLED : title, tracks);
+      await saveFile(maybeSession()?.downloads ?? null, file.filename, file.blob);
+      toast.add({ title: words.savedFile(file.filename) });
+    } catch {
+      toast.add({ title: words.SAVE_FAILED });
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <div className="flex min-h-full flex-col" data-video-read="">
       <ol className="m-0 flex list-none flex-col p-0">
@@ -95,11 +114,17 @@ export function ReadAsTextPanel(): ReactElement {
         {scenes.some((scene) => scene.note !== '') ? <p>{words.notesBy(agent)}</p> : null}
         <p>{words.PICTURE_WORDS}</p>
         {reading ? <p role="status">{playing ? words.PAUSE_TO_READ : words.WORDS_READING}</p> : null}
-        <div className="flex">
+        <div className="flex flex-wrap gap-2">
           <ChromeButton disabled={reading || saving} title={reading ? words.SAVE_WHEN_DONE : undefined} onClick={() => void save()}>
             <Download className="size-4" />
             {words.SAVE_TEXT}
           </ChromeButton>
+          {tracks.length === 0 ? null : (
+            <ChromeButton disabled={saving} data-save-subtitles="" onClick={() => void saveSubtitles()}>
+              <Download className="size-4" />
+              {words.SAVE_SUBTITLES}
+            </ChromeButton>
+          )}
         </div>
       </div>
     </div>

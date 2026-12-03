@@ -4,7 +4,7 @@
  * the engine builds the one on show, with a person's records applied, but every asset is carried as bytes.
  */
 
-import { RETOUCHED_MODULE, SCENES_MODULE, exportedRetouchedText, withRefacedSceneFonts, type Film } from '@open-artifact/motion-core';
+import { HAND_TITLES_MODULE, RETOUCHED_MODULE, SCENES_MODULE, filmModule, exportedRetouchedText, withRefacedSceneFonts, type Film } from '@open-artifact/motion-core';
 import { buildSourceZip, standaloneFile, type ExportedFile, type FilmFacts, type SourceFont, type SourceZip } from '@open-artifact/motion-export';
 import type { StageAsset, StageFilm } from '@open-artifact/motion-stage';
 // Load the scripts with the editor so an open tab can still export after a rebuild replaces its assets.
@@ -64,9 +64,15 @@ export async function offlineStageFilm(film: Film): Promise<StageFilm> {
   const assets = await Promise.all(stageFilm.assets.map((asset) => withBytes(asset, film)));
   // The page takes the look changed by hand as a message; a page with no host reads it as a module.
   const retouched = records.retouched === null ? null : exportedRetouchedText(records.retouched);
+  // Likewise the titles a person wrote.
+  const titles = filmModule(film, HAND_TITLES_MODULE);
   return {
     ...stageFilm,
-    modules: retouched === null ? stageFilm.modules : [...stageFilm.modules, { name: RETOUCHED_MODULE, kind: 'json', text: retouched }],
+    modules: [
+      ...stageFilm.modules,
+      ...(retouched === null ? [] : [{ name: RETOUCHED_MODULE, kind: 'json' as const, text: retouched }]),
+      ...(titles === undefined ? [] : [{ name: HAND_TITLES_MODULE, kind: 'json' as const, text: titles.text }]),
+    ],
     assets: assets.flatMap((asset) => (asset === null ? [] : [asset])),
   };
 }

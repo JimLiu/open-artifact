@@ -24,7 +24,7 @@ export function addClipCaptions(cut: Cut, narration: NarrationReport | null, clo
   const style = fields(settings)?.['style'];
   const lines: CaptionLine[] = said.map((line) => {
     const at = clock.back(line.at);
-    return { at, dur: Math.max(0, clock.back(filmSeconds(line.at + line.dur)) - at), text: line.text };
+    return { at, dur: Math.max(0, clock.back(filmSeconds(line.at + line.dur)) - at), text: line.text, ...(line.lang !== undefined ? { lang: line.lang } : {}) };
   });
   // The narration's lines are on the layer only where it made one.
   const spoken = film.captions !== null && narration !== null ? narration.lines : [];

@@ -63,11 +63,11 @@ export function confirmedFontAxis(axis: unknown, bytes: Uint8Array): string | un
   return match !== null && Number(match[1]) < Number(match[2]) && hasVariationTable(bytes) ? axis : undefined;
 }
 
-/** True for a woff2 file within the size limit, whole, with a readable directory and no bitmap or colour tables. */
-export function isUsableWoff2(bytes: Uint8Array): boolean {
+/** True for a woff2 file within the size limit (`most` bytes), whole, with a readable directory and no bitmap or colour tables. */
+export function isUsableWoff2(bytes: Uint8Array, most: number = GOOGLE_FONT_LIMITS.fileBytes): boolean {
   return (
     bytes.length >= WOFF2_HEADER_BYTES &&
-    bytes.length <= GOOGLE_FONT_LIMITS.fileBytes &&
+    bytes.length <= most &&
     readUint32(bytes, 0) === WOFF2_SIGNATURE &&
     WOFF2_FLAVORS.includes(readUint32(bytes, 4)) &&
     readUint32(bytes, 8) === bytes.length &&

@@ -1,8 +1,10 @@
 import type { PlaySeconds } from '@open-artifact/motion-core';
+import { drawTitles } from './hand-titles/index.ts';
 import { forgetErrors, reportError } from './console.ts';
 import type { FilmSeconds } from '@open-artifact/motion-core';
 import { RealMessageChannel, filmTime, realNow, setFilmTime } from './determinism.ts';
 import { film, filmAt, isThenable, playedDuration } from './film.ts';
+import { fxFrameBegins, fxPaintLive } from './fx/index.ts';
 import { say } from './port.ts';
 import { anyRetouch, apply, isDue, setRecord, tell } from './retouch/retouch.ts';
 import { stretchOf } from './stretch.ts';
@@ -111,6 +113,7 @@ export function drawOwn(T: number): boolean | null {
   const kit = film.kit;
   if (!cut || !kit || renderState.gavePromise || renderState.warnedAsync) return null;
   setFilmTime(T as FilmSeconds);
+  fxFrameBegins();
   try {
     const drawn = cut.render(T as FilmSeconds, kit);
     if (!isThenable(drawn)) return true;
@@ -189,6 +192,7 @@ export function renderAt(t: PlaySeconds): Promise<unknown> | null {
   lastOn = on;
   if (on) tellDue(on, cut.duration);
   setFilmTime(at.T);
+  fxFrameBegins();
   const parts = builtStage();
   parts.fxWatch.clear(stageSize.width, stageSize.height);
   videoSeeks.clear();
@@ -204,7 +208,10 @@ export function renderAt(t: PlaySeconds): Promise<unknown> | null {
     return null;
   }
   if (on) lay(undefined);
+  drawTitles(at.T);
   film.captions?.draw(played, parts.stage);
+  film.laid?.draw(played, parts.stage);
+  if (!busy.framing) fxPaintLive(isPlaying(), realNow);
   if (!isThenable(drawn)) {
     // Recovered: a later failure is reported afresh.
     if (!wasOk) forgetErrors();
@@ -226,7 +233,10 @@ export function renderAt(t: PlaySeconds): Promise<unknown> | null {
     if (!wasOk) forgetErrors();
     // The caption of the frame drawn last: a later one may be up by now.
     const now = stageParts();
+    if (now && renderState.drawnAt === t) drawTitles(at.T);
     if (now) film.captions?.draw(film.played, now.stage);
+    if (now) film.laid?.draw(film.played, now.stage);
+    if (!busy.framing && renderState.drawnAt === t) fxPaintLive(isPlaying(), realNow);
     return value;
   });
   return track(bounded);
@@ -234,7 +244,9 @@ export function renderAt(t: PlaySeconds): Promise<unknown> | null {
 
 export function syncClips(mode: VideoMode, quick: boolean = false): Promise<unknown> | null {
   const cut = film.cut;
-  return syncVideos(stageParts()?.stage ?? null, filmTime(), mode, { fps: cut?.fps ?? 60, rate: film.rate, retimed: !!film.clock }, quick);
+  const own = syncVideos(stageParts()?.stage ?? null, filmTime(), mode, { fps: cut?.fps ?? 60, rate: film.rate, retimed: !!film.clock }, quick);
+  const laid = film.laid?.sync(film.played, mode, quick) ?? null;
+  return own && laid ? Promise.all([own, laid]) : (own ?? laid);
 }
 
 /** The frame pulls, layer readings and look questions take turns on the one stage. */

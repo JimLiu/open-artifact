@@ -1,0 +1,1 @@
+{"kind":"css","text":":root {\n  --ground: #16202c;\n  --main: #f4efe4;\n  --sun: #e0a458;\n  --hill: #4f8a8b;\n}\n.sky {\n  position: absolute;\n  inset: 0;\n  overflow: hidden;\n  font: 600 30px system-ui;\n  color: var(--main);\n}\n.sky h1 { position: absolute; left: 0; right: 0; top: 36px; margin: 0; text-align: center; }"}

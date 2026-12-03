@@ -109,9 +109,10 @@ export interface TypeDefinition {
   historyIgnores?(path: string): boolean;
   /**
    * Refuses an agent's db batch the type's page would drop part of (checked
-   * before the store writes anything). `read` gives a document's data now.
+   * before the store writes anything). `read` gives a document's data now; `collection`, when the caller has it,
+   * the data of every document a collection holds now.
    */
-  writesProblem?(writes: readonly unknown[], read: (path: string) => unknown): WriteRefusal | null;
+  writesProblem?(writes: readonly unknown[], read: (path: string) => unknown, collection?: (collection: string) => readonly unknown[]): WriteRefusal | null;
   /**
    * The store documents (path without `db/`) a commenter of a share link may write, given their id: their own
    * per-person data. A type without it lets a commenter write nothing to the store.

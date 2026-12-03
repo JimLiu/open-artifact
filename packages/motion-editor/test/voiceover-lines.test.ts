@@ -5,6 +5,7 @@ import { filmSeconds, playSeconds, type PlaySeconds } from '@open-artifact/motio
 import {
   clampTo,
   keepTypedFor,
+  lineMoveDeclined,
   laneSpan,
   lineBounds,
   lineKeys,
@@ -77,4 +78,22 @@ test('the lane places blocks and words, and draws peaks as an outline', () => {
   assert.equal(peaksPath([0.5, 1]), 'M0 1L0.5 0.5L1.5 0L2 1Z');
   assert.equal(shiftText(-0.4), '0.4 s earlier');
   assert.equal(shiftText(1.25), '1.25 s later');
+});
+
+test('undoing a line move is off while the agent works, and changes nothing once the line was edited since', () => {
+  let writes = 0;
+  const write = (result: 'done' | 'stale' | 'unwritten') => () => {
+    writes += 1;
+    return result;
+  };
+  assert.deepEqual(lineMoveDeclined('Ada', true, write('done')), { said: 'Undo is off while Ada is working.', keep: true });
+  assert.deepEqual(lineMoveDeclined('Ada', false, write('done')), { said: 'Redo is off while Ada is working.', keep: true });
+  assert.equal(writes, 0);
+  assert.equal(lineMoveDeclined(null, true, write('done')), undefined);
+  assert.deepEqual(lineMoveDeclined(null, true, write('stale')), {
+    said: 'This line was edited after that move, so nothing changed. You can move it again from its Start field.',
+    keep: false,
+  });
+  assert.equal(lineMoveDeclined(null, false, write('unwritten'))?.keep, true);
+  assert.equal(writes, 3);
 });

@@ -22,9 +22,42 @@ export interface CameraView {
   z: number;
 }
 
+/** The slant of a gliding camera: its angle in degrees, the angle's tangent, and how much taller it draws. */
+export interface CameraSlant {
+  deg: number;
+  tan: number;
+  taller: number;
+}
+
 export interface CameraState extends CameraView {
   tx: number;
   ty: number;
+  /** Set while the camera glides (see {@link cameraSlant}). */
+  slant?: CameraSlant;
+}
+
+/**
+ * A browser puts the baselines of words in a box that is not tilted on whole pixels, so the words in a slow zoom or
+ * pan climb or drop a pixel at a time, on the page and in an export. A camera that glides is therefore skewed by an
+ * angle too small to see, about the stage's middle and after its zoom; less as the zoom grows (larger words stop
+ * snapping sooner); and it draws a hair taller, so it still covers the stage. A camera that holds or only cuts is left
+ * as it was. Across the stage a level line falls by about 2 px (4 px under zoom 1).
+ */
+export const CAMERA_SLANT_DEG = 0.06;
+
+export function cameraSlant(z: number): CameraSlant {
+  const deg = Number((CAMERA_SLANT_DEG / Math.max(z, 0.5)).toFixed(5));
+  const tan = Math.tan((deg * Math.PI) / 180);
+  return { deg, tan, taller: Math.ceil((1 + (stageSize.width / stageSize.height) * tan) * 1e6) / 1e6 };
+}
+
+/** Whether the camera moves other than by cuts: a key eases toward another view, or creeps; `extra` moves it too. */
+export function cameraGlides(keys: readonly CameraKey[], extra?: CameraExtra): boolean {
+  if (extra !== undefined) return true;
+  const creeps = (key: CameraKey): boolean => key.drift !== undefined && key.drift.some((step) => step !== undefined && step !== 0);
+  const eases = (key: CameraKey, from: CameraKey | undefined): boolean =>
+    from !== undefined && key.cut !== true && (key.z !== from.z || key.cx !== from.cx || key.cy !== from.cy);
+  return keys.some((key, at) => creeps(key) || eases(key, keys[at - 1]));
 }
 
 export interface CameraExtra {
@@ -83,9 +116,13 @@ export class Camera {
     const z = view.z * (extra?.z || 1);
     const tx = stageSize.width / 2 - view.cx * z + (extra?.x || 0);
     const ty = stageSize.height / 2 - view.cy * z + (extra?.y || 0);
-    this.state = { tx, ty, z, cx: view.cx, cy: view.cy };
+    const slant = cameraGlides(this.keys, extra) ? cameraSlant(z) : null;
+    const mx = stageSize.width / 2;
+    const my = stageSize.height / 2;
+    this.state = slant === null ? { tx, ty, z, cx: view.cx, cy: view.cy } : { tx, ty, z, cx: view.cx, cy: view.cy, slant };
+    const skew = slant === null ? '' : `translate(${mx}px, ${my}px) skewY(${slant.deg}deg) scale(1, ${slant.taller}) translate(${-mx}px, ${-my}px) `;
     this.el.style.transform =
-      `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${z.toFixed(5)})` + (extra?.rot ? ` rotate(${extra.rot}deg)` : '');
+      `${skew}translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${z.toFixed(5)})` + (extra?.rot ? ` rotate(${extra.rot}deg)` : '');
     return this.state;
   }
 }

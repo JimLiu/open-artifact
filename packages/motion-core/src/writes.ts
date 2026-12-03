@@ -1,7 +1,8 @@
 import { documentProblem, type DocumentProblemOptions } from './documents.ts';
-import { isPlainObject, utf8Bytes, type JsonObject } from './json.ts';
+import { isPlainObject, storeBytes, utf8Bytes, type JsonObject } from './json.ts';
 import { MAX_BATCH_BYTES, MAX_BATCH_WRITES } from './limits.ts';
-import { FILM_META_PATH, documentSegments, isPageOnlyPath } from './names.ts';
+import { collectionOverrun, collectionOverrunMessage, type StoreChange } from './store-budget.ts';
+import { FILM_META_PATH, PAGE_ONLY_COLLECTIONS, documentSegments, isPageOnlyPath } from './names.ts';
 
 /** A batch the type refuses before the store writes any of it. */
 export interface WriteRefusal {
@@ -77,15 +78,22 @@ const PAGE_ONLY_MESSAGE =
 /**
  * Refuses an agent's batch that the player would drop part of, or that touches what only the page writes: the
  * by-hand records, a person's own documents, the film's marker. `read` gives a document's data now (path → data);
- * a write naming `file_path` must have its data already read into `data`.
+ * a write naming `file_path` must have its data already read into `data`. `collection`, when given, lists the
+ * documents a collection holds now (its data), so a batch that grows one past its budget is refused too.
  */
-export function videoWritesProblem(writes: readonly unknown[], read: (path: string) => unknown, options: DocumentProblemOptions = {}): WriteRefusal | null {
+export function videoWritesProblem(
+  writes: readonly unknown[],
+  read: (path: string) => unknown,
+  options: DocumentProblemOptions = {},
+  collection?: (collection: string) => readonly unknown[],
+): WriteRefusal | null {
   if (writes.length > MAX_BATCH_WRITES)
     return { code: 'TOO_LARGE', message: `A batch holds at most ${MAX_BATCH_WRITES} writes; this one has ${writes.length}. Split it.` };
   const batchBytes = utf8Bytes(JSON.stringify(writes));
   if (batchBytes > MAX_BATCH_BYTES)
     return { code: 'TOO_LARGE', message: `A batch is at most 1 MiB; this one is ${Math.ceil(batchBytes / 1024)} KiB. Split it into several.` };
   const seen = new Set<string>();
+  const changes: StoreChange[] = [];
   for (const [index, write] of writes.entries()) {
     if (!isPlainObject(write)) continue;
     const segments = writeSegments(write);
@@ -95,15 +103,36 @@ export function videoWritesProblem(writes: readonly unknown[], read: (path: stri
     if (seen.has(path)) return { code: 'REFUSED', message: `${where}: ${path} is written twice in one batch; write each document once.` };
     seen.add(path);
     if (isPageOnlyPath(path)) return { code: 'READ_ONLY_PATH', message: `${where}: ${path} ${PAGE_ONLY_MESSAGE}` };
+    if (PAGE_ONLY_COLLECTIONS.includes(segments[0]!))
+      return { code: 'READ_ONLY_PATH', message: `${where}: ${path} is the page's own record of what was set by hand in that version; never write or delete it.` };
     if (segments[0] === USER_DATA_COLLECTION) return { code: 'READ_ONLY_PATH', message: `${where}: ${path} is written by the open page; you only read it.` };
     if (write.op === 'delete') {
       if (path === FILM_META_PATH) return { code: 'REFUSED', message: `${where}: ${FILM_META_PATH} marks the folder as a video; never delete it.` };
+      if (collection !== undefined) changes.push({ path, before: read(path) ?? undefined, after: undefined });
       continue;
     }
-    const data = writtenDocument(write, read(path));
+    const before = read(path) ?? undefined;
+    const data = writtenDocument(write, before);
     if (!isPlainObject(data)) continue;
     const problem = documentProblem(segments, data, options);
     if (problem !== null) return { code: problem.includes('200 KiB') ? 'TOO_LARGE' : 'REFUSED', message: `${where}: ${problem}` };
+    if (collection !== undefined) changes.push({ path, before, after: data });
   }
-  return null;
+  if (collection === undefined || changes.length === 0) return null;
+  const totals = new Map<string, number>();
+  const overrun = collectionOverrun(changes, (name) => {
+    let bytes = totals.get(name);
+    if (bytes === undefined) {
+      let held: readonly unknown[] = [];
+      try {
+        held = collection(name);
+      } catch {
+        // a collection the store can't list counts as empty: the store itself refuses what it can't hold
+      }
+      bytes = held.reduce<number>((sum, data) => sum + storeBytes(data), 0);
+      totals.set(name, bytes);
+    }
+    return bytes;
+  });
+  return overrun === null ? null : { code: 'REFUSED', message: collectionOverrunMessage(overrun) };
 }

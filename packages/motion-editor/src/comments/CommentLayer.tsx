@@ -1,12 +1,14 @@
 import { useCallback, useMemo, type ReactElement } from 'react';
 import { CommentCapture, CommentPins, CommentPopover, CommentsLayer, ThreadCard, type AgentBadge } from '@open-artifact/editor-kit/react';
-import type { Box, PinPlace, Point } from '@open-artifact/editor-kit';
+import { toWorldPoint, type Box, type PinPlace, type Point } from '@open-artifact/editor-kit';
+import type { CommentThread } from '@open-artifact/runtime';
 import { useFilmSize } from '../player/StageView.tsx';
 import { useFilm } from '../stores/film.ts';
 import { usePlayback } from '../stores/playback.ts';
 import { useUi } from '../stores/ui.ts';
 import { useWorking } from '../stores/working.ts';
-import { anchorShowsAt, anchorWorldBox, boxAnchorAt, filmMomentOf, pinWorldPoint, pointAnchorAt, stageCamera, type VideoAnchor } from './anchor-place.ts';
+import { anchorShowsAt, anchorWorldBox, boxAnchorAt, filmMomentOf, movedPointAnchor, pinWorldPoint, pointAnchorAt, stageCamera, type VideoAnchor } from './anchor-place.ts';
+import { maybeSession } from '../host/session.ts';
 import { filmComments, useComments, useRangeMark } from './comments.ts';
 import { formatPlaybackTime } from '../transport/time-format.ts';
 import * as words from './words.ts';
@@ -52,6 +54,16 @@ export function CommentLayer(): ReactElement | null {
   const highlight = useCallback((anchor: VideoAnchor): Box | null => anchorWorldBox(anchor, film), [film]);
   const anchorAt = useCallback((world: Point): VideoAnchor => pointAnchorAt(world, film, filmMomentOf(clock, usePlayback.getState().time)), [film, clock]);
   const areaAnchor = useCallback((a: Point, b: Point): VideoAnchor => boxAnchorAt(a, b, film, filmMomentOf(clock, usePlayback.getState().time)), [film, clock]);
+  const move = useCallback(
+    (id: string, screen: Point): void => {
+      const thread = useComments.getState().threads.find((t) => t.id === id);
+      if (thread === undefined) return;
+      const moved = movedPointAnchor(filmComments.anchorOf(thread), toWorldPoint(camera, screen), film);
+      // Checked: a thread someone else moved, resolved or removed first stays where they left it.
+      if (moved !== null) void filmComments.move(id, moved, { checked: true });
+    },
+    [camera, film],
+  );
   if (!available || box === null) return null;
   const found = active === null ? undefined : threads.find((t) => t.id === active);
   // One on the whole animation opens by the list (`AllComments`).
@@ -65,7 +77,7 @@ export function CommentLayer(): ReactElement | null {
     // Out of comment mode only the pins and an open thread take presses: the rest reach the words and the picture.
     <div className="absolute inset-0 z-[5]" style={on ? undefined : { pointerEvents: 'none' }} data-uncommentable="">
       <CommentCapture comments={filmComments} enabled camera={() => camera} anchorAt={anchorAt} areaAnchor={areaAnchor} highlight={highlight} revision={time} />
-      <CommentPins comments={filmComments} camera={camera} viewport={viewport} place={place} highlight={highlight} agent={agent} revision={time} movable={false} piles={false} />
+      <CommentPins comments={filmComments} camera={camera} viewport={viewport} place={place} highlight={highlight} agent={agent} revision={time} movable={canMoveThread} onMove={move} piles={false} />
       <RangeMarkNote />
       {unplaced === undefined ? null : (
         <CommentsLayer mark="data-comment-layer" onEscape={() => (close(), true)}>
@@ -76,6 +88,13 @@ export function CommentLayer(): ReactElement | null {
       )}
     </div>
   );
+}
+
+/** An open point comment moves by dragging its pin, for whoever started it or owns the animation (as the host checks). */
+function canMoveThread(thread: CommentThread): boolean {
+  const first = thread.messages[0];
+  if (thread.status !== 'open' || filmComments.anchorOf(thread).kind !== 'point') return false;
+  return maybeSession()?.viewer.role === 'owner' || (first !== undefined && filmComments.canEdit(first.author));
 }
 
 function sameAnchor(a: VideoAnchor, b: VideoAnchor): boolean {

@@ -1,0 +1,210 @@
+import { FILM_SIZE_UNIFORM, VERTEX_SOURCE, fragmentSource, shapeOf, uniformNumbers } from './glsl.ts';
+import type { UniformShape, UniformValue } from './glsl.ts';
+
+/** What the computer's WebGL can do for shaders. */
+export interface GlReport {
+  /** It draws, and what it draws can be read back. */
+  can: boolean;
+  /** It draws in software: too slow to run shaders while the film plays. */
+  soft: boolean;
+}
+
+export type Surface = OffscreenCanvas | HTMLCanvasElement;
+
+const SOFT_RENDERERS = /swiftshader|llvmpipe|softpipe|software|basic render/i;
+
+function newSurface(): Surface {
+  if (typeof OffscreenCanvas === 'function') return new OffscreenCanvas(1, 1);
+  const canvas = document.createElement('canvas');
+  canvas.width = 1;
+  canvas.height = 1;
+  return canvas;
+}
+
+const OPTIONS: WebGLContextAttributes = { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true };
+
+function contextOf(surface: Surface): WebGL2RenderingContext | null {
+  try {
+    const made = surface.getContext('webgl2', OPTIONS);
+    return made instanceof WebGL2RenderingContext ? made : null;
+  } catch {
+    return null;
+  }
+}
+
+function rendererOf(gl: WebGL2RenderingContext): string {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+}
+
+/** Whether a red, then a green, cleared on a WebGL2 surface come out the way the shaders' pictures do. */
+export function probeGl(): GlReport {
+  try {
+    const surface = newSurface();
+    const gl = contextOf(surface);
+    if (!gl) return { can: false, soft: false };
+    const soft = SOFT_RENDERERS.test(rendererOf(gl));
+    surface.width = 2;
+    surface.height = 2;
+    const reader = document.createElement('canvas');
+    reader.width = 1;
+    reader.height = 1;
+    const read = reader.getContext('2d', { willReadFrequently: true });
+    if (!read) return { can: false, soft };
+    const shows = (red: number, green: number): boolean => {
+      gl.clearColor(red, green, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      read.clearRect(0, 0, 1, 1);
+      read.drawImage(surface, 0, 0, 1, 1);
+      const d = read.getImageData(0, 0, 1, 1).data;
+      return red ? (d[0] ?? 0) > 200 && (d[1] ?? 0) < 60 : (d[1] ?? 0) > 200 && (d[0] ?? 0) < 60;
+    };
+    const can = shows(1, 0) && shows(0, 1);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return { can, soft };
+  } catch {
+    return { can: false, soft: false };
+  }
+}
+
+interface Uniform {
+  at: WebGLUniformLocation;
+  type: number;
+  shape: UniformShape;
+  size: number;
+}
+
+interface Program {
+  program: WebGLProgram;
+  uniforms: Map<string, Uniform>;
+}
+
+/** The fault in a shader, its lines as the film wrote them. */
+const faultOf = (gl: WebGL2RenderingContext, shader: WebGLShader): string => (gl.getShaderInfoLog(shader) ?? '').trim().split('\n').slice(0, 8).join('\n');
+
+/** Every shader of the film draws on one WebGL2 surface, its picture then copied onto the backdrop. */
+export class GlPainter {
+  private surface: Surface | null = null;
+  private gl: WebGL2RenderingContext | null = null;
+  private programs = new Map<string, Program>();
+
+  private context(): WebGL2RenderingContext {
+    if (this.gl && !this.gl.isContextLost()) return this.gl;
+    this.programs.clear();
+    this.surface = newSurface();
+    this.gl = contextOf(this.surface);
+    if (!this.gl) throw new Error('WebGL2 is not available');
+    return this.gl;
+  }
+
+  /** Compiles a film's shader body, or throws with what the compiler said. */
+  compile(body: string): void {
+    this.program(body);
+  }
+
+  private program(body: string): Program {
+    const gl = this.context();
+    const kept = this.programs.get(body);
+    if (kept) return kept;
+    const stage = (type: number, source: string): WebGLShader => {
+      const shader = gl.createShader(type);
+      if (!shader) throw new Error('the shader could not be made');
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
+        const fault = faultOf(gl, shader);
+        gl.deleteShader(shader);
+        throw new Error('the shader does not compile:\n' + fault);
+      }
+      return shader;
+    };
+    const vertex = stage(gl.VERTEX_SHADER, VERTEX_SOURCE);
+    const fragment = stage(gl.FRAGMENT_SHADER, fragmentSource(body));
+    const program = gl.createProgram();
+    if (!program) throw new Error('the shader could not be made');
+    gl.attachShader(program, vertex);
+    gl.attachShader(program, fragment);
+    gl.linkProgram(program);
+    gl.deleteShader(vertex);
+    gl.deleteShader(fragment);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
+      const fault = (gl.getProgramInfoLog(program) ?? '').trim();
+      gl.deleteProgram(program);
+      throw new Error('the shader does not link:\n' + fault);
+    }
+    const uniforms = new Map<string, Uniform>();
+    const count = Number(gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS)) || 0;
+    for (let i = 0; i < count; i++) {
+      const info = gl.getActiveUniform(program, i);
+      if (!info) continue;
+      const name = info.name.replace(/\[0\]$/, '');
+      const at = gl.getUniformLocation(program, info.name);
+      if (at) uniforms.set(name, { at, type: info.type, shape: shapeOf(info.type), size: info.size });
+    }
+    const made = { program, uniforms };
+    this.programs.set(body, made);
+    return made;
+  }
+
+  /**
+   * The shader drawn at `pw` by `ph` real pixels for a film `W` by `H`, with `values` for its uniforms (colors read
+   * as [r, g, b] already); a uniform they leave out is 0. Gives the surface it drew on.
+   */
+  draw(body: string, pw: number, ph: number, W: number, H: number, values: ReadonlyMap<string, UniformValue>): Surface {
+    const gl = this.context();
+    const surface = this.surface;
+    if (!surface) throw new Error('WebGL2 is not available');
+    const made = this.program(body);
+    if (surface.width !== pw) surface.width = pw;
+    if (surface.height !== ph) surface.height = ph;
+    gl.viewport(0, 0, pw, ph);
+    gl.useProgram(made.program);
+    for (const [name, uniform] of made.uniforms) {
+      const value = name === 'R' ? [pw, ph] : name === FILM_SIZE_UNIFORM ? [W, H] : values.get(name);
+      if (uniform.shape.send === 'none') continue;
+      const numbers = value === undefined ? new Array<number>(uniform.shape.count * uniform.size).fill(0) : uniformNumbers(name, value, uniform.shape, uniform.size);
+      this.send(gl, uniform, numbers);
+    }
+    gl.disable(gl.BLEND);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return surface;
+  }
+
+  private send(gl: WebGL2RenderingContext, u: Uniform, n: number[]): void {
+    const at = u.at;
+    if (u.shape.send === 'float') {
+      const list = new Float32Array(n);
+      if (u.shape.count === 1) gl.uniform1fv(at, list);
+      else if (u.shape.count === 2) gl.uniform2fv(at, list);
+      else if (u.shape.count === 3) gl.uniform3fv(at, list);
+      else gl.uniform4fv(at, list);
+    } else if (u.shape.send === 'int') {
+      const list = new Int32Array(n.map(Math.round));
+      if (u.shape.count === 1) gl.uniform1iv(at, list);
+      else if (u.shape.count === 2) gl.uniform2iv(at, list);
+      else if (u.shape.count === 3) gl.uniform3iv(at, list);
+      else gl.uniform4iv(at, list);
+    } else if (u.shape.send === 'uint') {
+      const list = new Uint32Array(n.map((v) => Math.max(0, Math.round(v))));
+      if (u.shape.count === 1) gl.uniform1uiv(at, list);
+      else if (u.shape.count === 2) gl.uniform2uiv(at, list);
+      else if (u.shape.count === 3) gl.uniform3uiv(at, list);
+      else gl.uniform4uiv(at, list);
+    } else if (u.shape.send === 'matrix') {
+      const list = new Float32Array(n);
+      if (u.shape.count === 4) gl.uniformMatrix2fv(at, false, list);
+      else if (u.shape.count === 9) gl.uniformMatrix3fv(at, false, list);
+      else gl.uniformMatrix4fv(at, false, list);
+    }
+  }
+
+  /** Lets the browser have its WebGL context back: it keeps only a few. */
+  release(): void {
+    this.gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    this.gl = null;
+    this.surface = null;
+    this.programs.clear();
+  }
+}

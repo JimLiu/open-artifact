@@ -6,6 +6,7 @@ import {
   MIN_SCENE_DURATION_SCALE,
   MIN_SHORT_SCENE_SECONDS,
   SCENE_DURATION_STEP,
+  SCENE_SPEEDS,
   isAllowedRecutDuration,
   snapSceneDuration,
 } from '@open-artifact/motion-core';
@@ -77,4 +78,39 @@ export function findScene(parts: readonly Pick<LengthPart, 'key' | 'own'>[], key
 /** Seconds as a field shows them: tenths, without a trailing zero. */
 export function roundTenths(seconds: number): number {
   return Math.round(seconds * 10) / 10;
+}
+
+/** A speed's length draws the edge only where it is at least this far (px) from any other place the edge could stop. */
+const STOP_MIN_GAP_PX = 2.5;
+/** A length held, or the one the drag began on, keeps the edge this many times as far. */
+export const STOP_HOME_REACH = 1.5;
+
+/** The lengths that play a scene at 0.5×, 1× and 2× its own pace, where its bounds allow them. */
+export function speedStops(bounds: LengthBounds): number[] {
+  return SCENE_SPEEDS.map((speed) => roundMs(bounds.filmDur / speed)).filter((length) => length >= bounds.min - 1e-9 && length <= bounds.max + 1e-9);
+}
+
+/**
+ * The speed's length a dragged edge is drawn to, or `null` to follow the pointer. `asked`: the length under the
+ * pointer; `pxPerSecond`: the strip's scale; `held`: the length it is drawn to now, kept a little farther; `home`: the
+ * length the drag began on, which draws the edge only once it has left it; `stick`: the pull in pixels. A length's
+ * pull never reaches past a quarter of the way to the next place the edge could stop.
+ */
+export function snapToSpeedStop(bounds: LengthBounds, asked: number, pxPerSecond: number, held: number | null, home: number | null, stick: number): number | null {
+  const stops = speedStops(bounds);
+  const reach = (stop: number): number =>
+    Math.min(
+      stick,
+      ...[...stops, bounds.min, bounds.max].filter((other) => Math.abs(other - stop) > 1e-9).map((other) => (Math.abs(other - stop) * pxPerSecond) / 4),
+    );
+  const away = (stop: number): number => Math.abs(asked - stop) * pxPerSecond;
+  let best: number | null = null;
+  for (const stop of stops) {
+    if (stop === home) continue;
+    const pull = reach(stop);
+    if (pull >= STOP_MIN_GAP_PX && away(stop) <= pull + 1e-6 && (best === null || away(stop) < away(best))) best = stop;
+  }
+  if (best !== null || held === null || !stops.includes(held)) return best;
+  const pull = reach(held);
+  return pull >= STOP_MIN_GAP_PX && away(held) <= pull * STOP_HOME_REACH + 1e-6 ? held : null;
 }

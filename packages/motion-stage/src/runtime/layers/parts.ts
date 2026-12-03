@@ -25,6 +25,9 @@ export function styleOf(el: Element): CSSStyleDeclaration | null {
 
 /** A rough scene's pen strokes, which are no thing of the film's. */
 export const isPen = (node: Node): boolean => node instanceof Element && node.hasAttribute('data-sketch-pen');
+/** The held picture of the scene before, laid over the stage while a scene comes on: the player's, never a layer. */
+export const HELD_ATTRIBUTE = 'data-film-held';
+export const isHeld = (node: Node): boolean => node instanceof Element && node.hasAttribute(HELD_ATTRIBUTE);
 
 /**
  * The film's own elements under `el`: a thing is known by its place among them. A caption is passed over: the stage's
@@ -33,7 +36,7 @@ export const isPen = (node: Node): boolean => node instanceof Element && node.ha
 export function kidsOf(el: Element | Node): Element[] {
   const out: Element[] = [];
   if (!(el instanceof Element)) return out;
-  for (let child = el.firstElementChild; child; child = child.nextElementSibling) if (!isPen(child) && !SKIP.test(child.tagName) && !child.classList.contains('film-caption')) out.push(child);
+  for (let child = el.firstElementChild; child; child = child.nextElementSibling) if (!isPen(child) && !isHeld(child) && !SKIP.test(child.tagName) && !child.classList.contains('film-caption') && !child.hasAttribute('data-film-title') && !child.hasAttribute('data-film-placed')) out.push(child);
   return out;
 }
 

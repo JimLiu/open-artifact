@@ -1,13 +1,13 @@
 import type { KeyboardEvent, PointerEvent, ReactElement } from 'react';
 import { create } from 'zustand';
-import { SCENE_DURATION_STEP } from '@open-artifact/motion-core';
+import { SCENE_DURATION_STEP, SCENE_SETTINGS, sceneStickPx } from '@open-artifact/motion-core';
 import { cn } from '@open-artifact/ui';
 import { usePlayback } from '../stores/playback.ts';
 import { useWorking } from '../stores/working.ts';
 import type { LaneContext } from '../timeline/lanes.ts';
 import type { PartSpan } from '../timeline/timeline-math.ts';
 import { clockParts, setSceneLength } from './actions.ts';
-import { clampSceneLength, roundTenths, sceneLengthBounds, type LengthBounds } from './bounds.ts';
+import { STOP_HOME_REACH, clampSceneLength, roundTenths, sceneLengthBounds, snapToSpeedStop, speedStops, type LengthBounds } from './bounds.ts';
 import * as words from './words.ts';
 
 interface Drag {
@@ -18,6 +18,10 @@ interface Drag {
   pxPerSecond: number;
   bounds: LengthBounds;
   length: number;
+  /** The speed's length the edge is drawn to, if any. */
+  held: number | null;
+  /** The speed's length the drag began on, until the pointer leaves it. */
+  home: number | null;
 }
 
 /** The edge being dragged, with the length it would set; the strip itself redraws only once the record is written. */
@@ -34,14 +38,20 @@ function start(event: PointerEvent<HTMLDivElement>, span: PartSpan, context: Lan
   event.currentTarget.focus({ preventScroll: true });
   // Fixed for the whole drag: the strip's scale changes only once the new length is written.
   const pxPerSecond = context.width / context.total;
-  useDrag.setState({ drag: { index: span.index, pointer: event.pointerId, startX: event.clientX, startLength: span.dur, pxPerSecond, bounds, length: span.dur } });
+  const home = speedStops(bounds).find((stop) => Math.abs(stop - span.dur) < 1e-6) ?? null;
+  useDrag.setState({ drag: { index: span.index, pointer: event.pointerId, startX: event.clientX, startLength: span.dur, pxPerSecond, bounds, length: span.dur, held: null, home } });
 }
 
 function move(event: PointerEvent<HTMLDivElement>): void {
   const { drag } = useDrag.getState();
   if (drag === null || drag.pointer !== event.pointerId) return;
-  const length = clampSceneLength(drag.bounds, drag.startLength + (event.clientX - drag.startX) / drag.pxPerSecond);
-  if (length !== drag.length) useDrag.setState({ drag: { ...drag, length } });
+  const asked = drag.startLength + (event.clientX - drag.startX) / drag.pxPerSecond;
+  const stick = sceneStickPx(SCENE_SETTINGS.stickPx);
+  const home = drag.home !== null && Math.abs(asked - drag.home) * drag.pxPerSecond > stick * STOP_HOME_REACH ? null : drag.home;
+  // Cmd or Ctrl held: the edge follows the pointer only.
+  const held = event.metaKey || event.ctrlKey ? null : snapToSpeedStop(drag.bounds, asked, drag.pxPerSecond, drag.held, home, stick);
+  const length = held ?? clampSceneLength(drag.bounds, asked);
+  if (length !== drag.length || held !== drag.held || home !== drag.home) useDrag.setState({ drag: { ...drag, length, held, home } });
 }
 
 function end(event: PointerEvent<HTMLDivElement>, cancel: boolean): void {

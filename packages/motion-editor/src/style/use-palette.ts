@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { equalColorPairs, type Film } from '@open-artifact/motion-core';
+import { equalColorPairs, type BaseColor, type Film, type RecoloredColor } from '@open-artifact/motion-core';
 import { useCameUp } from '../engine/came-up.ts';
 import { useFilm } from '../stores/film.ts';
 import { useWorking } from '../stores/working.ts';
-import { paletteView, readPaletteSources, styleSignature, wantsPalettePreviews, type PaletteView } from './palette-model.ts';
+import { paletteView, readPaletteSources, shownColors, styleSignature, wantsPalettePreviews, type PaletteView } from './palette-model.ts';
 import { runPaletteProbe } from './probe-runner.ts';
 import { filmMemory, rememberFilm, useStyle } from './store.ts';
 
@@ -12,9 +12,17 @@ export interface PaletteState {
   /** The previews are being drawn. */
   looking: boolean;
   canEdit: boolean;
+  /** The Colors section's colors (none for a rough cut or a film whose length is not known yet), and the changes shown. */
+  named: readonly BaseColor[];
+  pairs: readonly RecoloredColor[];
+  /** Every color the code writes. */
+  written: ReadonlySet<string>;
 }
 
+const NO_NAMED: readonly BaseColor[] = [];
+
 const NO_FILM_SIGNATURE = '';
+const EMPTY_WRITTEN: ReadonlySet<string> = new Set();
 
 /** The film's code key, kept stable while only the page's records change. */
 export function useStyleSignature(film: Film | null): string {
@@ -72,5 +80,7 @@ export function usePalette(open: boolean): PaletteState {
     return runPaletteProbe(current, signature, sources.schemes);
   }, [open, working, wants, signature, sources]);
 
-  return { view: result?.view ?? null, looking: open && wants, canEdit };
+  const named = sources === null || rough || !timed ? NO_NAMED : sources.named;
+  const pairs = useMemo(() => (sources === null ? [] : shownColors(sources, record)), [sources, record]);
+  return { view: result?.view ?? null, looking: open && wants, canEdit, named, pairs, written: sources?.written ?? EMPTY_WRITTEN };
 }

@@ -16,6 +16,8 @@ interface AwaitedPick {
   text: string | null;
   from: string | null;
   revision: number;
+  /** What a person is told when the film cannot play with it and it is taken back. */
+  said: string;
 }
 
 let awaited: AwaitedPick | null = null;
@@ -40,13 +42,18 @@ export function pickPalette(choice: Pick<PaletteChoice, 'pairs'>): boolean {
   if (text === from) return false;
   if (text !== null && !roomForRecord(RECOLORED_MODULE)) return false;
   if (!writeRecord(RECOLORED_MODULE, text)) return false;
-  awaited = { from: awaited?.from ?? from, text, revision: useFilm.getState().revision };
+  awaited = { from: awaited?.from ?? from, text, revision: useFilm.getState().revision, said: PALETTE_WORDS.couldNotPlayUndone };
   pushUndo({
     label: PALETTE_UNDO_LABEL,
     undo: () => void swapRecord(RECOLORED_MODULE, text, from, CANNOT_UNDO),
     redo: () => void swapRecord(RECOLORED_MODULE, from, text, CANNOT_REDO),
   });
   return true;
+}
+
+/** Waits for the film written with `text` (one color changed, from `from`) to come up; it is taken back if it cannot play. */
+export function awaitRecolor(from: string | null, text: string | null, said: string): void {
+  awaited = { from: awaited?.from ?? from, text, revision: useFilm.getState().revision, said };
 }
 
 /** Takes every color back at once (Reset all changes); `null` when the film shows its own colors. */
@@ -69,7 +76,7 @@ export function watchPalettePicks(): () => void {
     const reply = paletteFallReply({ fell: state.fell, wasFell: before.fell, pickFailed });
     if (reply === 'undo' && pick !== null && writeFilmBack(pick.from)) {
       clearUndo();
-      toast.add({ title: PALETTE_WORDS.couldNotPlayUndone });
+      toast.add({ title: pick.said });
     } else if (reply === 'tell') {
       toast.add({ title: useFilm.getState().scenes?.stage === 'rough' ? PALETTE_WORDS.cannotPlay : PALETTE_WORDS.cannotPlayPickAnother });
     }

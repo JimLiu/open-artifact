@@ -5,8 +5,10 @@ export const FILM_SCHEMA_VERSION = 1;
 export const MAX_DOC_BYTES = 204_800;
 /** The `film` and `assets` collections are refused past this. */
 export const MAX_COLLECTION_BYTES = 2_097_152;
-/** The `modules` collection is refused past this. */
+/** The `modules` and `version-modules` collections are refused past this. */
 export const MAX_MODULE_COLLECTION_BYTES = 16_777_216;
+/** The `version-edits` collection is refused past this. */
+export const MAX_VERSION_EDITS_COLLECTION_BYTES = 8_388_608;
 /** Past this many modules (in name order) the player drops the rest. */
 export const MAX_MODULES = 500;
 /** Past this many assets the player drops the rest. */
@@ -15,6 +17,10 @@ export const MAX_ASSETS = 96;
 export const MAX_TITLE_CHARS = 120;
 export const MAX_UPDATED_AT_CHARS = 40;
 export const MAX_SCENES = 24;
+/** A film's scenes as the stage reports them, a scene split by hand counted part by part. */
+export const MAX_SCENE_BUILDS = 32;
+/** A film written in the current format over this many seconds is long for one; the upgrade notes it. */
+export const LONG_FILM_SECONDS = 300;
 /** The longest film, in seconds (film time and play time alike: 10 hours). */
 export const MAX_FILM_SECONDS = 36_000;
 export const MAX_BATCH_WRITES = 50;
@@ -46,3 +52,10 @@ export const FILM_FRAME_RATES: readonly number[] = [24, 30, 60];
 export const DEFAULT_FRAME_RATE = 60;
 export const DEFAULT_BACKGROUND = '#ffffff';
 export const MAX_BACKGROUND_CHARS = 64;
+
+/** How many bytes the store keeps of one collection. */
+export function collectionBudget(collection: string): number {
+  if (collection === 'modules' || collection === 'version-modules') return MAX_MODULE_COLLECTION_BYTES;
+  if (collection === 'version-edits') return MAX_VERSION_EDITS_COLLECTION_BYTES;
+  return MAX_COLLECTION_BYTES;
+}

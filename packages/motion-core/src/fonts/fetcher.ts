@@ -8,7 +8,7 @@ import {
   parseGoogleFontStylesheet,
   type GoogleFontFace,
 } from './css2.ts';
-import { GOOGLE_FONT_LIMITS, type FontRequest } from './google.ts';
+import { GOOGLE_FONT_LIMITS, googleFontFileLimit, type FontRequest } from './google.ts';
 import {
   DEFAULT_FONT_FETCH_IO,
   DEFAULT_FONT_WAITS,
@@ -118,8 +118,9 @@ export function createGoogleFontFetcher(io: FontFetchIo = DEFAULT_FONT_FETCH_IO,
     files(
       face.url,
       async () => {
-        const bytes = await fetchLimitedBytes(io, face.url, Math.max(fileMs, lateMs), GOOGLE_FONT_LIMITS.fileBytes, noteCause(family));
-        if (bytes !== null && isUsableWoff2(bytes)) return { bytes, data: woff2DataUri(bytes) };
+        const most = googleFontFileLimit(face.range);
+        const bytes = await fetchLimitedBytes(io, face.url, Math.max(fileMs, lateMs), most, noteCause(family));
+        if (bytes !== null && isUsableWoff2(bytes, most)) return { bytes, data: woff2DataUri(bytes) };
         noteCause(family)('invalid_content');
         return null;
       },
@@ -159,8 +160,14 @@ export function createGoogleFontFetcher(io: FontFetchIo = DEFAULT_FONT_FETCH_IO,
         if (got == null || got.some((file) => file === null)) return { family, faces: null, why: FONT_WORDS.unavailable, cause };
         const gotFiles = got.filter((file): file is { bytes: Uint8Array; data: string } => file !== null);
         const bytes = facesBytes(gotFiles);
+        // A whole face may still come once the other families go, so asking again is not in vain.
         if (filmBytes + bytes > GOOGLE_FONT_LIMITS.filmBytes)
-          return { family, faces: null, why: FONT_WORDS.overFilmBytes(filmBytes > 0, GOOGLE_FONT_LIMITS.filmBytes / 1024), final: true };
+          return {
+            family,
+            faces: null,
+            why: FONT_WORDS.overFilmBytes(filmBytes > 0, GOOGLE_FONT_LIMITS.filmBytes / 1024),
+            ...(selected.some((face) => face.range === '') ? {} : { final: true as const }),
+          };
         filmBytes += bytes;
         const axes = selected.map((face, fileIndex) => confirmedFontAxis(face.axis, gotFiles[fileIndex]!.bytes));
         return {

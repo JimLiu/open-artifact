@@ -17,6 +17,8 @@ export interface FootageOptions {
   readonly isCurrent?: () => boolean;
   readonly decoder?: TakeDecoder | null;
   readonly make?: BufferMaker;
+  /** Told the name of a clip whose file could not be read, so its sound is left out. */
+  readonly onUnread?: (name: string) => void;
 }
 
 /** What a decoded file's sound comes to, kept by its name and size so a reload of the same file is not decoded again. */
@@ -98,7 +100,10 @@ export async function loadFootage(
   for (const name of names) {
     if (!isCurrent()) return null;
     const bytes = await bytesOf(name).catch((): null => null);
-    if (bytes === null) continue;
+    if (bytes === null) {
+      options.onUnread?.(name);
+      continue;
+    }
     const decoded = await decodeFile(name, bytes, decoder);
     if (decoded.buffer === null) continue;
     sounds.set(name, decoded.buffer);

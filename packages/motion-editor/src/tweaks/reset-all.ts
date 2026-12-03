@@ -1,17 +1,17 @@
 /**
- * Takes back every change made by hand at once: retyped text, colors, typefaces, layer retouches and scene recuts,
+ * Takes back every change made by hand at once: retyped text, colors, typefaces, layer retouches, scene recuts and titles,
  * in that order, as one step to undo. Undo puts back each record that is still gone; a record written again since is
  * left as it is now.
  */
 
 import { announce } from '@open-artifact/editor-kit';
 import { toast } from '@open-artifact/ui';
-import { RECOLORED_MODULE, RECUT_MODULE, REFACED_MODULE, RETOUCHED_MODULE, RETYPED_MODULE } from '@open-artifact/motion-core';
+import { HAND_TITLES_MODULE, RECOLORED_MODULE, RECUT_MODULE, REFACED_MODULE, RETOUCHED_MODULE, RETYPED_MODULE } from '@open-artifact/motion-core';
 import { pushUndo } from '../engine/undo.ts';
 import { recordText, writeRecord } from './record-documents.ts';
 import * as words from './words.ts';
 
-export const RESET_RECORDS = [RETYPED_MODULE, RECOLORED_MODULE, REFACED_MODULE, RETOUCHED_MODULE, RECUT_MODULE] as const;
+export const RESET_RECORDS = [RETYPED_MODULE, RECOLORED_MODULE, REFACED_MODULE, RETOUCHED_MODULE, RECUT_MODULE, HAND_TITLES_MODULE] as const;
 
 interface SavedRecord {
   name: string;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RECOLORED_MODULE, playSeconds } from '@open-artifact/motion-core';
+import { RECOLORED_MODULE, RECUT_MODULE, playSeconds } from '@open-artifact/motion-core';
 import { sourceFolder } from '../src/source/layout.ts';
 import type { SourceFolderInput } from '../src/source/layout.ts';
 import { FolderNames, fontFolder, licenceFileName, sourceRootFolder } from '../src/source/names.ts';
@@ -114,4 +114,10 @@ test('each licence has its own file name', () => {
   assert.equal(licenceFileName('OFL-1.0'), 'OFL.txt');
   assert.equal(licenceFileName('Apache-2.0'), 'LICENSE.txt');
   assert.equal(licenceFileName('UFL-1.0'), 'UFL.txt');
+});
+
+test('the entrances picked by hand go into modules/ with the rest of the recut', () => {
+  const recut = JSON.stringify({ v: 1, scenes: [{ id: 'b-2', split: { of: 'b', was: 4, at: 2 }, enter: { was: 'cut', v: 'fade' } }] });
+  const folder = sourceFolder(input({ modules: [{ name: 'scene-a.js', kind: 'js', text: 'a' }, { name: RECUT_MODULE, kind: 'json', text: recut }] }));
+  assert.equal(folder.entries.find((entry) => entry.name === 'launch-day/modules/recut.json')?.data, recut);
 });
