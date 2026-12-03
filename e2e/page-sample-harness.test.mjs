@@ -500,7 +500,10 @@ describe('a page asks an agent app for a model (sample via the app)', { skip: sk
     await ended(page, n);
     const label = () => page.evaluate("document.querySelector('[data-shell-ai-badge]')?.getAttribute('aria-label') ?? ''");
     assert.ok(await page.waitFor("document.querySelector('[data-shell-ai-badge]')?.getAttribute('aria-label')?.includes('Fake Safe CLI')", 10000), `the mark names the source in use: ${await label()}`);
-    const title = await page.evaluate("document.querySelector('[data-shell-ai-badge]')?.getAttribute('title') ?? document.querySelector('[data-shell-ai-badge]')?.getAttribute('aria-label') ?? ''");
+    const titleOf = "document.querySelector('[data-shell-ai-badge]')?.getAttribute('title') ?? document.querySelector('[data-shell-ai-badge]')?.getAttribute('aria-label') ?? ''";
+    // The page has its answer a moment before the Shell hears that the call ended (and counts it).
+    await page.waitFor(`(${titleOf}).includes('1 of 2 calls')`, 10000);
+    const title = await page.evaluate(titleOf);
     assert.match(title, /Fake MCP App reported no token numbers for 1 of 2 calls/, title);
     assert.doesNotMatch(title, /Fake Safe CLI reported no token numbers/, title);
   });
