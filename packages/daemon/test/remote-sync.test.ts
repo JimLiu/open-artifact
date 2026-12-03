@@ -495,7 +495,9 @@ test('the site is told where a request it sent stands: taken by the session, don
   await waitFor(() => host.acked.has(event.id));
   assert.ok(host.followed.has(event.id), 'acknowledged as followed: the site goes on saying it waits');
   await waitFor(() => daemon.inbox.peek(ownerKey).length > 0);
-  assert.deepEqual(said(), [], 'in the inbox it waits, which the site says already');
+  const waiting = ['request r_f1 waiting', 'thread t_f1 waiting'];
+  assert.deepEqual(daemon.requests.of(id).map((item) => `${item.kind} ${item.id} ${item.state}`).sort(), waiting);
+  assert.ok(said().every((item) => waiting.includes(item)), 'any report before delivery says the item waits');
 
   // The session's next tool call takes both.
   await waitFor(async () => (((await tool('Artifact', { action: 'list' })).messages as string[] | undefined)?.length ? true : null));
