@@ -1,12 +1,12 @@
 /**
- * Binds the agent-work follower (`lib/follow.ts`) to the editor: the agent's
+ * Binds the agent-work follower (`createFollower` in `@open-artifact/editor-kit`) to the editor: the agent's
  * busy status, canvas.json changes from elsewhere, the camera, the page, and
  * the viewer's touches on the canvas. `useFollow` is what the chip renders.
  */
 
 import { boardsOnPage, notesOnPage, type Rect } from '@open-artifact/design-core';
+import { createFollower, IDLE_FOLLOW, type Follower, type FollowState } from '@open-artifact/editor-kit';
 import { useSyncExternalStore } from 'react';
-import { createFollower, IDLE, type Follower, type FollowState } from '../lib/follow.ts';
 import { noteBounds } from '../lib/notes.ts';
 import { useDocument } from '../state/document.ts';
 import { MIN_ZOOM, useView, type Camera } from '../state/view.ts';
@@ -22,6 +22,9 @@ let turningTo: string | null | undefined;
 /** Chip subscribers; they outlive the follower, which starts after the first render. */
 const listeners = new Set<() => void>();
 
+/** Note keys start with this, so notes count as minor items. */
+const NOTE_KEY_PREFIX = '#';
+
 /** Boxes on the current page: artboards by path, notes by `#` + id. */
 function pageBoxes(): Map<string, Rect> {
   const { canvas } = useDocument.getState();
@@ -31,7 +34,7 @@ function pageBoxes(): Map<string, Rect> {
     const entry = canvas.boards[path]!;
     out.set(path, { x: entry.x, y: entry.y - TITLE_HEIGHT, w: entry.w, h: entry.h + TITLE_HEIGHT });
   }
-  for (const id of notesOnPage(canvas, page)) out.set(`#${id}`, noteBounds(canvas.notes[id]!));
+  for (const id of notesOnPage(canvas, page)) out.set(NOTE_KEY_PREFIX + id, noteBounds(canvas.notes[id]!));
   return out;
 }
 
@@ -48,6 +51,7 @@ export function startFollow(): () => void {
       return () => clearTimeout(timer);
     },
     boxes: pageBoxes,
+    minor: (key) => key.startsWith(NOTE_KEY_PREFIX),
     screen: () => ({ w: viewportSize.width, h: viewportSize.height }),
     camera: () => useView.getState().camera,
     go: (camera) => {
@@ -152,7 +156,7 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
-const snapshot = (): FollowState => follower?.state() ?? IDLE;
+const snapshot = (): FollowState => follower?.state() ?? IDLE_FOLLOW;
 
 /** The follower state, for the chip. */
 export function useFollow(): FollowState {

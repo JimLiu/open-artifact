@@ -8,14 +8,14 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Eye, X } from 'lucide-react';
 import { useAgent } from '../services/agent.ts';
 import { dismissAgentWork, showAgentWork, stopFollowingAgent, useFollow } from '../services/follow.ts';
-import type { FollowState, Heading } from '../lib/follow.ts';
+import type { FollowState, Heading } from '@open-artifact/editor-kit';
 import { Card, ChromeButton, ChromeDivider, Tip } from '@open-artifact/editor-kit/react';
 
 const ARROWS: Record<Heading, typeof ArrowUp> = { n: ArrowUp, e: ArrowRight, s: ArrowDown, w: ArrowLeft };
 const WHERE: Record<Heading, string> = { n: 'above', e: 'to the right', s: 'below', w: 'to the left' };
 
 /** "artboard" / "artboards", "note" / "notes". */
-const noun = (state: FollowState) => `${state.of === 'artboards' ? 'artboard' : 'note'}${state.unseen === 1 ? '' : 's'}`;
+const noun = (state: FollowState) => `${state.of === 'main' ? 'artboard' : 'note'}${state.unseen === 1 ? '' : 's'}`;
 
 /** What a screen reader hears for a state. */
 export function followAnnouncement(state: FollowState): string {
