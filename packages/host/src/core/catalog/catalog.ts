@@ -1302,7 +1302,9 @@ export class Catalog {
    * (the site is not told when an MCP caller's turn ends), and is dropped here.
    */
   async requestsOf(artifactId: string): Promise<ArtifactRequest[]> {
-    const rows = await this.driver.all<RequestStateRow>('SELECT kind, request_id, state, sent_at, state_at FROM request_states WHERE artifact_id = ? ORDER BY sent_at, request_id', [artifactId]);
+    // Requests sent in one millisecond keep the order they were written in (rowid), not that of their random ids; a
+    // request sent again keeps both its sent_at and its rowid, so its place.
+    const rows = await this.driver.all<RequestStateRow>('SELECT kind, request_id, state, sent_at, state_at FROM request_states WHERE artifact_id = ? ORDER BY sent_at, rowid', [artifactId]);
     if (rows.length === 0) return [];
     const now = this.#now().getTime();
     const kept: ArtifactRequest[] = [];
