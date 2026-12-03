@@ -97,9 +97,8 @@ The unit tests pass on Windows, and a new test has to as well. What usually brea
   the rest of the test running and leave out only that assertion (`if (process.platform !== 'win32') …`), or skip the
   one test with its reason (`{ skip: process.platform === 'win32' ? 'why' : false }`).
 - **Programs on the PATH.** A bare name finds only an `.exe`; npm's commands are `.cmd` files.
-- **The room in Node.** The suites in `packages/host-cloudflare/test` that run the room on its SQLite file system are
-  skipped on Windows: that file system is POSIX, as in workerd, while the host code it runs joins paths with
-  `node:path`.
+- **The room in Node.** The room's SQLite file system uses POSIX paths, as in workerd. The product room host suite
+  loads hosted code with POSIX path handling on every platform. The standalone room suite is skipped on Windows.
 
 E2E tests copy built `artifact-types/` folders into isolated temporary directories outside the repo and drive them with Node's WebSocket client over Chrome DevTools Protocol (see `e2e/README.md`).
 

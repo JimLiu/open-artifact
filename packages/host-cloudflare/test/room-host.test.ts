@@ -4,12 +4,12 @@
  * system, its identity decided by {@link createProductRoomHost} over the catalog on D1 (the fake that keeps D1's
  * rules), with a fake hub that records what it is told and says who is online.
  *
- * `node:fs` is aliased to this package's file system as in `room-node.test.ts` (the hook is the same).
+ * The room uses this package's file system and POSIX paths, as it does in workerd.
  */
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Viewer } from '@open-artifact/runtime/capabilities';
@@ -23,9 +23,6 @@ const repoUrl = pathToFileURL(repo).href;
 const fsDirUrl = pathToFileURL(fsDir).href;
 const editors = join(repo, 'dist/server');
 
-/** Why the room's scenarios do not run here, or false. */
-const POSIX_ROOM = process.platform === 'win32' ? "the room's file system is POSIX, as in workerd, while the host code it runs (files.ts, the type server, the archive) joins paths with node:path, which is win32 on Windows" : false;
-
 registerHooks({
   resolve(specifier, context, next) {
     // Matched on URLs, whose separator is `/` on every platform.
@@ -33,6 +30,7 @@ registerHooks({
     const aliased = parent.startsWith(repoUrl) && !parent.startsWith(fsDirUrl) && !parent.includes('/node_modules/') && !parent.includes('/packages/wasm-sheets/') && !parent.includes('/host-cloudflare/test/');
     if (aliased && (specifier === 'node:fs' || specifier === 'fs')) return { url: pathToFileURL(join(fsDir, 'index.ts')).href, shortCircuit: true };
     if (aliased && (specifier === 'node:fs/promises' || specifier === 'fs/promises')) return { url: pathToFileURL(join(fsDir, 'promises.ts')).href, shortCircuit: true };
+    if (aliased && (specifier === 'node:path' || specifier === 'path')) return next('node:path/posix', context);
     return next(specifier, context);
   },
 });
@@ -64,7 +62,7 @@ function folderFiles(dir: string): Record<string, Uint8Array> {
     for (const name of readdirSync(at)) {
       const path = join(at, name);
       if (statSync(path).isDirectory()) walk(path);
-      else if (name !== '.gitignore') out[relative(dir, path)] = readFileSync(path);
+      else if (name !== '.gitignore') out[relative(dir, path).split(sep).join('/')] = readFileSync(path);
     }
   };
   walk(dir);
@@ -453,7 +451,7 @@ describe('the product room host', () => {
     await until(() => emitted.some((e) => e.name === 'artifact-touched'), 5000);
   });
 
-  it("follows a doc's own title when a touch reports none (a folder published under its folder name)", { skip: POSIX_ROOM }, async () => {
+  it("follows a doc's own title when a touch reports none (a folder published under its folder name)", async () => {
     const doc = await catalog.createArtifact({ type: 'docs', title: 'docs-browser-qa', ownerUser: ada.id });
     const api = (await objectOf(doc, folderFiles(join(repo, 'test-artifacts/docs/browser-qa')))).host.host.typeApi;
     emitted.length = 0;
@@ -473,7 +471,7 @@ describe('the product room host', () => {
     assert.equal((await at(board, 'POST', `${path}_api/db/write`, { origin: 'http://evil.test' }, write)).status, 403);
   });
 
-  it('lets the owner, editors and commenters export a doc, and a viewer only while the owner allows it', { skip: POSIX_ROOM }, async () => {
+  it('lets the owner, editors and commenters export a doc, and a viewer only while the owner allows it', async () => {
     const vic = await catalog.createUser({ name: 'Vic' });
     let plan = await catalog.createArtifact({ type: 'docs', title: 'Plan', ownerUser: ada.id });
     for (const [subject, role] of [[eve.id, 'editor'], [cam.id, 'commenter'], [vic.id, 'viewer']] as const)
