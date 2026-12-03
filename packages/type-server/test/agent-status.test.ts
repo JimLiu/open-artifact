@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TypeApi } from '@open-artifact/server-sdk';
-import { ASKING_MAX_MS, agentStatus, clearAsking, isAsking, markAsking } from '../src/agent.ts';
+import { ASKING_MAX_MS, agentStatus, clearAsking, enqueue, forgetPresence, isAsking, markAsking, markTaken, pending } from '../src/agent.ts';
 
 test("agent status: the daemon's name for the agent, and whether an idle one is woken", async () => {
   const root = await mkdtemp(join(tmpdir(), 'oa-agent-status-'));
@@ -24,7 +24,7 @@ test("agent status: the daemon's name for the agent, and whether an idle one is 
 
   const failing = { presence: async () => Promise.reject(new Error('down')) } as unknown as TypeApi;
   assert.deepEqual(await agentStatus(root, failing, false, 'art_gone'), { available: true, busy: false, name: 'Agent' });
-  assert.deepEqual(await agentStatus(root, null, false), { available: false, busy: false, name: 'Agent' });
+  assert.deepEqual(await agentStatus(root, null, false), { available: false, busy: false, name: 'Agent', queued: 0 });
 });
 
 test('agent status: busy while the owner session runs a turn, before it writes anything', async () => {
@@ -41,13 +41,38 @@ test('agent status: busy while the owner session runs a turn, before it writes a
 
 test('agent status: an agent that asked waits on the person until it changes something, or for 30 minutes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oa-agent-asking-'));
-  assert.deepEqual(await agentStatus(root, null, false), { available: false, busy: false, name: 'Agent' });
+  assert.deepEqual(await agentStatus(root, null, false), { available: false, busy: false, name: 'Agent', queued: 0 });
   await markAsking(root);
   const askedAt = Date.now();
-  assert.deepEqual(await agentStatus(root, null, false, undefined, askedAt - 60_000), { available: true, busy: false, name: 'Agent', waitingForPerson: true });
+  assert.deepEqual(await agentStatus(root, null, false, undefined, askedAt - 60_000), { available: true, busy: false, name: 'Agent', waitingForPerson: true, queued: 0 });
   assert.equal(await isAsking(root, askedAt + 1_000), true, 'a write already on its way does not end it');
   assert.equal(await isAsking(root, askedAt + 10_000), false, 'a later change does');
   assert.equal(await isAsking(root, 0, askedAt + ASKING_MAX_MS + 1_000), false);
   clearAsking(root);
   assert.equal(await isAsking(root, 0), false);
+});
+
+// 2026-12-03, issue #120: a page could not tell that the agent took what it sent and that waited, so its request
+// stayed "Queued".
+test('agent status: how many requests wait for the agent, in the daemon\'s inbox and in the folder\'s', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oa-agent-queued-'));
+  let waiting: number | undefined = 2;
+  const daemon = {
+    presence: async () => ({ presence: 'online', canSend: true, canSendSession: true, busy: false, agentName: 'Codex', ...(waiting === undefined ? {} : { waiting }) }),
+  } as unknown as TypeApi;
+  assert.equal((await agentStatus(root, daemon, false, 'art_queued')).queued, 2);
+  waiting = 0;
+  forgetPresence(daemon, 'art_queued');
+  assert.equal((await agentStatus(root, daemon, false, 'art_queued')).queued, 0, 'the session took them');
+  // Kept in the folder when the daemon could not take it: `wait` takes it from there.
+  await enqueue(root, { id: 'r1', at: new Date().toISOString(), title: 'Ask', text: 'Tidy up', deliver: 'send' });
+  forgetPresence(daemon, 'art_queued');
+  assert.equal((await agentStatus(root, daemon, false, 'art_queued')).queued, 1);
+  assert.equal((await agentStatus(root, null, false)).queued, 1, 'no daemon: the folder alone');
+  await markTaken(root, (await pending(root)).map((p) => p.file));
+  assert.equal((await agentStatus(root, null, false)).queued, 0);
+  // A host that does not say leaves it out, so a page never reads a 0 it was not told.
+  waiting = undefined;
+  forgetPresence(daemon, 'art_queued');
+  assert.equal('queued' in (await agentStatus(root, daemon, false, 'art_queued')), false);
 });

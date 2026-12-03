@@ -195,6 +195,15 @@ export async function pending(root: string): Promise<{ file: string; request: Qu
   return out;
 }
 
+/** How many requests wait in the inbox folder (`_agent/inbox/`), not reading them. */
+export async function pendingCount(root: string): Promise<number> {
+  try {
+    return (await readdir(new WorkspaceDirectory(root).resolve('_agent/inbox'))).filter((name) => name.endsWith('.json')).length;
+  } catch {
+    return 0;
+  }
+}
+
 /** Moves taken requests to `done/` and trims it. */
 export async function markTaken(root: string, files: string[]): Promise<void> {
   const directory = new WorkspaceDirectory(root);
@@ -270,7 +279,7 @@ export async function sendToAgent(options: {
 const PRESENCE_MS = 2_500;
 /** Above this many kept answers of one daemon, stale ones are dropped (a cloud host serves many artifacts). */
 const PRESENCES_KEPT = 256;
-type Said = { name?: string; wakesIdle?: boolean; running?: boolean };
+type Said = { name?: string; wakesIdle?: boolean; running?: boolean; waiting?: number };
 type Presence = { at: number; value: Promise<Said> };
 /** Kept answers per daemon, then per artifact id: two daemons in one process never see each other's word. */
 const presences = new WeakMap<TypeApiLike, Map<string, Presence>>();
@@ -287,6 +296,7 @@ function presenceOf(daemon: TypeApiLike, id: string, now = Date.now()): Promise<
       ...(p.agentName ? { name: p.agentName } : {}),
       ...(typeof p.wakesIdle === 'boolean' ? { wakesIdle: p.wakesIdle } : {}),
       ...(p.busy === true ? { running: true } : {}),
+      ...(typeof p.waiting === 'number' && Number.isInteger(p.waiting) && p.waiting >= 0 ? { waiting: p.waiting } : {}),
     }),
     () => ({}),
   );
@@ -304,18 +314,21 @@ export function forgetPresence(daemon: TypeApiLike, id?: string): void {
  * The agent status the page shows; with the daemon and the artifact's id, the agent's own name and whether it is
  * woken. `changed`: the agent changed the artifact a moment ago. It is busy then, and for as long as the owner session
  * runs (the turn has started, though nothing is written yet). `changedAt`: when the agent last changed the artifact
- * (ms), which ends a wait on the person.
+ * (ms), which ends a wait on the person. `queued`: what waits for the agent to take it, in the daemon's inbox and in
+ * the folder's; left out when the daemon does not say.
  */
 export async function agentStatus(root: string, daemon: TypeApiLike | null, changed: boolean, id?: string, changedAt = 0): Promise<AgentStatus> {
   const said = daemon && id ? await presenceOf(daemon, id) : {};
   // An agent that asked is in the middle of its work, so it counts as there even without a `wait` running.
   const asking = await isAsking(root, changedAt);
+  const queued = daemon && id && said.waiting === undefined ? undefined : (said.waiting ?? 0) + (await pendingCount(root));
   return {
     available: asking || Boolean(daemon) || (await isWaiterPresent(root)),
     busy: changed || said.running === true,
     name: said.name || 'Agent',
     ...(said.wakesIdle === false ? { wakesIdle: false } : {}),
     ...(asking ? { waitingForPerson: true } : {}),
+    ...(queued !== undefined ? { queued } : {}),
   };
 }
 

@@ -19,6 +19,8 @@ export interface AgentState {
   name: string;
   /** false: an idle agent is not woken; what is sent waits until the person next talks to it. */
   wakesIdle?: boolean;
+  /** How many requests about this board wait for the agent to take them; left out when the host does not say. */
+  queued?: number;
 }
 
 export const useAgent = create<AgentState>()(() => ({ available: false, busy: false, name: 'Agent' }));
@@ -72,10 +74,10 @@ export function watchAgent(): () => void {
     } catch { /* Storage is optional in embedded boards. */ }
     settleAgent();
   };
-  const unavailable = () => publish({ available: false, busy: false, name: 'Agent', wakesIdle: undefined });
+  const unavailable = () => publish({ available: false, busy: false, name: 'Agent', wakesIdle: undefined, queued: undefined });
   if (!agent) unavailable();
   const off = watchAgentStatus(agent, status => publish({
-    available: status.available, busy: status.busy, name: status.name || 'Agent', wakesIdle: status.wakesIdle,
+    available: status.available, busy: status.busy, name: status.name || 'Agent', wakesIdle: status.wakesIdle, queued: status.queued,
   }), unavailable);
   return () => {
     off();

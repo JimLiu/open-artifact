@@ -145,7 +145,7 @@ import type { CliSource } from './models/cli/index.ts';
 import { Tools, type ShareAccess } from './tools.ts';
 import { BUILTIN_TYPE_IDS, TypeRegistry, isBuiltinPage, isSiteKindType, siteRefusal, typeLocation, type ListedType, type TypeInfo } from './types.ts';
 import { checkType, newType, setProjectTrusted, setTypeEnabled, typeFromPage, typeFromSaved } from './type-authoring.ts';
-import { WakeRouter, type WakeItem, type WakeResult } from './wake.ts';
+import { UNOWNED_KEY, WakeRouter, type WakeItem, type WakeResult } from './wake.ts';
 import { acceptWebSocket, type WebSocketConnection } from '@open-artifact/server-sdk/ws';
 import pkg from '../package.json' with { type: 'json' };
 
@@ -2308,6 +2308,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       busy: this.harnesses.workingOn(record.owner, record.id),
       agentName: this.agentNameOf(record),
       wakesIdle: this.harnesses.wakesIdle(record.owner?.harness),
+      waiting: this.inbox.peek(sessionKeyOf(record.owner) || UNOWNED_KEY).filter((m) => m.kind === 'wake' && m.artifactId === record.id).length,
     };
   }
 

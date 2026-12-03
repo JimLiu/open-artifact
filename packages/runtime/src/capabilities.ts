@@ -305,6 +305,11 @@ export interface AgentStatus {
    * It is still at work, so pages show that it waits on them rather than that it stopped. Left out: it does not.
    */
   waitingForPerson?: boolean;
+  /**
+   * How many requests sent about this artifact (by any page) still wait for the agent to take them. 0 once it took
+   * them: a request a send answered `queued` is in the agent's hands from then on. Left out when this cannot be told.
+   */
+  queued?: number;
   /** A place the agent asked open pages to bring into view a moment ago (since 1.7.0). Left out: none. */
   shows?: AgentView;
 }
