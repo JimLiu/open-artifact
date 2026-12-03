@@ -15,7 +15,12 @@ import {
   type Block,
   columnWidths,
   DEFAULT_HIGHLIGHT,
+  DEVICE_FONTS,
   type DocFont,
+  fontKindOf,
+  isDocFont,
+  isFontSize,
+  storedBlockStyle,
   type DocLanguage,
   escapeAttr,
   escapeXml,
@@ -61,7 +66,12 @@ const HANGING = 360;
 const CELL_PADDING = 216;
 const MAX_LEVEL = 8;
 
-const LATIN: Record<DocFont, string> = { sans: 'Calibri', serif: 'Cambria', mono: 'Consolas' };
+const LATIN: Record<DocFont, string> = {
+  sans: 'Calibri',
+  serif: 'Cambria',
+  mono: 'Consolas',
+  ...(Object.fromEntries(Object.entries(DEVICE_FONTS).map(([key, font]) => [key, font.name])) as Record<keyof typeof DEVICE_FONTS, string>),
+};
 const EAST_ASIAN: Record<Exclude<DocLanguage, 'en'>, { sans: string; serif: string }> = {
   zh: { sans: 'Microsoft YaHei', serif: 'SimSun' },
   ja: { sans: 'Yu Gothic', serif: 'Yu Mincho' },
@@ -70,6 +80,25 @@ const EAST_ASIAN: Record<Exclude<DocLanguage, 'en'>, { sans: string; serif: stri
 const LANG_TAG: Record<Exclude<DocLanguage, 'en'>, string> = { zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR' };
 
 const fontsXml = (latin: string, eastAsia: string) => `<w:rFonts w:ascii="${latin}" w:hAnsi="${latin}" w:eastAsia="${eastAsia}" w:cs="${latin}"/>`;
+const halfPoints = (half: number) => `<w:sz w:val="${half}"/><w:szCs w:val="${half}"/>`;
+
+/** A doc font in Word: its own Latin face, and for Chinese, Japanese or Korean the serif or sans face nearest to it. */
+function wordFont(font: DocFont, language: DocLanguage): string {
+  if (language === 'en') return fontsXml(LATIN[font], LATIN[font]);
+  return fontsXml(LATIN[font], EAST_ASIAN[language][fontKindOf(font) === 'serif' ? 'serif' : 'sans']);
+}
+
+/** A paragraph's spacing in twips: its own, or a cell's tighter default; line spacing in 240ths of a line. */
+function spacingOf(attrs: Record<string, unknown>, cell: boolean): string {
+  const points = (key: 'spaceBefore' | 'spaceAfter') => (storedBlockStyle('paragraph', key, attrs[key]) as number | undefined) ?? (cell ? 2 : undefined);
+  const before = points('spaceBefore');
+  const after = points('spaceAfter');
+  const line = storedBlockStyle('paragraph', 'lineSpacing', attrs.lineSpacing) as number | undefined;
+  const parts = [before === undefined ? '' : ` w:before="${before * 20}"`, after === undefined ? '' : ` w:after="${after * 20}"`, line === undefined ? '' : ` w:line="${Math.round((line * 240) / 100)}" w:lineRule="auto"`].join('');
+  return parts ? `<w:spacing${parts}/>` : '';
+}
+
+const WORD_JC: Record<string, string> = { left: 'left', center: 'center', right: 'right', justify: 'both' };
 
 /** Where a block stands: how far in, in what. */
 interface Place {
@@ -112,8 +141,7 @@ function paragraphProps(props: ParagraphProps): string {
   return parts ? `<w:pPr>${parts}</w:pPr>` : '';
 }
 
-const CELL_SPACING = '<w:spacing w:before="40" w:after="40"/>';
-const JC: Record<string, string> = { center: 'center', right: 'right' };
+const CELL_SPACING = spacingOf({}, true);
 
 /** Tabs and line breaks are elements of their own inside a run. */
 function textXml(text: string): string {
@@ -123,20 +151,23 @@ function textXml(text: string): string {
     .join('');
 }
 
-function runXml(segment: Segment, linked: boolean): string {
+function runXml(segment: Segment, linked: boolean, language: DocLanguage): string {
   const marks = segment.marks ?? {};
   const highlight = marks.highlight === undefined ? undefined : (hexColor(marks.highlight) ?? DEFAULT_HIGHLIGHT);
   // A link keeps the link's colour, as on the page.
   const color = linked ? undefined : TEXT_COLORS[textColorOf(marks.textColor) ?? ''];
   const props = [
     marks.code ? '<w:rStyle w:val="CodeChar"/>' : linked ? '<w:rStyle w:val="Hyperlink"/>' : '',
+    isDocFont(marks.fontFamily) ? wordFont(marks.fontFamily, language) : '',
     marks.bold ? '<w:b/><w:bCs/>' : '',
     marks.italic ? '<w:i/><w:iCs/>' : '',
     marks.strike ? '<w:strike/>' : '',
     // Code keeps its own style, so a link in code takes the link's look directly; the Hyperlink style underlines already.
     marks.code && linked ? '<w:color w:val="0563C1"/>' : color ? `<w:color w:val="${color.toUpperCase()}"/>` : '',
+    isFontSize(marks.fontSize) ? halfPoints(Number(marks.fontSize) * 2) : '',
     (marks.code && linked) || (marks.underline && !linked) ? '<w:u w:val="single"/>' : '',
     highlight ? `<w:shd w:val="clear" w:color="auto" w:fill="${highlight.toUpperCase()}"/>` : '',
+    marks.baseline === 'super' || marks.baseline === 'sub' ? `<w:vertAlign w:val="${marks.baseline}script"/>` : '',
   ].join('');
   return `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}${textXml(segment.text)}</w:r>`;
 }
@@ -169,7 +200,7 @@ class DocumentWriter {
     return this.source.tabs
       .map((tab, index) => {
         this.mark(this.source.anchors?.tabs[index]);
-        const title = several && !opensWithName(tab) ? `<w:p>${paragraphProps({ style: 'Title', pageBreak: index > 0 })}${this.bookmarks()}${runXml({ text: tab.name }, false)}</w:p>` : '';
+        const title = several && !opensWithName(tab) ? `<w:p>${paragraphProps({ style: 'Title', pageBreak: index > 0 })}${this.bookmarks()}${runXml({ text: tab.name }, false, this.source.language)}</w:p>` : '';
         if (several && !title && index > 0) this.breakNext = true;
         return title + this.blocks(tab.blocks, place);
       })
@@ -250,7 +281,13 @@ class DocumentWriter {
     return left === styled ? undefined : `<w:ind w:left="${left}"/>`;
   }
 
-  private paragraph(block: Block, place: Place, num?: { id: number; level: number }): string {
+  private paragraph(block: Block, within: Place, num?: { id: number; level: number }): string {
+    const attrs = block.attrs ?? {};
+    const indent = storedBlockStyle('paragraph', 'indent', attrs.indent) as number | undefined;
+    const place = indent === undefined ? within : { ...within, left: within.left + indent * 20 };
+    const aligned = storedBlockStyle('paragraph', 'align', attrs.align) ?? place.align;
+    const jc = typeof aligned === 'string' ? WORD_JC[aligned] : undefined;
+    const spacing = spacingOf(attrs, place.cell);
     const heading = headingOf(block);
     // Only a quote's own paragraphs carry its line: a hanging indent would draw it away from theirs, even off the page.
     const style = heading ? `Heading${heading}` : num ? 'ListParagraph' : place.quote > 0 ? 'Quote' : place.level >= 0 ? 'ListParagraph' : undefined;
@@ -263,9 +300,9 @@ class DocumentWriter {
       ...(style ? { style } : {}),
       ...this.takeBreak(),
       ...(num ? { num } : {}),
-      ...(place.cell ? { spacing: CELL_SPACING } : {}),
+      ...(spacing ? { spacing } : {}),
       ...(ind ? { ind } : {}),
-      ...(place.align && JC[place.align] ? { jc: JC[place.align]! } : {}),
+      ...(jc ? { jc } : {}),
     })}${this.bookmarks()}${this.runs(block.inline ?? [])}</w:p>`;
   }
 
@@ -276,7 +313,7 @@ class DocumentWriter {
   private runs(inline: Inline[]): string {
     const segments = segmentsOf(inline, this.source, this.notes);
     let out = '';
-    const run = (segment: Segment, linked: boolean) => (segment.image ? this.imageRun(segment.image) : runXml(segment, linked));
+    const run = (segment: Segment, linked: boolean) => (segment.image ? this.imageRun(segment.image) : runXml(segment, linked, this.source.language));
     const keyOf = (to: LinkTo | undefined) => (to ? ('href' in to ? `href ${to.href}` : `anchor ${to.anchor.bookmark}`) : '');
     for (let index = 0; index < segments.length; ) {
       const to = linkOf(segments[index]!.marks?.link, this.source);
@@ -298,8 +335,8 @@ class DocumentWriter {
   private imageRun(image: SegmentImage): string {
     const extension = IMAGE_EXTENSION[image.mime];
     if (!extension) {
-      this.notes.add('kept_as_text', 'image (a format Word does not open)');
-      return image.alt ? runXml({ text: image.alt, marks: { italic: true } }, false) : '';
+      this.notes.add('kept_as_text', 'image (could not be converted)');
+      return image.alt ? runXml({ text: image.alt, marks: { italic: true } }, false, this.source.language) : '';
     }
     const index = this.images.length + 1;
     const id = `rIdImage${index}`;
@@ -341,7 +378,7 @@ class DocumentWriter {
     return lines
       .map(line => {
         const left = contentLeft(place) + (line.indent * INDENT) / 2;
-        const run = runXml({ text: line.text, ...(line.group ? { marks: { bold: true } } : {}) }, !!line.anchor);
+        const run = runXml({ text: line.text, ...(line.group ? { marks: { bold: true } } : {}) }, !!line.anchor, this.source.language);
         const linked = line.anchor ? `<w:hyperlink w:anchor="${line.anchor.bookmark}" w:history="1">${run}</w:hyperlink>` : run;
         return `<w:p>${paragraphProps({ ...this.takeBreak(), ...(place.cell ? { spacing: CELL_SPACING } : {}), ...(left ? { ind: `<w:ind w:left="${left}"/>` } : {}) })}${this.bookmarks()}${linked}</w:p>`;
       })
@@ -395,7 +432,8 @@ class DocumentWriter {
   private table(block: Block, place: Place): string {
     const layout = tableLayout(block);
     const left = contentLeft(place);
-    const widths = columnsOf(layout, place.width - left);
+    const align = storedBlockStyle('table', 'align', block.attrs?.align) as string | undefined;
+    const widths = columnsOf(layout, place.width - left, align !== undefined);
     const sum = (from: number, span: number) => widths.slice(from, from + span).reduce((total, width) => total + width, 0);
     let leading = true;
     const rows = layout.rows.map(row => {
@@ -419,12 +457,22 @@ class DocumentWriter {
       return `<w:tr>${leading ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${cells.join('')}</w:tr>`;
     });
     if (!rows.length) return '';
-    const props = `<w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/>${left ? `<w:tblInd w:w="${left}" w:type="dxa"/>` : ''}<w:tblLayout w:type="fixed"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/>`;
+    const lines = HIDDEN_LINES[String(storedBlockStyle('table', 'borders', block.attrs?.borders))] ?? [];
+    const props = [
+      '<w:tblStyle w:val="TableGrid"/>',
+      align ? `<w:tblW w:w="${sum(0, widths.length)}" w:type="dxa"/><w:jc w:val="${align}"/>` : '<w:tblW w:w="0" w:type="auto"/>',
+      left ? `<w:tblInd w:w="${left}" w:type="dxa"/>` : '',
+      lines.length ? `<w:tblBorders>${lines.map(side => `<w:${side} w:val="nil"/>`).join('')}</w:tblBorders>` : '',
+      '<w:tblLayout w:type="fixed"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/>',
+    ].join('');
     // Two tables with nothing between them become one in Word, and a table has no space after it of its own.
     const after = '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="200" w:lineRule="exact"/></w:pPr></w:p>';
     return `<w:tbl><w:tblPr>${props}</w:tblPr><w:tblGrid>${widths.map(width => `<w:gridCol w:w="${width}"/>`).join('')}</w:tblGrid>${rows.join('')}</w:tbl>${after}`;
   }
 }
+
+/** The grid lines a table's borders style takes away. */
+const HIDDEN_LINES: Record<string, string[]> = { none: ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'], horizontal: ['left', 'right', 'insideV'] };
 
 /** A place in a table's grid: a cell, the rest of a merge from above, or a gap a short row leaves. */
 interface Slot {
@@ -492,7 +540,7 @@ const textWidth = (block: Block): number => {
  * The grid's widths, filling the width there is: the doc's own column widths when every column has one; otherwise more
  * for the columns with more to say, as a fixed layout can't work that out by itself.
  */
-function columnsOf(layout: TableLayout, available: number): number[] {
+function columnsOf(layout: TableLayout, available: number, aligned: boolean): number[] {
   const { columns, rows } = layout;
   if (!columns) return [];
   // Deep in lists or in a narrow cell there may be next to nothing left: a table still needs room to exist.
@@ -510,6 +558,8 @@ function columnsOf(layout: TableLayout, available: number): number[] {
       if (slot.span === 1) words[slot.col] = Math.max(words[slot.col]!, textWidth(slot.cell));
     }
   }
+  // An aligned table may be narrower than the page: its own widths (15 twips to a pixel), or room for what its cells say.
+  if (aligned) return fitted(given.map((width, index) => (width ? width * 15 : Math.max(720, words[index]! * 100 + CELL_PADDING))), room);
   const weights = given.every(width => width > 0) ? given : words.map(width => Math.sqrt(Math.min(Math.max(width, 4), 200)));
   const total = weights.reduce((sum, weight) => sum + weight, 0);
   const floor = Math.min(720, Math.floor(room / columns));
@@ -517,6 +567,12 @@ function columnsOf(layout: TableLayout, available: number): number[] {
   // Rounding and the floor must not push the table past the margin.
   widths[widths.indexOf(Math.max(...widths))]! -= widths.reduce((sum, width) => sum + width, 0) - room;
   return widths;
+}
+
+/** Widths kept as they are, or scaled down together to fit the room. */
+function fitted(widths: number[], room: number): number[] {
+  const scale = Math.min(1, room / widths.reduce((sum, width) => sum + width, 0));
+  return widths.map(width => Math.max(1, Math.round(width * scale)));
 }
 
 function abstractNums(): string {
@@ -538,16 +594,15 @@ function abstractNums(): string {
 /** The styles, named and sized as Word's own, with the doc's fonts. */
 function stylesXml(source: ExportSource): string {
   const { fonts, language } = source;
-  const eastAsianOf = (font: DocFont) => (language === 'en' ? LATIN[font] : EAST_ASIAN[language][font === 'serif' ? 'serif' : 'sans']);
-  const bodyLatin = LATIN[fonts.text];
-  const body = fontsXml(bodyLatin, eastAsianOf(fonts.text));
-  // The page's default is serif headings over sans text; in Word those headings are drawn in the text's face.
-  const headingFonts = fonts.headings === 'serif' && fonts.text === 'sans' ? '' : fontsXml(LATIN[fonts.headings], eastAsianOf(fonts.headings));
-  const code = fontsXml(LATIN.mono, language === 'en' ? LATIN.mono : EAST_ASIAN[language].sans);
+  const body = wordFont(fonts.text, language);
+  // The page's default is serif headings over sans text; in Word those headings are drawn in the text's face. Headings
+  // 4 to 6 are always in the text's face, as on the page.
+  const headingFonts = fonts.headings === 'serif' && fonts.text === 'sans' ? '' : wordFont(fonts.headings, language);
+  const code = wordFont('mono', language);
   const lang = language === 'en' ? '<w:lang w:val="en-US"/>' : `<w:lang w:val="en-US" w:eastAsia="${LANG_TAG[language]}"/>`;
-  const size = (half: number) => `<w:sz w:val="${half}"/><w:szCs w:val="${half}"/>`;
+  const size = halfPoints;
   const heading = (level: number, before: number, after: number, half: number, italic = false) =>
-    `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/>${before ? `<w:spacing w:before="${before}" w:after="${after}"/>` : ''}<w:outlineLvl w:val="${level - 1}"/></w:pPr><w:rPr>${headingFonts}${italic ? '<w:i/><w:iCs/>' : '<w:b/><w:bCs/>'}${size(half)}</w:rPr></w:style>`;
+    `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/>${before ? `<w:spacing w:before="${before}" w:after="${after}"/>` : ''}<w:outlineLvl w:val="${level - 1}"/></w:pPr><w:rPr>${level > 3 ? '' : headingFonts}${italic ? '<w:i/><w:iCs/>' : '<w:b/><w:bCs/>'}${size(half)}</w:rPr></w:style>`;
   const border = (side: string) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="BFBFBF"/>`;
   const quoteLine = '<w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="A0A0A0"/></w:pBdr>';
   return (

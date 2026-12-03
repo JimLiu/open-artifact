@@ -1,5 +1,6 @@
 /** The edits the toolbar, menus and keys make. */
-import { chainCommands, exitCode, lift, setBlockType, toggleMark, wrapIn } from 'prosemirror-commands';
+import { PARAGRAPH_STYLES } from '@open-artifact/docs-core';
+import { chainCommands, exitCode, lift, setBlockType, splitBlockAs, toggleMark, wrapIn } from 'prosemirror-commands';
 import { type Attrs, Fragment, type MarkType, type Node as PMNode, type NodeType, type ResolvedPos } from 'prosemirror-model';
 import { liftListItem, sinkListItem, wrapInList } from 'prosemirror-schema-list';
 import { type Command, type EditorState, NodeSelection, Selection, TextSelection, type Transaction } from 'prosemirror-state';
@@ -9,6 +10,44 @@ import { schema, type TextColor } from './schema.ts';
 const { nodes, marks } = schema;
 
 export type ListKind = 'bullet' | 'ordered' | 'check';
+
+/** The marks Clear formatting takes off; a link stays on the words typed next. */
+const CLEARED_MARKS = ['bold', 'italic', 'underline', 'strike', 'link', 'highlight', 'textColor', 'code'].map(name => marks[name]!);
+
+/** Takes the character formatting off the selection, or off what the cursor types next. */
+export const clearFormatting: Command = (state, dispatch) => {
+  if (state.selection.empty) {
+    const now = state.storedMarks ?? state.selection.$from.marks();
+    const kept = now.filter(mark => mark.type === marks.link || !CLEARED_MARKS.includes(mark.type));
+    if (kept.length !== now.length) dispatch?.(state.tr.setStoredMarks(kept));
+    return true;
+  }
+  const tr = state.tr;
+  for (const { $from, $to } of state.selection.ranges) for (const type of CLEARED_MARKS) tr.removeMark($from.pos, $to.pos, type);
+  if (tr.docChanged) dispatch?.(tr.scrollIntoView());
+  return true;
+};
+
+/**
+ * Enter: the new line after a paragraph's end keeps the paragraph's indent, line spacing and alignment (and, after
+ * plain text, its spacing too); a heading's next line is plain text. The marks at the cursor carry on, as they do in
+ * the middle of a line.
+ */
+export const splitKeepingStyles: Command = (state, dispatch) =>
+  splitBlockAs((node, atEnd) => {
+    if (!atEnd || node.type !== nodes.paragraph) return null;
+    const heading = Boolean(node.attrs.heading);
+    const attrs = Object.fromEntries(PARAGRAPH_STYLES.filter(key => !(heading && (key === 'spaceBefore' || key === 'spaceAfter'))).map(key => [key, node.attrs[key]]));
+    return { type: nodes.paragraph, attrs };
+  })(
+    state,
+    dispatch &&
+      (tr => {
+        const kept = state.storedMarks ?? (state.selection.$to.parentOffset ? state.selection.$from.marks() : null);
+        if (kept) tr.ensureMarks(kept);
+        dispatch(tr);
+      }),
+  );
 
 /** What the text block at the cursor is. */
 export type BlockStyle = 'paragraph' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'code';

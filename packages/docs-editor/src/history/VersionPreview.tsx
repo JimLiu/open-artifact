@@ -5,13 +5,14 @@
 import { ChromeButton, ChromeMenu, ChromeMenuItem, TipButton } from '@open-artifact/editor-kit/react';
 import { Button } from '@open-artifact/ui';
 import { ChevronDown, ChevronUp, Eye, History, Loader2 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useDocs } from '../app/store.ts';
 import { type Comparison, compareVersions, stepChange } from './compare.ts';
 import { type CompareState, type CompareTarget, againstLabel, changesLabel, compareStatus, compareTarget } from './compare-target.ts';
 import { canRestoreVersions, clearPreview, loadVersion, setCompare, setCompareBase } from './data.ts';
 import { fullTime, whenLabel, whoOf } from './groups.ts';
 import { type Preview, setHistory, useVersionHistory, versionKey } from './store.ts';
+import { VersionSuggestions } from './VersionSuggestions.tsx';
 import { VersionText } from './VersionText.tsx';
 
 /** Drawn by the page in place of the editor while {@link useVersionPreviewing} is true. */
@@ -36,6 +37,9 @@ function PreviewPane({ preview }: { preview: Preview }): ReactNode {
   const confirming = useVersionHistory(state => state.confirmRestore);
   const target = useMemo(() => compareTarget(preview, versions, compareWith, restoreBase), [preview, versions, compareWith, restoreBase]);
   const { doc, error: docError } = useVersionDoc(preview.tab, preview.rev);
+  const suggested = useVersionHistory(state => state.suggested[versionKey(preview.tab, preview.rev)] ?? null);
+  const frame = useRef<HTMLDivElement>(null);
+  const text = useRef<HTMLDivElement>(null);
   const older = useVersionDoc(preview.tab, compare ? target.before : null);
   const newer = useVersionDoc(preview.tab, compare && target.before !== null ? target.after : null);
 
@@ -84,7 +88,7 @@ function PreviewPane({ preview }: { preview: Preview }): ReactNode {
   const activeChange = active >= 0 ? (comparison?.changes[active] ?? null) : null;
 
   return (
-    <div className="relative" role="region" aria-label="Version preview, read-only" data-testid="version-preview">
+    <div ref={frame} className="relative" role="region" aria-label="Version preview, read-only" data-testid="version-preview">
       <div className="sticky top-0 z-20 -mx-2 mb-6 rounded-b-lg border-b border-chrome-line bg-page/95 backdrop-blur">
         <PreviewBar preview={preview} target={shown} status={compareStatus(shown, result.state)} />
         {comparison && count > 0 ? (
@@ -113,7 +117,12 @@ function PreviewPane({ preview }: { preview: Preview }): ReactNode {
           <Loader2 className="size-5 animate-spin" aria-label="Loading the version" />
         </div>
       ) : (
-        <VersionText doc={comparison ?? doc} active={activeChange?.id ?? null} />
+        <>
+          <div ref={text}>
+            <VersionText doc={comparison ?? suggested ?? doc} active={activeChange?.id ?? null} />
+          </div>
+          {suggested ? <VersionSuggestions doc={suggested} frame={frame} text={text} aligned={!comparison} /> : null}
+        </>
       )}
     </div>
   );

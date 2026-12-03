@@ -3,7 +3,7 @@
  * with its JSON, files and stdin read here, so the action can run on the server or on the folder alike.
  *
  *     create <dir> <birth> | --markdown <file> [--name n]
- *     read   <dir> [<tab> [--view | --parent <id> | --since <rev> | --at <rev> | --search <text> | --markdown | --history | --suggestions]] [--json]
+ *     read   <dir> [<tab> [--view | --parent <id> | --since <rev> | --at <rev> | --search <text> | --markdown | --history | --suggestions [--at <rev>]]] [--json]
  *     read   <dir> <call>
  *     update <dir> <call> [--tab t] [--compact]
  *     batch  <dir> <call> [--compact]
@@ -137,8 +137,10 @@ export function docCommandOf(command: DocsCommand, argv: readonly string[]): Doc
       if (flags.has('search')) Object.assign(payload, { kind: 'search', text: flags.get('search') });
       else if (flags.has('markdown')) payload.kind = 'markdown';
       else if (flags.has('history')) payload.kind = 'history';
-      else if (flags.has('suggestions')) payload.kind = 'suggestions';
-      else if (flags.has('view') || flags.has('parent') || flags.has('since') || flags.has('at')) {
+      else if (flags.has('suggestions')) {
+        payload.kind = 'suggestions';
+        if (flags.has('at')) payload.atRev = revisionOf(flags.get('at'), 'at');
+      } else if (flags.has('view') || flags.has('parent') || flags.has('since') || flags.has('at')) {
         payload.kind = 'view';
         if (flags.has('parent')) payload.parentId = flags.get('parent');
         if (flags.has('since')) payload.sinceRev = revisionOf(flags.get('since'), 'since');

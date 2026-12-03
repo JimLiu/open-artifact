@@ -93,23 +93,43 @@ export const nextOrder = (options: readonly DocEnumOption[]): number => options.
 
 /** What the filter text does when it is entered: pick the option of that name, add it, or nothing (it is retired). */
 export function resolveTyped(options: readonly DocEnumOption[], typed: string): { kind: 'pick'; index: number } | { kind: 'add'; name: string } | { kind: 'none' } {
-  const name = typed.trim().slice(0, 120);
+  const name = typed.trim().slice(0, 80);
   if (!name) return { kind: 'none' };
-  const same = options.map((option, index) => ({ option, index })).filter(({ option }) => fold(option.name) === fold(name));
-  const enabled = same.find(({ option }) => !option.disabled);
-  if (enabled) return { kind: 'pick', index: enabled.index };
-  if (same.length) return { kind: 'none' };
-  return { kind: 'add', name };
+  const enabled = options.findIndex(option => !option.disabled && fold(option.name) === fold(name));
+  return enabled >= 0 ? { kind: 'pick', index: enabled } : { kind: 'add', name };
 }
 
-/** The list with one more option at the end (the position a chip then names). */
+/** No option the picker offers has this name, so it can be added (a retired one of that name comes back). */
+export const canAddOption = (options: readonly DocEnumOption[], typed: string): boolean => resolveTyped(options, typed).kind === 'add';
+
+/**
+ * The list with the named option at the end of the order: a retired option of that name is brought back in its place
+ * (chips that name it are no longer crossed out), else a new one is added after the others.
+ */
 export function withOption(list: DocEnum, name: string): { name: string; options: DocEnumOption[]; index: number } {
+  const order = nextOrder(list.options);
+  const retired = list.options.findIndex(option => option.disabled && fold(option.name) === fold(name));
+  if (retired >= 0) {
+    return { name: list.name, options: list.options.map((option, at) => (at === retired ? { ...option, name, order, disabled: false } : option)), index: retired };
+  }
   const index = list.options.length;
-  return {
-    name: list.name,
-    options: [...list.options, { name, order: nextOrder(list.options), disabled: false, color: defaultColor(index) }],
-    index,
-  };
+  return { name: list.name, options: [...list.options, { name, order, disabled: false, color: defaultColor(index) }], index };
+}
+
+/** The one option a save retired, when exactly one was: the save can then be undone from its toast. */
+export function retiredByEdit(before: readonly DocEnumOption[], after: readonly DocEnumOption[]): number | null {
+  const retired = before.flatMap((option, index) => (!option.disabled && after[index]?.disabled === true ? [index] : []));
+  return retired.length === 1 ? retired[0]! : null;
+}
+
+/** The longest an option's name runs in a toast before it is cut with an ellipsis. */
+const TOAST_NAME_LENGTH = 40;
+const INVISIBLE = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+/** An option's name as a toast quotes it: without control and direction characters, and cut to fit. */
+export function toastOptionName(name: string): string {
+  const chars = Array.from(name.replace(INVISIBLE, ''));
+  return chars.length > TOAST_NAME_LENGTH ? `${chars.slice(0, TOAST_NAME_LENGTH - 1).join('')}…` : chars.join('');
 }
 
 /** One row of the option editor. */

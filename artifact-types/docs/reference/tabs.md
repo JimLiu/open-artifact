@@ -72,7 +72,10 @@ in `read <root>` (or `$lid:p`).
   between theirs (between `V` and `k`: `a`; after `k`: `kV`).
 - `["display", "tabsLocation"]` set to `"left"` lists the tabs beside the text, as "Show on page" in the page's
   tabs menu does (`delete` it to put them back in the menu). The page's font and page-width controls write
-  `headingFont`, `textFont` and `pageWidth` there too; `read <root>` shows the record as `display`.
+  `headingFont`, `textFont` and `pageWidth` there too; `read <root>` shows the record as `display`. Each font is
+  `sans`, `serif` or `mono`, or one most computers have: `arial`, `courier`, `georgia`, `helvetica`, `times`,
+  `verdana`. `headingFont` sets headings 1 to 3; headings 4 to 6 and the body use `textFont`, on the page and in Word,
+  PDF and HTML exports alike.
 - `["locked"]` set (to `{}`, or `{"note": "<why>"}`) locks the doc, and `delete` unlocks it. Only an owner may:
   you act for the owner; a page whose person isn't one is refused with `not_owner`. While it is locked, a patch of
   `["locked"]` alone is the only write that lands; anything else, a lock patch mixed with other entries included,

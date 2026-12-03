@@ -198,3 +198,9 @@ export function placeholderBox(dims: { w: number; h: number } | null, room: numb
   const w = Math.max(48, Math.min(source.w, room));
   return { w: Math.round(w), h: Math.max(24, Math.round((w * source.h) / source.w)) };
 }
+
+/** A downloaded picture's file name: after its tab. */
+export function imageFileName(tabName: string | undefined, ext: 'png' | 'jpg'): string {
+  const base = (tabName ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return `${base ? `${base} image` : 'image'}.${ext}`;
+}

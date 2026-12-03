@@ -8,7 +8,7 @@ import { selectedMedia } from '../editor/commands.ts';
 import { currentView, useEditor } from '../editor/format.ts';
 import { cropOf, mediaSrc } from '../editor/node-views.ts';
 import { schema } from '../editor/schema.ts';
-import { ALT_MAX, type CropRect, FULL_CROP, type ImageSize, cleanAlt, pixelDims, sameCrop, sizeLabel, storedCrop, widthAfterCrop } from './geometry.ts';
+import { ALT_MAX, type CropRect, FULL_CROP, type ImageSize, cleanAlt, imageFileName, pixelDims, sameCrop, sizeLabel, storedCrop, widthAfterCrop } from './geometry.ts';
 import { type ImageTarget, getImages, setImages } from './store.ts';
 
 /** The picture selected in the tab shown. */
@@ -143,6 +143,72 @@ export function copyImage(target: ImageTarget): void {
     () => announce('Image copied'),
     () => toast.add({ title: 'Couldn’t copy the image' }),
   );
+}
+
+/* -------------------------------- download -------------------------------- */
+
+const DOWNLOAD_FAILED = 'Couldn’t download the image. Try again.';
+/** How long a picture may take before the page says it is working on it. */
+const PREPARING_AFTER_MS = 600;
+let preparing = false;
+let shown: string | null = null;
+
+function showDownloadToast(options: Parameters<typeof toast.add>[0]): void {
+  if (shown) toast.close(shown);
+  shown = toast.add({ ...options, onClose: () => void (shown = null) });
+}
+
+/** The picture as a file, cut to its crop: a JPEG stays a JPEG, anything else becomes a PNG. */
+async function imageFile(src: string, crop: CropRect | null): Promise<{ blob: Blob; ext: 'png' | 'jpg' }> {
+  const original = await fetch(src).then(response => response.blob());
+  const jpeg = original.type === 'image/jpeg';
+  if (!crop && (jpeg || original.type === 'image/png')) return { blob: original, ext: jpeg ? 'jpg' : 'png' };
+  if (!jpeg) return { blob: await pngOf(src, crop), ext: 'png' };
+  const image = await loadImage(src);
+  const part = crop ?? FULL_CROP;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * part.w));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * part.h));
+  canvas.getContext('2d')?.drawImage(image, image.naturalWidth * part.x, image.naturalHeight * part.y, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+  if (!blob) throw new Error('No JPEG');
+  return { blob, ext: 'jpg' };
+}
+
+/**
+ * Makes the picture into a file at its crop, then offers it in an "Image ready" toast: the file is saved only when its
+ * Download button is pressed. `save` keeps the file (the host's downloads, else the browser's).
+ */
+export async function downloadImage(target: ImageTarget, tabName: string | undefined, save: (name: string, data: Blob) => Promise<void>): Promise<void> {
+  const found = findTarget(target);
+  const src = found ? mediaSrc(found.node.attrs) : null;
+  if (!found || !src || preparing) {
+    showDownloadToast({ title: DOWNLOAD_FAILED, type: 'error' });
+    return;
+  }
+  preparing = true;
+  const waiting = setTimeout(() => showDownloadToast({ title: 'Preparing your image…', timeout: 0 }), PREPARING_AFTER_MS);
+  try {
+    const file = await imageFile(src, cropOf(found.node.attrs.crop));
+    clearTimeout(waiting);
+    const name = imageFileName(tabName, file.ext);
+    let taken = false;
+    const take = () => {
+      if (taken) return;
+      taken = true;
+      if (shown) toast.close(shown);
+      save(name, file.blob).then(
+        () => showDownloadToast({ title: 'Image downloaded', type: 'success' }),
+        () => showDownloadToast({ title: DOWNLOAD_FAILED, type: 'error' }),
+      );
+    };
+    showDownloadToast({ title: 'Image ready', description: name, actionProps: { children: 'Download', onClick: take } });
+  } catch {
+    clearTimeout(waiting);
+    showDownloadToast({ title: DOWNLOAD_FAILED, type: 'error' });
+  } finally {
+    preparing = false;
+  }
 }
 
 /* ---------------------------------- crop ---------------------------------- */

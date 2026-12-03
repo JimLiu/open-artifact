@@ -13,9 +13,11 @@
  */
 import { applyMark, atomTypeOf, blocksFromJson, inlineFromJson, type IdSource, textToInline, unknownTextColor } from './content.ts';
 import { MarkdownError, type MarkdownContext, parseMarkdown, parseMarkdownInline, type Chips } from './markdown.ts';
+import { blockStyleValue, isParagraphStyle, isTableStyle, PARAGRAPH_STYLES, StyleError } from './styles.ts';
 import { afterDecide, beforeDecide, type Decision, type Undecided, undoDecision } from './decisions.ts';
 import {
   type Block,
+  type BlockType,
   type BlockPlace,
   type CharPlace,
   type DocState,
@@ -42,6 +44,9 @@ import {
   SUGGEST_ID,
   suggestionAsOf,
 } from './model.ts';
+
+/** A style value a write can't have: a bad op, naming the attribute. */
+const styleRefusal = ({ message, law, attr }: StyleError) => new Refusal('bad_op', message, { law, attr });
 
 export class Refusal extends Error {
   code: string;
@@ -95,6 +100,8 @@ export interface ApplyOptions {
 }
 
 type Json = Record<string, unknown>;
+/** Wrappers that hold their blocks as they are. */
+const GROUPING = new Set(['blockquote', 'figure']);
 const isRecord = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isId = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
@@ -116,7 +123,7 @@ export function normalizeOp(op: Json): Json {
         target: charsTarget(op.at, op.at),
         side: op.side === 'before' ? 'before' : 'after',
         ...(ids.length ? { ids } : {}),
-        ...(op.tail !== undefined ? { tail: op.tail } : {}),
+        ...(op.tail !== undefined ? { tail: op.tail } : isRecord(op.attrs) && 'suggestId' in op.attrs ? { tail: { attrs: op.attrs } } : {}),
         ...(isId(op.resurrect) ? { resurrect: op.resurrect } : {}),
       };
     }
@@ -248,7 +255,7 @@ export function applyOps(source: DocState, ops: unknown[], session: Session, opt
       try {
         results.push(new Writer(doc, normalizeOp(raw), session, used, options, notices, pruned, decisions, proposed).run());
       } catch (error) {
-        const refusal = error instanceof MarkdownError ? new Refusal(error.code, error.message) : error;
+        const refusal = error instanceof MarkdownError ? new Refusal(error.code, error.message) : error instanceof StyleError ? styleRefusal(error) : error;
         if (refusal instanceof Refusal && refusal.opIndex === undefined) refusal.opIndex = index;
         throw refusal;
       }
@@ -909,17 +916,15 @@ class Writer {
     const makeItem = ids.length >= 2 && parentItem;
     let item: Block | null = null;
     if (makeItem) item = newBlock('listItem', this.ids.take(), this.splitItemAttrs(parentItem));
-    let attrs: Record<string, unknown> | undefined = atEnd ? undefined : block.attrs;
-    if (block.type === 'codeBlock') attrs = block.attrs;
-    if (isRecord(this.op.tail)) attrs = Object.fromEntries(Object.entries({ ...(attrs ?? {}), ...this.op.tail }).filter(([, value]) => value !== null && value !== undefined));
+    const { type, attrs: tailAttrs } = this.tailOf(block, atEnd);
+    let attrs: Record<string, unknown> | undefined = tailAttrs;
     // A suggestion on a block is not an attribute: the page names it in the tail's attrs when the block it splits is one a
     // suggestion adds. The new half is that suggestion's too.
     const proposal = this.tailProposal(block, attrs);
-    if (attrs && ('suggestId' in attrs || 'suggestOp' in attrs)) {
+    if ('suggestId' in attrs || 'suggestOp' in attrs) {
       const { suggestId: _id, suggestOp: _op, ...rest } = attrs;
-      attrs = Object.keys(rest).length ? rest : undefined;
+      attrs = rest;
     }
-    const type = block.type === 'codeBlock' && atEnd && !isRecord(this.op.tail) ? 'codeBlock' : block.type;
     const tail = newBlock(type, this.ids.take(), attrs);
     if (proposal) tail.suggest = proposal;
     tail.inline = block.inline!.splice(cut);
@@ -931,6 +936,37 @@ class Writer {
       place.siblings.splice(place.index + 1, 0, tail);
     }
     return true;
+  }
+
+  /**
+   * The new half of a split block: the type and attributes `tail` names (`{type, attrs}`, or attributes on their own),
+   * over what it carries on from the block. Cut inside a block, it keeps all the block's attributes; at the end of a
+   * paragraph or heading, the next paragraph keeps its indentation, line spacing and alignment (and a paragraph's
+   * spacing too, not a heading's).
+   */
+  private tailOf(block: Block, atEnd: boolean): { type: BlockType; attrs: Record<string, unknown> } {
+    const spec: Json = isRecord(this.op.tail) ? this.op.tail : {};
+    const named = spec.type;
+    const asked: Json = isRecord(spec.attrs) ? spec.attrs : Object.fromEntries(Object.entries(spec).filter(([key]) => key !== 'type' && key !== 'attrs'));
+    const type: BlockType = named === 'heading' || named === 'paragraph' ? 'paragraph' : named === 'codeBlock' ? 'codeBlock' : block.type;
+    const attrs: Record<string, unknown> = {};
+    if (type === block.type && block.attrs) {
+      if (!atEnd || type === 'codeBlock') Object.assign(attrs, block.attrs);
+      else if (type === 'paragraph') {
+        const carried = block.attrs.heading ? PARAGRAPH_STYLES.filter(key => key !== 'spaceBefore' && key !== 'spaceAfter') : PARAGRAPH_STYLES;
+        for (const key of carried) if (block.attrs[key] !== undefined && block.attrs[key] !== null) attrs[key] = block.attrs[key];
+      }
+    }
+    for (const [key, given] of Object.entries(asked)) {
+      const value = type === 'paragraph' && isParagraphStyle(key) ? blockStyleValue('paragraph', key, given) : given;
+      if (value === null || value === undefined) delete attrs[key];
+      else attrs[key] = value;
+    }
+    if (named === 'heading') {
+      attrs.heading = asked.level ?? asked.heading ?? 1;
+      delete attrs.level;
+    }
+    return { type, attrs };
   }
 
   /** The suggestion the new half of a split block belongs to: the block's own added one, or an open one the tail names. */
@@ -977,6 +1013,7 @@ class Writer {
     for (const spec of add) {
       const color = unknownTextColor(spec);
       if (color !== undefined) throw new Refusal('bad_op', `textColor takes "color": red, yellow, green, teal or purple (got ${JSON.stringify(color)}); remove [{"type": "textColor"}] takes it off`);
+      applyMark(undefined, spec, true);
     }
     const order = from.block === to.block ? [from.block] : this.textBlocks().slice(this.textBlocks().indexOf(from.block), this.textBlocks().indexOf(to.block) + 1);
     let changed = false;
@@ -1065,6 +1102,17 @@ class Writer {
         put(item, 'checked', value === null ? null : !!value);
         continue;
       }
+      // A paragraph's and a table's own styles come first; an alignment on anything else is its cell's.
+      if (block.type === 'paragraph' && isParagraphStyle(key)) {
+        put(block, key, blockStyleValue('paragraph', key, value));
+        continue;
+      }
+      if (block.type === 'table' && isTableStyle(key)) {
+        put(block, key, blockStyleValue('table', key, value));
+        continue;
+      }
+      if (isParagraphStyle(key) && key !== 'align') throw new Refusal('bad_target', `${key} belongs to a paragraph`);
+      if (key === 'borders') throw new Refusal('bad_target', 'borders belongs to a table');
       if (key === 'background' || key === 'header' || key === 'align' || key === 'colwidth' || key === 'colspan' || key === 'rowspan') {
         const cell = owner('cell');
         if (cell) {
@@ -1128,8 +1176,8 @@ class Writer {
     }
     for (const index of indexes.reverse()) first.siblings.splice(index, 1);
     let wrapper: Block;
-    if (name === 'blockquote') {
-      wrapper = newBlock('blockquote', this.ids.take());
+    if (GROUPING.has(name)) {
+      wrapper = newBlock(name === 'figure' ? 'figure' : 'blockquote', this.ids.take());
       wrapper.children = members;
     } else if (['list', 'bulletList', 'orderedList', 'taskList', 'ul', 'ol'].includes(name)) {
       const kind = String(attrs.kind ?? (name === 'orderedList' || name === 'ol' ? 'ordered' : name === 'taskList' ? 'check' : 'bullet'));

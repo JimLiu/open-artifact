@@ -1,11 +1,13 @@
 /** The Docs page: the top bar, the open tab's text on its page, and the panels beside it. */
-import { type ReactNode } from 'react';
+import { isDeviceFont } from '@open-artifact/docs-core';
+import { type CSSProperties, type ReactNode } from 'react';
 import { editorActions } from './app/actions.ts';
 import { useDisplay, useDocs } from './app/store.ts';
 import { PageBar } from './chrome/PageBar.tsx';
 import { Slot } from './chrome/Slot.tsx';
 import { TopBar } from './chrome/TopBar.tsx';
 import { DocEditor } from './editor/DocEditor.tsx';
+import { fontCss } from './editor/schema.ts';
 import { VersionPreview, useVersionPreviewing } from './history/index.ts';
 import { ExportScopeDialog } from './topbar/ExportScopeDialog.tsx';
 
@@ -39,8 +41,9 @@ function DocShell(): ReactNode {
             className="doc-page relative mx-auto px-[52px] pt-16 pb-[40vh]"
             data-text-font={display.textFont}
             data-heading-font={display.headingFont}
+            data-device-headings={isDeviceFont(display.headingFont) ? '' : undefined}
             data-width={display.pageWidth}
-            style={{ maxWidth: 'calc(var(--doc-width) + 104px)' }}
+            style={{ maxWidth: 'calc(var(--doc-width) + 104px)', '--doc-text-font': fontCss(display.textFont), '--doc-heading-font': fontCss(display.headingFont) } as CSSProperties}
           >
             {previewing ? (
               <VersionPreview />

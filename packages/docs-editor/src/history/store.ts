@@ -46,6 +46,8 @@ export interface HistoryState {
   restoreBase: RestoreBase;
   /** Versions read so far, by `<tab>:<rev>`. */
   docs: Record<string, DocState>;
+  /** Versions that held open suggestions, as they stood with them, by `<tab>:<rev>`: for their read-only cards. */
+  suggested: Record<string, DocState>;
   /** A version that could not be read, by `<tab>:<rev>`. */
   docErrors: Record<string, string>;
   busy: Busy;
@@ -64,6 +66,7 @@ export const useVersionHistory = create<HistoryState>(() => ({
   compareWith: 'previous',
   restoreBase: 'previous',
   docs: {},
+  suggested: {},
   docErrors: {},
   busy: null,
   confirmRestore: false,

@@ -89,6 +89,24 @@ export function inFilter(thread: CommentThread, filter: CommentFilter, me: strin
   return filter === 'all' || thread.status === filter;
 }
 
+/** What the list's title counts: `n`, and its words when it isn't the open comments of the shown tab. */
+export interface ListCount {
+  n: number;
+  shown?: string;
+  /** Said after the number only to screen readers. */
+  heard?: string;
+}
+
+/**
+ * The count beside the list's title: the comments involving the viewer or the resolved ones under those filters, else
+ * the open ones, of every tab while the list holds them all.
+ */
+export function listCount(filter: CommentFilter, open: number, matched: number, allTabs: boolean): ListCount {
+  if (filter === 'mine') return { n: matched, shown: `${matched} involving you` };
+  if (filter === 'resolved') return { n: matched, shown: `${matched} resolved` };
+  return allTabs ? { n: open, shown: `${open} in all tabs` } : { n: open, heard: 'open' };
+}
+
 /** What the list says when a filter leaves nothing in it. */
 export const EMPTY_FILTER: Readonly<Record<CommentFilter, string>> = {
   open: 'No open comments',

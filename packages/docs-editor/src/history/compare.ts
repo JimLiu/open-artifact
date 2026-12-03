@@ -468,6 +468,7 @@ const BLOCK_LABELS: Record<string, string> = {
   tableRow: 'Row',
   cell: 'Cell',
   pending: 'Placeholder',
+  figure: 'Captioned block',
   blockquote: 'Quote',
 };
 
@@ -528,7 +529,7 @@ export function attrsSummary(old: Pick<Block, 'type' | 'attrs'>, fresh: Pick<Blo
   return items.length ? items.join('; ') : `${nodeLabel(fresh)} changed`;
 }
 
-const MARK_LABELS: Record<string, string> = { bold: 'Bold', italic: 'Italic', underline: 'Underline', strike: 'Strikethrough', code: 'Code', link: 'Link', highlight: 'Highlight' };
+const MARK_LABELS: Record<string, string> = { bold: 'Bold', italic: 'Italic', underline: 'Underline', strike: 'Strikethrough', code: 'Code', link: 'Link', highlight: 'Highlight', fontSize: 'Font size', fontFamily: 'Font', baseline: 'Superscript or subscript' };
 const SUMMARY_ORDER = ['bold', 'italic', 'underline', 'strike', 'code', 'link', 'highlight', 'textColor'] as const;
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

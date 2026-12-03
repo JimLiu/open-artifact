@@ -1,5 +1,5 @@
 /** Reading a tab's versions, previewing one, restoring it and copying it to a new tab. */
-import { type DiskDoc, docFromDisk } from '@open-artifact/docs-core';
+import { committed, type DiskDoc, docFromDisk, proposalIds } from '@open-artifact/docs-core';
 import { toast } from '@open-artifact/ui';
 import { docClient } from '../app/doc-client.ts';
 import { session } from '../app/session.ts';
@@ -83,8 +83,14 @@ export function loadVersion(tab: string, rev: number): Promise<void> {
   const read = (async () => {
     try {
       const answer = await session().doc.version(tab, rev);
-      const doc = docFromDisk(answer.doc as unknown as DiskDoc);
-      setHistory(state => ({ docs: { ...state.docs, [key]: doc }, docErrors: withoutKey(state.docErrors, key) }));
+      // Comparisons read the version as it stood; with its suggestions it is kept apart, for their cards.
+      const saved = docFromDisk(answer.doc as unknown as DiskDoc);
+      const open = proposalIds(saved.blocks).length > 0;
+      setHistory(state => ({
+        docs: { ...state.docs, [key]: committed(saved) },
+        ...(open ? { suggested: { ...state.suggested, [key]: saved } } : {}),
+        docErrors: withoutKey(state.docErrors, key),
+      }));
     } catch (error) {
       setHistory(state => ({ docErrors: { ...state.docErrors, [key]: messageOf(error) } }));
       // A version gone from the list sends it to be read again; the tab as first saved is in no list.

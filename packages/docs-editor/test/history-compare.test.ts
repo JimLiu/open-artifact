@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Block, DocState, Inline, Marks } from '@open-artifact/docs-core';
 import type { DocSuggestion, DocVersion } from '@open-artifact/runtime/doc-api';
-import { type Comparison, attrsSummary, compareVersions, diffSequences, hasChanges, marksSummary, shortLink, stepChange, textSummary } from '../src/history/compare.ts';
+import { type Comparison, attrsSummary, compareVersions, diffSequences, hasChanges, marksSummary, nodeLabel, shortLink, stepChange, textSummary } from '../src/history/compare.ts';
 import { againstLabel, changesLabel, compareStatus, compareTarget, isFirstSaved } from '../src/history/compare-target.ts';
 import { EditorState } from 'prosemirror-state';
 import type { DecorationSet } from 'prosemirror-view';
@@ -372,5 +372,12 @@ describe('after a version is copied', () => {
     assert.deepEqual(afterCopy(from, { tab: 't', rev: 7, row: 'r7' }), { open: false, title: 'Copy created' });
     assert.deepEqual(afterCopy(from, { tab: 'u', rev: 5, row: 'r5' }), { open: false, title: 'Copy created' });
     assert.deepEqual(afterCopy({ ...from, row: 'g3', count: 3 }, { tab: 't', rev: 5, row: 'r5' }), { open: false, title: 'Copied the newest of 3 versions' });
+  });
+});
+
+describe('naming blocks in a comparison', () => {
+  it('calls a picture with its caption a captioned block', () => {
+    assert.equal(nodeLabel({ type: 'figure' }), 'Captioned block');
+    assert.equal(nodeLabel({ type: 'paragraph', attrs: { heading: 2 } }), 'Heading 2');
   });
 });

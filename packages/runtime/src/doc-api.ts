@@ -239,7 +239,7 @@ export interface DocVersionRequest {
 export interface DocVersionResponse {
   tab: string;
   rev: number;
-  /** As {@link DocTabResponse.doc}, without open suggestions. */
+  /** As {@link DocTabResponse.doc}, with the suggestions open in that version. */
   doc: DocJsonObject;
 }
 

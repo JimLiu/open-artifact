@@ -22,7 +22,8 @@ suggestions", "so I can review"); otherwise write directly.
   `suggest='ins'` or `'del'` and `s='sg_…'`. Both end with `<suggestions>`: each open one with `by`, `at`,
   `via='agent'` for an agent's, `mine='1'` for yours, and `asOf`. One without `via` is the person's, made in
   Suggesting mode in the page: leave it to them, and write around it as around any open suggestion. `read <root> <tab> --suggestions` lists the same
-  as JSON.
+  as JSON; add `--at <rev>` for the ones a kept version held (the newest one at or before that rev), who made them
+  and when.
 - Until the person accepts it, it is not in the doc as it reads: `--markdown` and `export` keep the struck words and
   leave out the added ones.
 - Accepting and rejecting are the person's (`decide_needs_a_person`). Take back your own with `{"op": "decide",

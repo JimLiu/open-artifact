@@ -8,9 +8,9 @@ import { DocAnchors, githubSlug, type LinkTarget, uniqueSlugs } from './anchors.
 import { imageInfo } from './blobs.ts';
 import { CONTENTS_PER_FILE, contentsGrouped, contentsOf, isContents } from './contents.ts';
 import { type Atom, type Block, type Inline, isAtom, type Marks, sameMarks, walk } from './model.ts';
+import type { DocFont } from './styles.ts';
 
 export type Paper = 'a4' | 'letter';
-export type DocFont = 'serif' | 'sans' | 'mono';
 /** The languages with their own fonts and line breaking in a printed file. */
 export type DocLanguage = 'en' | 'zh' | 'ja' | 'ko';
 

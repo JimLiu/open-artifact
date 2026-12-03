@@ -16,6 +16,9 @@ import {
   moveDraftOption,
   pickableOptions,
   resolveTyped,
+  retiredByEdit,
+  toastOptionName,
+  canAddOption,
   shownOptions,
   templateRowLabel,
   unusedTemplates,
@@ -291,8 +294,30 @@ describe('dropdown lists', () => {
   it('picks, adds, or refuses typed text', () => {
     assert.deepEqual(resolveTyped(status.options, ' done '), { kind: 'pick', index: 1 });
     assert.deepEqual(resolveTyped(status.options, 'Blocked'), { kind: 'add', name: 'Blocked' });
-    assert.deepEqual(resolveTyped(status.options, 'old'), { kind: 'none' });
+    // A retired name can be added again: it comes back rather than being picked.
+    assert.deepEqual(resolveTyped(status.options, 'old'), { kind: 'add', name: 'old' });
     assert.deepEqual(resolveTyped(status.options, '  '), { kind: 'none' });
+    // A name typed into the menu is kept to 80 characters.
+    assert.deepEqual(resolveTyped(status.options, 'x'.repeat(100)), { kind: 'add', name: 'x'.repeat(80) });
+    assert.equal(canAddOption(status.options, 'Old'), true);
+    assert.equal(canAddOption(status.options, 'todo'), false);
+  });
+
+  it('brings a retired option back in its place, last in order', () => {
+    const next = withOption(status, 'old');
+    assert.equal(next.index, 2);
+    assert.equal(next.options.length, 3);
+    assert.deepEqual(next.options[2], { ...status.options[2], name: 'old', order: 3, disabled: false });
+  });
+
+  it('names the one option an edit retired, for its undo toast', () => {
+    const retired = status.options.map((option, index) => (index === 0 ? { ...option, disabled: true } : option));
+    assert.equal(retiredByEdit(status.options, retired), 0);
+    assert.equal(retiredByEdit(status.options, status.options), null);
+    assert.equal(retiredByEdit(status.options, status.options.map(option => ({ ...option, disabled: true }))), null);
+    assert.equal(toastOptionName('Ready\u200f\u0007'), 'Ready');
+    assert.equal(toastOptionName('x'.repeat(41)), `${'x'.repeat(39)}…`);
+    assert.equal(toastOptionName('x'.repeat(40)), 'x'.repeat(40));
   });
 
   it('adds an option at the end, last in order', () => {

@@ -23,8 +23,14 @@ export interface Marks {
   link?: string;
   /** A text colour: one of TEXT_COLORS, the five the page's colour menu offers. */
   textColor?: string;
+  /** A point size, as text ("11", "10.5"). */
+  fontSize?: string;
+  /** One of the doc's fonts (DocFont). */
+  fontFamily?: string;
+  /** Raised or lowered text: 'super' or 'sub'. */
+  baseline?: string;
 }
-export const MARK_ORDER = ['bold', 'italic', 'strike', 'code', 'underline', 'highlight', 'link', 'textColor'] as const;
+export const MARK_ORDER = ['bold', 'italic', 'strike', 'code', 'underline', 'highlight', 'link', 'textColor', 'fontSize', 'fontFamily', 'baseline'] as const;
 export type MarkName = (typeof MARK_ORDER)[number];
 
 /**
@@ -75,11 +81,11 @@ export type Inline = Char | Atom;
 export const isAtom = (item: Inline): item is Atom => 'atom' in item;
 
 export type TextType = 'paragraph' | 'codeBlock';
-export type ContainerType = 'list' | 'listItem' | 'blockquote' | 'table' | 'tableRow' | 'cell';
+export type ContainerType = 'list' | 'listItem' | 'blockquote' | 'figure' | 'table' | 'tableRow' | 'cell';
 export type LeafType = 'horizontalRule' | 'pending' | 'embed';
 export type BlockType = TextType | ContainerType | LeafType;
 export const TEXT_TYPES = new Set<string>(['paragraph', 'codeBlock']);
-export const CONTAINER_TYPES = new Set<string>(['list', 'listItem', 'blockquote', 'table', 'tableRow', 'cell']);
+export const CONTAINER_TYPES = new Set<string>(['list', 'listItem', 'blockquote', 'figure', 'table', 'tableRow', 'cell']);
 export const LEAF_TYPES = new Set<string>(['horizontalRule', 'pending', 'embed']);
 
 export interface Block {
@@ -269,7 +275,7 @@ export interface ShapeProblem {
   message: string;
 }
 
-const BLOCKS = new Set<string>(['paragraph', 'codeBlock', 'list', 'blockquote', 'table', 'horizontalRule', 'pending', 'embed']);
+const BLOCKS = new Set<string>(['paragraph', 'codeBlock', 'list', 'blockquote', 'figure', 'table', 'horizontalRule', 'pending', 'embed']);
 const WORDS: Record<string, string> = {
   paragraph: 'paragraph',
   codeBlock: 'code block',
@@ -287,6 +293,14 @@ const wordsOf = (type: string) => WORDS[type] ?? type;
 
 function typesOf(children: Block[]): string {
   return children.length ? [...new Set(children.map(child => child.type))].join(', ') : 'nothing';
+}
+
+/** A figure's blocks: a picture (an image in a paragraph, or an embed), then any number of caption paragraphs. */
+function isFigureShape(children: Block[]): boolean {
+  const [picture, ...captions] = children;
+  if (!picture) return false;
+  const pictured = picture.type === 'embed' || (picture.type === 'paragraph' && (picture.inline ?? []).some(item => isAtom(item) && item.atom === 'media'));
+  return pictured && captions.every(caption => caption.type === 'paragraph');
 }
 
 export function shapeProblems(blocks: Block[]): ShapeProblem[] {
@@ -318,6 +332,11 @@ export function shapeProblems(blocks: Block[]): ShapeProblem[] {
       case 'blockquote':
         if (!children.length) misfit(block.id, 'block+', got, `A quote holds at least one block. (${block.id})`);
         else blocksIn(children, 'a quote');
+        break;
+      case 'figure':
+        if (!isFigureShape(children)) {
+          misfit(block.id, '(media paragraph | embed) paragraph*', got, `A figure starts with a paragraph containing an image or an embed, followed by caption paragraphs. (${block.id})`);
+        }
         break;
       case 'table':
         if (!children.length || children.some(child => child.type !== 'tableRow')) {
@@ -386,33 +405,41 @@ function markAttrs(marks: Marks | undefined): Record<string, unknown> {
     } else if (key === 'highlight') {
       names.push('highlight');
       if (value) attrs.color = value;
-    } else if (key !== 'textColor') names.push(key);
+    } else if (!WRAPPER_ATTRS[key]) names.push(key);
   }
   return names.length ? { marks: names.join(' '), ...attrs } : {};
 }
 
 /**
- * A text colour is not in `marks` (a run's `color` is its highlight's): the page reads it as an element around the runs,
- * `<textColor color='red'><t …>…</t><t …>…</t></textColor>`.
- * `pieces` are printed runs and chips with their colours; neighbours of one colour share one element.
+ * Marks with a value the page reads as elements around runs and chips rather than in `marks`: a text colour
+ * (`<textColor color='red'>…</textColor>`), a size, a font and a raised or lowered baseline, nested in this order.
+ * Neighbours with the same value share one element.
  */
-function colored(pieces: { xml: string; color: string | undefined }[]): string {
-  let out = '';
-  for (let index = 0; index < pieces.length; ) {
-    const { color } = pieces[index]!;
-    let end = index + 1;
-    while (end < pieces.length && pieces[end]!.color === color) end++;
-    const xml = pieces
-      .slice(index, end)
-      .map(piece => piece.xml)
-      .join('');
-    out += color ? `<textColor color='${color}'>${xml}</textColor>` : xml;
-    index = end;
-  }
-  return out;
+const WRAPPER_ATTRS: Partial<Record<MarkName, string>> = { textColor: 'color', fontSize: 'size', fontFamily: 'font', baseline: 'shift' };
+const WRAPPERS = MARK_ORDER.filter(name => WRAPPER_ATTRS[name]);
+
+function wrapperValue(marks: Marks | undefined, name: MarkName): string | undefined {
+  const value = marks?.[name];
+  return name === 'textColor' ? textColorOf(value) : typeof value === 'string' && value ? value : undefined;
 }
 
-const colorOf = (item: Inline) => textColorOf(item.marks?.textColor);
+function wrapped(pieces: Piece[], level = 0): string {
+  const name = WRAPPERS[level];
+  if (!name) return pieces.map(piece => piece.xml).join('');
+  const groups: { value: string | undefined; members: Piece[] }[] = [];
+  for (const piece of pieces) {
+    const value = wrapperValue(piece.marks, name);
+    const last = groups[groups.length - 1];
+    if (last && last.value === value) last.members.push(piece);
+    else groups.push({ value, members: [piece] });
+  }
+  return groups
+    .map(({ value, members }) => {
+      const inner = wrapped(members, level + 1);
+      return value === undefined ? inner : `<${name} ${WRAPPER_ATTRS[name]}='${escapeAttr(value)}'>${inner}</${name}>`;
+    })
+    .join('');
+}
 
 function atomXml(item: Atom): string {
   const attrs: Record<string, unknown> = { id: item.id, ...markAttrs(item.marks) };
@@ -433,7 +460,7 @@ function atomXml(item: Atom): string {
 
 interface Piece {
   xml: string;
-  color: string | undefined;
+  marks: Marks | undefined;
   suggest: Proposal | undefined;
 }
 
@@ -448,7 +475,7 @@ function proposed(pieces: Piece[], form: 'page' | 'agent', around: Proposal | un
     const { suggest } = pieces[index]!;
     let end = index + 1;
     while (end < pieces.length && sameProposal(pieces[end]!.suggest, suggest)) end++;
-    const inner = colored(pieces.slice(index, end));
+    const inner = wrapped(pieces.slice(index, end));
     if (!suggest || (form === 'agent' && sameProposal(suggest, around))) out += inner;
     else if (form === 'page') out += `<suggest suggestId='${escapeAttr(suggest.id)}' op='${suggest.op}'>${inner}</suggest>`;
     else out += `<${suggest.op} s='${escapeAttr(suggest.id)}'>${inner}</${suggest.op}>`;
@@ -463,7 +490,7 @@ function inlineXml(inline: Inline[], form: 'page' | 'agent', around: Proposal | 
   while (index < inline.length) {
     const item = inline[index]!;
     if (isAtom(item)) {
-      pieces.push({ xml: atomXml(item), color: colorOf(item), suggest: item.suggest });
+      pieces.push({ xml: atomXml(item), marks: item.marks, suggest: item.suggest });
       index++;
       continue;
     }
@@ -475,7 +502,7 @@ function inlineXml(inline: Inline[], form: 'page' | 'agent', around: Proposal | 
       text += next.ch;
       end++;
     }
-    pieces.push({ xml: `<t${attrString({ id: item.id, ...markAttrs(item.marks) })}>${escapeText(text)}</t>`, color: colorOf(item), suggest: item.suggest });
+    pieces.push({ xml: `<t${attrString({ id: item.id, ...markAttrs(item.marks) })}>${escapeText(text)}</t>`, marks: item.marks, suggest: item.suggest });
     index = end;
   }
   return proposed(pieces, form, around);
@@ -518,9 +545,9 @@ export function blockXml(block: Block, options: XmlOptions = {}, around?: Propos
 function inlinePlain(inline: Inline[], around: Proposal | undefined): string {
   return proposed(
     inline.map(item => {
-      if (isAtom(item)) return { xml: `<${item.atom}${attrString({ ...markAttrs(item.marks), ...(item.attrs ?? {}) })}/>`, color: colorOf(item), suggest: item.suggest };
+      if (isAtom(item)) return { xml: `<${item.atom}${attrString({ ...markAttrs(item.marks), ...(item.attrs ?? {}) })}/>`, marks: item.marks, suggest: item.suggest };
       const marks = markAttrs(item.marks);
-      return { xml: Object.keys(marks).length ? `<t${attrString(marks)}>${escapeText(item.ch)}</t>` : escapeText(item.ch), color: colorOf(item), suggest: item.suggest };
+      return { xml: Object.keys(marks).length ? `<t${attrString(marks)}>${escapeText(item.ch)}</t>` : escapeText(item.ch), marks: item.marks, suggest: item.suggest };
     }),
     'agent',
     around,

@@ -3,7 +3,7 @@
  * `export` both end up here.
  */
 import path from 'node:path';
-import { committed, type DocFont, type ExportNote, ExportNotes, ExportRefusal, type ExportSource, languageOf, linkAnchors, type Paper } from '@open-artifact/docs-core';
+import { committed, type DocFont, type ExportNote, isDocFont, ExportNotes, ExportRefusal, type ExportSource, languageOf, linkAnchors, type Paper } from '@open-artifact/docs-core';
 import { readDocBlob } from './blobs.ts';
 import { type DocPerson, exportMarkdown } from './calls.ts';
 import { DOCX_MIME, renderDocx } from './docx.ts';
@@ -55,7 +55,7 @@ function refusalOf(error: unknown): ExportRefusal {
   return new ExportRefusal('no_node', (error as Error).message, 404);
 }
 
-const fontOf = (value: unknown, fallback: DocFont): DocFont => (value === 'serif' || value === 'sans' || value === 'mono' ? value : fallback);
+const fontOf = (value: unknown, fallback: DocFont): DocFont => (isDocFont(value) ? value : fallback);
 
 function sourceOf(store: DocStore, person: DocPerson, tabId: string | undefined, paper: Paper, title: string): ExportSource {
   const ids = tabId ? [tabId] : store.tabIds();

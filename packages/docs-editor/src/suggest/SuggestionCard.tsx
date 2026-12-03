@@ -52,6 +52,28 @@ function author(card: CardModel, me: { id: string; name: string } | null): strin
   return nameOfPerson(card.by) ?? 'Suggestion';
 }
 
+/** Who made a suggestion, with their avatar, and when. */
+export function CardByline({ card }: { card: CardModel }): ReactNode {
+  const me = useDocs(state => state.me);
+  return (
+    <span className="flex min-w-0 flex-1 flex-col leading-4">
+      <span className="truncate text-[13px] font-medium">{author(card, me)}</span>
+      <span className="truncate text-[12px] text-chrome-muted" title={card.at ? new Date(card.at).toLocaleString() : undefined}>
+        {[card.agent && card.mine ? 'for you' : '', card.at ? timeAgo(card.at) : ''].filter(Boolean).join(' · ')}
+      </span>
+    </span>
+  );
+}
+
+export function CardAvatar({ card }: { card: CardModel }): ReactNode {
+  const Avatar = card.agent ? Bot : User;
+  return (
+    <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-chrome-hover text-chrome-muted">
+      <Avatar className="size-3.5" strokeWidth={1.75} />
+    </span>
+  );
+}
+
 export interface SuggestionCardProps {
   card: CardModel;
   tab: string;
@@ -69,7 +91,6 @@ export const SuggestionCardView = forwardRef<HTMLDivElement, SuggestionCardProps
   { card, tab, index, total, selected, floating, onClose, className, style },
   ref,
 ) {
-  const me = useDocs(state => state.me);
   const writable = useDocs(state => state.writable);
   const commentable = useDocs(state => state.commentable);
   const busy = useSuggest(state => state.busy);
@@ -112,7 +133,6 @@ export const SuggestionCardView = forwardRef<HTMLDivElement, SuggestionCardProps
     revealSuggestion(card.id);
   };
 
-  const Avatar = card.agent ? Bot : User;
   return (
     <div
       ref={ref}
@@ -134,15 +154,8 @@ export const SuggestionCardView = forwardRef<HTMLDivElement, SuggestionCardProps
       )}
     >
       <div className="flex min-h-7 items-center gap-2">
-        <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-chrome-hover text-chrome-muted">
-          <Avatar className="size-3.5" strokeWidth={1.75} />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col leading-4">
-          <span className="truncate text-[13px] font-medium">{author(card, me)}</span>
-          <span className="truncate text-[12px] text-chrome-muted" title={card.at ? new Date(card.at).toLocaleString() : undefined}>
-            {[card.agent && card.mine ? 'for you' : '', card.at ? timeAgo(card.at) : ''].filter(Boolean).join(' · ')}
-          </span>
-        </span>
+        <CardAvatar card={card} />
+        <CardByline card={card} />
         {writable ? (
           <TipGroup>
             <div

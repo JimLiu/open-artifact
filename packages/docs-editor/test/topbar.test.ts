@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { SHORTCUT_GROUPS, keyLabel } from '../src/topbar/shortcuts.ts';
-import { allTabsFailure, cleanDocName, defaultPaper, exportedTitle, exportFailure, notesText, otherNotes, printToPdfWords } from '../src/topbar/words.ts';
+import { allTabsFailure, cleanDocName, defaultPaper, exportedTitle, exportFailure, fileTypeText, notesText, otherNotes, printToPdfWords } from '../src/topbar/words.ts';
 
 describe('key labels', () => {
   it('writes chords the platform’s way', () => {
@@ -65,6 +65,17 @@ describe('export words', () => {
       'Exported as a PDF without 1 image and 3 charts or diagrams',
     );
     assert.deepEqual(otherNotes([{ code: 'dropped', what: 'pending section', count: 1 }, { code: 'kept_as_text', what: 'image (x)', count: 1 }]), [{ code: 'dropped', what: 'pending section', count: 1 }]);
+  });
+
+  it('says when pictures were missed for their file type', () => {
+    const webp = (count: number) => ({ code: 'kept_as_text', what: 'image (could not be converted)', count });
+    const lost = { code: 'kept_as_text', what: 'image (not available here)', count: 1 };
+    assert.equal(fileTypeText([]), undefined);
+    assert.equal(fileTypeText([lost]), undefined);
+    assert.equal(fileTypeText([webp(1)]), "Its file type couldn't be exported. You can use a PNG or JPEG image instead.");
+    assert.equal(fileTypeText([webp(2)]), "Their file types couldn't be exported. You can use PNG or JPEG images instead.");
+    assert.equal(fileTypeText([webp(1), lost]), "The file type of 1 image couldn't be exported. You can use a PNG or JPEG image instead.");
+    assert.equal(fileTypeText([webp(3), lost]), "The file types of 3 images couldn't be exported. You can use PNG or JPEG images instead.");
   });
   it('says why an export failed by its code', () => {
     assert.match(exportFailure('pdf', 'tab', 'no_chrome'), /Chrome/);

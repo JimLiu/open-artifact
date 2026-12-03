@@ -17,6 +17,8 @@ export const NEW_THREAD = '__new';
 
 /** Which threads the list shows; `mine`: the open ones the viewer wrote in or is @mentioned in. */
 export type CommentFilter = 'open' | 'mine' | 'resolved' | 'all';
+/** Which threads the list holds: the open tab's, or every tab's. */
+export type CommentScope = 'tab' | 'all';
 
 /** A new thread being written: what it is on, and its text. */
 export interface Composer {
@@ -74,6 +76,7 @@ export interface CommentUiState {
   /** The message whose text is being changed. */
   editing: { thread: string; message: string } | null;
   filter: CommentFilter;
+  scope: CommentScope;
   /** Which of the open thread's places was clicked (`null`: its first range). */
   activePlace: string | null;
   /** The open tab, and how each of its threads hangs on it. */
@@ -89,6 +92,7 @@ export const useCommentUi = create<CommentUiState>(() => ({
   composer: null,
   editing: null,
   filter: 'open',
+  scope: 'tab',
   activePlace: null,
   placed: { tab: null, holds: {} },
   agent: null,

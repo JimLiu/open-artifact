@@ -1,8 +1,12 @@
-/** The bar over a selected picture: Crop, and a menu to copy it, describe it, size it, replace it or delete it. */
+/** The bar over a selected picture: Crop, and a menu to copy or download it, describe it, size it, replace it or delete it. */
 import { Card, ChromeDivider, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, ChromeSubmenu, TipButton } from '@open-artifact/editor-kit/react';
-import { Copy, Crop, Ellipsis, ImageUp, Maximize2, Trash2, Type } from 'lucide-react';
+import { assertMayExport, saveFile } from '@open-artifact/editor-kit';
+import { Copy, Crop, Download, Ellipsis, ImageUp, Maximize2, Trash2, Type } from 'lucide-react';
 import { type FocusEvent, type MouseEvent, type ReactNode, useEffect, useState } from 'react';
-import { copyImage, deleteImage, findTarget, openAltText, setImageSize, startCrop } from './actions.ts';
+import { session } from '../app/session.ts';
+import { getDocs } from '../app/store.ts';
+import { mayExportDoc } from '../topbar/export.ts';
+import { copyImage, deleteImage, downloadImage, findTarget, openAltText, setImageSize, startCrop } from './actions.ts';
 import { IMAGE_SIZES, sizeOf } from './geometry.ts';
 import { type ImageTarget, getImages } from './store.ts';
 import { canAddImages, replaceImage } from './upload.ts';
@@ -14,6 +18,18 @@ const GAP = 8;
 
 /** Keeps the editor's selection (and its keyboard) while a button of the bar is pressed. */
 const keepSelection = (event: MouseEvent) => event.preventDefault();
+
+/** Saves a downloaded picture where the doc's exports go, when the person may export. */
+async function saveImage(name: string, data: Blob): Promise<void> {
+  const { downloads } = session();
+  await assertMayExport(downloads);
+  await saveFile(downloads, name, data);
+}
+
+function downloadSelected(target: ImageTarget): void {
+  const { project, activeTab } = getDocs();
+  void downloadImage(target, project?.files.find(file => file.id === activeTab)?.name, saveImage);
+}
 
 export function ImageToolbar({ target, box, writable, onMenu }: { target: ImageTarget; box: MediaBox; writable: boolean; onMenu: (open: boolean) => void }): ReactNode {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -72,6 +88,11 @@ export function ImageToolbar({ target, box, writable, onMenu }: { target: ImageT
         <ChromeMenuItem icon={<Copy className="size-4" />} onSelect={() => copyImage(target)}>
           Copy image
         </ChromeMenuItem>
+        {mayExportDoc() ? (
+          <ChromeMenuItem icon={<Download className="size-4" />} onSelect={() => downloadSelected(target)}>
+            Download image
+          </ChromeMenuItem>
+        ) : null}
         {writable ? (
           <>
             <ChromeMenuItem icon={<Type className="size-4" />} onSelect={() => openAltText(target)}>

@@ -202,6 +202,9 @@ const MARK_LABEL: Record<Exclude<MarkName, 'link'>, string> = {
   underline: 'Underline',
   highlight: 'Highlight',
   textColor: 'Text color',
+  fontSize: 'Font size',
+  fontFamily: 'Font',
+  baseline: 'Superscript or subscript',
 };
 
 function markLabel(name: Exclude<MarkName, 'link'>, marks: Marks): string {

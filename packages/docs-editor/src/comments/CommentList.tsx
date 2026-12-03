@@ -1,29 +1,32 @@
 /**
- * Every thread of the doc in one list beside the page, by tab, filtered to the open, those involving the viewer, the
- * resolved or all of them.
+ * The threads of the open tab, or of every tab by tab, in one list beside the page, filtered to the open, those
+ * involving the viewer, the resolved or all of them.
  */
 import { announce } from '@open-artifact/editor-kit';
-import { PanelEdge, usePanelWidth } from '@open-artifact/editor-kit/react';
+import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, PanelEdge, usePanelWidth } from '@open-artifact/editor-kit/react';
 import type { CommentThread } from '@open-artifact/runtime';
-import { Segmented } from '@open-artifact/ui';
-import { X } from 'lucide-react';
+import { ListFilter, X } from 'lucide-react';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { PHONE_QUERY, useMedia } from '../app/media.ts';
 import { setDocs, useDocs } from '../app/store.ts';
 import { revealThread } from './actions.ts';
 import { NewThreadCard } from './NewThreadCard.tsx';
 import { lookedAt, useNewestOnTab } from './reads.ts';
-import { type CommentFilter, docComments, myName, setCommentUi, useCommentUi, useThreads } from './store.ts';
+import { type CommentFilter, type CommentScope, docComments, myName, setCommentUi, useCommentUi, useThreads } from './store.ts';
 import { ReactionChip, ThreadCard } from './ThreadCard.tsx';
-import { byRecent, EMPTY_FILTER, filterSaid, inFilter, isReactionThread } from './threads.ts';
+import { byRecent, EMPTY_FILTER, filterSaid, inFilter, isReactionThread, listCount } from './threads.ts';
 
-// Four filters share the narrowest list: their names may be cut short there rather than spill out of it.
-const FILTERS: Array<{ value: CommentFilter; label: ReactNode }> = [
+const FILTERS: ReadonlyArray<{ value: CommentFilter; label: string }> = [
   { value: 'open', label: 'Open' },
   { value: 'mine', label: 'Involving you' },
   { value: 'resolved', label: 'Resolved' },
   { value: 'all', label: 'All' },
-].map(({ value, label }) => ({ value: value as CommentFilter, label: <span className="truncate">{label}</span> }));
+];
+
+const SCOPES: ReadonlyArray<{ value: CommentScope; label: string }> = [
+  { value: 'tab', label: 'This tab' },
+  { value: 'all', label: 'All tabs' },
+];
 
 interface TabGroup {
   tab: string | null;
@@ -79,10 +82,26 @@ export function CommentList(): ReactNode {
     return () => document.removeEventListener('visibilitychange', look);
   }, [activeTab, newest]);
 
-  const groups = useMemo(() => {
-    const shown = threads.filter(thread => inFilter(thread, filter, me));
-    return groupByTab(shown, files ?? []);
-  }, [threads, filter, me, files]);
+  const tabs = files?.length ?? 0;
+  const allTabs = useCommentUi(state => state.scope === 'all') && tabs > 1;
+  // Threads on no tab the doc lists belong to every tab's list.
+  const inScope = useMemo(
+    () =>
+      allTabs
+        ? threads
+        : threads.filter(thread => {
+            const tab = docComments.anchorOf(thread).tab;
+            return tab === activeTab || tab === null || !files?.some(file => file.id === tab);
+          }),
+    [threads, allTabs, activeTab, files],
+  );
+  const groups = useMemo(() => groupByTab(inScope.filter(thread => inFilter(thread, filter, me)), files ?? []), [inScope, filter, me, files]);
+  const count = listCount(
+    filter,
+    inScope.filter(thread => inFilter(thread, 'open', me)).length,
+    groups.reduce((sum, group) => sum + group.threads.length, 0),
+    allTabs,
+  );
   const several = groups.length > 1;
   const panel = usePanelWidth('docs.comments.width', LIST_WIDTH, LIST_MIN, LIST_MAX);
   const phone = useMedia(PHONE_QUERY, false);
@@ -94,7 +113,50 @@ export function CommentList(): ReactNode {
       aria-label="Comments"
     >
       <div className="flex h-11 flex-none items-center gap-2 border-b border-chrome-line pr-2 pl-4">
-        <div className="min-w-0 flex-1 truncate text-[13px] font-semibold">Comments</div>
+        <div className="min-w-0 flex-1 truncate text-[13px] font-semibold">
+          Comments
+          {count.n > 0 ? (
+            <span className={`ml-1.5 font-normal ${count.shown === undefined ? 'text-chrome-muted' : 'text-chrome-fg/70'}`} data-testid="comments-count">
+              {count.shown ?? (
+                <>
+                  {count.n} <span className="sr-only">{count.heard}</span>
+                </>
+              )}
+            </span>
+          ) : null}
+        </div>
+        <ChromeMenu
+          align="end"
+          tip={{ label: 'Filter' }}
+          trigger={
+            <ChromeButton square aria-label="Filter comments" pressed={filter === 'mine' || filter === 'resolved' || allTabs ? true : undefined} data-testid="comments-filter">
+              <ListFilter className="size-4" strokeWidth={1.75} />
+            </ChromeButton>
+          }
+        >
+          {filters.map(each => (
+            <ChromeMenuItem
+              key={each.value}
+              checked={filter === each.value}
+              onSelect={() => {
+                setCommentUi({ filter: each.value });
+                announce(filterSaid(each.value, threads.filter(thread => inFilter(thread, each.value, me)).length));
+              }}
+            >
+              {each.label}
+            </ChromeMenuItem>
+          ))}
+          {tabs > 1 ? (
+            <>
+              <ChromeMenuSeparator />
+              {SCOPES.map(each => (
+                <ChromeMenuItem key={each.value} checked={(each.value === 'all') === allTabs} onSelect={() => setCommentUi({ scope: each.value })}>
+                  {each.label}
+                </ChromeMenuItem>
+              ))}
+            </>
+          ) : null}
+        </ChromeMenu>
         <button
           type="button"
           aria-label="Close comments"
@@ -103,18 +165,6 @@ export function CommentList(): ReactNode {
         >
           <X className="size-4" />
         </button>
-      </div>
-      <div className="flex-none px-3 py-2">
-        <Segmented<CommentFilter>
-          aria-label="Filter comments"
-          value={filter}
-          options={filters}
-          onChange={value => {
-            setCommentUi({ filter: value });
-            announce(filterSaid(value, threads.filter(thread => inFilter(thread, value, me)).length));
-          }}
-          className="w-full text-[12px] [&>*]:min-w-0 [&>*]:flex-auto [&>*]:px-1"
-        />
       </div>
       <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
         {writing && <NewThreadCard />}
@@ -131,7 +181,16 @@ export function CommentList(): ReactNode {
                 return isReactionThread(thread) ? (
                   <ReactionChip key={thread.id} thread={thread} open={open} onOpen={onOpen} />
                 ) : (
-                  <ThreadCard key={thread.id} thread={thread} hold={hold} open={open} inList tabName={!several && group.tab !== activeTab ? group.name : null} onOpen={onOpen} />
+                  <ThreadCard
+                    key={thread.id}
+                    thread={thread}
+                    hold={hold}
+                    open={open}
+                    inList
+                    elsewhere={group.tab !== null && group.tab !== activeTab}
+                    tabName={!several && group.tab !== activeTab ? group.name : null}
+                    onOpen={onOpen}
+                  />
                 );
               })}
             </section>

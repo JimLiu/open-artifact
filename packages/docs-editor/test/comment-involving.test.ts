@@ -73,3 +73,11 @@ describe('the list filters', () => {
     assert.equal(filterSaid('mine', 0), 'No comments involving you');
   });
 });
+
+it('the list title counts the open comments, of every tab when the list holds them all', async () => {
+  const { listCount } = await import('../src/comments/threads.ts');
+  assert.deepEqual(listCount('open', 3, 3, false), { n: 3, heard: 'open' });
+  assert.deepEqual(listCount('all', 3, 7, true), { n: 3, shown: '3 in all tabs' });
+  assert.deepEqual(listCount('mine', 3, 1, true), { n: 1, shown: '1 involving you' });
+  assert.deepEqual(listCount('resolved', 3, 2, false), { n: 2, shown: '2 resolved' });
+});

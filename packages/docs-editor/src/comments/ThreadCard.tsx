@@ -21,6 +21,8 @@ export interface ThreadCardProps {
   open: boolean;
   /** In the list of every thread: the quoted words show, and the tab's name when it is another tab's. */
   inList?: boolean;
+  /** On another tab than the one shown: Enter opens it there. */
+  elsewhere?: boolean;
   tabName?: string | null;
   /** Clicked words of the thread with more than one live range: that place can be taken off. */
   removablePlace?: string | null;
@@ -195,7 +197,7 @@ function useSeenCard(id: string, news: boolean, cardRef: Ref<HTMLDivElement> | u
   );
 }
 
-export function ThreadCard({ thread, hold, open, inList = false, tabName, removablePlace, cardRef, onOpen }: ThreadCardProps): ReactNode {
+export function ThreadCard({ thread, hold, open, inList = false, elsewhere = false, tabName, removablePlace, cardRef, onOpen }: ThreadCardProps): ReactNode {
   const news = useUnread(thread) > 0;
   const ref = useSeenCard(thread.id, news, cardRef);
   const [rootStep, ...steps] = assignSteps(thread);
@@ -213,6 +215,7 @@ export function ThreadCard({ thread, hold, open, inList = false, tabName, remova
       ref={ref}
       role="article"
       aria-label={`Comment by ${root.author.name}${thread.label ? ` on “${thread.label}”` : ''}${resolved ? '. Resolved.' : ''}${assigned ? `. ${assigned}.` : ''}${unread}`}
+      aria-description={elsewhere && !open ? 'Enter opens this comment in its tab. The Up and Down arrows move between comments.' : undefined}
       data-comment-card={thread.id}
       data-unread={news ? '' : undefined}
       data-open={open ? '' : undefined}

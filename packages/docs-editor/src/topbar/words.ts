@@ -61,6 +61,27 @@ export function exportedTitle(format: DocExportFormat, notes: readonly ExportNot
   return `Exported as ${TITLE_NAMES[format]}${parts.length ? ` without ${parts.join(' and ')}` : ''}`;
 }
 
+/** Pictures a file came without because their file type couldn't be carried over (a WebP in Word, say). */
+const UNCONVERTED = /^image \(could not be converted\)/;
+
+/**
+ * Why some of the pictures are missing, when it was their file type: "Its file type couldn't be exported…" when that is
+ * every missing picture, else how many of them it was.
+ */
+export function fileTypeText(notes: readonly ExportNoteLike[] = []): string | undefined {
+  const unconverted = notes.reduce((sum, note) => sum + (UNCONVERTED.test(note.what ?? note.message ?? '') ? (note.count ?? 1) : 0), 0);
+  if (!unconverted) return undefined;
+  const { images, charts } = without(notes);
+  if (unconverted === images + charts) {
+    return unconverted === 1
+      ? 'Its file type couldn\'t be exported. You can use a PNG or JPEG image instead.'
+      : 'Their file types couldn\'t be exported. You can use PNG or JPEG images instead.';
+  }
+  return unconverted === 1
+    ? 'The file type of 1 image couldn\'t be exported. You can use a PNG or JPEG image instead.'
+    : `The file types of ${unconverted} images couldn't be exported. You can use PNG or JPEG images instead.`;
+}
+
 /** The notes the title doesn't already say. */
 export function otherNotes(notes: readonly ExportNoteLike[] = []): ExportNoteLike[] {
   return notes.filter(note => !/^(image|embed)\b/.test(note.what ?? note.message ?? ''));

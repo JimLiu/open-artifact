@@ -3,7 +3,7 @@
  * and characters carry none. The editor's schema writes exactly these names, so `node.toJSON()` is a page doc and a
  * page doc is what the editor reads.
  */
-import { type Atom, type AtomType, type Block, type DocState, type Inline, isAtom, MARK_ORDER, type Marks, type Proposal, applyMark, sameMarks, sameProposal } from '@open-artifact/docs-core';
+import { type Atom, type AtomType, type Block, type DocState, type Inline, isAtom, MARK_ORDER, type Marks, PARAGRAPH_STYLES, type Proposal, applyMark, sameMarks, sameProposal, STYLE_MARKS, TABLE_STYLES } from '@open-artifact/docs-core';
 
 export type PageAttrs = Record<string, unknown>;
 
@@ -58,6 +58,10 @@ function blockAttrsOf(block: Block): PageAttrs {
   switch (block.type) {
     case 'paragraph':
       if (typeof a.heading === 'number') out.heading = a.heading;
+      pick(...PARAGRAPH_STYLES);
+      break;
+    case 'table':
+      pick(...TABLE_STYLES);
       break;
     case 'list':
       out.kind = a.kind ?? 'bullet';
@@ -94,6 +98,7 @@ export function marksToPage(marks: Marks | undefined, suggest?: Proposal): PageM
     if (key === 'link') out.push({ type: 'link', attrs: { href: value } });
     else if (key === 'highlight') out.push({ type: 'highlight', attrs: { color: value || null } });
     else if (key === 'textColor') out.push({ type: 'textColor', attrs: { color: value } });
+    else if (key === 'fontSize' || key === 'fontFamily' || key === 'baseline') out.push({ type: key, attrs: { [STYLE_MARKS[key]]: value } });
     else out.push({ type: key });
   }
   if (suggest) out.push({ type: suggest.op === 'ins' ? SUGGEST_INS : SUGGEST_DEL, attrs: { suggestId: suggest.id } });

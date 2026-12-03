@@ -3,7 +3,8 @@
  * turned into model blocks and inline items. Ids are taken from an IdSource in document order: a block's own id first,
  * then its inline items, then its children.
  */
-import { type Atom, type AtomType, type Block, type BlockType, type Char, type DocState, type Inline, isAtom, MARK_ORDER, type Marks, CONTAINER_TYPES, sameMarks, TEXT_TYPES, textColorOf } from './model.ts';
+import { type Atom, type AtomType, type Block, type BlockType, type Char, type DocState, type Inline, isAtom, MARK_ORDER, type MarkName, type Marks, CONTAINER_TYPES, sameMarks, TEXT_TYPES, textColorOf } from './model.ts';
+import { blockStyleValue, isStyleMark, STYLE_MARKS, styleMarkValue, stylesOf, type StyledBlock } from './styles.ts';
 
 export interface IdSource {
   take(): string;
@@ -24,6 +25,7 @@ const BLOCK_NAMES: Record<string, BlockType> = {
   listItem: 'listItem',
   taskItem: 'listItem',
   blockquote: 'blockquote',
+  figure: 'figure',
   pre: 'codeBlock',
   codeBlock: 'codeBlock',
   hr: 'horizontalRule',
@@ -70,6 +72,9 @@ const MARK_NAMES: Record<string, keyof Marks> = {
   mark: 'highlight',
   highlight: 'highlight',
   textColor: 'textColor',
+  fontSize: 'fontSize',
+  fontFamily: 'fontFamily',
+  baseline: 'baseline',
 };
 
 export const blockTypeOf = (name: unknown): BlockType | undefined => (typeof name === 'string' ? BLOCK_NAMES[name] : undefined);
@@ -86,6 +91,7 @@ export function applyMark(marks: Marks | undefined, spec: unknown, on: boolean):
   if (!name) return marks;
   const next: Marks = { ...(marks ?? {}) };
   if (!on) delete next[name];
+  else if (isStyleMark(name)) next[name] = styleMarkValue(name, (isRecord(spec.attrs) ? spec.attrs : spec)[STYLE_MARKS[name]]);
   else if (name === 'link') next.link = String((isRecord(spec.attrs) ? spec.attrs.href : spec.href) ?? '');
   else if (name === 'highlight') next.highlight = String((isRecord(spec.attrs) ? spec.attrs.color : spec.color) ?? '');
   else if (name === 'textColor') {
@@ -216,6 +222,16 @@ function blockAttrs(type: BlockType, name: string, attrs: Json): Record<string, 
   return out;
 }
 
+/** The styles a paragraph or table node spells, checked (a bad value is a StyleError). */
+function blockStyles(type: StyledBlock, attrs: Json): Record<string, number | string> {
+  const out: Record<string, number | string> = {};
+  for (const key of stylesOf(type)) {
+    const value = blockStyleValue(type, key, attrs[key]);
+    if (value !== null) out[key] = value;
+  }
+  return out;
+}
+
 /**
  * Block JSON (`[{type:'paragraph', attrs, content}]`) to blocks. Unknown nodes are skipped. `made` hears which block
  * each node became, for a reader that knows more of a node than its JSON says (a Word file's bookmarks).
@@ -235,7 +251,8 @@ export function blocksFromJson(content: unknown, ids: IdSource, made?: (node: Js
       }
       continue;
     }
-    const attrs = blockAttrs(type, name, isRecord(node.attrs) ? { ...node, ...node.attrs } : node);
+    const given = isRecord(node.attrs) ? { ...node, ...node.attrs } : node;
+    const attrs = { ...(type === 'paragraph' || type === 'table' ? blockStyles(type, given) : {}), ...blockAttrs(type, name, given) };
     const block: Block = { id: ids.take(), type };
     if (Object.keys(attrs).length) block.attrs = attrs;
     if (TEXT_TYPES.has(type)) block.inline = inlineFromJson(node.content ?? node.text ?? [], ids);
@@ -266,6 +283,7 @@ function blockToJson(block: Block): Json {
   const pick = (...keys: string[]) => {
     for (const key of keys) if (a[key] !== undefined && a[key] !== null) attrs[key] = a[key];
   };
+  if (block.type === 'paragraph' || block.type === 'table') pick(...stylesOf(block.type));
   switch (block.type) {
     case 'paragraph':
       attrs.heading = typeof a.heading === 'number' ? a.heading : null;
@@ -287,7 +305,7 @@ function blockToJson(block: Block): Json {
       attrs.intent = String(a.intent ?? '');
       break;
     case 'embed':
-      pick('ref');
+      pick('ref', 'width', 'align', 'caption');
       break;
     default:
       break;
@@ -298,15 +316,14 @@ function blockToJson(block: Block): Json {
   return node;
 }
 
+/** Marks whose value the editor's JSON keeps, by the attribute it goes in. The page keeps no highlight colour. */
+const JSON_MARK_VALUES: Partial<Record<MarkName, string>> = { link: 'href', textColor: 'color', ...STYLE_MARKS };
+
 function marksToJson(marks: Marks | undefined): Json[] {
-  const out: Json[] = [];
-  for (const key of MARK_ORDER) {
-    const value = marks?.[key];
-    if (value === undefined) continue;
-    // The page's parser keeps no highlight colour; a text colour is the mark's whole point.
-    out.push(key === 'link' ? { type: 'link', attrs: { href: value } } : key === 'textColor' ? { type: key, attrs: { color: value } } : { type: key });
-  }
-  return out;
+  return MARK_ORDER.filter(name => marks?.[name] !== undefined).map(name => {
+    const attr = JSON_MARK_VALUES[name];
+    return attr ? { type: name, attrs: { [attr]: marks![name] } } : { type: name };
+  });
 }
 
 function atomToJson(item: Atom): Json {

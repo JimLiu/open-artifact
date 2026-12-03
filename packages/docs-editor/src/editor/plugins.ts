@@ -1,5 +1,5 @@
 /** The editor's plugins: history, keys, typing rules, tables, cursors, folds and the empty line's hint. */
-import { baseKeymap, chainCommands, createParagraphNear, liftEmptyBlock, newlineInCode, splitBlockKeepMarks } from 'prosemirror-commands';
+import { baseKeymap, chainCommands, createParagraphNear, liftEmptyBlock, newlineInCode } from 'prosemirror-commands';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
 import { history, redo, undo } from 'prosemirror-history';
@@ -25,6 +25,8 @@ import {
   toggleStrike,
   toggleUnderline,
   bodyToTitle,
+  clearFormatting,
+  splitKeepingStyles,
   lineBelowPlaceholder,
   titleToBody,
 } from './commands.ts';
@@ -109,7 +111,7 @@ function emptyLineHint(text: string): Plugin {
 }
 
 export function docPlugins(actions: EditorActions, options: { writable: boolean }): Plugin[] {
-  const enter = chainCommands(lineBelowPlaceholder, newlineInCode, splitListItem(nodes.listItem!), createParagraphNear, liftEmptyBlock, splitBlockKeepMarks);
+  const enter = chainCommands(lineBelowPlaceholder, newlineInCode, splitListItem(nodes.listItem!), createParagraphNear, liftEmptyBlock, splitKeepingStyles);
   const keys: Record<string, Command> = {
     'Mod-z': undo,
     'Shift-Mod-z': redo,
@@ -118,6 +120,7 @@ export function docPlugins(actions: EditorActions, options: { writable: boolean 
     'Mod-i': toggleItalic,
     'Mod-u': toggleUnderline,
     'Mod-Shift-s': toggleStrike,
+    'Mod-\\': clearFormatting,
     'Mod-Shift-x': toggleStrike,
     'Mod-e': toggleCode,
     'Mod-k': action(actions.link),

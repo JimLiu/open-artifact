@@ -1021,3 +1021,51 @@ img.ProseMirror-separator {
 .doc-text[data-start-previewing] .doc-empty-hint:not(.doc-layout-hint)::before {
   content: none;
 }
+
+/* Raised and lowered text keep the line's height. */
+.doc-text sup,
+.doc-text sub {
+  font-size: 0.75em;
+  line-height: 0;
+}
+
+/* A table's own alignment, against the text's width; one wider than that scrolls from the left as any table does. */
+.doc-text > .tableWrapper:has(> table[data-align="center"], > table[data-align="right"]) {
+  width: auto;
+}
+
+.doc-text table[data-align="center"] {
+  margin-inline: auto;
+}
+
+.doc-text table[data-align="right"] {
+  margin-inline-start: auto;
+}
+
+.doc-text table[data-borders="none"] :is(td, th) {
+  border-color: transparent;
+}
+
+.doc-text table[data-borders="horizontal"] :is(td, th) {
+  border-inline-color: transparent;
+}
+
+/* A figure: its picture centred, the caption under it in smaller, quieter text. */
+.doc-text .doc-figure {
+  margin: 1em 0;
+  text-align: center;
+}
+
+.doc-text .doc-figure > p {
+  margin: 0;
+}
+
+.doc-text .doc-figure > :not(:first-child) {
+  margin-top: 0.4em;
+  font-size: 0.875em;
+  color: var(--doc-secondary);
+}
+
+.doc-page[data-device-headings] .doc-text :is(h1, h2, h3) {
+  font-weight: 600;
+}

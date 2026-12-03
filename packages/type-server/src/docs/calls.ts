@@ -156,6 +156,12 @@ function outlineBlock(block: Block): string {
 const outlineXml = (doc: DocState, me: string) =>
   `<doc rev='${doc.rev}'>\n${doc.blocks.filter(block => block.suggest?.op !== 'ins').map(outlineBlock).join('\n')}${suggestionsXml(doc, proposalIds(doc.blocks), me)}\n</doc>`;
 /** Who made a version: `agent` (a CLI call), `human` (the page; with the person) or `system` (from before the history began). */
+/** A rev a read names: a whole number from 1. */
+function positiveRev(value: unknown): number {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1) return value;
+  throw new CallRefusal('bad_request', 'atRev must be a positive integer', {}, 400);
+}
+
 const authorOf = (version: Version): Json => ({ by: version.by, ...(version.by === 'human' ? { user: version.user } : {}) });
 const viewXml = (doc: DocState, blocks: Block[], me: string) =>
   `<doc rev='${doc.rev}' complete='1'>\n${blocks.map(block => blockXml(block, { hashes: true, form: 'agent' })).join('\n')}${suggestionsXml(doc, proposalIds(blocks), me)}\n</doc>`;
@@ -400,15 +406,20 @@ class Runner {
     const kind = String(payload.kind ?? payload.projection ?? 'outline');
     if (kind === 'outline') return { rev: doc.rev, tab: tabId, xml: outlineXml(doc, this.user.id) };
     if (kind === 'suggestions') {
+      // A past rev reads the suggestions open in the version that stood then; `rev` says which version that was.
+      const asOf = payload.atRev === undefined ? doc : this.standingAt(tabId, positiveRev(payload.atRev)).state;
       const wanted = Array.isArray(payload.ids) ? new Set(payload.ids.filter(isId)) : null;
-      const ids = proposalIds(doc.blocks).filter(id => !wanted || wanted.has(id));
-      return { rev: doc.rev, tab: tabId, suggestions: suggestionList(doc, ids, this.user.id) };
+      const ids = proposalIds(asOf.blocks).filter(id => !wanted || wanted.has(id));
+      return { rev: asOf.rev, tab: tabId, suggestions: suggestionList(asOf, ids, this.user.id) };
     }
     if (kind === 'markdown') return { rev: doc.rev, tab: tabId, markdown: this.markdown(tabId) };
     if (kind === 'search') return { rev: doc.rev, tab: tabId, ...this.search(doc, payload) };
     if (kind === 'history') return this.historyOf(tabId);
     if (kind !== 'view') throw new CallRefusal('bad_read', `unknown read kind ${JSON.stringify(kind)}: outline, view, search, markdown, history or suggestions`, {}, 400);
-    if (payload.atRev !== undefined) return this.readAt(tabId, Number(payload.atRev));
+    if (payload.atRev !== undefined) {
+      const { state, version } = this.standingAt(tabId, Number(payload.atRev));
+      return { rev: state.rev, latest: doc.rev, tab: tabId, ...(version ? { ...authorOf(version), at: version.at } : {}), xml: viewXml(state, state.blocks, this.user.id) };
+    }
     if (payload.sinceRev !== undefined) {
       const since = Number(payload.sinceRev);
       if (since === doc.rev) return { rev: doc.rev, tab: tabId, unchanged: true };
@@ -424,13 +435,13 @@ class Runner {
   }
 
   /**
-   * The tab as it stood at `rev` (`latest` = its rev now). The history keeps versions, not every rev: a rev between two
-   * is answered with the newest version at or before it, and `rev` says which one that is.
+   * The tab as it stood at `rev`: the tab itself from its own rev on. The history keeps versions, not every rev: a rev
+   * between two is answered with the newest version at or before it, which the reads name as their `rev`.
    */
-  private readAt(tabId: string, rev: number): Json {
+  private standingAt(tabId: string, rev: number): { state: DocState; version?: Version } {
     const doc = this.store.doc(tabId);
     if (!Number.isInteger(rev) || rev < 1) throw new CallRefusal('bad_rev', 'atRev is a rev: a whole number from 1', {}, 400);
-    if (rev >= doc.rev) return { rev: doc.rev, latest: doc.rev, tab: tabId, xml: viewXml(doc, doc.blocks, this.user.id) };
+    if (rev >= doc.rev) return { state: doc };
     const index = this.store.history(tabId);
     const version = index ? versionAt(index, rev) : undefined;
     const old = version ? this.store.snapshot(tabId, version.rev) : null;
@@ -438,7 +449,7 @@ class Runner {
       const oldest = index?.versions[0]?.rev;
       throw new CallRefusal('no_history', oldest === undefined ? `the tab keeps no version before rev ${doc.rev}` : `the tab keeps no version at or before rev ${rev}; the oldest is rev ${oldest}`, { latest: doc.rev, ...(oldest !== undefined ? { oldest } : {}) });
     }
-    return { rev: old.rev, latest: doc.rev, tab: tabId, ...authorOf(version), at: version.at, xml: viewXml(old, old.blocks, this.user.id) };
+    return { state: old, version };
   }
 
   /** The tab's kept versions, newest first: each one's rev (for `atRev` and `restore`), who made it and when. */

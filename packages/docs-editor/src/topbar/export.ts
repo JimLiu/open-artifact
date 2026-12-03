@@ -11,7 +11,7 @@ import { session } from '../app/session.ts';
 import { getDocs, useDocs } from '../app/store.ts';
 import { type ExportScope, askExportScope, hasSeveralTabs } from './export-scope.ts';
 import { getTopBar, setTopBar } from './store.ts';
-import { allTabsFailure, couldntTitle, EXPORT_THIS_TAB, type ExportNoteLike, exportedTitle, exportFailure, notesText, otherNotes, printToPdfWords } from './words.ts';
+import { allTabsFailure, couldntTitle, EXPORT_THIS_TAB, type ExportNoteLike, exportedTitle, exportFailure, fileTypeText, notesText, otherNotes, printToPdfWords } from './words.ts';
 
 export interface ExportChoice {
   format: DocExportFormat;
@@ -126,7 +126,7 @@ export async function exportDoc(choice: ExportChoice): Promise<boolean> {
     const saved = await saveFile(downloads, file.name, new Blob([bytes], { type: file.mime }));
     const where = saved.to === 'host' && saved.savedTo ? `Saved to ${saved.savedTo}.` : undefined;
     const notes = file.notes as readonly ExportNoteLike[];
-    toast.add({ title: exportedTitle(choice.format, notes), description: [notesText(otherNotes(notes)), where].filter(Boolean).join(' ') || undefined });
+    toast.add({ title: exportedTitle(choice.format, notes), description: [fileTypeText(notes), notesText(otherNotes(notes)), where].filter(Boolean).join(' ') || undefined });
     return true;
   } catch (error) {
     const code = codeOf(error);

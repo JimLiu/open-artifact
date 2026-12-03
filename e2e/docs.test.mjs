@@ -1600,10 +1600,16 @@ describe(`${TYPE} in Chrome: unread comments, comments involving you, links to a
       // The item carries the count of open threads after its name.
       await clickOn(page, `[...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.trim().startsWith('Show all comments'))`);
       const list = `document.querySelector('aside[aria-label="Comments"]')`;
-      assert.ok(await page.waitFor(`${list} && ${buttonNamed('Involving you')}`, 5000), 'no Involving you filter');
-      await clickInEditor(page, buttonNamed('Involving you'));
+      const filterItem = text => `[...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.trim() === ${JSON.stringify(text)})`;
+      assert.ok(await page.waitFor(`${list} && ${buttonNamed('Filter comments')}`, 5000), 'no Filter menu');
+      await clickInEditor(page, buttonNamed('Filter comments'));
+      assert.ok(await page.waitFor(filterItem('Involving you'), 5000), 'no Involving you filter');
+      await clickInEditor(page, filterItem('Involving you'));
       assert.ok(await page.waitFor(`${list}.querySelectorAll('[data-comment-card]').length === 1 && ${list}.querySelector('[data-comment-card="${bus.id}"]')`, 5000), 'Involving you does not show just the thread naming the viewer');
-      await clickInEditor(page, buttonNamed('Resolved'));
+      assert.ok(await page.waitFor(`${buttonNamed('Filter comments')}.getAttribute('aria-pressed') === 'true'`, 5000), 'a filter other than Open does not mark the Filter button');
+      await clickInEditor(page, buttonNamed('Filter comments'));
+      assert.ok(await page.waitFor(filterItem('Resolved'), 5000), 'no Resolved filter');
+      await clickInEditor(page, filterItem('Resolved'));
       assert.ok(await page.waitFor(`${list}.innerText.includes('No resolved comments')`, 5000), 'no empty note for Resolved');
       assert.deepEqual(page.problems, []);
       await page.close();
@@ -1703,6 +1709,34 @@ describe(`${TYPE} in Chrome: the oldest version, copies of versions, a page relo
       assert.ok(await page.waitFor(`document.querySelector('[data-testid="version-compare-menu"]')?.textContent.includes('vs first saved version')`, 3000), 'the compare menu does not say first saved');
       assert.ok(await page.waitFor(`/in this version/.test(document.querySelector('[data-testid="version-changes"]')?.textContent ?? '')`, 3000), 'no changes counted');
       assert.ok(await page.waitFor(`document.querySelector('[data-testid="version-preview"]')?.textContent.includes('First words from the agent.')`, 3000));
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it('Escape in a past version\'s suggestions sheet closes only the sheet', T, async () => {
+    const root = path.join(tmpDir('docs-v-suggested'), 'suggested');
+    fs.mkdirSync(root, { recursive: true });
+    const { url } = await ctx.cli.json(['open', root, '--type', TYPE, '--json']);
+    const [file] = (await ctx.cli.json(['read', root])).files;
+    await ctx.cli.json(['update', root, JSON.stringify({ ...insert(file.id, 'A suggested line.'), suggest: true })]);
+    await ctx.cli.json(['update', root, JSON.stringify(insert(file.id, 'Plain words after it.'))]);
+    const { browser, page } = await opened(url, 'Plain words after it.');
+    try {
+      // Too narrow for the cards beside the text: they open from a count button in a sheet.
+      await page.cdp('Emulation.setDeviceMetricsOverride', { width: 1000, height: 800, deviceScaleFactor: 1, mobile: false });
+      await pickOldest(page);
+      const count = `document.querySelector('[data-testid="version-suggestions-count"]')`;
+      assert.ok(await page.waitFor(`${count}?.textContent === '1 suggestion in this version'`, 10000), 'no count button for the version\'s suggestion');
+      await clickInEditor(page, count);
+      const sheet = `document.querySelector('[data-testid="version-suggestions-sheet"]')`;
+      assert.ok(await page.waitFor(`${sheet}?.textContent.includes('A suggested line.')`, 5000), 'the sheet does not show the suggestion');
+      await page.press('Escape');
+      assert.ok(await page.waitFor(`!${sheet}`, 5000), 'Escape did not close the sheet');
+      assert.ok(await page.waitFor(`document.querySelector('[data-testid="version-preview"]')`, 1000), 'Escape also closed the version preview');
+      await page.press('Escape');
+      assert.ok(await page.waitFor(`!document.querySelector('[data-testid="version-preview"]')`, 5000), 'a second Escape did not close the preview');
       assert.deepEqual(page.problems, []);
     } finally {
       await browser.close();

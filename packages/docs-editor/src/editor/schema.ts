@@ -4,6 +4,7 @@
  * `suggestIns` / `suggestDel` mark.
  */
 import { type DOMOutputSpec, type Mark, type Node as PMNode, type NodeSpec, type MarkSpec, Schema } from 'prosemirror-model';
+import { DEVICE_FONTS, type DocFont, isDeviceFont, isDocFont, isFontSize, PARAGRAPH_STYLES, type ParagraphStyle, storedBlockStyle, TABLE_STYLES } from '@open-artifact/docs-core';
 import { isAllowedHref, normalizeHref } from '../selbar/link-url.ts';
 import { MEDIA_ATTRS } from '../sync/page.ts';
 
@@ -23,6 +24,36 @@ function blockDom(node: PMNode, extra: Record<string, string | null | undefined>
 
 const HEADINGS = [1, 2, 3, 4, 5, 6] as const;
 
+const nullAttrs = (keys: readonly string[]) => Object.fromEntries(keys.map(key => [key, { default: null }]));
+
+/** How a paragraph's own styles draw: lengths in points, line spacing as a share of one line. */
+const PARAGRAPH_CSS: Record<ParagraphStyle, (value: number | string) => string> = {
+  indent: value => `padding-inline-start:min(${value}pt,60%)`,
+  lineSpacing: value => `line-height:${Number(value) / 100}`,
+  spaceBefore: value => `padding-top:${value}pt`,
+  spaceAfter: value => `padding-bottom:${value}pt`,
+  align: value => `text-align:${value}`,
+};
+
+function paragraphCss(attrs: Record<string, unknown>): string | null {
+  const css = PARAGRAPH_STYLES.flatMap(key => {
+    const value = storedBlockStyle('paragraph', key, attrs[key]);
+    return value === undefined ? [] : [PARAGRAPH_CSS[key](value)];
+  });
+  return css.length ? css.join(';') : null;
+}
+
+/** A pasted paragraph keeps its alignment; the rest of its look is the page's. */
+function paragraphFromDom(dom: HTMLElement): Record<string, unknown> {
+  const align = dom.style.textAlign === 'start' ? 'left' : dom.style.textAlign === 'end' ? 'right' : dom.style.textAlign;
+  return { align: storedBlockStyle('paragraph', 'align', align) ?? null };
+}
+
+/** A font as the page draws it: a named one by its name, else the page's own face for that kind. */
+export function fontCss(font: DocFont): string {
+  return isDeviceFont(font) ? DEVICE_FONTS[font].stack : `var(--doc-${font})`;
+}
+
 export const TEXT_COLORS = ['red', 'yellow', 'green', 'teal', 'purple'] as const;
 export type TextColor = (typeof TEXT_COLORS)[number];
 
@@ -31,14 +62,14 @@ const nodes: Record<string, NodeSpec> = {
   paragraph: {
     group: 'block',
     content: 'inline*',
-    attrs: { ...blockAttrs, heading: { default: null } },
+    attrs: { ...blockAttrs, heading: { default: null }, ...nullAttrs(PARAGRAPH_STYLES) },
     parseDOM: [
-      { tag: 'p' },
-      ...HEADINGS.map(level => ({ tag: `h${level}`, attrs: { heading: level } })),
+      { tag: 'p', getAttrs: paragraphFromDom },
+      ...HEADINGS.map(level => ({ tag: `h${level}`, getAttrs: (dom: HTMLElement) => ({ ...paragraphFromDom(dom), heading: level }) })),
     ],
     toDOM: (node): DOMOutputSpec => {
       const level = node.attrs.heading as number | null;
-      return [level ? `h${level}` : 'p', blockDom(node), 0];
+      return [level ? `h${level}` : 'p', blockDom(node, { style: paragraphCss(node.attrs) }), 0];
     },
   },
   codeBlock: {
@@ -100,14 +131,22 @@ const nodes: Record<string, NodeSpec> = {
     parseDOM: [{ tag: 'blockquote' }],
     toDOM: (node): DOMOutputSpec => ['blockquote', blockDom(node), 0],
   },
+  figure: {
+    group: 'block',
+    content: '(paragraph | embed) paragraph*',
+    defining: true,
+    attrs: blockAttrs,
+    parseDOM: [{ tag: 'figure' }],
+    toDOM: (node): DOMOutputSpec => ['figure', blockDom(node, { class: 'doc-figure' }), 0],
+  },
   table: {
     group: 'block',
     content: 'tableRow+',
     tableRole: 'table',
     isolating: true,
-    attrs: blockAttrs,
+    attrs: { ...blockAttrs, ...nullAttrs(TABLE_STYLES) },
     parseDOM: [{ tag: 'table' }],
-    toDOM: (node): DOMOutputSpec => ['table', blockDom(node), ['tbody', 0]],
+    toDOM: (node): DOMOutputSpec => ['table', blockDom(node, tableDom(node.attrs)), ['tbody', 0]],
   },
   tableRow: {
     content: 'cell+',
@@ -231,6 +270,12 @@ const nodes: Record<string, NodeSpec> = {
   },
 };
 
+/** A table's own alignment and borders, as data attributes its styles key on. */
+export function tableDom(attrs: Record<string, unknown>): Record<string, string | null> {
+  const value = (key: 'align' | 'borders') => storedBlockStyle('table', key, attrs[key]);
+  return { 'data-align': (value('align') as string | undefined) ?? null, 'data-borders': (value('borders') as string | undefined) ?? null };
+}
+
 function cellAttrs(dom: HTMLElement, header: boolean): Record<string, unknown> {
   const widths = dom.getAttribute('data-colwidth');
   const colwidth = widths && /^\d+(,\d+)*$/.test(widths) ? widths.split(',').map(Number) : null;
@@ -308,6 +353,25 @@ const marks: Record<string, MarkSpec> = {
       },
     ],
     toDOM: (mark: Mark) => ['span', { 'data-text-color': mark.attrs.color }, 0],
+  },
+  fontSize: {
+    attrs: { size: {} },
+    parseDOM: [{ tag: 'span[data-font-size]', getAttrs: dom => (isFontSize(dom.getAttribute('data-font-size')) ? { size: dom.getAttribute('data-font-size') } : false) }],
+    toDOM: (mark: Mark) => ['span', { 'data-font-size': mark.attrs.size, style: `font-size:${mark.attrs.size}pt` }, 0],
+  },
+  fontFamily: {
+    attrs: { font: {} },
+    parseDOM: [{ tag: 'span[data-font]', getAttrs: dom => (isDocFont(dom.getAttribute('data-font')) ? { font: dom.getAttribute('data-font') } : false) }],
+    toDOM: (mark: Mark) => ['span', { 'data-font': mark.attrs.font, style: isDocFont(mark.attrs.font) ? `font-family:${fontCss(mark.attrs.font)}` : '' }, 0],
+  },
+  baseline: {
+    attrs: { shift: {} },
+    excludes: 'baseline',
+    parseDOM: [
+      { tag: 'sup', attrs: { shift: 'super' } },
+      { tag: 'sub', attrs: { shift: 'sub' } },
+    ],
+    toDOM: (mark: Mark) => [mark.attrs.shift === 'sub' ? 'sub' : 'sup', 0],
   },
   suggestIns: {
     attrs: { suggestId: {} },

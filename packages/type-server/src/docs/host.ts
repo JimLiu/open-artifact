@@ -12,7 +12,6 @@ import {
   applyOps,
   blockXml,
   chipText,
-  committed,
   docToDisk,
   isAtom,
   isChipKind,
@@ -285,7 +284,7 @@ export class DocHost {
     const tabId = this.tabOf(tab);
     const doc = this.store.snapshot(tabId, rev) ?? this.firstSaved(tabId, rev);
     if (!doc) throw new DocRequestError(404, 'not_found', `This tab keeps no version at rev ${rev}.`);
-    return { tab: tabId, rev: doc.rev, doc: docToDisk(committed(doc)) as unknown as DocJsonObject };
+    return { tab: tabId, rev: doc.rev, doc: docToDisk(doc) as unknown as DocJsonObject };
   }
 
   /**
@@ -383,9 +382,17 @@ export class DocHost {
     }
     if (payload.kind === 'suggestions') {
       const ids = Array.isArray(payload.ids) ? new Set(payload.ids.filter((item): item is string => typeof item === 'string')) : undefined;
-      return { verdict: 'allow', rev: doc.rev, suggestions: this.suggestions(doc, viewer.id, ids) as unknown as DocJsonObject[] };
+      // A version the page shows names its suggestions' people from that very snapshot, never a nearby one.
+      const shown = payload.atRev === undefined ? doc : this.exactVersion(tabId, payload.atRev);
+      if (!shown) return deny('absent', `This tab keeps no version at rev ${String(payload.atRev)}.`);
+      return { verdict: 'allow', rev: shown.rev, suggestions: this.suggestions(shown, viewer.id, ids) as unknown as DocJsonObject[] };
     }
     return { verdict: 'allow', rev: doc.rev, doc: docToDisk(doc) as unknown as DocJsonObject };
+  }
+
+  private exactVersion(tabId: string, rev: unknown): DocState | null {
+    if (typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 1) return null;
+    return rev === this.store.doc(tabId).rev ? this.store.doc(tabId) : this.store.snapshot(tabId, rev);
   }
 
   /** What the doc's chips name: its dropdown options, its tabs, and the people it knows (the names its pages get too). */

@@ -242,3 +242,13 @@ describe('a picture’s size and crop in the doc', () => {
     }
   });
 });
+
+describe('downloading a picture', () => {
+  it('names the file after its tab', async () => {
+  const { imageFileName } = await import('../src/images/geometry.ts');
+  assert.equal(imageFileName('Launch plan', 'png'), 'Launch plan image.png');
+  assert.equal(imageFileName('Q3: notes/draft', 'jpg'), 'Q3 notes draft image.jpg');
+  assert.equal(imageFileName(undefined, 'png'), 'image.png');
+  assert.equal(imageFileName('  ', 'png'), 'image.png');
+});
+});

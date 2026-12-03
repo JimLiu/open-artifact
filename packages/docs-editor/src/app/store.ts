@@ -1,4 +1,5 @@
 /** What the page shows around the text: the doc, the open tab, who may do what, and which panels are open. */
+import { DOC_FONTS, type DocFont } from '@open-artifact/docs-core';
 import type { DocEnum, DocFile, DocProject, DocSuggestion } from '@open-artifact/runtime/doc-api';
 import { useMemo } from 'react';
 import { create } from 'zustand';
@@ -13,8 +14,8 @@ export type FindMode = 'closed' | 'find' | 'replace';
 
 /** How the page shows the doc, kept in the project's display record. */
 export interface DocDisplay {
-  headingFont: 'serif' | 'sans';
-  textFont: 'serif' | 'sans';
+  headingFont: DocFont;
+  textFont: DocFont;
   pageWidth: 'default' | 'wide';
   tabsLocation: 'menu' | 'left';
 }
@@ -101,8 +102,8 @@ export function displayOf(record: DocProject['display']): DocDisplay {
   const pick = <K extends keyof DocDisplay>(key: K, allowed: readonly DocDisplay[K][]): DocDisplay[K] =>
     allowed.includes(raw[key] as DocDisplay[K]) ? (raw[key] as DocDisplay[K]) : DEFAULT_DISPLAY[key];
   return {
-    headingFont: pick('headingFont', ['serif', 'sans']),
-    textFont: pick('textFont', ['serif', 'sans']),
+    headingFont: pick('headingFont', DOC_FONTS),
+    textFont: pick('textFont', DOC_FONTS),
     pageWidth: pick('pageWidth', ['default', 'wide']),
     tabsLocation: pick('tabsLocation', ['menu', 'left']),
   };

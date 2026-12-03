@@ -10,7 +10,8 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 
 import { enumById, useDocs } from '../app/store.ts';
 import { leaveChip, setChipAttrs } from './chips.ts';
 import { createDropdown, dropdownFromTemplate, saveDropdown } from './dropdown-calls.ts';
-import { COLOR_VALUES, type Draft, type DropdownTemplate, colorOf, defaultColor, draftOf, emptyDraft, finishDraft, pickableOptions, resolveTyped, withOption } from './dropdown-model.ts';
+import { COLOR_VALUES, type Draft, type DropdownTemplate, canAddOption, colorOf, draftOf, emptyDraft, finishDraft, pickableOptions, resolveTyped, withOption } from './dropdown-model.ts';
+import { offerRetireUndo } from './retire-undo.ts';
 import { DropdownLibrary } from './DropdownLibrary.tsx';
 import { OptionsEditor } from './OptionsEditor.tsx';
 import { PickerShell } from './PickerShell.tsx';
@@ -42,8 +43,10 @@ export function DropdownPicker({ view, pos }: { view: EditorView; pos: number })
           failedLabel="Save failed — retry"
           onBack={() => setMode('list')}
           onSubmit={async draft => {
-            await saveDropdown(list.id, finishDraft(draft, list));
+            const saved = finishDraft(draft, list);
+            await saveDropdown(list.id, saved);
             setMode('list');
+            offerRetireUndo(list, { id: list.id, ...saved });
           }}
         />
       ) : mode === 'create' ? (
@@ -73,7 +76,7 @@ interface OptionListProps {
   onSwitch(id: string): void;
 }
 
-/** A row the keys can reach: an option, or "Create <name>". */
+/** A row the keys can reach: an option, or "Add <name>". */
 interface Row {
   key: string;
   run(): void;
@@ -126,7 +129,7 @@ function OptionList({ view, pos, list, current, enums, onEdit, onNew, onSwitch }
 
   const typed = filter.trim();
   const options = list ? pickableOptions(list.options, current, filter) : [];
-  const canCreate = !!list && typed !== '' && !list.options.some(option => option.name.trim().toLowerCase() === typed.toLowerCase());
+  const canCreate = !!list && canAddOption(list.options, typed);
   const rows: Row[] = [
     ...options.filter(({ option }) => !option.disabled).map(({ index }) => ({ key: `opt-${index}`, run: () => choose(index) })),
     ...(canCreate ? [{ key: 'create', run: () => void add(typed) }] : []),
@@ -211,14 +214,12 @@ function OptionList({ view, pos, list, current, enums, onEdit, onNew, onSwitch }
             onClick={() => void add(typed)}
           >
             <Plus className="size-4 shrink-0 text-chrome-muted" aria-hidden="true" />
-            <span className="text-chrome-muted">Create</span>
-            <span className="block size-2.5 shrink-0 rounded-full" style={{ background: COLOR_VALUES[defaultColor(list.options.length)] }} aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate">{typed}</span>
+            <span className="min-w-0 flex-1 truncate">{`Add “${typed}”`}</span>
           </div>
         ) : null}
         {list && !typed && list.options.length === 0 ? (
           <div role="option" aria-disabled="true" aria-selected="false" className="px-2.5 py-1.5 text-chrome-muted">
-            No options yet — type to add one.
+            No options
           </div>
         ) : null}
         {list && list.options.length > 0 ? (

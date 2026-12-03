@@ -8,7 +8,7 @@
  * split's tail, a join's words). Whatever the steps can't reach is written as a replacement of the top-level blocks
  * that differ.
  */
-import { type Block, type DocState, Refusal, type Session, ancestors, applyOps, findBlock, proposalIds, walk } from '@open-artifact/docs-core';
+import { type Block, type DocState, isStyleMark, Refusal, type Session, STYLE_MARKS, ancestors, applyOps, findBlock, proposalIds, walk } from '@open-artifact/docs-core';
 import {
   type PageAttrs,
   type PageItem,
@@ -495,6 +495,7 @@ function markChange(have: PageItem, want: PageItem): { key: string; add: Json[];
     else if (key === 'link') add.push({ type: 'link', attrs: { href: b[key] } });
     else if (key === 'highlight') add.push({ type: 'highlight', attrs: { color: b[key] } });
     else if (key === 'textColor') add.push({ type: 'textColor', attrs: { color: b[key] } });
+    else if (isStyleMark(key)) add.push({ type: key, attrs: { [STYLE_MARKS[key]]: b[key] } });
     else add.push({ type: key });
   }
   if (!add.length && !remove.length) return null;

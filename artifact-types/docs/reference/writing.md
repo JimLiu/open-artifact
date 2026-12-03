@@ -62,10 +62,24 @@ anything the file doesn't hold keeps its words.
 | `format` | `add` and/or `remove` marks on characters: `[{"type": "bold"}]`; `italic`, `strike`, `code`, `underline`, `{"type": "highlight", "color": ""}` (`""`: the default one), `{"type": "link", "href": "…"}`, `{"type": "textColor", "color": "red"}` (`red`, `yellow`, `green`, `teal`, `purple`; any other is refused with `bad_op`; `remove` `[{"type": "textColor"}]` takes it off). A link keeps the link colour. |
 | `set` | `attrs` on blocks: `{"heading": 2}` (`0` makes it a paragraph again), `{"type": "codeBlock", "language": "ts"}` (and `{"type": "paragraph"}` back), `{"kind": "check"}` (on any block of a list), `{"checked": true}` (on a list item), `{"background": "…"}` and `{"header": true}` on a cell (a `blocks` target with the cell's id). On a chip (a `chars` target from its id to its id): `{"value": "2026-11-02"}` on a date, `{"index": 2}` on a dropdown. |
 | `move` | Moves the target blocks to `{"to": {"target": …, "side": "before" \| "after" \| "start" \| "end"}}`. |
-| `wrap` | Wraps sibling blocks (a `blocks` target with their ids, or the first one and `"thru": "<last id>"` on the op) `in` `{"type": "blockquote"}` or a list (`{"type": "list", "kind": "bullet" \| "ordered" \| "check"}`). List items wrapped in a list indent under the item before them. |
+| `wrap` | Wraps sibling blocks (a `blocks` target with their ids, or the first one and `"thru": "<last id>"` on the op) `in` `{"type": "blockquote"}` or a list (`{"type": "list", "kind": "bullet" \| "ordered" \| "check"}`). List items wrapped in a list indent under the item before them. `{"type": "figure"}` keeps a picture and the paragraphs under it together as one captioned block. |
 | `unwrap` | On a list item (or the paragraph in it): lifts that item out of its list, its blocks taking its place. On a quote or a list (its id): undoes it, its blocks taking its place. A paragraph in no list, as one in a quote, is `bad_target`. |
 | `split` / `join` | Splits a text block at a char (a `chars` target on it, `side` `before` or `after` it) / joins two text blocks (a `blocks` target with both ids) into the first. |
 | `restore` | `{"op": "restore", "rev": N}`: the whole tab back to a kept version (Versions in SKILL.md). Alone in its call. |
+
+## Type and paragraph styles
+
+Three marks carry a value, and `format` adds them like any other: `{"type": "fontSize", "size": "14.5"}` (points,
+from 1 to 400, in steps of a half), `{"type": "fontFamily", "font": "georgia"}` (one of the doc fonts listed under
+`display` in `tabs.md`) and `{"type": "baseline", "shift": "super"}` (or `"sub"`). `remove` with just the type takes
+one off. In `blocks` or `inline` content the value sits under the mark's `attrs`:
+`{"type": "fontSize", "attrs": {"size": "14.5"}}`.
+
+`set` styles whole blocks. A paragraph takes `indent` (1–360 pt; 0 removes it), `lineSpacing` (50–400 %),
+`spaceBefore` and `spaceAfter` (0–200 pt) and `align` (`left`, `center`, `right`, `justify`). A table, targeted by
+its own id, takes `align` (`left`, `center`, `right`) and `borders` (`none`, `horizontal`). `null` puts any of them
+back to the default. A value outside these is refused with `bad_op`, naming the attribute in `data.attr`. The page
+shows all of them; of the exports, Word, PDF and HTML keep them and Markdown doesn't.
 
 ## Guards
 

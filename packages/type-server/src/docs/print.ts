@@ -14,6 +14,7 @@ import {
   type Block,
   columnWidths,
   DEFAULT_HIGHLIGHT,
+  DEVICE_FONTS,
   type DocFont,
   type DocLanguage,
   escapeAttr,
@@ -23,11 +24,16 @@ import {
   ExportRefusal,
   type ExportSource,
   type FileContentsLine,
+  type FontFamilyKind,
   headingOf,
   hexColor,
   type Inline,
   isContents,
+  isDeviceFont,
+  isDocFont,
+  isFontSize,
   linkOf,
+  type Marks,
   noteEmbed,
   notePending,
   opensWithName,
@@ -35,6 +41,7 @@ import {
   type SegmentImage,
   segmentsOf,
   spanOf,
+  storedBlockStyle,
   TEXT_COLORS,
   textColorOf,
 } from '@open-artifact/docs-core';
@@ -48,20 +55,23 @@ const LANG: Record<DocLanguage, string> = { en: 'en', zh: 'zh-CN', ja: 'ja', ko:
 const RENDER_TIMEOUT_MS = 120_000;
 
 /** System faces, as the page falls back to them, with the Chinese, Japanese and Korean ones each platform has. */
-const FACES: Record<DocFont, string> = {
+const KIND_FACES: Record<FontFamilyKind, string> = {
   sans: 'ui-sans-serif, system-ui, "Segoe UI", Roboto, Helvetica, Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif',
   serif: 'ui-serif, Georgia, "Times New Roman", Times, "Songti SC", "Noto Serif CJK SC", SimSun, serif',
   mono: 'ui-monospace, "SF Mono", Menlo, Monaco, Consolas, "Courier New", "PingFang SC", "Microsoft YaHei", monospace',
 };
+/** A named font is asked for by name, with its own fallbacks. */
+const faceOf = (font: DocFont): string => (isDeviceFont(font) ? DEVICE_FONTS[font].stack : KIND_FACES[font]);
 
 function styleOf(source: ExportSource): string {
   return `
 @page { size: ${PAGE_SIZE[source.paper]}; margin: ${MARGIN_MM.y}mm ${MARGIN_MM.x}mm; }
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-body { margin: 0; background: #fff; color: #1f1e1d; font: 12pt/1.5 ${FACES[source.fonts.text]}; overflow-wrap: break-word; }
+body { margin: 0; background: #fff; color: #1f1e1d; font: 12pt/1.5 ${faceOf(source.fonts.text)}; overflow-wrap: break-word; }
 @media screen { body { max-width: 760px; margin: 40px auto; padding: 0 24px; } }
-h1, h2, h3, h4, h5, h6 { font-family: ${FACES[source.fonts.headings]}; font-weight: 400; break-after: avoid; break-inside: avoid; }
+h1, h2, h3, h4, h5, h6 { font-weight: 400; break-after: avoid; break-inside: avoid; }
+h1, h2, h3 { font-family: ${faceOf(source.fonts.headings)}; }
 h1 { font-size: 26pt; line-height: 1.2; margin: 0 0 10pt; }
 h2 { font-size: 17pt; line-height: 1.25; margin: 18pt 0 6pt; }
 h3 { font-size: 13.5pt; line-height: 1.3; margin: 14pt 0 5pt; }
@@ -79,8 +89,8 @@ ul.check { list-style: none; padding-left: 22pt; }
 ul.check > li { position: relative; }
 .box { position: absolute; left: -18pt; }
 blockquote { margin: 0 0 8pt; padding-left: 12pt; border-left: 2.5pt solid #d9d8d2; color: #4a4945; }
-pre { margin: 0 0 10pt; padding: 8pt 10pt; background: #f5f4f0; border-radius: 4pt; font: 9.5pt/1.45 ${FACES.mono}; white-space: pre-wrap; overflow-wrap: anywhere; }
-code { font-family: ${FACES.mono}; font-size: .88em; background: #f5f4f0; border-radius: 3pt; padding: .08em .3em; }
+pre { margin: 0 0 10pt; padding: 8pt 10pt; background: #f5f4f0; border-radius: 4pt; font: 9.5pt/1.45 ${KIND_FACES.mono}; white-space: pre-wrap; overflow-wrap: anywhere; }
+code { font-family: ${KIND_FACES.mono}; font-size: .88em; background: #f5f4f0; border-radius: 3pt; padding: .08em .3em; }
 pre code { font: inherit; background: none; padding: 0; }
 nav.contents { margin: 0 0 10pt; }
 nav.contents div { margin: 0 0 2pt; }
@@ -91,6 +101,12 @@ nav.contents a { text-decoration: none; }
 /* A collapsed border stands half outside its table: a full-width table would lose its right edge to the page margin. */
 table { width: calc(100% - 1pt); margin: 0 0 10pt .5pt; border-collapse: collapse; font-size: 10.5pt; line-height: 1.45; }
 table.sized { table-layout: fixed; }
+table[data-align] { width: auto; max-width: calc(100% - 1pt); }
+table[data-align="left"] { margin-inline: .5pt auto; }
+table[data-align="center"] { margin-inline: auto; }
+table[data-align="right"] { margin-inline: auto .5pt; }
+table[data-borders="none"] > * > tr > :is(th, td) { border: 0; }
+table[data-borders="horizontal"] > * > tr > :is(th, td) { border-left: 0; border-right: 0; }
 thead { display: table-header-group; }
 tr { break-inside: avoid; }
 th, td { padding: 5pt 7pt; border: .75pt solid #e3e2dc; vertical-align: top; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
@@ -100,6 +116,7 @@ hr { margin: 12pt 0; border: 0; border-top: .75pt solid #d9d8d2; }
 a { color: #1a5fb4; }
 mark { color: inherit; }
 img { max-width: 100%; height: auto; }
+figure { margin: 0 0 8pt; break-inside: avoid; }
 .chip { padding: .1em .45em; background: #f0efea; border-radius: 3pt; font-size: .84em; }
 section + section { break-before: page; }
 `;
@@ -128,9 +145,38 @@ function inlineHtml(inline: Inline[], source: ExportSource, notes: ExportNotes):
       // A link keeps the link's colour, as on the page.
       const color = href ? undefined : TEXT_COLORS[textColorOf(marks.textColor) ?? ''];
       if (color) html = `<span style="color:#${color}">${html}</span>`;
+      html = styledRun(html, marks);
       return href ? `<a href="${escapeAttr(href)}">${html}</a>` : html;
     })
     .join('');
+}
+
+/** Raised or lowered text, then the run's own font and size around it. */
+function styledRun(html: string, marks: Marks): string {
+  const shift = marks.baseline === 'super' ? 'sup' : marks.baseline === 'sub' ? 'sub' : undefined;
+  let out = shift ? `<${shift} style="font-size:.75em;line-height:0">${html}</${shift}>` : html;
+  const style: string[] = [];
+  if (isDocFont(marks.fontFamily)) style.push(`font-family:${faceOf(marks.fontFamily)}`);
+  if (isFontSize(marks.fontSize)) style.push(`font-size:${marks.fontSize}pt`);
+  if (style.length) out = `<span style="${escapeAttr(style.join(';'))}">${out}</span>`;
+  return out;
+}
+
+/** A paragraph's own indent, spacing and alignment, in points as the doc keeps them. */
+const PARAGRAPH_CSS = {
+  indent: (value: number | string) => `padding-inline-start:${value}pt`,
+  lineSpacing: (value: number | string) => `line-height:${Number(value) / 100}`,
+  spaceBefore: (value: number | string) => `margin-top:${value}pt`,
+  spaceAfter: (value: number | string) => `margin-bottom:${value}pt`,
+  align: (value: number | string) => `text-align:${value}`,
+} as const;
+
+function paragraphStyle(block: Block): string {
+  const css = (Object.keys(PARAGRAPH_CSS) as (keyof typeof PARAGRAPH_CSS)[]).flatMap(key => {
+    const value = storedBlockStyle('paragraph', key, block.attrs?.[key]);
+    return value === undefined ? [] : [PARAGRAPH_CSS[key](value)];
+  });
+  return css.length ? ` style="${css.join(';')}"` : '';
 }
 
 /** ` id="…"` on a block a link inside the doc goes to. */
@@ -145,9 +191,8 @@ function blockHtml(block: Block, source: ExportSource, notes: ExportNotes): stri
   switch (block.type) {
     case 'paragraph': {
       const html = inlineHtml(block.inline ?? [], source, notes);
-      const level = headingOf(block);
-      if (!html) return `<p${id}><br></p>`;
-      return level ? `<h${level}${id}>${html}</h${level}>` : `<p${id}>${html}</p>`;
+      const tag = headingOf(block) ? `h${headingOf(block)}` : 'p';
+      return `<${tag}${id}${paragraphStyle(block)}>${html || '<br>'}</${tag}>`;
     }
     case 'codeBlock': {
       if (isContents(block)) return contentsHtml(source.anchors?.contents?.get(block.id), idOf(block, source));
@@ -164,6 +209,8 @@ function blockHtml(block: Block, source: ExportSource, notes: ExportNotes): stri
       return '';
     case 'blockquote':
       return `<blockquote${id}>${children()}</blockquote>`;
+    case 'figure':
+      return `<figure${id}>${children()}</figure>`;
     case 'list':
       return listHtml(block, source, notes);
     case 'table':
@@ -227,7 +274,12 @@ function tableHtml(block: Block, source: ExportSource, notes: ExportNotes): stri
       })
       .join('')}</tr>`;
   const head = leading ? `<thead>${rows.slice(0, leading).map(rowHtml).join('')}</thead>` : '';
-  return `<table${idOf(block, source)}${sized ? ' class="sized"' : ''}>${columns}${head}<tbody>${rows.slice(leading).map(rowHtml).join('')}</tbody></table>`;
+  const align = storedBlockStyle('table', 'align', block.attrs?.align);
+  const borders = storedBlockStyle('table', 'borders', block.attrs?.borders);
+  // An aligned table is as wide as its columns ask, not the whole line.
+  const placed = align === undefined ? '' : ` data-align="${align}"${sized ? ` style="width:${total}px"` : ''}`;
+  const lines = borders === undefined ? '' : ` data-borders="${borders}"`;
+  return `<table${idOf(block, source)}${sized ? ' class="sized"' : ''}${placed}${lines}>${columns}${head}<tbody>${rows.slice(leading).map(rowHtml).join('')}</tbody></table>`;
 }
 
 /** The page. `notes` gets what stayed out of it. */
@@ -269,7 +321,7 @@ export function within<T>(work: Promise<T>, ms: number, what: string): Promise<T
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-const headerStyle = `font: 7pt ${FACES.sans.replaceAll('"', "'")}; color: #7a7a75; width: 100%; padding: 0 ${MARGIN_MM.x}mm;`;
+const headerStyle = `font: 7pt ${KIND_FACES.sans.replaceAll('"', "'")}; color: #7a7a75; width: 100%; padding: 0 ${MARGIN_MM.x}mm;`;
 
 /** The PDF of the page: tagged, with an outline from its headings, the title above each page and its number below. */
 export async function renderPdf(source: ExportSource): Promise<{ bytes: Buffer; notes: ExportNote[]; pages?: number }> {
