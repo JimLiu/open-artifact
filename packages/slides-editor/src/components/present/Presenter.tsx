@@ -179,6 +179,8 @@ function Show({ start, speaker, only, mode }: { start: string; speaker: boolean;
 
   useEffect(() => {
     reportSlide(position.id, only ? { position: index + 1, count: playable.length } : undefined);
+    // Others in the room (and anyone following) see the slide on screen, not the one the editor had.
+    useView.getState().setShowing(position.id);
   }, [position.id, only, index, playable.length]);
 
   // A slide that left the show (deleted, skipped) hands over to its neighbour.

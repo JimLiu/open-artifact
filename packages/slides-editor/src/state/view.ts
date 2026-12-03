@@ -78,6 +78,8 @@ interface ViewState {
   presenting: Presenting | null;
   /** Counts shows started, so following the same link again starts afresh. */
   presentRun: number;
+  /** The slide on screen in the show (null when not presenting); `current` stays the editor's slide until the show ends. */
+  showing: string | null;
   /** The Present menu's "Speaker notes" box, remembered in this browser. */
   presentNotes: boolean;
   /** Copied style (Copy style / Paste style). */
@@ -102,6 +104,8 @@ interface ViewState {
   toggle(panel: 'showRail' | 'showProperties' | 'showNotes' | 'findOpen', value?: boolean): void;
   setRailFits(fits: boolean): void;
   present(presenting: Presenting | null): void;
+  /** The show turned to this slide. */
+  setShowing(id: string): void;
   setPresentNotes(on: boolean): void;
   setStyleClipboard(value: ViewState['styleClipboard']): void;
   setDropGap(gap: number | null): void;
@@ -168,6 +172,7 @@ export const useView = create<ViewState>()((set, get) => ({
   findOpen: false,
   presenting: null,
   presentRun: 0,
+  showing: null,
   presentNotes: typeof window === 'undefined' ? false : readPresentNotes(),
   styleClipboard: null,
   dropGap: null,
@@ -237,7 +242,10 @@ export const useView = create<ViewState>()((set, get) => ({
     if (fits !== get().railFits) set({ railFits: fits, railPeek: false });
   },
   present(presenting) {
-    set({ presenting, presentRun: get().presentRun + (presenting ? 1 : 0), textEdit: null, cropping: null });
+    set({ presenting, presentRun: get().presentRun + (presenting ? 1 : 0), showing: presenting?.start ?? null, textEdit: null, cropping: null });
+  },
+  setShowing(id) {
+    if (get().presenting && get().showing !== id) set({ showing: id });
   },
   setPresentNotes(on) {
     set({ presentNotes: on });
