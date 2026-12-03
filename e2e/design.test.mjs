@@ -5299,8 +5299,10 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         assert.ok(await page.waitFor(`${geometry}.cardWidth === 495`, 10000), 'the artboard applied the new layout');
         const followsCard = `Math.abs(${geometry}.dx - 12) < 3 && Math.abs(${geometry}.width - 303) < 4`;
         assert.ok(await page.waitFor(followsCard), 'the open region follows the moved and resized container');
+        // The page before the reload already shows the new heading (it applied the write): wait for the new page's.
+        await page.evaluate('window.beforeReload = true');
         await page.cdp('Page.reload', { ignoreCache: true });
-        assert.ok(await page.waitFor(`${board}?.contentDocument?.querySelector('h2')?.textContent === 'Updated plan'`));
+        assert.ok(await page.waitFor(`!window.beforeReload && ${board}?.contentDocument?.querySelector('h2')?.textContent === 'Updated plan'`));
         const pin = `${layer}?.querySelector('[data-comment-pin]')`;
         if (!await page.evaluate(`Boolean(${pin})`)) await page.evaluate("document.querySelector('button[aria-label=Comments]').click()");
         assert.ok(await page.waitFor(pin));
