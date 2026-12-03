@@ -104,7 +104,9 @@ export function currentViewContext(): SlidesViewContext {
   const deck = useDeck.getState();
   const order = deckOrder(deck);
   const mode = view.presenting ? 'present' : view.mode === 'edit' ? 'edit' : 'grid';
-  const slideId = view.current && deck.slides[view.current] ? view.current : null;
+  // While presenting: the slide on screen in the show, turn by turn.
+  const shown = view.presenting ? (view.showing ?? view.presenting.start) : view.current;
+  const slideId = shown && deck.slides[shown] ? shown : null;
   const entry = slideId ? deck.slides[slideId] : undefined;
   const selected: { id: string; kind: ReturnType<typeof contextKind>; label?: string }[] = [];
   if (mode === 'edit' && entry) {
@@ -156,6 +158,7 @@ export const slidesPresence = createPresence<SlidesViewContext>({
         state.current !== previous.current ||
         state.mode !== previous.mode ||
         state.presenting !== previous.presenting ||
+        state.showing !== previous.showing ||
         state.slideSelection !== previous.slideSelection ||
         state.sectionSelection !== previous.sectionSelection ||
         state.editingSection !== previous.editingSection ||
@@ -204,6 +207,10 @@ export function startPresence(): void {
     });
   }
   watchAgentStatus(agent, (status) => useAgent.setState({ status }));
+  // Starting a show of one's own stops following (a single-slide link is not a show one started).
+  useView.subscribe((state, previous) => {
+    if (state.presenting && !previous.presenting && !state.presenting.only && useAgent.getState().following) useAgent.getState().follow(null);
+  });
   useAgent.subscribe((state, previous) => {
     if (state.following && state.following !== previous.following) {
       const target = usePresence.getState().peers.find((p) => p.id === state.following);
@@ -218,10 +225,10 @@ function followTo(peer: PeerView): void {
   if (slideId) showFollowed(slideId);
 }
 
-/** Shows a followed slide (unless this viewer is typing). */
+/** Shows a followed slide (unless this viewer is typing or has a show open). */
 function showFollowed(slideId: string): void {
   const view = useView.getState();
-  if (useDeck.getState().slides[slideId] && view.current !== slideId && !view.textEdit) {
+  if (useDeck.getState().slides[slideId] && view.current !== slideId && !view.textEdit && !view.presenting) {
     if (view.mode !== 'edit') view.setMode('edit');
     view.showSlide(slideId);
   }

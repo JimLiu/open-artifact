@@ -3221,6 +3221,59 @@ describe('slides', { skip: skipFor('slides') }, () => {
       } finally { await tab.close(); }
     });
 
+    // 2026-12-03: a show's turns never reached the room: followers stayed on the slide the presenter started from.
+    it('turns followers’ slides with the show, and a show of one’s own stops following', async () => {
+      const leader = await openTab();
+      const follower = await openTab();
+      const people = `document.querySelector('[data-open-artifact-presence] button[aria-label="People here and following"]')`;
+      const banner = `[...document.querySelectorAll('[role="status"]')].some(el => el.textContent.startsWith('Following '))`;
+      const editing = id => `document.querySelector('[data-open-artifact-mode="edit"][data-open-artifact-slide="${id}"]')`;
+      // Keys and menus go to the tab in front.
+      const front = tab => tab.cdp('Page.bringToFront', {});
+      // A yes or no (an element found cannot come back over the wire).
+      const seen = (tab, expression, ms) => tab.waitFor(`Boolean(${expression})`, ms);
+      try {
+        await front(leader);
+        assert.ok(await seen(leader, people, 8000), 'the follower did not show up');
+        await leader.click(...(await middle(leader, people)));
+        assert.ok(await seen(leader, menuItem('Follow me'), 5000), 'the People menu did not open');
+        await leader.click(...(await middle(leader, menuItem('Follow me'))));
+        assert.ok(await seen(follower, banner, 8000), 'the follower did not follow');
+        await choose(leader, 'This window');
+        assert.ok(await seen(leader, onShow('cover'), 4000), 'the show did not start');
+        // The cover's build, then the next slide: the follower turns with the show, not when it ends.
+        await leader.press('ArrowRight');
+        await leader.press('ArrowRight');
+        assert.ok(await seen(leader, onShow('plan'), 4000), 'the show did not turn');
+        assert.ok(await seen(follower, editing('plan'), 8000), 'the follower stayed where the show started');
+        await front(follower);
+        await follower.click(...(await middle(follower, people)));
+        assert.ok(await seen(follower, `document.querySelector('[role="menu"]')?.textContent.includes('On slide 2')`, 5000), await follower.evaluate(`document.querySelector('[role="menu"]')?.textContent`));
+        await follower.press('Escape');
+        // The follower starts a show of their own: following stops, and the presenter's turns leave it alone.
+        await choose(follower, 'This window');
+        assert.ok(await seen(follower, onShow('plan'), 4000), 'the follower’s show did not start');
+        assert.ok(await seen(follower, not(banner), 4000), 'starting a show did not stop following');
+        await front(leader);
+        // Back in front, the tab gives focus back to the People button under the show (its tip takes the first Escape).
+        await leader.evaluate(`document.activeElement?.blur()`);
+        await leader.press('ArrowRight');
+        assert.ok(await seen(leader, onShow('end'), 4000));
+        await new Promise(done => setTimeout(done, 1500));
+        assert.ok(await follower.evaluate(`Boolean(${onShow('plan')})`), 'the presenter turned the follower’s own show');
+        await exitShow(leader);
+        await front(follower);
+        await exitShow(follower);
+        // The slide last seen is kept for the deck: the next cases open it at its first slide.
+        await leader.evaluate(`Object.keys(localStorage).filter(k => k.startsWith('open-artifact-slides:position:')).forEach(k => localStorage.removeItem(k))`);
+        assert.deepEqual(leader.problems, []);
+        assert.deepEqual(follower.problems, []);
+      } finally {
+        await follower.close();
+        await leader.close();
+      }
+    });
+
     it('takes a press that only focuses the window as a wake-up, not a step', async () => {
       const tab = await openTab();
       try {
