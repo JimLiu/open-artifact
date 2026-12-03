@@ -28,7 +28,8 @@ import {
   SHARED_ASK_REBROADCAST_MS,
   askStatusAfterClaims,
   askStatusAfterSend,
-  asksAfterAgent,
+  asksAfterIdle,
+  asksAfterRequests,
   isAskPending,
   isAskSettled,
   type AskStatus,
@@ -75,10 +76,8 @@ export interface LocalAsk {
   thread?: string;
   /** Put in the agent's conversation for the person to send there (a `delivered` that waits on them). */
   drafted?: boolean;
-  /** While queued, the host said requests wait for the agent: once none does, the agent took this one. */
-  sawWaiting?: boolean;
-  /** When the agent took it while it was queued (epoch ms): the turn that took it answers it. */
-  takenAt?: number;
+  /** The id the host follows it by (the send's answer): the agent status says where it stands under this id. */
+  requestId?: string;
 }
 
 interface AsksState {
@@ -227,13 +226,25 @@ export async function askAgent(input: AskInput): Promise<AgentSendResult | undef
   // A claim may already have arrived while the send was in flight.
   if (current && current.status === 'sending') {
     const status = askStatusAfterSend(result);
-    // The host may have said it waits before it answered the send.
-    const waiting = status === 'queued' && (useAgent.getState().queued ?? 0) > 0;
-    patchAsk(key, { status, ...(result.status === 'delivered' && result.drafted ? { drafted: true } : {}), ...(waiting ? { sawWaiting: true } : {}) });
+    patchAsk(key, { status, ...(result.status === 'delivered' && result.drafted ? { drafted: true } : {}), ...(result.id ? { requestId: result.id } : {}) });
+    // The host may have said where it stands (a session took it already) before it answered the send.
+    followRequests();
   }
   reportResult(result);
   for (const listener of [...sentListeners]) listener(useAsks.getState().asks.get(key) ?? ask);
   return result;
+}
+
+/** The claim keys the board holds. */
+function claimedKeys(): Set<string> {
+  return new Set((useBoard.getState().board.content.claimed ?? []).map((claim) => claim.key));
+}
+
+/** Gives each request the status the host says it has, by its id ({@link asksAfterRequests}). */
+function followRequests(): void {
+  const requests = useAgent.getState().requests;
+  if (!requests) return;
+  for (const [key, patch] of asksAfterRequests(useAsks.getState().asks.values(), requests, claimedKeys())) patchAsk(key, patch);
 }
 
 /** The status a comment thread's agent state gives its request. */
@@ -347,15 +358,17 @@ export function startAsks(): () => void {
     if (state.board.content.claimed !== previous.board.content.claimed) syncClaims();
   });
 
-  // A queued request the agent took is in its hands (a comment's follows its thread instead); the agent going idle
-  // settles what it had in hand without claiming.
+  // The host says where each request stands (a comment's follows its thread instead). A host that does not: the
+  // agent going idle settles what it had in hand before its turn started.
   let busySince = useAgent.getState().busy ? Date.now() : 0;
   const offAgent = useAgent.subscribe((state, previous) => {
     if (state.busy && !previous.busy) busySince = Date.now();
-    if (state.queued === previous.queued && state.busy === previous.busy) return;
-    const claimed = new Set((useBoard.getState().board.content.claimed ?? []).map((claim) => claim.key));
-    const patches = asksAfterAgent(useAsks.getState().asks.values(), state, previous, busySince, claimed, Date.now());
-    for (const [key, patch] of patches) patchAsk(key, patch);
+    if (state.requests !== undefined) {
+      if (state.requests !== previous.requests) followRequests();
+      return;
+    }
+    if (state.busy || !previous.busy) return;
+    for (const [key, patch] of asksAfterIdle(useAsks.getState().asks.values(), busySince, claimedKeys())) patchAsk(key, patch);
   });
 
   // Settled requests linger, fade, then go; changes are shared.

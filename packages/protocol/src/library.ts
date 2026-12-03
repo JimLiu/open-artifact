@@ -16,7 +16,7 @@ import type { ArtifactRole, ShareCloudView } from './type-server.ts';
 import type { WorkspaceDirectoryIdentity } from './workspace-files.ts';
 import { SAMPLE_LIBRARY_ROUTES, type SampleLibraryEvent } from './sample.ts';
 import type { PageMcpLibraryEvent } from './page-mcp.ts';
-import type { RequestState } from './wake.ts';
+import type { ArtifactRequest, RequestState } from './wake.ts';
 
 /** The record the daemon keeps for one artifact (`artifacts/<id>.json`). */
 export interface ArtifactRecord {
@@ -186,6 +186,12 @@ export interface ArtifactView {
    * only. The sync state is `GET remotes`'s. A cloud host leaves it out.
    */
   remote?: ArtifactRemoteView | null;
+  /**
+   * Where the requests and comment threads sent to the agent about this artifact stand, by id: those not settled and
+   * those settled in the last minutes, oldest first. Left out when there are none, and by a host that keeps no such
+   * record. The same as `request/state` says one at a time.
+   */
+  requests?: ArtifactRequest[];
   /** Set by a cloud host in the trash list (`artifacts?trashed=1`): when the artifact went to the trash. */
   trashedAt?: string | null;
   /** Set by a cloud host on one artifact (`artifact?id=`): the owner's agent, for the Ask pane. */

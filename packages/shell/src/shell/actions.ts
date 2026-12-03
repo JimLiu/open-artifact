@@ -3,7 +3,7 @@
  * their results written to the store and failures shown as toasts.
  */
 
-import { DOC_FRAGMENT, SLIDE_FRAGMENT, artifactIdOf, type FrameDeniedReason, type GrantAskEvent, type HostDestination, type ShareView, type ShareRequest, type ShellBoot } from '@open-artifact/protocol';
+import { DOC_FRAGMENT, SLIDE_FRAGMENT, artifactIdOf, type ArtifactRequest, type FrameDeniedReason, type GrantAskEvent, type HostDestination, type ShareView, type ShareRequest, type ShellBoot } from '@open-artifact/protocol';
 import { toast } from '@open-artifact/ui';
 import { ApiError, answerOf, api, errorText, subscribeLibraryEvents } from '../lib/api.ts';
 import { copyText, fileNameOf } from '../lib/format.ts';
@@ -19,7 +19,9 @@ import {
   givenLink,
   parseSent,
   pendingBoot,
+  sentAfterRequests,
   takenSent,
+  type SentMessage,
   problemBoot,
   sheetPageFragment,
 } from './model.ts';
@@ -173,7 +175,10 @@ export function frameShown(): void {
 /** Reloads the artifact's library record. */
 export async function refreshArtifact(): Promise<void> {
   try {
-    useShell.getState().setArtifact(await api.artifact(bootOf().id));
+    const artifact = await api.artifact(bootOf().id);
+    useShell.getState().setArtifact(artifact);
+    // Where the host says this tab's requests stand, read whole: what an event missed (a reload, a reconnect) is here.
+    followSent(artifact.requests);
   } catch {
     // Keep what we had: the bar still works on the boot.
   }
@@ -681,17 +686,26 @@ export function restoreSent(): void {
   }
 }
 
-/** Marks this tab's waiting messages delivered, here and in session storage. */
-function markSentTaken(): void {
+/** Keeps this tab's sent messages as `next`, here and in session storage; nothing when `next` is the list it has. */
+function keepSent(next: SentMessage[]): void {
   const store = useShell.getState();
-  const sent = takenSent(store.sent);
-  if (sent === store.sent) return;
-  store.setSent(sent);
+  if (next === store.sent) return;
+  store.setSent(next);
   try {
-    sessionStorage.setItem(sentKey(), JSON.stringify(sent));
+    sessionStorage.setItem(sentKey(), JSON.stringify(next));
   } catch {
     // Not kept across reloads; fine.
   }
+}
+
+/** Marks this tab's waiting messages delivered: those the host does not follow by id. */
+function markSentTaken(): void {
+  keepSent(takenSent(useShell.getState().sent));
+}
+
+/** Shows each sent message as the host says its request stands, by its id. */
+function followSent(requests: ReadonlyArray<Pick<ArtifactRequest, 'id' | 'state'>> | undefined): void {
+  if (requests?.length) keepSent(sentAfterRequests(useShell.getState().sent, requests));
 }
 
 /** Sends a message to the owner agent. Resolves `true` when it was sent. */
@@ -703,7 +717,7 @@ export async function ask(text: string, agent: string): Promise<boolean> {
   try {
     const out = await api.ask({ id: bootOf().id, text: body });
     const delivery = deliveryOf(out.via, out.status);
-    const sent = appendSent(useShell.getState().sent, { text: body, at: new Date().toISOString(), delivery });
+    const sent = appendSent(useShell.getState().sent, { text: body, at: new Date().toISOString(), delivery, ...(out.id ? { id: out.id } : {}) });
     store.setSent(sent);
     try {
       sessionStorage.setItem(sentKey(), JSON.stringify(sent));
@@ -774,6 +788,10 @@ export function startEvents(): () => void {
         // The owner session took what waited for it: what this tab sent is no longer waiting.
         if (event.via === 'taken') markSentTaken();
         void refreshArtifact();
+        break;
+      case 'request/state':
+        // Where one request stands now, by its id: the message this tab sent with that id says the same.
+        if (event.artifactId === boot.id) followSent([event]);
         break;
       case 'grant/ask':
         // The store keeps only this artifact's (the dialog opens for it).

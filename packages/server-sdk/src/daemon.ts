@@ -73,7 +73,7 @@ export type TypeApiWakeBody = Omit<TypeApiWakeRequest, 'id'>;
  * The part of the Type API a type server calls back: what an embedder (a cloud host running the type server in its
  * own process) implements in place of a daemon.
  */
-export type TypeApiLike = Pick<TypeApi, 'wake' | 'presence' | 'touch'>;
+export type TypeApiLike = Pick<TypeApi, 'wake' | 'presence' | 'touch'> & Partial<Pick<TypeApi, 'quiet'>>;
 
 /** A failed `type.mcp.call`: the connector's code, and whether trying again may help. */
 export class TypeApiMcpError extends OpenArtifactError {
@@ -147,9 +147,14 @@ export class TypeApi {
   }
 
   /** Hands comment threads and page requests to the owner's session. */
-  wake(id: string, { threads, requests }: TypeApiWakeBody = {}): Promise<TypeApiWakeResult> {
-    const body: TypeApiWakeRequest = { id, ...(threads ? { threads } : {}), ...(requests ? { requests } : {}) };
+  wake(id: string, { threads, requests, stage }: TypeApiWakeBody = {}): Promise<TypeApiWakeResult> {
+    const body: TypeApiWakeRequest = { id, ...(threads ? { threads } : {}), ...(requests ? { requests } : {}), ...(stage ? { stage: true } : {}) };
     return this.call<TypeApiWakeResult>(TYPE_API_ROUTES.wake, { body });
+  }
+
+  /** Reports that the agent's work on the artifact stopped: nothing was written to it for a while. */
+  quiet(id: string): Promise<unknown> {
+    return this.call(TYPE_API_ROUTES.quiet, { body: { id } });
   }
 
   /** Whether an agent is there to receive, and whether it is busy. */

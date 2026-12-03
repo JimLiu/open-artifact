@@ -166,6 +166,11 @@ export class RequestLedger {
     return [...entries.values()].sort((a, b) => a.at.localeCompare(b.at)).map(({ id, kind, state, at }) => ({ id, kind, state, at }));
   }
 
+  /** Whether anything is kept for the artifact (not aged: a cheap check before {@link of}). */
+  has(artifactId: string): boolean {
+    return this.entries.has(artifactId);
+  }
+
   /** How many of the artifact's requests and threads wait for a session to take them. */
   waitingCount(artifactId: string): number {
     let count = 0;

@@ -1813,6 +1813,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       open: this.pages.has(record.id),
       remote: record.remote ? { name: record.remote.name, host: record.remote.host, url: record.remote.url, syncedAt: record.remote.syncedAt } : null,
       ...releaseView(record, type?.version ?? null),
+      ...(this.requests.has(record.id) ? { requests: this.requests.of(record.id) } : {}),
     };
   }
 
@@ -2417,19 +2418,32 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const threads = Array.isArray(request.threads) ? request.threads.filter((t): t is WakeThread => !!t && typeof t === 'object' && !!t.id) : [];
         const requests = Array.isArray(request.requests) ? request.requests.filter((r) => !!r && typeof r === 'object' && typeof r.text === 'string') : [];
         if (!threads.length && !requests.length) throw new OpenArtifactError('invalid_argument', 'wake needs threads or requests.');
-        const waits: Array<Promise<WakeResult>> = [
+        // Every request has an id from here on: its page follows it by that id (`presence.requests`).
+        const named = requests.map((r) => ({ ...r, id: typeof r.id === 'string' && r.id ? r.id.slice(0, 128) : `req_${randomBytes(6).toString('hex')}` }) as WakeRequestItem);
+        const waits: Array<WakeResult | Promise<WakeResult>> = [
           ...threads.map((thread) => this.wake.queue(record.id, { thread })),
-          ...requests.map((r) => this.queuePageWake(record.id, { request: { ...r, id: r.id || `req_${randomBytes(6).toString('hex')}` } as WakeRequestItem })),
+          ...named.map((r) => (request.stage === true ? this.wake.stage(record.id, r) : this.queuePageWake(record.id, { request: r }))),
         ];
         const result = (await Promise.all(waits)).at(-1)!;
         const status: WakeStatus =
           result.via === 'live' ? (result.status === 'resumed' ? 'resumed' : result.status === 'failed' ? 'failed' : 'delivered') : result.via === 'wait' ? 'delivered' : result.via === 'inbox' ? 'inbox' : 'failed';
         // Drafted stays `delivered` for pages older than the field; `drafted` lets a newer one say so.
-        const answer: TypeApiWakeResult = { status, via: result.via, ...(result.via === 'live' && result.status === 'drafted' ? { drafted: true as const } : {}) };
+        const answer: TypeApiWakeResult = {
+          status,
+          via: result.via,
+          ...(result.via === 'live' && result.status === 'drafted' ? { drafted: true as const } : {}),
+          ...(named.length ? { ids: named.map((r) => r.id) } : {}),
+        };
         return sendJson(res, 200, answer);
       }
       case TYPE_API_ROUTES.presence:
         return sendJson(res, 200, this.presenceOf(theirs(url.searchParams.get('id'))));
+      case TYPE_API_ROUTES.quiet: {
+        // The agent's work on the artifact stopped. A session whose turns the daemon hears end (its adapter is
+        // attached, or its harness runs a hook when the agent stops) is settled by that, not by this.
+        this.requests.quiet(theirs(body.id).id, (key) => this.harnesses.attached(key) || this.stopHooks.has(key));
+        return sendJson(res, 200, { ok: true });
+      }
       case TYPE_API_ROUTES.events: {
         const ids = new Set(
           String(url.searchParams.get('ids') ?? '')

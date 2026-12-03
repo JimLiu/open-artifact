@@ -32,7 +32,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clearAsking, clearWaiter, formatRequests, markAsking, markTaken, pending, touchWaiter, WAITER_HEARTBEAT_MS, agentPaths } from './agent.ts';
+import { clearAsking, clearWaiter, formatRequests, markAsking, markTaken, pending, settleTaken, touchWaiter, WAITER_HEARTBEAT_MS, agentPaths } from './agent.ts';
 import type { ReadyLine } from '@open-artifact/protocol';
 import { endProcess } from '@open-artifact/server-sdk/child';
 import { daemonFromEnv, envPort, typeServerEnv } from './daemon.ts';
@@ -402,6 +402,8 @@ async function cmdWait(args: Args): Promise<number> {
     await clearWaiter(root);
   };
   clearAsking(root);
+  // Back for more: what the last wait handed over is done.
+  await settleTaken(root);
   process.once('SIGINT', () => void stop().then(() => process.exit(130)));
   process.once('SIGTERM', () => void stop().then(() => process.exit(143)));
   try {

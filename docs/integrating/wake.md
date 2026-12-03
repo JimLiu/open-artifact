@@ -39,9 +39,8 @@ The daemon tries, in order:
    what waited goes to the session live), the daemon sends `wake/state` with `via: "taken"` for its artifact, and the
    page's Ask pane shows what the person sent there as delivered instead of waiting. When an adapter puts it back with
    `inbox.return`, `wake/state` says `via: "inbox"`: it waits in the inbox again. An editor that sends from its own Ask
-   field (the whiteboard's) learns the same from the agent status's `queued`, the number of requests about the artifact
-   still waiting: a request it was told is queued is in the session's hands once that number is back to 0, and done when
-   the session's turn ends.
+   field (the whiteboard's) reads where its request stands by the id the send answered (`AgentStatus.requests`,
+   [below](#where-each-request-stands)).
 3. **Nudge.** When it went to the inbox and the harness's profile has a `nudge`, the daemon runs that command to start a
    turn in the idle session (Codex: `codex queue`; Antigravity: `agentapi send-message`). The turn's hook then hands over
    the messages.
@@ -61,8 +60,9 @@ What waits follows the artifact when its owner changes later too. When another s
 writing it, or is named by an adapter's answer ([ownership moves](tools.md#ownership-moves)), the artifact's wakes still
 in the earlier owner's inbox move to the new owner's, each with a first line that says they were sent to the session
 that had the artifact and never taken; left with no owner, they wait in the `unowned` inbox. So a request the person
-sent is read by whichever session has the artifact, and the count a page hears of what still waits
-(`AgentStatus.queued`) is 0 only once a session took it. What a session started itself (the end of a long action) stays
+sent is read by whichever session has the artifact. The same holds for a message that comes to wait after the owner
+changed (an adapter puts it back, or it was being delivered meanwhile): it goes on to the session that owns the
+artifact now. What a session started itself (the end of a long action) stays
 in its own inbox.
 
 ## Where each request stands
@@ -99,9 +99,27 @@ Who reads it:
 - A type server reads `requests` in the artifact's presence (`type.presence`, and the `presence` it is pushed): every
   entry not settled, and those settled in the last ten minutes, oldest first. `waiting` there is the number of entries
   in the state `waiting`.
+- A page reads `requests` in the agent status (`agent.status()`, `agent.onStatus`), and `agent.send` answers with the
+  request's `id`. The page shows the state listed under that id and works nothing out from `busy`, from the count
+  `queued` (still given, for pages that read it) or from the order of events. A board's claim says more than the daemon
+  knows (the agent is at work on this request, here): the whiteboard shows `Working…` while it has one.
+- The Shell's Ask pane keeps the id `artifacts.ask` answered with each message it sent, and reads `request/state` and
+  the artifact's `requests` (`GET /api/open-artifact.artifact?id=`), so a reload or a reconnect misses nothing.
 
 The ledger is on disk: after a restart, what a session took is still `taken`, and an entry that says `waiting` while no
 inbox holds its message is `failed`.
+
+With a daemon, a type server writes nothing into the artifact's folder (`_agent/inbox/`): no session the daemon knows
+looks there. A request the daemon cannot take (it is down, or refuses it) is answered `failed` and the person sends it
+again. One sent without the person's click behind it (`deliver: "stage"`) goes to the daemon as staged (`type.wake`
+with `stage: true`): it waits in the owner's inbox for the session's next turn, and no session is woken for it.
+Requests found in the folder when a daemon is there (written before this, or while it was away) are handed to it once,
+with the id and send time they have; one nobody read for more than a day is dropped. Without a daemon the folder is
+the queue, read by `wait` on that folder, and says where its requests stand by which of `_agent/inbox/`,
+`_agent/taken/` and `_agent/done/` each file is in.
+
+A type server tells the daemon when the agent's work on an artifact stops (`type.quiet`): for a session known by its
+tool calls only, that is when what it took is done.
 
 ## The payload
 

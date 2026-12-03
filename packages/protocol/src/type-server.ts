@@ -260,6 +260,11 @@ export const TYPE_API_ROUTES = {
   /** `POST { id, at }`: the owner's view context of the artifact changed (the daemon tells adapters, throttled). */
   context: 'context',
   /**
+   * `POST { id }`: the agent's work on the artifact stopped (nothing was written to it for a while). What a session
+   * took of the artifact's requests is done then, when the daemon hears no turn ends of that session.
+   */
+  quiet: 'quiet',
+  /**
    * `POST` `TypeApiSampleRequest` (sample.ts, with every `sample` body): a page's `sample` call, streamed. The one Type API route whose answer is a
    * stream: NDJSON (`SAMPLE_STREAM_CONTENT_TYPE`) of `SampleStreamEvent`s, kept open until `done` or
    * `error`; aborting the request cancels the call.
@@ -317,6 +322,11 @@ export interface TypeApiWakeRequest {
   id: string;
   threads?: WakeThread[];
   requests?: Array<Omit<WakeRequestItem, 'id'> & { id?: string }>;
+  /**
+   * The requests were sent without the person's click behind them: they wait in the owner's inbox for the session's
+   * next turn. No adapter is asked to take them now, and no session is woken for them. Not for `threads`.
+   */
+  stage?: boolean;
 }
 
 /** `POST /api/open-artifact.type.wake` answer. */
@@ -328,6 +338,8 @@ export interface TypeApiWakeResult {
    * there (its adapter answered `drafted`). A page that does not know the field still shows a valid state.
    */
   drafted?: true;
+  /** The ids of `requests`, in their order: what the artifact's presence lists them by (`requests`). */
+  ids?: string[];
 }
 
 /** Whether an agent is there to receive. `GET /api/open-artifact.type.presence?id=`. */

@@ -178,6 +178,19 @@ export class WakeRouter {
     return new Promise((resolveQueue) => waiters.push(resolveQueue));
   }
 
+  /**
+   * A request a page sent without the person's click behind it: it waits in the owner's inbox (the unowned inbox when
+   * the artifact has no owner) for the session's next turn. No adapter is asked to take it now, and nothing nudges the
+   * session. Before this such a request was written into the artifact's folder, where no session of a harness looks.
+   */
+  stage(id: string, request: WakeRequestItem): WakeResult {
+    const record = this.options.store.get(id);
+    if (!record) return { via: 'dropped' };
+    const message = wakeMessage(record, [], [withRequestParts(request)], { viewUrl: this.options.viewUrl(id) });
+    const payload: WakePayload = { artifact: artifactUrl(id), artifactId: id, text: message.text, source: message.source };
+    return this.inboxed(sessionKeyOf(record.owner) ? record.owner! : null, { kind: 'wake', ...payload }, payload, { nudge: false });
+  }
+
   private async flush(id: string): Promise<void> {
     const pending = this.pending.get(id);
     if (!pending) return;

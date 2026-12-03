@@ -309,9 +309,11 @@ describe('type server', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ request: { text: 'Make the title larger', title: 'Send to agent' }, deliver: 'send' }),
     });
-    assert.deepEqual(await sent.json(), { status: 'queued' });
+    const answer = (await sent.json()) as { status: string; id: string };
+    assert.equal(answer.status, 'queued');
     const items = await pending(root);
     assert.equal(items.length, 1);
+    assert.equal(items[0]!.request.id, answer.id, 'answered with the id the request is kept by');
     assert.equal(items[0]!.request.text, 'Make the title larger');
 
     const context = { mode: 'canvas', page: null, visibleArtboards: ['A.dc.html'], selectedArtboards: [], dirty: false, selected: [] };
