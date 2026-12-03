@@ -156,7 +156,8 @@ An artifact has one owner session. It moves without `adopt` in two cases:
    write (`set`, `update`, `delete`, `str_replace`, `batch`: every action of kind `write` above), a type action whose effect is `write`, and `agent.wrote`. While the owner is still
    there, the writer's next result says once, in `notes`, whose artifact it is and that `adopt` takes it over.
 
-Ownership never moves across harnesses or workspaces by itself.
+Ownership never moves across harnesses or workspaces by itself. Whenever it moves, by these or by `adopt`, what was sent
+from the artifact and still waited for the earlier owner goes to the new one ([wake](wake.md#where-a-wake-goes)).
 
 An artifact with **no owner** (the person made it on the home page, or opened its folder) goes to the first session
 that writes it in one of the ways above; that write's `notes` say it is yours now. Only a caller with a session id

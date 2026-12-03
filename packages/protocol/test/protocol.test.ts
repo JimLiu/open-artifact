@@ -85,6 +85,9 @@ test('wake messages carry no word on who gets them; the hand-off line is added w
   const gone = wakeHandOffLine('gone', url);
   assert.match(gone, /is no longer its owner/);
   assert.ok(!/The person (made|picked)/.test(gone));
+  const moved = wakeHandOffLine('moved', url);
+  assert.match(moved, /sent to the session that had .*, which never took it\. The artifact is yours now/);
+  assert.ok(moved.includes('"adopt"') && !/while no session had it/.test(moved));
 
   const once = withHandOffLine(text, made);
   assert.ok(once.startsWith(made) && once.endsWith(text));

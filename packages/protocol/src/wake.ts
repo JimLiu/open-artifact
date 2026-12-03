@@ -372,15 +372,16 @@ export interface WakeMessageOptions {
 }
 
 /**
- * Why a session gets messages that waited for an artifact no session owned (the daemon's unowned inbox), when it
- * becomes the owner:
+ * Why a session gets messages that waited for an artifact before it became the owner. The first three are for what
+ * waited while no session owned it (the daemon's unowned inbox):
  *
  * - `made`: the person made the artifact without an agent (the home page, a folder they opened) and this session took
  *   it, by `adopt` or by writing it;
  * - `assigned`: the person picked this session for it (`artifacts.assign`, the Ask pane);
- * - `gone`: an agent's session made it and is no longer its owner.
+ * - `gone`: an agent's session made it and is no longer its owner;
+ * - `moved`: it waited for the session that owned the artifact, which never took it, and this session owns it now.
  */
-export type WakeHandOff = 'made' | 'assigned' | 'gone';
+export type WakeHandOff = 'made' | 'assigned' | 'gone' | 'moved';
 
 /** What every {@link wakeHandOffLine} starts with: a message carrying one is not given another. */
 export const WAKE_HANDOFF_PREFIX = '[Open Artifact] ';
@@ -402,6 +403,8 @@ export function wakeHandOffLine(how: WakeHandOff, url: string, options: { adopte
       return `${WAKE_HANDOFF_PREFIX}The person picked this session for ${url} and it is yours now: comments on it come to this session.${adopt} It may already hold what the person wrote: read it before you change it.${sent}`;
     case 'made':
       return `${WAKE_HANDOFF_PREFIX}The person made ${url} without an agent, and it is yours now: comments on it come to this session. This came while no session had it.${adopt} It may already hold what the person wrote: read it before you change it.${sent}`;
+    case 'moved':
+      return `${WAKE_HANDOFF_PREFIX}This was sent to the session that had ${url}, which never took it. The artifact is yours now: comments on it come to this session.${adopt} Read the artifact before acting.${sent}`;
     default:
       return `${WAKE_HANDOFF_PREFIX}The session that made ${url} is no longer its owner; it is yours now, and this came while no session had it.${adopt} Read the artifact before acting.${sent}`;
   }

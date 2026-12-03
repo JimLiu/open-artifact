@@ -57,6 +57,14 @@ ago once that is an hour or more), or that this is not known, so the session che
 The text is stored without that line, since who gets it is known only then. However many wait, all of them move: the
 per-minute wake limit and the merge window apply to new wakes only.
 
+What waits follows the artifact when its owner changes later too. When another session adopts it, takes it over by
+writing it, or is named by an adapter's answer ([ownership moves](tools.md#ownership-moves)), the artifact's wakes still
+in the earlier owner's inbox move to the new owner's, each with a first line that says they were sent to the session
+that had the artifact and never taken; left with no owner, they wait in the `unowned` inbox. So a request the person
+sent is read by whichever session has the artifact, and the count a page hears of what still waits
+(`AgentStatus.queued`) is 0 only once a session took it. What a session started itself (the end of a long action) stays
+in its own inbox.
+
 ## The payload
 
 `wake.deliver` carries:

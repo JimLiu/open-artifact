@@ -21,6 +21,11 @@
  * through the tools, or the person's `artifacts.assign`), {@link WakeRouter.handOff} moves that artifact's messages to
  * the session's inbox, with a first line that says why it has them ({@link wakeHandOffLine}); from there they go the
  * usual ways. Nothing else reads the unowned inbox.
+ *
+ * What waits for an artifact follows the artifact, not the session it was sent to: when its owner changes (another
+ * session adopts it or takes it over by writing it, an adapter hands it to another session, it is left with no owner),
+ * the wakes of that artifact still in the earlier owner's inbox move to the new owner's ({@link WakeRouter.ownerChanged}),
+ * which the store tells of every such change.
  */
 
 import {
@@ -122,6 +127,7 @@ export class WakeRouter {
 
   constructor(options: WakeRouterOptions) {
     this.options = options;
+    options.store.on('owner', (record, from) => this.ownerChanged(record.id, from, record.owner ?? null));
   }
 
   private get mergeMs(): number {
@@ -280,6 +286,35 @@ export class WakeRouter {
     const waited = moved.filter((message) => !inbox.append(key, message).taken).length;
     inbox.takeWhere(UNOWNED_KEY, mine);
     log(`wake ${id}: ${moved.length} waiting message(s) from the unowned inbox -> ${key} (${how})`);
+    if (waited) emit?.({ type: 'wake/state', artifactId: id, via: 'inbox' });
+    return moved;
+  }
+
+  /**
+   * The owner of artifact `id` changed from the session `from` to `to` (`null`: no session owns it now): the artifact's
+   * wakes that still wait in `from`'s inbox move to `to`'s (the unowned inbox when `to` is `null`), each with a first
+   * line that says why this session has it. Before this they stayed in the inbox of a session that no longer had the
+   * artifact, and its new owner never got them. What a session started itself (the end of a long action) stays with
+   * it. From no owner to one is {@link handOff}'s, which knows how the session came to own it.
+   *
+   * As {@link handOff}: written to the new inbox first and taken out of the old one after, in one synchronous step. An
+   * open wait of the new owner takes what comes at once (the inbox says so: `wake/state` `taken`).
+   */
+  ownerChanged(id: string, from: SessionRef | null, to: SessionRef | null): InboxMessage[] {
+    const { inbox, log, emit } = this.options;
+    const fromKey = sessionKeyOf(from);
+    if (!fromKey || fromKey === UNOWNED_KEY) return [];
+    const toKey = sessionKeyOf(to) || UNOWNED_KEY;
+    if (toKey === fromKey) return [];
+    const mine = (message: InboxMessage): boolean => message.kind === 'wake' && message.artifactId === id;
+    const waiting = inbox.peek(fromKey).filter(mine);
+    if (!waiting.length) return [];
+    const now = Date.now();
+    // In the unowned inbox it waits as it was sent: the session that takes the artifact gets the line then.
+    const moved = to ? waiting.map((message) => ({ ...message, text: withHandOffLine(message.text, wakeHandOffLine('moved', artifactUrl(id), { sentAt: message.at, now })) })) : waiting;
+    const waited = moved.filter((message) => !inbox.append(toKey, message).taken).length;
+    inbox.takeWhere(fromKey, mine);
+    log(`wake ${id}: ${moved.length} waiting message(s) follow the artifact, ${fromKey} -> ${toKey}`);
     if (waited) emit?.({ type: 'wake/state', artifactId: id, via: 'inbox' });
     return moved;
   }

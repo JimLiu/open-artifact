@@ -715,8 +715,9 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
         store: this.store,
         hub: () => this.harnesses ?? null,
         log,
-        // Its first writer took an artifact nobody owned: what was sent from it goes with this call's result, or, for a
-        // write an adapter saw, to the session now.
+        // Its writer took an artifact nobody owned, or one whose owner was gone (what waited for that owner has moved
+        // to this one's inbox already): what was sent from it goes with this call's result, or, for a write an adapter
+        // saw, to the session now.
         claimed: (id, owner, seen) => {
           this.wake.handOff(id, owner, 'wrote');
           if (seen) this.wake.deliverWaiting(id, owner).catch((error: unknown) => log(`wake ${id}: delivering what waited failed: ${(error as Error)?.message ?? error}`));
