@@ -40,22 +40,30 @@ export function useCanAskAgent(): boolean {
   return available && current !== null && current.canAsk && current.agent !== null;
 }
 
-/** Sends a request; says how the host took it unless it reached the agent. True when it was handed off. */
-export async function sendPageRequest({ title, request, selection }: PageRequest): Promise<boolean> {
+/**
+ * Sends a request and answers how the host took it, saying nothing. Call it in the click that asks: the host stages a
+ * request with no click behind it in the agent's chat instead of sending it.
+ */
+export async function askAgent({ title, request, selection }: PageRequest): Promise<AgentSendResult> {
   const agent = maybeSession()?.agent ?? null;
-  let result: AgentSendResult;
-  if (agent === null) result = { status: 'failed', reason: 'No agent is connected to this dashboard.' };
-  else {
-    try {
-      result = await agent.send({ title, text: request, context: { request, selection: { ...selection } } }, { deliver: 'send' });
-    } catch (error) {
-      result = sendFailure(error);
-    }
+  if (agent === null) return { status: 'failed', reason: 'No agent is connected to this dashboard.' };
+  try {
+    return await agent.send({ title, text: request, context: { request, selection: { ...selection } } }, { deliver: 'send' });
+  } catch (error) {
+    return sendFailure(error);
   }
+}
+
+/** Says how the host took a request, as a toast. */
+export function sayAgentResult(result: AgentSendResult): void {
+  const { name, wakesIdle } = useAgentActivity.getState();
+  toast.add(agentResultMessage(result, 'this dashboard', { name, wakesIdle }));
+}
+
+/** Sends a request; says how the host took it unless it reached the agent. True when it was handed off. */
+export async function sendPageRequest(request: PageRequest): Promise<boolean> {
+  const result = await askAgent(request);
   // A plain delivery shows itself on the page; one put in the conversation for the person to send is said.
-  if (result.status !== 'delivered' || result.drafted) {
-    const { name, wakesIdle } = useAgentActivity.getState();
-    toast.add(agentResultMessage(result, 'this dashboard', { name, wakesIdle }));
-  }
+  if (result.status !== 'delivered' || result.drafted) sayAgentResult(result);
   return result.status !== 'failed';
 }

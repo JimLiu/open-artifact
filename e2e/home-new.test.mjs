@@ -4,7 +4,8 @@
 // and its "Start blank" opens the editor. An empty design's hand-over prompt carries what the person types it should be. A blank Design System's "Start by hand" goes to its Colors section. Design stays
 // in the "make with an agent" group. What is sent from a blank doc no session owns waits, and a session that adopts it
 // later gets it; with a session online, the Ask pane hands the artifact to it and it gets the message at once. A message
-// the Ask pane shows as waiting for the session shows as delivered once the session has it.
+// the Ask pane shows as waiting for the session shows as delivered once the session has it. On a blank dashboard, a
+// picked format and file are shown, and Build says its request waits until a session adopts the dashboard.
 //
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -415,6 +416,53 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
     assert.match(adopted.messages[0], /Add a summary at the top/);
     assert.equal(waitingFor(id).length, 0);
     assert.equal((await ctx.daemon.tools.call('Artifact', { action: 'list' }, caller)).messages, undefined, 'not a second time');
+  });
+
+  it('a blank dashboard with no agent: a picked file is listed by name, Build says it waits, and a session that adopts it gets the request', T, async () => {
+    const made = await fetch(`${ctx.daemon.origin}/api/open-artifact.artifacts.create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ctx.daemon.origin },
+      body: JSON.stringify({ type: 'data', title: 'Sales', blank: true }),
+    }).then((r) => r.json());
+    assert.ok(made.id, JSON.stringify(made));
+    const id = made.id;
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}`, { ready: "!!document.querySelector('iframe[name]')", ignore: [/favicon\.ico/] });
+    try {
+      assert.ok(await until(() => framed(page, "document.querySelector('.dash-empty[data-forms]') ? true : null"), 30000), 'no format cards on the empty dashboard');
+      // A format card, clicked: it is the one picked.
+      await clickInFrame(page, "document.querySelector('.dash-form[data-form=scroll-story]')");
+      assert.ok(await until(() => framed(page, "document.querySelector('.dash-form[data-form=scroll-story]')?.hasAttribute('data-checked') || null"), 10000), 'the clicked format is not picked');
+      // A file picked: listed under its name, and once stored, as a CSV.
+      await framed(page, `(() => {
+        const input = document.querySelector('.dash-empty input[type=file]');
+        const files = new DataTransfer();
+        files.items.add(new File(['month,sales\\n2026-01,120\\n'], 'sales.csv', { type: 'text/csv' }));
+        input.files = files.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      })()`);
+      const listed = "[...document.querySelectorAll('.dash-picked-file')].map(li => li.dataset.state + ':' + li.querySelector('.dash-picked-name').textContent).join('|') || null";
+      assert.ok(await until(async () => (await framed(page, listed)) === 'stored:sales.csv', 15000), `listed: ${await framed(page, listed)}`);
+      assert.match(await framed(page, "document.querySelector('.dash-picked-file').textContent"), /sales\.csv.*CSV/);
+      // Build: no session owns it, so the page says the request waits for one, and what it holds; no toast that goes.
+      await clickInFrame(page, "document.querySelector('.dash-build')");
+      assert.ok(await until(() => framed(page, "document.querySelector('.dash-build-sent[data-status=queued]')?.innerText || null"), 15000), 'the page does not say the request waits');
+      const said = await framed(page, "document.querySelector('.dash-build-sent').innerText");
+      assert.match(said, /Waiting for an agent/);
+      assert.match(said, /Scrollyteller · sales\.csv/);
+      assert.match(said, /Ask Agent/);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+    const waiting = waitingFor(id);
+    assert.equal(waiting.length, 1, 'Build sent one request, and it waits in the unowned inbox');
+    assert.match(waiting[0].text, /Build this dashboard as a Scrollyteller from the file I imported: "sales\.csv" at \/_blob\/[0-9a-f]{32} \(CSV\)/);
+    const caller = { harness: 'e2e-agent', session: 'builds-the-dashboard', workspace: ctx.workspace };
+    const adopted = await ctx.daemon.tools.call('Artifact', { action: 'adopt', url: `open-artifact://artifact/${id}` }, caller);
+    assert.equal(adopted.error, undefined, JSON.stringify(adopted.error));
+    assert.equal(adopted.messages?.length, 1, JSON.stringify(adopted.messages));
+    assert.match(adopted.messages[0], /Build this dashboard as a Scrollyteller/);
   });
 
   it('with a session online, the Ask pane hands the artifact to it, and it gets what was sent at once', T, async () => {

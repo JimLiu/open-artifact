@@ -96,6 +96,37 @@ export function importSelection(form: string, files: readonly ImportedFile[]): I
   return {
     label: `Import ${files.length === 1 ? (files[0]?.name ?? 'a file') : `${files.length} files`}`,
     chip: { about: 'import', form: known, files: files.map(({ name: file, url, kind }) => ({ name: file, url, kind })) },
-    text: `From the empty dashboard's Import a file button, with ${name} (${known}) picked as the format.`,
+    text: `From the empty dashboard's Build button, with ${name} (${known}) picked as the format and the files imported there.`,
+  };
+}
+
+/** Where a Build request with no file came from, for the agent to read as data. */
+export interface StartSelection {
+  label: string;
+  chip: { about: 'start'; form: string; files: [] };
+  text: string;
+}
+
+/**
+ * The request the empty page's Build sends: with files, {@link importPrompt}; with none, build the picked format and
+ * ask the person where the numbers come from.
+ */
+export function buildPrompt(form: string, files: readonly ImportedFile[]): string {
+  if (files.length > 0) return importPrompt(form, files);
+  return (
+    `Build this dashboard as a ${remixFormName(knownForm(form))}. I picked the format on the empty page and gave no file: ` +
+    'ask me where the numbers come from, as "reference/questions.md" says. See "Imported files" in SKILL.md.'
+  );
+}
+
+/** Where Build's request came from: {@link importSelection} with files, else the format alone. */
+export function buildSelection(form: string, files: readonly ImportedFile[]): ImportSelection | StartSelection {
+  if (files.length > 0) return importSelection(form, files);
+  const known = knownForm(form);
+  const name = remixFormName(known);
+  return {
+    label: `Build a ${name}`,
+    chip: { about: 'start', form: known, files: [] },
+    text: `From the empty dashboard's Build button, with ${name} (${known}) picked as the format and no file imported.`,
   };
 }

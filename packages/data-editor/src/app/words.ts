@@ -50,7 +50,21 @@ export const EMPTY_DASHBOARD_TEXT = 'Nothing here yet';
 export const CHOOSE_FORMAT_TEXT = 'Choose a format.';
 export const IMPORT_FILE_LABEL = 'Import a file';
 export const IMPORT_FILE_HINT = 'CSV, Excel, or JSON';
-export const IMPORTING_FILE_LABEL = 'Importing…';
+export const STORING_FILE_LABEL = 'Importing…';
+export const FILE_NOT_STORED_LABEL = 'Not imported';
+export const removeFileLabel = (name: string): string => `Remove ${name}`;
+export const BUILD_LABEL = 'Build';
+export const BUILDING_LABEL = 'Sending…';
+/** Under Build: what it sends. */
+export const buildHint = (files: number): string =>
+  files === 0 ? 'Sends your agent the format. It asks where the numbers come from.' : `Sends your agent the format and ${files === 1 ? 'the file' : `the ${files} files`}.`;
+export const sentToAgentText = (agent: string): string => `Sent to ${agent || 'the agent'}`;
+export const WAITING_FOR_AGENT_TEXT = 'Waiting for an agent';
+export const WAITING_FOR_AGENT_NOTE =
+  'An agent gets this request when it takes this dashboard over. To hand it to one now, open Ask Agent at the top: pick a session, or copy the prompt there into your agent.';
+export const nextTurnNote = (agent: string): string => `${agent || 'The agent'} gets it on its next turn. If it is idle, send it a message there to start one.`;
+export const STAGED_TEXT = 'In your agent’s chat';
+export const STAGED_NOTE = 'The request is in your agent’s message box: send it there to start.';
 export const unreadableImportMessage = (names: readonly string[]): string =>
   `${names.join(', ')} ${names.length === 1 ? 'isn’t' : 'aren’t'} CSV, Excel, or JSON.`;
 export const largeImportMessage = (name: string, limit: number): string => `${name} is larger than ${Math.floor(limit / (1024 * 1024))} MB.`;

@@ -339,7 +339,7 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
     }
   });
 
-  it('offers the formats on an empty dashboard, tells the agent the pick, and hands it imported files', T, async () => {
+  it('offers the formats on an empty dashboard, lists the imported files, and Build hands the agent the pick and the files', T, async () => {
     const { dir } = install(typePath(TYPE), 'data-empty-type');
     const empty = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmpDir('data-empty-state'), 'state'), OPEN_ARTIFACT_USER: 'E2E' });
     const root = path.join(tmpDir('data-empty'), 'dashboard');
@@ -367,6 +367,11 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
         return true;
       })()`);
       assert.ok(handed.includes(true), 'no file input on the empty page');
+      // Picked files are listed by name; nothing goes to the agent until Build.
+      const listed = "[...document.querySelectorAll('.dash-picked-file')].map(li => li.dataset.state + ':' + li.querySelector('.dash-picked-name').textContent).join('|')";
+      assert.ok(await page.waitFor(`${listed} === 'stored:sales.csv|stored:Budget.xlsx'`, 15000), (await page.evaluateAll(listed)).join(' / '));
+      assert.equal(waiter.stdout(), '', 'the agent was asked before Build');
+      await page.evaluateAll("document.querySelector('.dash-build')?.click()");
       const { code } = await waiter.exited;
       const said = waiter.stdout();
       assert.equal(code, 0, said);
@@ -374,6 +379,8 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
       assert.match(said, /"sales\.csv" at \/_blob\/[0-9a-f]{32} \(CSV\)/);
       assert.match(said, /"Budget\.xlsx" at \/_blob\/[0-9a-f]{32} \(Excel workbook\)/);
       assert.deepEqual(fs.readdirSync(path.join(root, '_blobs')).map(name => path.extname(name)).sort(), ['.csv', '.xlsx']);
+      // The page says the request reached the agent, and what it held.
+      assert.ok(await page.waitFor("document.querySelector('.dash-build-sent[data-status=delivered]')?.innerText.includes('Scrollyteller · sales.csv, Budget.xlsx')", 10000));
       assert.deepEqual(page.problems, []);
     } finally {
       waiter?.child.kill();

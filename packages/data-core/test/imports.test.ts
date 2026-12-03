@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { IMPORT_FILE_ACCEPT, importPrompt, importSelection, importedFileKind, type ImportedFile } from '../src/imports.ts';
+import { IMPORT_FILE_ACCEPT, buildPrompt, buildSelection, importPrompt, importSelection, importedFileKind, type ImportedFile } from '../src/imports.ts';
 
 describe('imported files', () => {
   it('tells a file’s kind by its name first, then by its media type', () => {
@@ -45,5 +45,17 @@ describe('imported files', () => {
     assert.equal(selection.label, 'Import 2 files');
     assert.deepEqual(selection.chip, { about: 'import', form: 'visual-short', files });
     assert.match(selection.text, /Visual short \(visual-short\)/);
+  });
+
+  it('Build with files asks as the import does; with none, for the format and where the numbers come from', () => {
+    assert.equal(buildPrompt('scroll-story', files), importPrompt('scroll-story', files));
+    assert.deepEqual(buildSelection('scroll-story', files), importSelection('scroll-story', files));
+    const prompt = buildPrompt('visual-short', []);
+    assert.match(prompt, /^Build this dashboard as a Visual short\. /);
+    assert.match(prompt, /ask me where the numbers come from/);
+    assert.doesNotMatch(prompt, /_blob/);
+    const selection = buildSelection('poster', []);
+    assert.deepEqual(selection.chip, { about: 'start', form: 'dashboard', files: [] });
+    assert.equal(selection.label, 'Build a Dashboard');
   });
 });

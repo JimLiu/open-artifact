@@ -275,6 +275,10 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`) 
 
 - A 120 × 60 picture uploaded into a centered table column is clicked, and its right and left handles are dragged out and back in small steps: each handle stays within 1.5 px of the pointer. Before, the width changed by exactly the pointer's travel, so a centered picture (which grows on both sides) moved its handles half as far as the pointer.
 
+**Data: the empty dashboard's start** (`data.test.mjs`, the "offers the formats on an empty dashboard" case, Chrome only)
+
+- Opened standalone with `open-artifact wait` running: the four format cards; picking Scrollyteller reaches the view context's `form`. Two files picked (a CSV and an `.xlsx`) are listed by name and stored as uploads, and nothing goes to the agent until **Build**; then `wait` prints one request naming the format and each file's `/_blob/` url and kind, and the page says it was sent, with the format and the files' names.
+
 **Data: claude.ai token names** (`data.test.mjs`, a check case each way and one case in Chrome)
 
 - A page whose CSS writes the names of the dashboards on claude.ai (`--cds-pad-lg`, `--cds-gap-md`, `--cds-radius`, `--font-anthropic-serif`, `--cds-chart-status-critical`) passes `check`; a claude.ai name with nothing behind it here (`--cds-text-accent`) fails it with an error saying only the names in `reference/design-defaults.md` are set.
@@ -352,6 +356,7 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`) 
 - A Design System made blank opens on its welcome page; **Start by hand** brings its Colors section into view.
 - A blank doc no session owns: with no session online, its Ask pane offers the take-over prompt; a message sent from it waits in the unowned inbox, and a session that adopts the doc later gets it in that call's result, once.
 - With a session online (a polling session attached in the test), the Ask pane lists it; **Hand over** makes it the doc's owner, and it gets what was sent at once.
+- A blank dashboard no session owns opens on its format cards: a real click on Scrollyteller picks it; a CSV picked with **Import a file** is listed under its name, then as stored (CSV). A real click on **Build** sends one request, which waits in the unowned inbox (the format and the file's `/_blob/` url), and the page says **Waiting for an agent** with the format and the file's name and points to **Ask Agent**, where a toast used to say "Request prepared" and go. A session that adopts the dashboard gets the request in that call's result.
 
 **The MCP App view in a host on a public address** (`mcp-app.test.mjs`, Chrome only)
 

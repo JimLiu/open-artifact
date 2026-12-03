@@ -1,20 +1,24 @@
 /**
- * Import a file on the empty page: the picked files are stored as uploads,
- * then the agent is asked to build the picked format from them.
+ * The empty page's start: the files a person picks are stored as uploads at once and listed by name; Build sends the
+ * agent one request with the picked format and those files, and the page keeps saying what became of it.
  */
 
 import {
   MAX_IMPORT_FILE_BYTES,
-  importPrompt,
-  importSelection,
+  buildPrompt,
+  buildSelection,
+  findDashboardFormKey,
   importedFileKind,
+  remixFormName,
+  DEFAULT_DASHBOARD_FORM,
   type ImportedFile,
   type ImportedFileKind,
 } from '@open-artifact/data-core';
 import { toast } from '@open-artifact/ui';
-import { sendPageRequest } from '../drafts/request.ts';
+import { askAgent, sayAgentResult } from '../drafts/request.ts';
+import { useAgentActivity } from '../platform/agent-activity.ts';
 import { resolveStoredAssetUrl, uploadAsset } from '../platform/assets.ts';
-import { useEmptyPage } from '../state/empty-page.ts';
+import { storingFiles, useEmptyPage, type PickedImport } from '../state/empty-page.ts';
 import { importFailedMessage, largeImportMessage, unreadableImportMessage } from './words.ts';
 
 interface PickedFile {
@@ -43,33 +47,75 @@ function checkPicked(files: readonly File[]): PickedFile[] | null {
   return picked;
 }
 
-async function store({ file, kind }: PickedFile): Promise<ImportedFile | null> {
-  const stored = await uploadAsset(file, { name: file.name });
-  const url = 'refused' in stored ? null : resolveStoredAssetUrl(stored);
-  if (url === null) {
-    toast.add({ title: importFailedMessage(file.name), timeout: 8000 });
-    return null;
-  }
-  return { name: file.name, url, kind };
+let keys = 0;
+
+function update(key: string, change: Partial<PickedImport>): void {
+  useEmptyPage.setState((state) => ({ files: state.files.map((file) => (file.key === key ? { ...file, ...change } : file)) }));
 }
 
-/** Uploads the files and hands them to the agent with the picked format; true when the request went out. */
-export async function importFiles(files: readonly File[]): Promise<boolean> {
-  if (files.length === 0 || useEmptyPage.getState().importing) return false;
-  const picked = checkPicked(files);
-  if (picked === null) return false;
-  useEmptyPage.setState({ importing: true });
+async function store(key: string, { file }: PickedFile): Promise<void> {
+  let url: string | null = null;
   try {
-    const stored: ImportedFile[] = [];
-    for (const item of picked) {
-      const file = await store(item);
-      if (file === null) return false;
-      stored.push(file);
-    }
-    const { form } = useEmptyPage.getState();
-    const selection = importSelection(form, stored);
-    return await sendPageRequest({ title: selection.label, request: importPrompt(form, stored), selection });
+    const stored = await uploadAsset(file, { name: file.name });
+    url = 'refused' in stored ? null : resolveStoredAssetUrl(stored);
+  } catch {
+    url = null;
+  }
+  if (url === null) {
+    update(key, { state: 'failed' });
+    toast.add({ title: importFailedMessage(file.name), timeout: 8000 });
+  } else update(key, { state: 'stored', url });
+}
+
+/**
+ * Stores the picked files as uploads and lists them on the page, each under its name, a file of the same name taking
+ * the place of the one picked before. Resolves once every one is stored or failed.
+ */
+export async function addFiles(files: readonly File[]): Promise<void> {
+  if (files.length === 0) return;
+  const picked = checkPicked(files);
+  if (picked === null) return;
+  const added = picked.map((item) => ({ item, entry: { key: `file-${++keys}`, name: item.file.name, kind: item.kind, state: 'storing' as const } }));
+  const names = new Set(added.map(({ entry }) => entry.name));
+  useEmptyPage.setState((state) => ({ files: [...state.files.filter((file) => !names.has(file.name)), ...added.map(({ entry }) => entry)], sent: null }));
+  await Promise.all(added.map(({ item, entry }) => store(entry.key, item)));
+}
+
+/** Takes a picked file off the list: Build no longer sends it. */
+export function removeFile(key: string): void {
+  useEmptyPage.setState((state) => ({ files: state.files.filter((file) => file.key !== key) }));
+}
+
+/** The stored files Build sends. */
+function storedFiles(files: readonly PickedImport[]): ImportedFile[] {
+  return files.flatMap((file) => (file.state === 'stored' && file.url ? [{ name: file.name, url: file.url, kind: file.kind }] : []));
+}
+
+/** "Scrollyteller · sales.csv, Budget.xlsx": the format, then the files Build sends. */
+export function buildSummary(form: string, files: readonly ImportedFile[]): string {
+  const name = remixFormName(findDashboardFormKey(form) ?? DEFAULT_DASHBOARD_FORM);
+  return files.length > 0 ? `${name} · ${files.map((file) => file.name).join(', ')}` : name;
+}
+
+/**
+ * Sends the agent the picked format and the stored files. Call it in Build's click, before anything awaits, so the
+ * host sends it rather than staging it. True when the request went out.
+ */
+export async function buildDashboard(): Promise<boolean> {
+  const state = useEmptyPage.getState();
+  if (state.sending || storingFiles(state)) return false;
+  const files = storedFiles(state.files);
+  const selection = buildSelection(state.form, files);
+  const summary = buildSummary(state.form, files);
+  useEmptyPage.setState({ sending: true });
+  try {
+    const result = await askAgent({ title: selection.label, request: buildPrompt(state.form, files), selection });
+    if (result.status === 'failed' || result.drafted) sayAgentResult(result);
+    if (result.status === 'failed') return false;
+    const { name, wakesIdle } = useAgentActivity.getState();
+    useEmptyPage.setState({ sent: { status: result.status, summary, agent: name, wakesIdle } });
+    return true;
   } finally {
-    useEmptyPage.setState({ importing: false });
+    useEmptyPage.setState({ sending: false });
   }
 }
