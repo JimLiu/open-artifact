@@ -1598,12 +1598,12 @@ describe(`${TYPE} in Chrome: Ask Agent as a comment on an agent chip`, { skip: s
       assert.deepEqual(anchor.range, [chip, chip]);
 
       // What an app shows (wake.request.parts): the words typed, first in what the agent reads, and the chip's line.
-      const doneDir = path.join(ctx.root, '_agent', 'done');
+      const takenDir = path.join(ctx.root, '_agent', 'taken');
       const sent = fs
-        .readdirSync(doneDir)
-        .map(name => JSON.parse(fs.readFileSync(path.join(doneDir, name), 'utf8')))
+        .readdirSync(takenDir)
+        .map(name => JSON.parse(fs.readFileSync(path.join(takenDir, name), 'utf8')))
         .find(request => request.context?.comment?.id === thread.id);
-      assert.ok(sent, 'no request in _agent/done');
+      assert.ok(sent, 'no request in _agent/taken');
       assert.equal(sent.userText, 'Say when the last ferry leaves');
       assert.ok(sent.text.startsWith('Say when the last ferry leaves\n\n(The person wrote this in the comment thread on "@Agent"'), sent.text);
       assert.deepEqual(sent.selectionSnapshot, {
@@ -1724,8 +1724,8 @@ describe(`${TYPE} in Chrome: Ask Agent as a comment on an agent chip`, { skip: s
       const [thread] = (await ctx.cli.json(['comments', root, '--json'])).threads;
       assert.deepEqual(thread.messages.at(-1).to, ['agent']);
       assert.equal((await waiter.done).code, 0, 'the listening session did not receive the reply');
-      const done = path.join(root, '_agent', 'done');
-      const requests = fs.readdirSync(done).map(name => JSON.parse(fs.readFileSync(path.join(done, name), 'utf8')));
+      const taken = path.join(root, '_agent', 'taken');
+      const requests = fs.readdirSync(taken).map(name => JSON.parse(fs.readFileSync(path.join(taken, name), 'utf8')));
       assert.deepEqual(requests.map(request => [request.context?.comment?.id, request.userText]), [[id, words]]);
     } finally {
       await browser.close();
@@ -1738,8 +1738,8 @@ describe(`${TYPE} in Chrome: Ask Agent as a comment on an agent chip`, { skip: s
     const { root } = await make('offline', '# Bikes\n\nBikes ride free.\n');
     let w = await startWait(ctx, root, 60);
     const { browser, page } = await opened(root, 'Bikes ride free');
-    const sentRequests = () => fs.readdirSync(path.join(root, '_agent/done'))
-      .map(file => JSON.parse(fs.readFileSync(path.join(root, '_agent/done', file), 'utf8')));
+    const sentRequests = () => fs.readdirSync(path.join(root, '_agent/taken'))
+      .map(file => JSON.parse(fs.readFileSync(path.join(root, '_agent/taken', file), 'utf8')));
     try {
       const before = await chips(page);
       await page.evaluateAll(`(() => {

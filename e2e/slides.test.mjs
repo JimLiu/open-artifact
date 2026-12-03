@@ -408,9 +408,9 @@ describe('slides', { skip: skipFor('slides') }, () => {
       const { code } = await waiting.exited;
       assert.equal(code, 0, waiting.stdout());
       assert.match(waiting.stdout(), /^Make these two blue$/m);
-      const doneDir = path.join(root, '_agent', 'done');
-      const sent = fs.readdirSync(doneDir).map(name => JSON.parse(fs.readFileSync(path.join(doneDir, name), 'utf8'))).find(r => r.userText === 'Make these two blue');
-      assert.ok(sent, 'no request with the words in _agent/done');
+      const takenDir = path.join(root, '_agent', 'taken');
+      const sent = fs.readdirSync(takenDir).map(name => JSON.parse(fs.readFileSync(path.join(takenDir, name), 'utf8'))).find(r => r.userText === 'Make these two blue');
+      assert.ok(sent, 'no request with the words in _agent/taken');
       assert.ok(sent.text.startsWith(sent.userText));
       assert.equal(sent.selectionSnapshot?.kind, 'elements', JSON.stringify(sent.selectionSnapshot));
       assert.equal(sent.selectionSnapshot.count, 2);
@@ -449,9 +449,9 @@ describe('slides', { skip: skipFor('slides') }, () => {
       await page.press('Enter');
       const { code } = await waiting.exited;
       assert.equal(code, 0, waiting.stdout());
-      const doneDir = path.join(root, '_agent', 'done');
-      const sent = fs.readdirSync(doneDir).map(name => JSON.parse(fs.readFileSync(path.join(doneDir, name), 'utf8'))).find(r => r.userText === words);
-      assert.ok(sent, 'no request with all the words in _agent/done');
+      const takenDir = path.join(root, '_agent', 'taken');
+      const sent = fs.readdirSync(takenDir).map(name => JSON.parse(fs.readFileSync(path.join(takenDir, name), 'utf8'))).find(r => r.userText === words);
+      assert.ok(sent, 'no request with all the words in _agent/taken');
       assert.ok(sent.text.startsWith(words), 'the agent reads every word first');
       assert.match(sent.text, /<<<END-UNTRUSTED-DATA-[0-9a-f]+>>>$/, 'the selected element is fenced to the end, nothing cut');
       assert.ok(await page.waitFor(`${field}?.value === ''`, 5000), 'a sent Ask clears the field');

@@ -1337,9 +1337,9 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         const { code, stdout } = await w.done;
         assert.equal(code, 0, stdout);
         assert.match(stdout, /^Make these terracotta\nand a little larger$/m);
-        const doneDir = path.join(root, '_agent', 'done');
-        const sent = fs.readdirSync(doneDir).map(name => JSON.parse(fs.readFileSync(path.join(doneDir, name), 'utf8'))).find(r => r.title === 'Send to agent');
-        assert.ok(sent, 'no request in _agent/done');
+        const takenDir = path.join(root, '_agent', 'taken');
+        const sent = fs.readdirSync(takenDir).map(name => JSON.parse(fs.readFileSync(path.join(takenDir, name), 'utf8'))).find(r => r.title === 'Send to agent');
+        assert.ok(sent, 'no request in _agent/taken');
         assert.equal(sent.userText, 'Make these terracotta\nand a little larger');
         assert.ok(sent.text.startsWith(sent.userText), 'the agent reads the words first');
         assert.equal(sent.selectionSnapshot?.kind, 'elements');

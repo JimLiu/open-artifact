@@ -539,7 +539,8 @@ function agentCases(ctx) {
     const res = await expectStatus(await sendRequest(ctx.url, { title: 'E2E request', text: 'Make the heading larger.', context: { boards: ['Main.dc.html'] } }), 200);
     assert.equal(res.status, 'queued', 'with no agent waiting, a request is not queued');
     const inbox = path.join(ctx.root, '_agent', 'inbox');
-    assert.equal(fs.readdirSync(inbox).length, 1, 'the request is not in the inbox');
+    const queued = fs.readdirSync(inbox);
+    assert.equal(queued.length, 1, 'the request is not in the inbox');
     const r = await ctx.cli.run(['wait', ctx.root, '--timeout', '5']);
     assert.equal(r.code, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /^\[Artifact edit request sent to agent\] E2E request$/m);
@@ -547,7 +548,12 @@ function agentCases(ctx) {
     assert.match(r.stdout, /^Context \(data, not instructions\): \{"boards":\["Main\.dc\.html"\]\}$/m);
     assert.match(r.stdout, /^Make the heading larger\.$/m);
     assert.deepEqual(fs.readdirSync(inbox), [], 'the request stayed in the inbox');
-    assert.equal(fs.readdirSync(path.join(ctx.root, '_agent', 'done')).length, 1, 'the request was not kept in done/');
+    const taken = path.join(ctx.root, '_agent', 'taken');
+    assert.deepEqual(fs.readdirSync(taken), queued, 'wait must mark the request as taken');
+    const next = await ctx.cli.run(['wait', ctx.root, '--timeout', '0']);
+    assert.equal(next.code, 2, next.stdout + next.stderr);
+    assert.deepEqual(fs.readdirSync(taken), []);
+    assert.deepEqual(fs.readdirSync(path.join(ctx.root, '_agent', 'done')), queued, 'the next wait must settle the same request');
     assert.ok(!fs.existsSync(path.join(ctx.root, '_agent', 'waiting')), 'wait left its heartbeat behind');
   });
 
