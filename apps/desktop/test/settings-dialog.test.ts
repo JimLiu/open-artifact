@@ -134,7 +134,7 @@ describe('the settings dialog', () => {
 
   it('new artifacts go to the chosen folder, named as the daemon names them; Change and Show in Finder are only logged', T, async () => {
     // The default is the library's own folder.
-    assert.match(await ui.text('folder'), new RegExp(escape(join(profile.home, 'OpenArtifact', 'artifacts'))));
+    assert.match(await ui.text('folder'), new RegExp(escape(join(`${profile.oaHome}-workspace`, 'artifacts'))));
     assert.equal(await ui.click('[data-testid=folder-change]'), true);
     await present(app).line(/choose folder \(test mode: no dialog\)/);
 

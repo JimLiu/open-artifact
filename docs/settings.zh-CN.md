@@ -101,7 +101,7 @@ agent 用自己的文件工具写作品的文件。多数 agent 应用只让这�
 | --- | --- | --- |
 | `artifactsLocation` | 不设 | `home` 或 `workspace`。不设：用应用的默认值，见上表。 |
 | `artifactsDir` | `artifacts` | 工作区下那个文件夹的名字；主页上做的作品在 Open Artifact 文件夹下也用它。 |
-| `homeWorkspace` | `~/OpenArtifact` | 你的 Open Artifact 文件夹。文件里没设时，`OPEN_ARTIFACT_HOME_WORKSPACE` 可以指定它。 |
+| `homeWorkspace` | `~/OpenArtifact` | 你的 Open Artifact 文件夹。文件里没设时，`OPEN_ARTIFACT_HOME_WORKSPACE` 可以指定它；Desktop 的开发或测试运行会把它设为 `<home>-workspace`。 |
 | `projects` | 不设 | 你对单个项目的设置，按项目文件夹：`{"~/code/shop": {"artifactsLocation": "home"}}`。由 `config set --local` 写入。这里的 `artifactsDir` 相对于项目的文件夹。 |
 
 其余的键（类型、信任的项目、站点、端口、运行时）各有自己的命令，见[自己做作品类型](custom-types.zh-CN.md)、

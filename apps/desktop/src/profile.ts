@@ -9,6 +9,9 @@ import type { ArtifactAppManifest } from './types.ts';
  * - Electron's own folders (`userData`, `sessionData`, `logs`, `crashDumps`): a packaged app run by the person,
  *   Electron's defaults; a development run, or any run in test mode (the packaged app's too), `<home>/desktop/…`, so it
  *   never writes beside the installed app and does not depend on HOME.
+ * - The Open Artifact folder new artifacts go into (`homeWorkspace`): the home's `settings.json`, else, in a guarded
+ *   run, `$OPEN_ARTIFACT_HOME_WORKSPACE` or `<home>-workspace` (passed to the daemon), else the daemon's default
+ *   (`~/OpenArtifact`). A guarded run never makes folders in the person's own one, where their agents' daemon writes.
  *
  * Guarded (not packaged, or in test mode: how the tests start the packaged app), two things refuse to start, before
  * the app connects to anything: the default home (`~/.agents/open-artifact`, the person's own library), and port 4800
@@ -87,6 +90,7 @@ export interface Profile {
   sharedHome: boolean;
   home: string;
   port: number | null;
+  workspace: string | null;
   paths: { userData: string; sessionData: string; logs: string; crashDumps: string } | null;
   testMode: boolean;
   debugPort: number | null;
@@ -146,6 +150,10 @@ export function resolveProfile({ argv = [], env = {}, packaged = false, userHome
   }
 
   const appDir = guarded || sharedHome ? join(home, 'desktop') : null;
+  // The Open Artifact folder (`homeWorkspace`, where new artifacts go) of a guarded run stays in its home too: the
+  // daemon's default, ~/OpenArtifact, is the person's own, which their agents' daemon also writes into.
+  const workspaceEnv = env.OPEN_ARTIFACT_HOME_WORKSPACE;
+  const workspace = guarded ? (workspaceEnv ? expandHome(workspaceEnv, userHome) : `${home}-workspace`) : null;
   const debugRaw = argValue(argv, 'devtools-port') ?? env.OA_DESKTOP_DEBUG_PORT;
   const debugPort = debugRaw ? Number(debugRaw) : null;
   if (debugRaw && (!Number.isInteger(debugPort) || (debugPort ?? 0) < 1 || (debugPort ?? 0) > 65535))
@@ -176,6 +184,11 @@ export function resolveProfile({ argv = [], env = {}, packaged = false, userHome
     sharedHome,
     home,
     port,
+    /**
+     * A guarded run: the Open Artifact folder its daemon takes while the home's `settings.json` names none,
+     * `<home>-workspace` (or `$OPEN_ARTIFACT_HOME_WORKSPACE`). null: the daemon's own default, `~/OpenArtifact`.
+     */
+    workspace,
     /** Electron's folders (null: Electron's defaults, in a packaged app the person runs). */
     paths: appDir
       ? { userData: join(appDir, 'user-data'), sessionData: join(appDir, 'session'), logs: join(appDir, 'logs'), crashDumps: join(appDir, 'crash-dumps') }
@@ -207,11 +220,15 @@ export function daemonOnDefaultPort(state: { url?: string } | null | undefined) 
   }
 }
 
+/** What of a profile the daemon's environment comes from. */
+export type DaemonProfile = Pick<Profile, 'home' | 'port'> & Partial<Pick<Profile, 'workspace'>>;
+
 /**
  * The environment the daemon starts with: this app's, without what would point it elsewhere (another daemon's entry
- * or address, an agent's harness and session), plus the home and the port of this profile.
+ * or address, an agent's harness and session), plus the home, the port and (a guarded run) the Open Artifact folder of
+ * this profile.
  */
-export function daemonEnv(env: NodeJS.ProcessEnv, profile: Pick<Profile, 'home' | 'port'>) {
+export function daemonEnv(env: NodeJS.ProcessEnv, profile: DaemonProfile) {
   const out = { ...env };
   for (const name of [
     'OPEN_ARTIFACT_DAEMON_BIN',
@@ -225,6 +242,7 @@ export function daemonEnv(env: NodeJS.ProcessEnv, profile: Pick<Profile, 'home' 
     delete out[name];
   out.OPEN_ARTIFACT_HOME = profile.home;
   if (profile.port) out.OPEN_ARTIFACT_PORT = String(profile.port);
+  if (profile.workspace) out.OPEN_ARTIFACT_HOME_WORKSPACE = profile.workspace;
   return out;
 }
 

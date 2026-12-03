@@ -75,6 +75,15 @@ export type ArtifactAction = (typeof ARTIFACT_ACTIONS)[number];
 export type DataAction = (typeof DATA_ACTIONS)[number];
 export type CommentsAction = (typeof COMMENTS_ACTIONS)[number];
 
+/**
+ * The last sentence of a take-over prompt (the empty artifact's, the Shell's "Ask agent"). The prompt names an artifact
+ * of the Open Artifact home that made it; an agent whose daemon serves another home (a development app's own, another
+ * `OPEN_ARTIFACT_HOME`) has no such artifact. Adopting the folder there would make a second record on the same folder,
+ * whose writes the app's page never sees: the agent says so instead.
+ */
+export const TAKE_OVER_OTHER_HOME =
+  'If adopt answers that there is no such artifact, your Open Artifact uses another home than the app this message came from: do not adopt its folder (the app would not see your changes); tell the person, in one line, to send it from an app on your home or to connect you to the app\'s.';
+
 /** A file to write with `publish`: text, or base64 bytes; `null` deletes. */
 export type PublishFile = string | { content: string; encoding?: 'utf8' | 'base64' } | null;
 

@@ -101,7 +101,9 @@ From the root, `npm run desktop` (`scripts/dev-desktop.mjs`) installs missing de
 the root runtime and skill plus Desktop, then serves the renderer through loopback Vite with React Fast Refresh and
 CSS hot updates. Main/preload changes rebuild and restart Electron; runtime inputs also rebuild, stop the dedicated
 daemon and copy the runtime before restarting, so same-version source changes take effect. Defaults: gitignored
-`.desktop-dev/`, daemon port 4890; override with `--home` / `--port`. `--shared-home` runs on the default home and the
+`.desktop-dev/`, daemon port 4890, new artifacts in `<home>-workspace/` (guarded runs pass
+`OPEN_ARTIFACT_HOME_WORKSPACE`); override with `--home` / `--port`. Agents use the default home's daemon, so a
+take-over prompt copied from this run does not reach them (the agent is told so); use `--shared-home` to try that. `--shared-home` runs on the default home and the
 daemon the person's agents use instead (`profile.sharedHome`): no runtime handed to the kit (that daemon is never
 replaced, and the checkout's runtime is never registered there), no `stopDaemon`, no `runtime.pin`, runtime
 updates left on, and runtime changes after the first build rebuild Desktop only (`sharedRuntimeChange`). A per-profile launcher lock prevents two watchers

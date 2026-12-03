@@ -473,6 +473,19 @@ test('adopt of a folder takes the title its content declares (titleFrom), else t
   assert.deepEqual((listed.artifacts as Array<{ url: string; title: string }>).map((a) => [a.url, a.title]), [[plain.url, 'plain-folder']]);
 });
 
+test('adopt of an artifact this home does not have says the prompt came from another home, not to adopt its folder', async () => {
+  // A take-over prompt copied from an app on another home (a development app's own) names an id this home never made.
+  const res = await tool('Artifact', { action: 'adopt', url: 'open-artifact://artifact/art_0mx5v02ajc4e557a422700b47' });
+  assert.equal(res.error?.code, 'not_found');
+  assert.match(String(res.error?.message), /No artifact "open-artifact:\/\/artifact\/art_0mx5v02ajc4e557a422700b47" in this Open Artifact \(home /);
+  assert.match(String(res.error?.message), /the Open Artifact app it came from uses another home/);
+  assert.match(String(res.error?.fix), /Do not adopt the artifact's folder/);
+  // A url that names no artifact id at all keeps the plain answer.
+  const bad = await tool('Artifact', { action: 'adopt', url: 'open-artifact://artifact/' });
+  assert.equal(bad.error?.code, 'not_found');
+  assert.doesNotMatch(String(bad.error?.message), /another home/);
+});
+
 test('read with type_url describes a type before creating one', async () => {
   const type = await tool('Artifact', { action: 'read', type_url: 'open-artifact://type/greeter' });
   assert.equal(type.id, 'greeter');

@@ -15,8 +15,8 @@ import type { TestProfile } from './lib/env.ts';
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, rmSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { launchApp, library } from './lib/app.ts';
 import { alive, cleanEnv, daemonState, electronBinary, freePort, leftovers, makeProfile, RUNTIME, stopDaemon, treeText, until } from './lib/env.ts';
@@ -59,6 +59,11 @@ describe('the app, in test mode', () => {
     assert.equal(present(state).pid, ready.daemon.pid);
     for (const dir of ['user-data', 'session', 'logs', 'crash-dumps']) assert.ok(statSync(join(profile.oaHome, 'desktop', dir)).isDirectory(), dir);
     assert.ok(readdirSync(join(profile.oaHome, 'desktop', 'session')).length > 0, 'Electron keeps its session data in the profile');
+    // A new artifact with no folder of its own goes into the profile's Open Artifact folder, never ~/OpenArtifact,
+    // where the person's agents' daemon makes theirs.
+    const made = await library(daemonState(profile), 'artifacts.create', { type: 'docs', title: 'Where it goes', blank: true });
+    assert.ok(made.root?.startsWith(join(`${profile.oaHome}-workspace`, 'artifacts') + sep), JSON.stringify(made));
+    assert.equal(existsSync(join(profile.home, 'OpenArtifact')), false, 'nothing was made in ~/OpenArtifact');
   });
 
   it('opens a blank doc in a tab, with the Shell in its own view', T, async () => {

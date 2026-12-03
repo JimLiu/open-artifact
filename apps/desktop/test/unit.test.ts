@@ -142,6 +142,22 @@ describe('profile', () => {
       { home: '/tmp/p', port: 4891 },
     );
     assert.deepEqual(env, { PATH: '/bin', OPEN_ARTIFACT_HOME: '/tmp/p', OPEN_ARTIFACT_PORT: '4891' });
+    assert.equal(daemonEnv({}, { home: '/tmp/p', port: 4891, workspace: '/tmp/p-workspace' }).OPEN_ARTIFACT_HOME_WORKSPACE, '/tmp/p-workspace');
+  });
+
+  it("a guarded run's Open Artifact folder is beside its home, never the person's ~/OpenArtifact", () => {
+    // Its daemon and the person's agents' daemon would otherwise make artifacts in the same folders, each with a
+    // record the other never sees.
+    assert.equal(dev(['--home', '/tmp/p/oa', '--port', '4891']).workspace, '/tmp/p/oa-workspace');
+    assert.equal(dev(['--home', '/tmp/p/oa', '--port', '4891'], { OPEN_ARTIFACT_HOME_WORKSPACE: '~/w' }).workspace, `${user}/w`);
+    const test = resolveProfile({ argv: ['--test-mode', '--home', '/tmp/t', '--port', '4891'], env: {}, packaged: true, userHome: user, accountHome: user });
+    assert.equal(test.workspace, '/tmp/t-workspace');
+    // The person's own library keeps the daemon's default (or what its settings.json says).
+    assert.equal(dev(['--shared-home']).workspace, null);
+    assert.equal(resolveProfile({ argv: [], env: {}, packaged: true, userHome: user, accountHome: user }).workspace, null);
+    const env = daemonEnv({}, dev(['--home', '/tmp/p/oa', '--port', '4891']));
+    assert.equal(env.OPEN_ARTIFACT_HOME_WORKSPACE, '/tmp/p/oa-workspace');
+    assert.equal(daemonEnv({}, dev(['--shared-home'])).OPEN_ARTIFACT_HOME_WORKSPACE, undefined);
   });
 });
 
@@ -564,7 +580,7 @@ describe('what the home page may ask', () => {
 describe('the service panel and the runtime, as the page is sent them', async () => {
   const { appsView, daemonView, doctorView, serversView } = await import('../src/service.ts');
   const { newer, statusView, RuntimeUpdates } = await import('../src/runtime.ts');
-  const { newArtifactFolder, slugify } = await import('../src/folders.ts');
+  const { libraryDefaultFolder, newArtifactFolder, slugify } = await import('../src/folders.ts');
   const { validSetting } = await import('../src/settings.ts');
 
   it('the daemon is picked field by field: never its token', () => {
@@ -674,6 +690,14 @@ describe('the service panel and the runtime, as the page is sent them', async ()
       assert.equal(newArtifactFolder(base, 'Ferry'), join(base, 'ferry'));
       writeFileSync(join(base, 'ferry', 'x'), '');
       assert.equal(newArtifactFolder(base, 'Ferry'), join(base, 'ferry-2'));
+      // The library's default folder: the home's settings.json, else the workspace the app gives its daemon, else
+      // ~/OpenArtifact.
+      const home = join(base, 'home');
+      mkdirSync(home);
+      assert.equal(libraryDefaultFolder(home, { userHome: '/u' }), '/u/OpenArtifact/artifacts');
+      assert.equal(libraryDefaultFolder(home, { workspace: `${home}-workspace`, userHome: '/u' }), join(`${home}-workspace`, 'artifacts'));
+      writeFileSync(join(home, 'settings.json'), JSON.stringify({ homeWorkspace: '~/Mine', artifactsDir: 'made' }));
+      assert.equal(libraryDefaultFolder(home, { workspace: `${home}-workspace`, userHome: '/u' }), '/u/Mine/made');
     } finally {
       rmSync(base, { recursive: true, force: true });
     }

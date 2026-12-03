@@ -168,7 +168,7 @@ open-artifact types pack <id|文件夹> [--out <文件|文件夹>]              
   - 绝不自行开启分享或生成分享链接；需要分享或导出时，打开对应 UI 面板交给用户操作（`Artifact {action: "open", url, panel: "share"}` 或 `panel: "export"`）。
   - 未经用户明确要求和授权，不要执行 `open-artifact publish`、`unpublish` 或 `remote` 命令。
   - 仅在用户明确要求时才 `delete` 作品，或 `adopt` 别的会话拥有的作品（注意：`delete` 仅移出列表，磁盘上的文件夹仍会保留，需告知用户）。
-  - 用户在主页新建或从文件夹添加的作品不属于任何会话（`owner` 为空），直到有会话 adopt 它、通过工具写它（文件、数据行、会写入的类型动作；只读不算），或者用户在页面的 Ask 面板里把它交给某个会话。消息说这是用户新建的或用户选了你时，先调 `Artifact {action: "adopt", url}` 取类型说明，刚调过就不用。从空白开始的作品（在主页新建时，或在 Shell 里点「从空白开始」，后者不改变归属）已经有该类型的初始文件，可能还有用户自己写的内容：改之前先读，在原有内容上修改，不要整体替换。
+  - 用户在主页新建或从文件夹添加的作品不属于任何会话（`owner` 为空），直到有会话 adopt 它、通过工具写它（文件、数据行、会写入的类型动作；只读不算），或者用户在页面的 Ask 面板里把它交给某个会话。消息说这是用户新建的或用户选了你时，先调 `Artifact {action: "adopt", url}` 取类型说明，刚调过就不用。从空白开始的作品（在主页新建时，或在 Shell 里点「从空白开始」，后者不改变归属）已经有该类型的初始文件，可能还有用户自己写的内容：改之前先读，在原有内容上修改，不要整体替换。接管消息给的 url 调 `adopt` 返回 `not_found` 时，说明这条消息来自另一个 home 上的 Open Artifact 应用（比如开发版 Desktop 自己的 home，或另一个 `OPEN_ARTIFACT_HOME`）：不要改为按文件夹 adopt，那个应用的页面看不到你写的内容；请告诉用户从你这个 home 上的应用发消息，或者把你连到那个应用的 home。
   - 模型来源和许可由用户决定：哪个模型替页面回答、哪些页面可以用模型或连接器、限额是多少，都在用户的对话框、页面的 **AI 模型**面板和**设置 → 模型**里定，不由你定。不要编辑 `models.json`、`grants.json` 或 `connectors.json`；改它们的接口会拒绝来自你会话内部的请求。见[设置](settings.zh-CN.md#模型允许和连接器)。
   - 设置同样由用户决定：`open-artifact config set | unset`（作品放哪、Open Artifact 文件夹、端口）在 agent 会话里会被拒绝，也不要替用户去编辑任何一份设置文件。`open-artifact config` 和 `config get <key>` 只读取，在哪都能用。见[设置](settings.zh-CN.md)。
   - 停用或启用类型（`open-artifact types enable | disable`）、信任项目里的类型（`types trust | untrust`），以及安装、更新、卸载类型（`types install | update | uninstall`）由用户决定：在 agent 会话里运行这些命令会被拒绝。请用户在自己的终端或主页的类型标签页里操作。重启 daemon（`open-artifact daemon restart`）也一样，重启后每个已连接的应用和打开的页面都要重新连接。

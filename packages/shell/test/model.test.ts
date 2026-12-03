@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BUILTIN_START, NO_PROJECT, projectChoices, projectName, type ArtifactView, type ShareView, type TypeView } from '@open-artifact/protocol';
+import { BUILTIN_START, NO_PROJECT, TAKE_OVER_OTHER_HOME, projectChoices, projectName, type ArtifactView, type ShareView, type TypeView } from '@open-artifact/protocol';
 import {
   addressWithout,
   addressWithoutThread,
@@ -588,6 +588,8 @@ describe('the Ask pane for an artifact no session owns', () => {
     assert.ok(text.includes('Artifact {action: "adopt", url: "open-artifact://artifact/art_1"}'));
     assert.match(text, /Docs "Notes", folder \/w\/notes/);
     assert.match(text, /read it before you change it/);
+    // An agent on another home than the app's stops rather than adopt the folder (a copy the app never sees).
+    assert.ok(text.endsWith(TAKE_OVER_OTHER_HOME), text);
   });
 
   it('what the person says an empty artifact should be goes before its hand-over prompt', () => {

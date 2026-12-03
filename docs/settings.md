@@ -110,7 +110,7 @@ every app and project on this computer. Only what you changed is in it. The keys
 | --- | --- | --- |
 | `artifactsLocation` | unset | `home` or `workspace`. Unset: the app's default, as in the table above. |
 | `artifactsDir` | `artifacts` | The folder's name under a workspace, and for home-page artifacts under the Open Artifact folder. |
-| `homeWorkspace` | `~/OpenArtifact` | Your Open Artifact folder. `OPEN_ARTIFACT_HOME_WORKSPACE` sets it when the file does not. |
+| `homeWorkspace` | `~/OpenArtifact` | Your Open Artifact folder. `OPEN_ARTIFACT_HOME_WORKSPACE` sets it when the file does not; a development or test run of Desktop sets it to `<home>-workspace`. |
 | `projects` | unset | Your own settings for single projects, by the project's folder: `{"~/code/shop": {"artifactsLocation": "home"}}`. Written by `config set --local`. An `artifactsDir` here is relative to the project's folder. |
 
 Its other keys (types, trusted projects, sites, the port, the runtime) have commands of their own: see

@@ -357,7 +357,7 @@ describe('the home page, the sidebar and the tab bar', () => {
         caller: { harness: 'mcp', session: `session-${title}`, workspace },
       })) as { url?: string; root?: string; error?: unknown };
       assert.equal(result.error, undefined, js(result));
-      assert.ok(present(result.root).startsWith(join(profile.home, 'OpenArtifact')), js(result));
+      assert.ok(present(result.root).startsWith(`${profile.oaHome}-workspace`), js(result));
       return present(result.url).split('/').pop()!;
     };
     const plan = await make('Shop plan', shop);

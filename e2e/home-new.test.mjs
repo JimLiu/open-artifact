@@ -7,6 +7,7 @@
 // the Ask pane shows as waiting for the session shows as delivered once the session has it.
 //
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -16,6 +17,8 @@ import { until } from './lib/http.mjs';
 import { browserOff, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
 
 const T = { timeout: 90000 };
+/** The command line from source, as an agent's app runs it. */
+const CLI = path.join(repoRoot, 'packages', 'daemon', 'src', 'bin', 'open-artifact.ts');
 /** The Shell framed the artifact's page, and the empty state is not shown. */
 const IN_EDITOR = "location.pathname.startsWith('/a/') && !!document.querySelector('iframe[name]') && !document.querySelector('[data-testid=empty-artifact]')";
 /** The Shell's save indicator: '' once nothing waits to be saved. */
@@ -473,7 +476,30 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
       const PROMPT = "document.querySelector('[data-testid=empty-artifact-prompt]').value";
       const bare = await page.evaluate(PROMPT);
       assert.match(bare, /^Take over artifact open-artifact:\/\/artifact\//);
-      assert.match(bare, /ask the person in one short question what it should be, and build it once they answer\.$/);
+      assert.match(bare, /ask the person in one short question what it should be, and build it once they answer\. /);
+      // It ends telling an agent on another home (a development app's own) not to adopt the folder.
+      assert.match(bare, /If adopt answers that there is no such artifact, your Open Artifact uses another home than the app this message came from: do not adopt its folder/);
+      // Such an agent: the command line on a home of its own, with a daemon of its own, adopts what the prompt names.
+      // It is told the artifact is another home's; nothing is made there, and the folder is left as the app made it.
+      const url = /^Take over artifact (open-artifact:\/\/artifact\/\S+)/.exec(bare)[1];
+      const root = ctx.daemon.store.require(made.id).root;
+      const marker = fs.readFileSync(path.join(root, '.artifact.json'), 'utf8');
+      const other = path.join(tmpDir('home-new-other'), 'home');
+      fs.mkdirSync(other, { recursive: true });
+      const otherEnv = { ...process.env, OPEN_ARTIFACT_HOME: other, OPEN_ARTIFACT_PORT: String(await freePort()), OPEN_ARTIFACT_HOME_WORKSPACE: path.join(other, 'workspace') };
+      const oa = (...args) => spawnSync(process.execPath, [CLI, ...args], { env: otherEnv, encoding: 'utf8', timeout: 60000 });
+      try {
+        const adopted = oa('artifact', JSON.stringify({ action: 'adopt', url }), '--session', 'elsewhere');
+        const answer = JSON.parse(adopted.stdout || adopted.stderr);
+        assert.equal(answer.error?.code, 'not_found', adopted.stdout + adopted.stderr);
+        assert.match(answer.error.message, /the Open Artifact app it came from uses another home/);
+        assert.match(answer.error.fix, /Do not adopt the artifact's folder/);
+        assert.deepEqual(JSON.parse(oa('artifact', JSON.stringify({ action: 'list' }), '--session', 'elsewhere').stdout).artifacts ?? [], []);
+        assert.equal(fs.readFileSync(path.join(root, '.artifact.json'), 'utf8'), marker, 'the folder keeps the app\'s marker');
+        assert.equal(ctx.daemon.store.require(made.id).owner, null, "the app's artifact is still nobody's");
+      } finally {
+        oa('daemon', 'stop');
+      }
       // What the person types it should be goes before it, in what Copy and a new session send.
       await clickOn(page, '[data-testid=empty-artifact-brief]');
       await page.type('A landing page for a note-taking app');

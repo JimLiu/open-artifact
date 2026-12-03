@@ -2,11 +2,11 @@ import type { readDaemon as readDaemonType } from '@open-artifact/harness-kit';
 import type { DaemonState } from '@open-artifact/protocol';
 import { errorInfo, objectOf } from './errors.ts';
 import type { LibraryClient } from './library.ts';
-import type { Profile } from './profile.ts';
+import type { DaemonProfile } from './profile.ts';
 import type { Log, MaybePromise } from './types.ts';
 export interface CliOptions {
   runtimeDir: string;
-  profile: Pick<Profile, 'home' | 'port'>;
+  profile: DaemonProfile;
   env?: NodeJS.ProcessEnv;
   execPath?: string;
   args: string[];
@@ -29,7 +29,7 @@ export interface ServiceOptions {
     client: { state: Partial<DaemonState> | null; hello?: { connection: string } | null };
   };
   library: Pick<LibraryClient, 'call'>;
-  profile: Pick<Profile, 'home' | 'port'>;
+  profile: DaemonProfile;
   runtimeDir: string;
   carried: string;
   onChange?: (view: ServiceView) => void;

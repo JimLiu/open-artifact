@@ -1,12 +1,12 @@
 import type { Harness } from '@open-artifact/harness-kit';
 import { errorInfo, objectOf } from './errors.ts';
-import type { Profile } from './profile.ts';
+import type { DaemonProfile } from './profile.ts';
 import type { CliOptions, CliResult } from './service.ts';
 import type { Log, MaybePromise } from './types.ts';
 export interface RuntimeOptions {
   harness: { connected: boolean; runtime: Pick<Harness['runtime'], 'status' | 'update'> };
   runtimeDir: string;
-  profile: Pick<Profile, 'home' | 'port'>;
+  profile: DaemonProfile;
   carried: string;
   onChange?: (view: RuntimeView) => void;
   log?: Log;

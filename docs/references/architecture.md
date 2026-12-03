@@ -85,7 +85,9 @@ It is a Harness API host like the examples, built on `@open-artifact/harness-kit
   page. Packaged apps always load the built file with its production CSP. The runner watches authored inputs, ignores
   generated output, serializes rebuilds, and asks Electron to quit over process IPC through the unsaved-work guard.
   Runtime rebuilds stop the profile's daemon before replacing its carried files; an explicit `daemon.bin` and bundled
-  update policy plus the development profile's version pin keep the run on this checkout. The gitignored `.desktop-dev/` profile and port 4890 are defaults;
+  update policy plus the development profile's version pin keep the run on this checkout. The gitignored `.desktop-dev/` profile and port 4890 are defaults
+  (a guarded profile also gives its daemon `OPEN_ARTIFACT_HOME_WORKSPACE=<home>-workspace`, `profile.workspace`, so
+  its artifacts never land in the person's `~/OpenArtifact`);
   the launcher owns its profile through a lock and cleans up Vite and its development daemon on exit.
 - **Runtime**: it carries the built `skills/open-artifact` as `resources/runtime` (`apps/desktop/scripts/build-runtime.ts`)
   and registers it with the kit (`runtime: { dir, version, update: 'prompt' }`); the kit starts the daemon with the
@@ -371,7 +373,10 @@ in a tabbed stage and plays the replay of the one on show. See `website/README.m
   artifact as `open-artifact-home`, then clears `owner` and `createdBy`; it writes only `.artifact.json`, so `bootOf`
   says `empty` (no `detect` file) and `shellBoot` returns before opening the page, and the Shell shows `EmptyArtifact`
   with the hand-over prompt (`takeOverPrompt`: adopt, build, and ask the person what it should be when neither the
-  message nor the title says). What the person types in its "What should it be?" goes before the prompt
+  message nor the title says). It, and the Shell's `takeOverText`, end with `TAKE_OVER_OTHER_HOME`
+  (`packages/protocol/src/tools.ts`): an agent whose daemon serves another home has no such artifact, and `adopt`'s
+  `not_found` for a well-formed id (`notHere` in `tools.ts`) says so and not to adopt the folder, which would make a
+  second record on it whose writes the app's page never sees. What the person types in its "What should it be?" goes before the prompt
   (`withBrief` in `packages/shell/src/shell/model.ts`), as `artifacts.create`'s `prompt` does. The type server's `open` writes its type's starting files when the marker is missing
   (`TYPES[type].scaffold` in `packages/type-server/src/server.ts`): `startBlank` opens the page (`openPage`) for that
   and refuses with `unsupported` when the artifact is still empty after it. `artifacts.create { blank: true }` uses it

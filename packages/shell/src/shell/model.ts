@@ -3,7 +3,7 @@
  * store, so it runs under `node --test`.
  */
 
-import { ELEMENT_FRAGMENT, INLINE_VIEW_FRAGMENT, SLIDE_FRAGMENT, hostToShellOf } from '@open-artifact/protocol';
+import { ELEMENT_FRAGMENT, INLINE_VIEW_FRAGMENT, SLIDE_FRAGMENT, TAKE_OVER_OTHER_HOME, hostToShellOf } from '@open-artifact/protocol';
 import {
   CHROME_PEER_KEY,
   FRAME_DENIED_REASONS,
@@ -52,9 +52,12 @@ export function assignableSessions(info: Pick<HarnessesResponse, 'harnesses' | '
     .sort((a, b) => Number(b.running) - Number(a.running) || a.label.localeCompare(b.label));
 }
 
-/** What the person pastes into an agent session to have it take over an artifact no session owns. */
+/**
+ * What the person pastes into an agent session to have it take over an artifact no session owns. It ends with
+ * {@link TAKE_OVER_OTHER_HOME}: an agent on another home stops rather than adopt the folder.
+ */
 export function takeOverText(boot: Pick<ShellBoot, 'url' | 'title' | 'typeTitle' | 'root'>): string {
-  return `Take over artifact ${boot.url} (${boot.typeTitle} "${boot.title}", folder ${boot.root}): call Artifact {action: "adopt", url: "${boot.url}"} for the type's instructions and the messages sent from its page, then read it before you change it.`;
+  return `Take over artifact ${boot.url} (${boot.typeTitle} "${boot.title}", folder ${boot.root}): call Artifact {action: "adopt", url: "${boot.url}"} for the type's instructions and the messages sent from its page, then read it before you change it. ${TAKE_OVER_OTHER_HOME}`;
 }
 
 /**

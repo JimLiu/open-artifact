@@ -17,6 +17,7 @@ import {
   type ShellBoot,
   type ToolCallResult,
   type WakeDeliverParams,
+  TAKE_OVER_OTHER_HOME,
 } from '@open-artifact/protocol';
 import { WorkspaceDirectory } from '@open-artifact/protocol/workspace-files';
 import { HarnessClient, api, readDaemon } from '../src/client.ts';
@@ -398,7 +399,9 @@ test('GET /a/<id> injects the boot object into the Shell', async () => {
   assert.match(String(boot.prompt), new RegExp(`^Take over artifact open-artifact://artifact/${id} \\(Design \\(canvas\\) "`));
   assert.match(String(boot.prompt), /call Artifact \{action: "adopt", url: "open-artifact:\/\/artifact\//);
   // Nothing says what it should be: the agent asks the person rather than stopping with nothing to build.
-  assert.match(String(boot.prompt), /if neither this message nor the title says, ask the person in one short question what it should be, and build it once they answer\.$/);
+  assert.match(String(boot.prompt), /if neither this message nor the title says, ask the person in one short question what it should be, and build it once they answer\. /);
+  // An agent whose Open Artifact uses another home (a development app's own) stops rather than adopt the folder.
+  assert.ok(String(boot.prompt).endsWith(TAKE_OVER_OTHER_HOME), String(boot.prompt));
   assert.equal(boot.agentName, 'Agent');
   assert.equal((await fetch(`${state.url}/a/art_nothere`)).status, 404);
   assert.equal((await fetch(`${state.url}/_open-artifact/shell/../daemon.json`)).status, 404);

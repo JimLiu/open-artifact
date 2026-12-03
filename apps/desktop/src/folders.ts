@@ -3,8 +3,8 @@
  *
  * Without the app's setting the daemon decides (`artifacts.create` with no `folder`):
  * `<homeWorkspace>/<artifactsDir>/<slug of the title>`, `-2`, `-3`… when that folder exists and is not empty, with
- * `homeWorkspace` (default `~/OpenArtifact`) and `artifactsDir` (default `artifacts`) from the Open Artifact home's
- * `settings.json`.
+ * `homeWorkspace` (default `~/OpenArtifact`; a development or test run's own `<home>-workspace`) and `artifactsDir`
+ * (default `artifacts`) from the Open Artifact home's `settings.json`.
  *
  * With the setting (`artifactsFolder`, a folder the person chose) the app passes `folder` itself. The daemon takes a
  * `folder` as the artifact's own folder, as it is (it adds no `-2`), so the app makes the same name the daemon would:
@@ -43,15 +43,19 @@ export function newArtifactFolder(base: string, title: string) {
   return root;
 }
 
-/** The daemon's own default folder for new artifacts, for showing (`settings.json` of the Open Artifact home). */
-export function libraryDefaultFolder(home: string, userHome = homedir()) {
+/**
+ * The daemon's own default folder for new artifacts, for showing (`settings.json` of the Open Artifact home).
+ * `workspace`: the Open Artifact folder the app gives its daemon when the file names none (a guarded run's
+ * `<home>-workspace`, `profile.ts`); null, the daemon's default `~/OpenArtifact`.
+ */
+export function libraryDefaultFolder(home: string, { workspace = null, userHome = homedir() }: { workspace?: string | null; userHome?: string } = {}) {
   let saved: { homeWorkspace?: unknown; artifactsDir?: unknown } = {};
   try {
     saved = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')) ?? {};
   } catch {
     // The defaults.
   }
-  const workspace = typeof saved.homeWorkspace === 'string' && saved.homeWorkspace ? saved.homeWorkspace : '~/OpenArtifact';
+  const folder = typeof saved.homeWorkspace === 'string' && saved.homeWorkspace ? saved.homeWorkspace : (workspace ?? '~/OpenArtifact');
   const dir = typeof saved.artifactsDir === 'string' && saved.artifactsDir ? saved.artifactsDir : 'artifacts';
-  return join(expandHome(workspace, userHome), dir);
+  return join(expandHome(folder, userHome), dir);
 }

@@ -63,7 +63,7 @@ import { harnessProfile } from './harness-profiles.ts';
 import { commentRouteOf, harnessSkillOptions, runtimeCli } from './harness-skill.ts';
 import type { Inbox } from './inbox.ts';
 import { HOME_HARNESS, type Ownership } from './ownership.ts';
-import { inside, scriptRunner, shellWord } from './paths.ts';
+import { inside, openArtifactHome, scriptRunner, shellWord } from './paths.ts';
 import { homeProjectDir, projectMatcher, projectOf } from './project.ts';
 import { artifactsPlacement, workspaceArtifactsDir } from './settings.ts';
 import { ACTION_NAME, type TypeAction } from './servers.ts';
@@ -1667,9 +1667,25 @@ export class Tools {
     return this.action(record, args.name, given, undefined, caller);
   }
 
+  /**
+   * An adopt of an artifact this home has no record of. A take-over prompt names an artifact of the home that made it:
+   * one copied from an app on another home (a development app's own) reaches here. Adopting its folder instead would
+   * make a second record on it, whose writes the app's page never sees, so the error says so.
+   */
+  private notHere(url: unknown): never {
+    throw new OpenArtifactError(
+      'not_found',
+      `No artifact ${JSON.stringify(url)} in this Open Artifact (home ${openArtifactHome()}). If a take-over message gave you this url, the Open Artifact app it came from uses another home: what you write here never reaches its page.`,
+      {
+        fix: "Do not adopt the artifact's folder: the app would still not see your changes. Tell the person, in one line, to send the message from an Open Artifact app on this home, or to connect you to the app's home. To start a new artifact here instead, call Artifact {action: \"quickstart\"}.",
+      },
+    );
+  }
+
   private async adopt(args: ArtifactArgs, caller: SessionRef): Promise<ToolCallResult> {
     if (args.url) {
-      const record = this.o.store.require(args.url);
+      const id = artifactIdOf(args.url);
+      const record = id ? (this.o.store.get(id) ?? this.notHere(args.url)) : this.o.store.require(args.url);
       const workspace = this.workspaceDirectory(caller);
       if (workspace) workspace.resolve(record.workspaceDirectory ? this.o.store.authorizedRoot(record) : record.root);
       // Taking over another session's artifact removes it from that session; one of nobody's (or already the caller's) is a change.

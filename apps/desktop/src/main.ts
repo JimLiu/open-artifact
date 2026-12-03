@@ -207,7 +207,7 @@ function settingsView(): SettingsSnapshot {
     restartNeeded: !profile.locale && settings.get('locale') !== startLocale,
     /** Where new artifacts go: the folder chosen here (empty: the library's own default, `libraryFolder`). */
     artifactsFolder: settings.get('artifactsFolder'),
-    libraryFolder: libraryDefaultFolder(profile.home),
+    libraryFolder: libraryDefaultFolder(profile.home, { workspace: profile.workspace }),
     /** The profile folder (the Open Artifact home) and the versions, for the Advanced section. */
     home: profile.home,
     versions: { app: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, runtime: carriedVersion },
@@ -836,7 +836,7 @@ async function start() {
       log('choose folder (test mode: no dialog)');
       return settingsView();
     }
-    const current = settings.get('artifactsFolder') || libraryDefaultFolder(profile.home);
+    const current = settings.get('artifactsFolder') || libraryDefaultFolder(profile.home, { workspace: profile.workspace });
     const picked = await dialog.showOpenDialog(window, { defaultPath: current, properties: ['openDirectory', 'createDirectory'] });
     if (!picked.canceled && picked.filePaths[0]) {
       settings.set('artifactsFolder', folderArg(picked.filePaths[0]));

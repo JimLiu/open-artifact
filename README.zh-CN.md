@@ -168,7 +168,8 @@ node scripts/build-plugins.mjs
 要用本地最新源码启动 Desktop 并启用热更新，在仓库根目录运行 `npm run desktop`。它会补齐缺失依赖，
 构建 runtime 和应用，并监听修改。React/CSS 原地更新；主进程、preload 和 runtime 修改后重新构建并重启。
 开发配置目录默认为 `.desktop-dev/`，daemon 端口为 4890；可用
-`npm run desktop -- --home /tmp/oa-desktop --port 4891` 覆盖。详见 [Desktop 开发指南](apps/desktop/DEVELOPMENT.zh-CN.md)。
+`npm run desktop -- --home /tmp/oa-desktop --port 4891` 覆盖。agent 用的是另一个 daemon，要在 Desktop 里让 agent
+来做作品，请运行 `npm run desktop -- --shared-home`。详见 [Desktop 开发指南](apps/desktop/DEVELOPMENT.zh-CN.md)。
 
 ```bash
 npm run typecheck
