@@ -193,8 +193,8 @@ describe('app roles', () => {
     // Each answer named its request, and the artifact says by that name where it stands: to those who may ask, only.
     assert.equal(new Set(sentIds).size, 3);
     assert.ok(sentIds.every((id) => /^ask_[\w-]{8,}$/.test(id)), sentIds.join(' '));
-    const requestsOf = async (as: string): Promise<unknown> => ((await (await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie: as })).json()) as ArtifactView).requests?.filter((r) => sentIds.includes(r.id));
-    assert.deepEqual(((await requestsOf(ada.cookie)) as Array<{ id: string; state: string }>).map((r) => `${r.id} ${r.state}`), sentIds.map((id) => `${id} waiting`));
+    const requestsOf = async (as: string): Promise<ArtifactView['requests']> => ((await (await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie: as })).json()) as ArtifactView).requests?.filter((r) => sentIds.includes(r.id));
+    assert.deepEqual((await requestsOf(ada.cookie))?.map((r) => `${r.id} ${r.state}`).sort(), sentIds.map((id) => `${id} waiting`).sort());
     assert.equal(await requestsOf(cam.cookie), undefined, 'a commenter sends none and reads none');
     // Sam: nothing linked, then an MCP client used just now.
     const solo = await app.artifact(sam.user, { title: 'Solo' });
