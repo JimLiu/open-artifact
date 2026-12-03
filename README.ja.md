@@ -78,6 +78,7 @@ DeepSeek Harness は、ビルド済みのパッケージを npm から直接イ�
 | [GitHub Copilot](plugins/copilot/README.md) CLI | 展開したルートをマーケットプレイスとして追加し、`open-artifact@open-artifact` をインストールします。 |
 | VS Code の [GitHub Copilot](plugins/copilot/README.md) | **Chat: Install Plugin from Source** を実行し、展開した `copilot/` フォルダーを選びます。 |
 | [Antigravity](plugins/antigravity/README.md) | `agy plugin install https://github.com/JimLiu/open-artifact-agy` を実行する（または展開した `antigravity/` フォルダーを `~/.gemini/config/plugins/open-artifact` にコピーする）してから、アプリを再起動します。 |
+| [Grok Build](plugins/grok/README.md) | `grok plugin install JimLiu/open-artifact-grok --trust` を実行し（または展開した `grok/` フォルダーを `grok plugin install` でインストールし）、新しい `grok` セッションを始めます。 |
 | [ZCode](plugins/zcode/README.md) | Plugin Marketplace で、展開した `zcode/` フォルダーをプラグインマーケットプレイスとして追加し、一覧から **Open Artifact** をインストールします。 |
 | [Orca](plugins/orca/README.md)（1.4.276 以降） | 各エージェント自身のプラグインと併用します。`orca plugin install https://github.com/JimLiu/open-artifact-orca` を実行し、表示されるアクセス権を確認してから、出力された `--approve <fingerprint>` を付けてもう一度実行します。 |
 | [Web 版の ChatGPT](plugins/chatgpt/README.md) | 展開した `chatgpt/` フォルダーにあるビルド済みのコネクターを実行し、HTTPS で接続します。 |

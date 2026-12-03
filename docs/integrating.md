@@ -46,8 +46,8 @@ and how to check it.
 | 3. Pages in your UI | An `open` callback and an embedding | The page beside the chat | As above, plus **Ask** starts or opens your sessions |
 | 4. The library | Cards or a list from artifact events | Cards under messages, or your own artifact list | As above |
 
-The shipped integrations sit at these levels: Claude Code, Codex, Cursor, Copilot, Antigravity and ZCode are level 1
-with hooks; DeepSeek Harness (`plugins/dsh`), Pi (`plugins/pi`) and OMP (`plugins/omp`) are full adapters on the kit;
+The shipped integrations sit at these levels: Claude Code, Codex, Cursor, Copilot, Antigravity, Grok Build and ZCode
+are level 1 with hooks; DeepSeek Harness (`plugins/dsh`), Pi (`plugins/pi`) and OMP (`plugins/omp`) are full adapters on the kit;
 Hermes Agent (`plugins/hermes`) is a full adapter in Python over `open-artifact harness --stdio`.
 [`plugins/README.md`](../plugins/README.md) lists them.
 
@@ -97,7 +97,7 @@ agent's; name it on the command line instead: `mcp --harness my-agent --session-
 Comments reach an MCP-only agent in the `messages` of its next tool result. If your app has hooks, run
 `open-artifact hook <event> --harness my-agent` from them and comments arrive at session start, with the person's next
 message, and at the end of a turn. The hook reads your app's hook input on stdin and answers in your app's format; the
-profile's `hookDialect` says which (`claude-code`, `cursor`, `copilot`, `antigravity`, or a mapping of your own,
+profile's `hookDialect` says which (`claude-code`, `cursor`, `copilot`, `antigravity`, `grok`, or a mapping of your own,
 [profile reference](spec/profile.md)).
 
 Tell the daemon about your harness with a profile. Ship it inside your plugin and have the person (or your installer,

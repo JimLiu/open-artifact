@@ -86,7 +86,7 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const COMMAND_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const TOOL_ALIAS = /^[A-Za-z0-9_.-]{1,64}$/;
 const HOOK_EVENTS = new Set(['SessionStart', 'UserPromptSubmit', 'Stop']);
-const HOOK_DIALECTS = new Set(['claude-code', 'cursor', 'copilot', 'antigravity']);
+const HOOK_DIALECTS = new Set(['claude-code', 'cursor', 'copilot', 'antigravity', 'grok']);
 const ACTION_KINDS = new Set<ActionKind>(['read', 'write', 'ui', 'remove', 'person']);
 /** Fields an adapter may never set. */
 const NEVER_FROM_ADAPTER = new Set(['nudge', 'generate', 'mcp', 'skillsDir', 'sessionWorkspace', 'source', 'name']);
@@ -524,7 +524,7 @@ export function addUserProfile(raw: unknown): { name: string; file: string; repl
     throw new OpenArtifactError('invalid_argument', '"markers" is a list of environment variable names.');
   }
   if (raw.hookDialect !== undefined && !validHookDialect(raw.hookDialect)) {
-    throw new OpenArtifactError('invalid_argument', '"hookDialect" is claude-code, cursor, copilot, antigravity, or { events, answer }.');
+    throw new OpenArtifactError('invalid_argument', '"hookDialect" is claude-code, cursor, copilot, antigravity, grok, or { events, answer }.');
   }
   if (raw.sessionWorkspace !== undefined && !(typeof raw.sessionWorkspace === 'string' && Object.hasOwn(SESSION_WORKSPACES, raw.sessionWorkspace))) {
     throw new OpenArtifactError('invalid_argument', `"sessionWorkspace" is one of: ${Object.keys(SESSION_WORKSPACES).join(', ')}.`);

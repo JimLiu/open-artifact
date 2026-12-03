@@ -30,8 +30,8 @@ npx skills update
 
 ## Agent apps with their own plugin
 
-Claude Code, Codex, Cursor, GitHub Copilot, Antigravity, ZCode, DeepSeek Harness, Pi, OMP and Hermes Agent have a
-plugin that carries the same skill and adds tools and hooks that bring page comments back into the session. Use the
+Claude Code, Codex, Cursor, GitHub Copilot, Antigravity, Grok Build, ZCode, DeepSeek Harness, Pi, OMP and Hermes
+Agent have a plugin that carries the same skill and adds tools and hooks that bring page comments back into the session. Use the
 plugin there: see the [quick start](https://github.com/JimLiu/open-artifact#quick-start).
 
 ## License

@@ -300,7 +300,7 @@ export interface HookDialect {
 }
 
 /** The hook formats the daemon knows by name. */
-export type HookDialectName = 'claude-code' | 'cursor' | 'copilot' | 'antigravity';
+export type HookDialectName = 'claude-code' | 'cursor' | 'copilot' | 'antigravity' | 'grok';
 
 /**
  * How the daemon finds the folder a session works in when neither the call nor a hook said it (a profile's

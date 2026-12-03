@@ -179,6 +179,7 @@ What the person can choose for each in Settings → Models:
 | `cursor` | Cursor |
 | `copilot` | GitHub Copilot |
 | `antigravity` | Antigravity |
+| `grok` | Grok Build (Claude Code's format; `PostToolUse` carries the messages, `SessionStart` and the Stop sent as a session closes only register) |
 
 Or a mapping: `{ events: { <their event>: "SessionStart" | "UserPromptSubmit" | "Stop" }, answer: { <their event>: {
 field, wrap? } }, session?: [<input field names>], workspace?: [<input field names>] }`.
@@ -216,6 +217,7 @@ mapping, `sessionWorkspace` a known name. A bad field is refused with a sentence
 | `copilot` | L2 | mcp | inbox (`wakesIdle: false`) | `copilot` | — | — |
 | `cursor` | L2 | mcp | inbox (`wakesIdle: false`) | `cursor` | — | — |
 | `dsh` | L3 | harness-api | live, inbox | — | — | — |
+| `grok` | L2 | mcp | inbox (`wakesIdle: false`) | `grok` | — | `GROK_SESSION_ID` |
 | `hermes` | L3 | harness-api | live, inbox | — | — | `HERMES_SESSION_KEY` |
 | `omp` | L3 | harness-api | live, inbox | — | — | `OMP_BASH_SESSION` |
 | `orca` | L1 | mcp | live, inbox | — | — | — (`--session-env ORCA_PANE_KEY`) |

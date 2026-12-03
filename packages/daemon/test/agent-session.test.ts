@@ -22,11 +22,16 @@ test('each harness profile that names a session variable marks an agent session,
   // The markers the apps set besides.
   assert.equal(variables.get('CLAUDECODE'), 'claude-code');
   assert.equal(variables.get('ANTIGRAVITY_AGENT'), 'antigravity');
+  // Grok Build sets both in its agent's shell (and Cursor's CURSOR_AGENT besides, which marks nothing).
+  assert.equal(variables.get('GROK_AGENT'), 'grok');
+  assert.equal(variables.get('GROK_SESSION_ID'), 'grok');
+  assert.equal(variables.get('CURSOR_AGENT'), undefined);
 
   assert.deepEqual(agentSessionOf({ CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'abc' }, SHIPPED), { harness: 'claude-code', variable: 'CLAUDECODE', session: 'abc' });
   assert.deepEqual(agentSessionOf({ CLAUDECODE: '1' }, SHIPPED), { harness: 'claude-code', variable: 'CLAUDECODE', session: null });
   assert.deepEqual(agentSessionOf({ CODEX_THREAD_ID: 't-1' }, SHIPPED), { harness: 'codex', variable: 'CODEX_THREAD_ID', session: 't-1' });
   assert.deepEqual(agentSessionOf({ ANTIGRAVITY_CONVERSATION_ID: 'c-1' }, SHIPPED), { harness: 'antigravity', variable: 'ANTIGRAVITY_CONVERSATION_ID', session: 'c-1' });
+  assert.deepEqual(agentSessionOf({ GROK_AGENT: '1', GROK_SESSION_ID: 'g-1', CURSOR_AGENT: '1' }, SHIPPED), { harness: 'grok', variable: 'GROK_AGENT', session: 'g-1' });
   // A person's terminal: none of them (an empty value counts as unset; OPEN_ARTIFACT_HARNESS alone is not one).
   assert.equal(agentSessionOf({ HOME: '/home/ada', PATH: '/usr/bin', CLAUDECODE: '', OPEN_ARTIFACT_HARNESS: 'cli' }, SHIPPED), null);
 });

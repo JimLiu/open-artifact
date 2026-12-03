@@ -79,6 +79,18 @@ export const APPS = [
     guide: ghFile('plugins/antigravity/README.md'),
   },
   {
+    id: 'grok',
+    name: 'Grok Build',
+    sub: { en: 'grok CLI', zh: 'grok 命令行' },
+    zip: false,
+    steps: {
+      en: ['Install the prebuilt plugin repo with grok, or run grok plugin install on grok/ from the release ZIP.', 'Start a new grok session.'],
+      zh: ['用 grok 直接安装预构建插件仓库，或对发行版 ZIP 里的 grok/ 运行 grok plugin install。', '开一个新的 grok 会话。'],
+    },
+    code: 'grok plugin install JimLiu/open-artifact-grok --trust',
+    guide: ghFile('plugins/grok/README.md'),
+  },
+  {
     id: 'zcode',
     name: 'ZCode',
     sub: { en: 'Plugin Marketplace', zh: '插件市场' },

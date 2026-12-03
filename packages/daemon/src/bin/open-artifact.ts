@@ -190,7 +190,7 @@ function ownWorkspace(): string | null {
   };
   const cwd = real(process.cwd());
   const env = process.env;
-  const plugins = [env.OPEN_ARTIFACT_PLUGIN_DIR, env.PLUGIN_ROOT, env.CLAUDE_PLUGIN_ROOT, env.CURSOR_PLUGIN_ROOT].filter((dir): dir is string => !!dir);
+  const plugins = [env.OPEN_ARTIFACT_PLUGIN_DIR, env.PLUGIN_ROOT, env.CLAUDE_PLUGIN_ROOT, env.CURSOR_PLUGIN_ROOT, env.GROK_PLUGIN_ROOT].filter((dir): dir is string => !!dir);
   return plugins.some((dir) => {
     const root = real(dir);
     return cwd === root || cwd.startsWith(root + sep);

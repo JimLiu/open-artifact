@@ -19,6 +19,10 @@
  *   `{modifiedTransformedPrompt}` (the prompt with the messages after it), the others both context fields.
  * - `antigravity`: Claude Code's event names, with `PreInvocation` as `UserPromptSubmit`; `Stop` answers
  *   `{decision: "continue", reason}`, the others `{injectSteps: [{systemMessage: {systemMessage}}]}`.
+ * - `grok` (Grok Build): Claude Code's format, with `PostToolUse` as `UserPromptSubmit`; `Stop` answers
+ *   `{decision: "block", reason}`, `PostToolUse` `{hookSpecificOutput: {hookEventName, additionalContext}}`. Grok
+ *   reads no context from `SessionStart` or `UserPromptSubmit`, so its `SessionStart` only registers the session, as
+ *   does the `Stop` it runs when a session closes.
  *
  * Not Cursor's `beforeSubmitPrompt` or Copilot's `userPromptSubmitted`: their output never reaches the model, and the
  * daemon hands a hook the messages it waits with, so a plugin must not install them.
@@ -88,6 +92,15 @@ function leavesForPrompt(event: string, input: HookInput): boolean {
 }
 
 const never = (): boolean => false;
+/**
+ * Grok Build gives its model nothing a `SessionStart` hook prints (only a `systemMessage`, shown to the person), and
+ * runs `Stop` once more when the session closes (`reason` `channel_closed` or `shutdown`, not `end_turn`), when there
+ * is no turn left to go on: those only register the session.
+ */
+function grokLeaves(event: string, input: HookInput): boolean {
+  if (event === 'SessionStart') return true;
+  return event === 'Stop' && typeof input.reason === 'string' && input.reason !== 'end_turn';
+}
 const bothContexts = (text: string): unknown => ({ additional_context: text, additionalContext: text });
 const claudeContext = (event: string, text: string): unknown => ({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
 
@@ -126,6 +139,12 @@ export const HOOK_DIALECTS: Readonly<Record<HookDialectName, ResolvedDialect>> =
     // Antigravity shares Claude Code's event names but not its output: steps to add to the conversation, and
     // `decision: "continue"` on Stop, whose reason it adds as a system message.
     event === 'Stop' ? { decision: 'continue', reason: text } : { injectSteps: [{ systemMessage: { systemMessage: text } }] },
+  ),
+  grok: named(
+    'grok',
+    { SessionStart: 'SessionStart', PostToolUse: 'UserPromptSubmit', Stop: 'Stop' },
+    (event, text) => (event === 'Stop' ? { decision: 'block', reason: text } : claudeContext(event, text)),
+    grokLeaves,
   ),
 });
 

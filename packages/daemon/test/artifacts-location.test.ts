@@ -217,7 +217,7 @@ function pick(p: ReturnType<typeof artifactsPlacement>): [string, string, string
 
 describe('harness profiles', () => {
   test('every shipped profile but pi keeps artifacts in the workspace; an app without a profile says nothing', () => {
-    for (const name of ['antigravity', 'chatgpt', 'claude-code', 'codex', 'copilot', 'cursor', 'dsh', 'orca', 'zcode']) {
+    for (const name of ['antigravity', 'chatgpt', 'claude-code', 'codex', 'copilot', 'cursor', 'dsh', 'grok', 'orca', 'zcode']) {
       assert.equal(harnessProfile(name).policy?.artifacts, 'workspace', name);
     }
     assert.equal(harnessProfile('pi').policy?.artifacts, undefined);

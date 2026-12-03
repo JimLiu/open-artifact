@@ -82,6 +82,7 @@ DeepSeek Harness installs its prebuilt package directly from npm.
 | [GitHub Copilot](plugins/copilot/README.md) CLI | Add the extracted root as a marketplace, then install `open-artifact@open-artifact`. |
 | [GitHub Copilot](plugins/copilot/README.md) in VS Code | Run **Chat: Install Plugin from Source** and select the extracted `copilot/` folder. |
 | [Antigravity](plugins/antigravity/README.md) | Run `agy plugin install https://github.com/JimLiu/open-artifact-agy` (or copy the extracted `antigravity/` folder to `~/.gemini/config/plugins/open-artifact`), then restart the app. |
+| [Grok Build](plugins/grok/README.md) | Run `grok plugin install JimLiu/open-artifact-grok --trust` (or `grok plugin install` the extracted `grok/` folder), then start a new `grok` session. |
 | [ZCode](plugins/zcode/README.md) | In Plugin Marketplace, add the extracted `zcode/` folder as a plugin marketplace, then install **Open Artifact** from the listing. |
 | [Orca](plugins/orca/README.md) (1.4.276+) | Alongside your agents' own plugins: run `orca plugin install https://github.com/JimLiu/open-artifact-orca`, then run it again with the `--approve <fingerprint>` it prints to approve the access it lists. |
 | [ChatGPT on the web](plugins/chatgpt/README.md) | Run the prebuilt connector from the extracted `chatgpt/` folder and connect it over HTTPS. |

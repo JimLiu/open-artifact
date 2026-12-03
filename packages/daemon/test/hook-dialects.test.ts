@@ -91,6 +91,7 @@ test('each shipped profile names its hook dialect', () => {
   assert.equal(profile('cursor').hookDialect, 'cursor');
   assert.equal(profile('copilot').hookDialect, 'copilot');
   assert.equal(profile('antigravity').hookDialect, 'antigravity');
+  assert.equal(profile('grok').hookDialect, 'grok');
   // No hooks: the format the command line always had.
   assert.equal(profile('dsh').hookDialect, undefined);
   assert.equal(profile('chatgpt').hookDialect, undefined);
@@ -144,6 +145,26 @@ test('the named dialects, pinned', () => {
   assert.equal(ag.event('PreInvocation'), 'UserPromptSubmit');
   assert.deepEqual(ag.answer('Stop', 'T', {}), { decision: 'continue', reason: 'T' });
   assert.deepEqual(ag.answer('PreInvocation', 'T', {}), { injectSteps: [{ systemMessage: { systemMessage: 'T' } }] });
+});
+
+test('grok: PostToolUse carries the messages, Stop blocks, SessionStart and the session-closing Stop only register', () => {
+  const grok = HOOK_DIALECTS.grok;
+  assert.equal(hookDialectOf(profile('grok')), grok);
+  assert.equal(grok.event('SessionStart'), 'SessionStart');
+  assert.equal(grok.event('PostToolUse'), 'UserPromptSubmit');
+  assert.equal(grok.event('Stop'), 'Stop');
+  assert.deepEqual(grok.answer('Stop', 'T', {}), { decision: 'block', reason: 'T' });
+  assert.deepEqual(grok.answer('PostToolUse', 'T', {}), { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'T' } });
+  // Grok reads nothing a SessionStart hook prints into the conversation: it registers, and the messages wait.
+  assert.equal(grok.leaves('SessionStart', { sessionId: 's' }), true);
+  assert.equal(grok.leaves('PostToolUse', { sessionId: 's' }), false);
+  // Stop at the end of a turn can continue it; Stop as the session closes is not read.
+  assert.equal(grok.leaves('Stop', { sessionId: 's' }), false);
+  assert.equal(grok.leaves('Stop', { sessionId: 's', reason: 'end_turn' }), false);
+  assert.equal(grok.leaves('Stop', { sessionId: 's', reason: 'channel_closed' }), true);
+  assert.equal(grok.leaves('Stop', { sessionId: 's', reason: 'shutdown' }), true);
+  assert.equal(grok.session({ hook_event_name: 'Stop', sessionId: 'g-1', cwd: '/w', workspaceRoot: '/w' }), 'g-1');
+  assert.equal(grok.workspace({ sessionId: 'g-1', cwd: '/w' }), '/w');
 });
 
 test('a mapping of the harness\'s own: events, answer fields, wraps, and where the session and workspace are', () => {
