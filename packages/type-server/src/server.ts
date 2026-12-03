@@ -939,6 +939,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       status.name !== was.name ||
       status.wakesIdle !== was.wakesIdle ||
       status.waitingForPerson !== was.waitingForPerson ||
+      status.queued !== was.queued ||
       status.shows?.n !== was.shows?.n
     ) {
       artifact.agent = status;
@@ -1600,6 +1601,11 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         }
         const result = await sendToAgent({ root: artifact.root, artifactId: artifact.id, request, daemon, from: senderOf(who) });
         log(`${artifact.id}: request "${request.title}" → ${result.status}`);
+        // Waiting now: the pages hear it before the agent can take it, so they can tell when it did.
+        if (result.status === 'queued') {
+          if (daemon) forgetPresence(daemon, artifact.id);
+          await refreshStatus(artifact).catch(() => undefined);
+        }
         return sendJson(res, 200, result);
       }
 

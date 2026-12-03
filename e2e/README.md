@@ -365,6 +365,11 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`, 
 - The turn reads the canvas: the canvas says the agent is working, as the top bar does, before anything is written. The turn ends: the canvas asks for an artboard again.
 - A Page that does not ask makes no reads of the agent status; once it asks during a turn that made it, it hears that the agent is working, and that it stopped once the turn ends; eight asks at once leave one read every ten seconds.
 
+**A whiteboard request the session took from its inbox** (`whiteboard-ask-taken.test.mjs`, Chrome only)
+
+- A real daemon from source in a temporary home, the built Whiteboard type in the Shell, and a session attached with `harness-kit` whose adapter holds what it is sent, so a request waits in the session's inbox.
+- **Ask** on a board with a note sends a request: its row says Queued. The session's turn starts and its next tool call hands the request over: the row says Sent. The turn ends with no claim written on the board: the row says Done.
+
 **Making an artifact without an agent** (`home-new.test.mjs`, Chrome only)
 
 - A real daemon, started in the test's own process from source in a temporary home, and no agent session.

@@ -27,8 +27,8 @@ import {
   MAX_SHARED_ASK_TEXT,
   SHARED_ASK_REBROADCAST_MS,
   askStatusAfterClaims,
-  askStatusAfterIdle,
   askStatusAfterSend,
+  asksAfterAgent,
   isAskPending,
   isAskSettled,
   type AskStatus,
@@ -75,6 +75,10 @@ export interface LocalAsk {
   thread?: string;
   /** Put in the agent's conversation for the person to send there (a `delivered` that waits on them). */
   drafted?: boolean;
+  /** While queued, the host said requests wait for the agent: once none does, the agent took this one. */
+  sawWaiting?: boolean;
+  /** When the agent took it while it was queued (epoch ms): the turn that took it answers it. */
+  takenAt?: number;
 }
 
 interface AsksState {
@@ -221,7 +225,12 @@ export async function askAgent(input: AskInput): Promise<AgentSendResult | undef
   });
   const current = useAsks.getState().asks.get(key);
   // A claim may already have arrived while the send was in flight.
-  if (current && current.status === 'sending') patchAsk(key, { status: askStatusAfterSend(result), ...(result.status === 'delivered' && result.drafted ? { drafted: true } : {}) });
+  if (current && current.status === 'sending') {
+    const status = askStatusAfterSend(result);
+    // The host may have said it waits before it answered the send.
+    const waiting = status === 'queued' && (useAgent.getState().queued ?? 0) > 0;
+    patchAsk(key, { status, ...(result.status === 'delivered' && result.drafted ? { drafted: true } : {}), ...(waiting ? { sawWaiting: true } : {}) });
+  }
   reportResult(result);
   for (const listener of [...sentListeners]) listener(useAsks.getState().asks.get(key) ?? ask);
   return result;
@@ -338,18 +347,15 @@ export function startAsks(): () => void {
     if (state.board.content.claimed !== previous.board.content.claimed) syncClaims();
   });
 
-  // The agent going idle settles what it had in hand without claiming.
+  // A queued request the agent took is in its hands (a comment's follows its thread instead); the agent going idle
+  // settles what it had in hand without claiming.
   let busySince = useAgent.getState().busy ? Date.now() : 0;
   const offAgent = useAgent.subscribe((state, previous) => {
     if (state.busy && !previous.busy) busySince = Date.now();
-    if (!state.busy && previous.busy) {
-      const claimed = new Set((useBoard.getState().board.content.claimed ?? []).map((claim) => claim.key));
-      for (const ask of useAsks.getState().asks.values()) {
-        if (ask.at > busySince) continue;
-        const next = askStatusAfterIdle(ask.status, claimed.has(ask.key));
-        if (next !== ask.status) patchAsk(ask.key, { status: next });
-      }
-    }
+    if (state.queued === previous.queued && state.busy === previous.busy) return;
+    const claimed = new Set((useBoard.getState().board.content.claimed ?? []).map((claim) => claim.key));
+    const patches = asksAfterAgent(useAsks.getState().asks.values(), state, previous, busySince, claimed, Date.now());
+    for (const [key, patch] of patches) patchAsk(key, patch);
   });
 
   // Settled requests linger, fade, then go; changes are shared.

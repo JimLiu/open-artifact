@@ -535,7 +535,11 @@ test('Type API: wake with the type token', async () => {
   assert.match(waiting.at(-1)!.text, /th_1/);
 
   const presence = await fetch(`${state.url}/api/open-artifact.type.presence?id=${id}`, { headers: { Authorization: `Bearer ${daemon.typeToken('design')}` } });
-  assert.deepEqual(await presence.json(), { presence: 'offline', canSend: true, canSendSession: true, busy: false, agentName: 'Agent', wakesIdle: true });
+  assert.deepEqual(await presence.json(), { presence: 'offline', canSend: true, canSendSession: true, busy: false, agentName: 'Agent', wakesIdle: true, waiting: 1 });
+  // 2026-12-03, issue #120: the page hears that the session took what waited (its request was left "Queued").
+  daemon.inbox.take(sessionKeyOf({ harness: 'dsh', session: 'type-1', workspace })!);
+  const taken = await fetch(`${state.url}/api/open-artifact.type.presence?id=${id}`, { headers: { Authorization: `Bearer ${daemon.typeToken('design')}` } });
+  assert.equal(((await taken.json()) as { waiting: number }).waiting, 0);
 });
 
 test('Type API: presence says when an idle agent is not woken (Cursor), so the page can say what to do', async () => {
