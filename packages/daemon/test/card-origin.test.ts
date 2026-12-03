@@ -20,7 +20,13 @@ function scriptOf(html: string): string {
 function boot(html: string) {
   const posted: Posted[] = [];
   const listeners: ((event: { source: unknown; origin: string; data: unknown }) => void)[] = [];
-  const frame = { name: 'frame' };
+  const toFrame: Posted[] = [];
+  const frame = {
+    name: 'frame',
+    postMessage(message: Posted['message'], origin: string) {
+      toFrame.push({ message, origin });
+    },
+  };
   const classes = new Map<string, boolean>();
   const elements = new Map<string, Record<string, unknown>>();
   const attrs = new Map<string, Map<string, string>>();
@@ -73,8 +79,9 @@ function boot(html: string) {
     clearTimeout: () => {},
     parent,
     navigator: {},
+    location: { href: 'https://view.example/view.html' },
     document: {
-      documentElement: { setAttribute() {} },
+      documentElement: { setAttribute() {}, getAttribute: () => null },
       body: {
         classList: {
           toggle(name: string, force?: boolean) {
@@ -97,7 +104,13 @@ function boot(html: string) {
   const emit = (source: unknown, origin: string, data: unknown) => {
     for (const listener of listeners) listener({ source, origin, data });
   };
-  return { posted, emit, parent, elements, classes, attrs };
+  return { posted, toFrame, emit, parent, elements, classes, attrs };
+}
+
+/** Presses a button of the view (its `onclick`). */
+function click(view: ReturnType<typeof boot>, id: string): void {
+  const button = view.elements.get(id)!;
+  (button.onclick as (this: unknown) => void).call(button);
 }
 
 const ARTIFACT = { url: 'open-artifact://artifact/art_1', title: 'Notes', view_url: 'http://127.0.0.1:7000/a/art_1', type: 'docs' };
@@ -133,5 +146,70 @@ describe('the ChatGPT card and the MCP App view', () => {
     assert.equal(view.classes.get('library'), true);
     assert.equal(view.elements.get('send')?.hidden, true);
     assert.equal(view.attrs.get('page')?.get('src'), 'http://127.0.0.1:7000/');
+  });
+
+  // 2026-12-03: after the Shell switched artifacts or closed to the home page in its frame, the bar, Open in browser and
+  // Send comments still named the first artifact (#118).
+  it('the view follows the artifact the Shell in its frame says it shows, without loading the frame again', () => {
+    const view = boot(VIEW_HTML.replaceAll('__OPEN_ARTIFACT_VERSION__', JSON.stringify('0.0.0-test')));
+    view.emit(view.parent, 'null', result);
+    const page = view.elements.get('page')!;
+    let loads = 1;
+    const set = page.setAttribute as (name: string, val: string) => void;
+    page.setAttribute = (name: string, val: string) => {
+      if (name === 'src') loads++;
+      set(name, val);
+    };
+    const frame = page.contentWindow;
+    const hello = (id: string, title: string) => ({ openArtifact: 'shell_hello', version: '1', protocol: 1, artifact: `open-artifact://artifact/${id}`, id, title, type: 'slides' });
+    // Only from the frame and the page's origin.
+    view.emit(frame, 'https://evil.example', hello('art_2', 'Elsewhere'));
+    view.emit({}, 'http://127.0.0.1:7000', hello('art_2', 'Elsewhere'));
+    assert.equal(view.elements.get('title')!.textContent, 'Notes');
+
+    view.emit(frame, 'http://127.0.0.1:7000', hello('art_2', 'Deck'));
+    assert.equal(view.elements.get('title')!.textContent, 'Deck');
+    assert.equal(view.elements.get('meta')!.textContent, 'slides · http://127.0.0.1:7000/a/art_2');
+    assert.equal(loads, 1, 'the frame loaded again');
+    click(view, 'send');
+    const sent = view.posted.at(-1)!.message as { method?: string; params?: { content: { text: string }[] } };
+    assert.equal(sent.method, 'ui/message');
+    assert.match(sent.params!.content[0]!.text, /open-artifact:\/\/artifact\/art_2/);
+    click(view, 'open');
+    assert.equal(JSON.stringify((view.posted.at(-1)!.message as { params?: unknown }).params), JSON.stringify({ url: 'http://127.0.0.1:7000/a/art_2' }));
+    // An id that is not an artifact's changes nothing.
+    view.emit(frame, 'http://127.0.0.1:7000', hello('../x', 'Bad'));
+    assert.equal(view.elements.get('title')!.textContent, 'Deck');
+
+    // Closed to the home page: the card makes it its library and answers it as one.
+    view.emit(frame, 'http://127.0.0.1:7000', { openArtifact: 'home_hello' });
+    assert.equal(view.classes.get('library'), true);
+    assert.equal(loads, 1);
+    const answer = view.toFrame.at(-1)!;
+    assert.deepEqual([(answer.message as { openArtifact?: string }).openArtifact, answer.origin], ['host_hello', 'http://127.0.0.1:7000']);
+    // Opening the first artifact again loads it (the frame is no longer at its address), with a Library button back.
+    view.emit(frame, 'http://127.0.0.1:7000', { openArtifact: 'open_artifact', id: 'art_1', title: 'Notes', type: 'docs' });
+    assert.equal(loads, 2);
+    assert.equal(view.attrs.get('page')!.get('src'), 'http://127.0.0.1:7000/a/art_1');
+    assert.equal(view.classes.get('library'), false);
+    assert.equal(view.elements.get('back')!.hidden, false);
+    click(view, 'back');
+    assert.equal(view.attrs.get('page')!.get('src'), 'http://127.0.0.1:7000/');
+  });
+
+  it('the view in a sidebar shows the artifact the library page opened in its frame, with a Library button back', () => {
+    const view = boot(VIEW_HTML.replaceAll('__OPEN_ARTIFACT_VERSION__', JSON.stringify('0.0.0-test')));
+    const library = 'http://127.0.0.1:7000/_open-artifact/home/library/';
+    view.emit(view.parent, 'null', { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { kind: 'library', title: 'Open Artifact', view_url: library } } });
+    const frame = view.elements.get('page')!.contentWindow;
+    // The page took no host_hello (another app's adapter declared its hosts), so a card navigated the frame itself.
+    view.emit(frame, 'http://127.0.0.1:7000', { openArtifact: 'shell_hello', version: '1', protocol: 1, artifact: 'open-artifact://artifact/art_3', id: 'art_3', title: 'Board', type: 'whiteboard' });
+    assert.equal(view.classes.get('library'), false);
+    assert.equal(view.elements.get('title')!.textContent, 'Board');
+    assert.equal(view.elements.get('back')!.hidden, false);
+    // The Shell closed to the home page: back to the library, bar hidden.
+    view.emit(frame, 'http://127.0.0.1:7000', { openArtifact: 'home_hello' });
+    assert.equal(view.classes.get('library'), true);
+    assert.equal(view.attrs.get('page')!.get('src'), library, 'the frame loaded again');
   });
 });

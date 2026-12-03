@@ -81,6 +81,7 @@ function hostPage(viewOrigin, result, links, csp) {
 <script>
 const LINKS = ${inScript(links)}, RESULT = ${inScript(result)};
 window.opened = [];
+window.sent = [];
 const view = document.getElementById('view');
 addEventListener('message', (e) => {
   if (e.source !== view.contentWindow) return;
@@ -88,9 +89,12 @@ addEventListener('message', (e) => {
   if (!m || m.jsonrpc !== '2.0' || m.method === undefined) return;
   const reply = (answer) => view.contentWindow.postMessage({ jsonrpc: '2.0', id: m.id, ...answer }, '*');
   if (m.method === 'ui/initialize') {
-    reply({ result: { protocolVersion: m.params.protocolVersion, hostInfo: { name: 'e2e-host', version: '1' }, hostCapabilities: LINKS === 'none' ? {} : { openLinks: {} }, hostContext: { theme: 'light', displayMode: 'inline', availableDisplayModes: ['inline'] } } });
+    reply({ result: { protocolVersion: m.params.protocolVersion, hostInfo: { name: 'e2e-host', version: '1' }, hostCapabilities: LINKS === 'none' ? { message: {} } : { openLinks: {}, message: {} }, hostContext: { theme: 'light', displayMode: 'inline', availableDisplayModes: ['inline'] } } });
   } else if (m.method === 'ui/notifications/initialized') {
     view.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { content: [], structuredContent: RESULT } }, '*');
+  } else if (m.method === 'ui/message') {
+    window.sent.push(m.params.content.map((c) => c.text).join(''));
+    reply({ result: {} });
   } else if (m.method === 'ui/open-link') {
     window.opened.push(m.params.url);
     if (LINKS === 'ok') reply({ result: {} });
@@ -165,6 +169,20 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
     return (await page.evaluateAll(expression)).find(v => v !== undefined) ?? null;
   }
 
+  /** In the Shell of artifact `id` (on the daemon's origin), or on the daemon's home page (`/`). */
+  const inShell = id => `location.origin === ${JSON.stringify(ctx.daemon.origin)} && location.pathname === '/a/${id}'`;
+  const inHome = () => `location.origin === ${JSON.stringify(ctx.daemon.origin)} && location.pathname === '/'`;
+
+  /** Navigates the Shell's frame as its Switch artifact, All artifacts and close button do (`location.href`). */
+  async function goFromShell(page, id, where) {
+    assert.ok((await page.evaluateAll(`${inShell(id)} ? (location.href = ${JSON.stringify(where)} + location.search, true) : undefined`)).includes(true), `no Shell of ${id} to navigate`);
+  }
+
+  /** The address line under the view's title. */
+  async function viewMeta(page) {
+    return (await page.evaluateAll(`${IN_VIEW} ? document.getElementById('meta').textContent : undefined`)).find(v => v !== undefined);
+  }
+
   before(async () => {
     const tmp = tmpDir('mcp-app');
     const type = path.join(tmp, 'types', 'linked');
@@ -182,6 +200,10 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
     const { startDaemon } = await import('../packages/daemon/src/daemon.ts');
     ctx.daemon = await startDaemon({ port: await freePort(), idleMs: 0, quiet: true, browse: null });
     const id = ctx.daemon.store.create({ root, type: 'linked', title: 'Shown in the chat' }).id;
+    // Another artifact, for the Shell to switch to in the view's frame.
+    const other = path.join(tmp, 'other');
+    fs.mkdirSync(other);
+    ctx.ids = [id, ctx.daemon.store.create({ root: other, type: 'linked', title: 'Switched to' }).id];
 
     // What an MCP Apps client gets: the view resource and ShowArtifact's result.
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${ctx.daemon.token}`, 'X-Open-Artifact-UI': '1', 'X-Open-Artifact-Harness': 'dsh', 'X-Open-Artifact-Session': 'mcp-app-e2e' };
@@ -354,6 +376,63 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
       assert.equal(ctx.daemon.store.list().length, before + 1);
       bar = await viewBar(page);
       assert.match(bar.title, /^(Untitled|未命名)/);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  // 2026-12-03: after the Shell switched artifacts or closed to the home page in its frame, the view's bar, Open in
+  // browser and Send comments still named the first artifact (#118).
+  it('follows the Shell when it switches artifacts or closes to the home page in the view', { ...T, skip: LIBRARY_BUILT ? false : 'the library page is not built (npm run build)' }, async () => {
+    await permit('granted');
+    const [first, second] = ctx.ids;
+    const page = await openHost('ok', IN_PAGE);
+    try {
+      await goFromShell(page, first, `/a/${second}`);
+      assert.ok(await page.waitFor(`${inShell(second)} && !!document.querySelector('iframe')`, 20000), 'the Shell did not switch');
+      assert.ok(await page.waitFor(`${IN_VIEW} && document.getElementById('title').textContent === 'Switched to'`, 5000), `the bar stayed on the first artifact: ${JSON.stringify(await viewBar(page))}`);
+      assert.equal(await viewMeta(page), `linked · ${ctx.daemon.origin}/a/${second}`);
+      // The view follows the frame without loading it again.
+      await page.evaluateAll(`${inShell(second)} ? (window.stayed = true) : undefined`);
+      await sleep(1000);
+      assert.ok((await page.evaluateAll(`${inShell(second)} ? window.stayed === true : undefined`)).includes(true), 'the view loaded the Shell again');
+
+      await clickInView(page, 'send');
+      assert.ok(await page.waitFor('window.sent.length === 1', 5000), 'Send comments sent nothing');
+      assert.match((await page.evaluate('window.sent'))[0], new RegExp(`open-artifact://artifact/${second}`));
+      await clickInView(page, 'open');
+      assert.ok(await page.waitFor('window.opened.length === 1', 5000));
+      assert.deepEqual(await page.evaluate('window.opened'), [`${ctx.daemon.origin}/a/${second}`]);
+
+      // Closed to the home page: the card shows it as its library, without the bar.
+      await goFromShell(page, second, '/');
+      assert.ok(await page.waitFor(inHome(), 20000), 'the home page did not open');
+      assert.ok(await page.waitFor(`${IN_VIEW} && document.body.classList.contains('library')`, 5000), `the view did not go to the library: ${JSON.stringify(await viewBar(page))}`);
+      assert.equal((await viewBar(page)).bar, false);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('shows the bar for an artifact the library page opened in the frame, and hides it when the Shell closes back', { ...T, skip: LIBRARY_BUILT ? false : 'the library page is not built (npm run build)' }, async () => {
+    await permit('granted');
+    const page = await openHost('ok', IN_LIBRARY, [], '', 'library');
+    try {
+      // As when the page took no host_hello (another app's adapter declared its hosts): a card navigates the frame.
+      const [first] = ctx.ids;
+      await page.evaluateAll(`${IN_LIBRARY} ? (location.href = '/a/${first}', true) : undefined`);
+      assert.ok(await page.waitFor(IN_PAGE, 20000), 'the artifact did not show');
+      assert.ok(await page.waitFor(`${IN_VIEW} && !document.body.classList.contains('library')`, 5000), 'the view kept the library without its bar');
+      let bar = await viewBar(page);
+      assert.deepEqual([bar.bar, bar.title, bar.back], [true, 'Shown in the chat', true]);
+
+      await goFromShell(page, first, '/');
+      assert.ok(await page.waitFor(inHome(), 20000), 'the home page did not open');
+      assert.ok(await page.waitFor(`${IN_VIEW} && document.body.classList.contains('library')`, 5000), 'the bar stayed over the home page');
+      bar = await viewBar(page);
+      assert.deepEqual([bar.bar, bar.back], [false, false]);
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
