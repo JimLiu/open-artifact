@@ -6,6 +6,36 @@ Every release of Open Artifact: the `@open-artifact/*` libraries, `@open-artifac
 Each entry is written from the commits since the previous tag (`node scripts/changelog.mjs` lists them); see
 [Releasing](README.md#releasing).
 
+## [0.21.0] - 2026-12-03
+
+Edit Motion films on a timeline, follow an agent around a canvas, and open artifacts directly from Orca terminals.
+
+### Added
+
+- Motion adds a filmstrip timeline for trimming and arranging scenes, scene transitions, multitrack audio, titles, media overlays, and captions with SRT and VTT import and export. A film can keep several versions and aspect ratios. The new `upgrade` command can preview a migration and preserves a version of the original film.
+- The Orca plugin opens artifacts in browser tabs, lists them in the workspace panel, and delivers page messages to the agent that owns the artifact. Orca and Antigravity plugins are available from dedicated repositories. Agents that load skills can install the prebuilt skill and daemon with `npx skills add JimLiu/open-artifact-skills -g`.
+- In Design, an agent can bring an artboard, page, area, or passage of text into view for people following along. Whiteboard can follow new work, point to additions outside the viewport, and zoom to a box. Text sizes on the board can be set in pixels.
+- Docs adds captioned figures, font and paragraph controls, table borders and alignment, and links to headings. Tables have handles to resize columns together or add a row or column. History shows the suggestions present at a selected revision.
+- Sheets adds formula columns to connected tables, time-entry shortcuts, access to named versions beyond the loaded history, and playback controls for its walkthrough.
+
+### Changed
+
+- Locally served designs accept individual assets up to 200 MB and projects up to 1 GB. Design and Whiteboard can shrink large videos on import. Full-length Design exports expand scrollable content and wait for images.
+- Motion can export MOV files beyond the previous 50 MB limit. Video export can fall back to 720p when the browser cannot encode 1080p.
+- An empty dashboard lists imported files and their status. Build sends the chosen format and files together and shows whether the request reached an agent.
+
+### Fixed
+
+- Docs preserves writes from command-line scripts while the document is open. The editor picks them up, and exports include them.
+- Slides followers see the slide the presenter is showing. Starting a presentation ends following, and slides can take over the whole screen in Desktop.
+- Embedded MCP App views fill their available height. After an artifact switch, the toolbar, comment delivery, and browser link follow the artifact on screen.
+- The library keeps the latest trash listing when a move or undo overlaps a refresh. Desktop development and test runs place new artifacts in their own workspace, and take-over prompts explain when an agent is connected to a different home.
+
+### Integrators
+
+- Hosts that start an idle agent themselves can answer `wake.deliver` with `held`. The daemon keeps the message in the inbox and skips the profile nudge. Harness Kit falls back to `failed` on daemons without `wake.held`. The MCP command accepts `--session-env <VAR>` to read a terminal's session ID.
+- Runtime contract 1.7.0 adds `shows` to agent status for Design navigation requests. Contract 1.8.0 adds `assets.maxBytes` so editors can read the host's upload limit.
+
 ## [0.20.0] - 2026-12-02
 
 Present slides in a separate window, annotate dashboard versions, and keep Design comments attached as layouts change.
@@ -887,6 +917,7 @@ One version for every package, with Docs and Sheets in every plugin.
 - Plugins for Claude Code, Codex, Cursor, Copilot, ChatGPT and DeepSeek Harness.
 - English and Chinese READMEs, under Apache-2.0.
 
+[0.21.0]: https://github.com/JimLiu/open-artifact/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/JimLiu/open-artifact/compare/v0.19.3...v0.20.0
 [0.19.3]: https://github.com/JimLiu/open-artifact/compare/v0.19.2...v0.19.3
 [0.19.2]: https://github.com/JimLiu/open-artifact/compare/v0.19.1...v0.19.2
