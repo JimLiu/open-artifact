@@ -46,7 +46,7 @@ and how to check it.
 | 3. Pages in your UI | An `open` callback and an embedding | The page beside the chat | As above, plus **Ask** starts or opens your sessions |
 | 4. The library | Cards or a list from artifact events | Cards under messages, or your own artifact list | As above |
 
-The shipped integrations sit at these levels: Claude Code, Codex, Cursor, Copilot, Antigravity and ZCode are level 1
+The shipped integrations sit at these levels: Claude Code, Codex, Cursor, Copilot, Antigravity, ZCode and Devin are level 1
 with hooks; DeepSeek Harness (`plugins/dsh`), Pi (`plugins/pi`) and OMP (`plugins/omp`) are full adapters on the kit;
 Hermes Agent (`plugins/hermes`) is a full adapter in Python over `open-artifact harness --stdio`.
 [`plugins/README.md`](../plugins/README.md) lists them.

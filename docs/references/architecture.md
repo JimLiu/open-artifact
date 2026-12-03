@@ -5,7 +5,7 @@ Load this reference when working across packages, daemon/Shell communication, MC
 ## High-level data flow
 
 ```text
-Agent app (Claude Code, Codex, Cursor, Copilot, Antigravity, ZCode, DSH, Pi, OMP, ChatGPT, or CLI; Orca's plugin for the agents in its terminals)
+Agent app (Claude Code, Codex, Cursor, Copilot, Antigravity, ZCode, Devin, DSH, Pi, OMP, ChatGPT, or CLI; Orca's plugin for the agents in its terminals)
    │  MCP tools (Artifact, ArtifactData, ArtifactComments, ShowArtifact) or CLI
    ▼
 packages/daemon (local open-artifact daemon, one per machine)

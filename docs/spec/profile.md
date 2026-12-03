@@ -175,7 +175,7 @@ What the person can choose for each in Settings → Models:
 
 | Name | Used by |
 | --- | --- |
-| `claude-code` | Claude Code, Codex, ZCode |
+| `claude-code` | Claude Code, Codex, ZCode, Devin |
 | `cursor` | Cursor |
 | `copilot` | GitHub Copilot |
 | `antigravity` | Antigravity |
@@ -215,6 +215,7 @@ mapping, `sessionWorkspace` a known name. A bad field is refused with a sentence
 | `codex` | L2 | mcp | inbox | `claude-code` | yes (`codex queue`) | `CODEX_THREAD_ID` |
 | `copilot` | L2 | mcp | inbox (`wakesIdle: false`) | `copilot` | — | — |
 | `cursor` | L2 | mcp | inbox (`wakesIdle: false`) | `cursor` | — | — |
+| `devin` | L2 | mcp | inbox (`wakesIdle: false`) | `claude-code` | — | — |
 | `dsh` | L3 | harness-api | live, inbox | — | — | — |
 | `hermes` | L3 | harness-api | live, inbox | — | — | `HERMES_SESSION_KEY` |
 | `omp` | L3 | harness-api | live, inbox | — | — | `OMP_BASH_SESSION` |

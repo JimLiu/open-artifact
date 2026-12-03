@@ -91,6 +91,18 @@ export const APPS = [
     guide: ghFile('plugins/zcode/README.md'),
   },
   {
+    id: 'devin',
+    name: 'Devin',
+    sub: { en: 'CLI, Devin Desktop', zh: 'CLI、Devin Desktop' },
+    zip: true,
+    steps: {
+      en: ['Signed in to Devin, install the extracted devin/ folder on this computer.', 'Start a new session.'],
+      zh: ['登录 Devin 后，把解压出的 devin/ 安装到本机。', '开一个新会话。'],
+    },
+    code: `devin plugins install --local "${ZIP}/devin"`,
+    guide: ghFile('plugins/devin/README.md'),
+  },
+  {
     id: 'orca',
     name: 'Orca',
     sub: { en: 'Agents in its terminals', zh: '它终端里的 Agent' },

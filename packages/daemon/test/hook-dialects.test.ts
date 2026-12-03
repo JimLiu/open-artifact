@@ -68,6 +68,7 @@ const INSTALLED: Record<string, string[]> = {
   'claude-code': ['SessionStart', 'UserPromptSubmit', 'Stop'],
   codex: ['SessionStart', 'UserPromptSubmit', 'Stop'],
   zcode: ['SessionStart', 'UserPromptSubmit', 'Stop'],
+  devin: ['SessionStart', 'UserPromptSubmit', 'Stop'],
   cursor: ['sessionStart', 'postToolUse', 'stop'],
   copilot: ['sessionStart', 'userPromptTransformed', 'postToolUse', 'agentStop'],
   antigravity: ['SessionStart', 'PreInvocation', 'Stop'],
@@ -88,6 +89,7 @@ test('each shipped profile names its hook dialect', () => {
   assert.equal(profile('claude-code').hookDialect, 'claude-code');
   assert.equal(profile('codex').hookDialect, 'claude-code');
   assert.equal(profile('zcode').hookDialect, 'claude-code');
+  assert.equal(profile('devin').hookDialect, 'claude-code');
   assert.equal(profile('cursor').hookDialect, 'cursor');
   assert.equal(profile('copilot').hookDialect, 'copilot');
   assert.equal(profile('antigravity').hookDialect, 'antigravity');

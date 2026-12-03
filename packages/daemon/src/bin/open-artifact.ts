@@ -190,7 +190,7 @@ function ownWorkspace(): string | null {
   };
   const cwd = real(process.cwd());
   const env = process.env;
-  const plugins = [env.OPEN_ARTIFACT_PLUGIN_DIR, env.PLUGIN_ROOT, env.CLAUDE_PLUGIN_ROOT, env.CURSOR_PLUGIN_ROOT].filter((dir): dir is string => !!dir);
+  const plugins = [env.OPEN_ARTIFACT_PLUGIN_DIR, env.PLUGIN_ROOT, env.CLAUDE_PLUGIN_ROOT, env.CURSOR_PLUGIN_ROOT, env.DEVIN_PLUGIN_ROOT].filter((dir): dir is string => !!dir);
   return plugins.some((dir) => {
     const root = real(dir);
     return cwd === root || cwd.startsWith(root + sep);
@@ -479,7 +479,8 @@ async function hook(event: string | undefined): Promise<void> {
   // The harness's hook format (its profile's `hookDialect`, see hook-dialects.ts): event names, input and answer.
   const dialect = hookDialectOf(harnessProfile(harness));
   const session = dialect.session(input) ?? sessionFromEnv(harness) ?? null;
-  const workspace = dialect.workspace(input) ?? ownWorkspace();
+  // Devin's hook input names no folder: it sets DEVIN_PROJECT_DIR to the project's root instead.
+  const workspace = dialect.workspace(input) ?? (process.env.DEVIN_PROJECT_DIR || null) ?? ownWorkspace();
   const canonical = dialect.event(event);
   const running = await readDaemon();
   if (!running && canonical !== 'SessionStart') return;
