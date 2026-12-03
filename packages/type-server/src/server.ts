@@ -814,6 +814,12 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     new DocHost({
       root: artifact.root,
       owner: { id: viewer.id, name: ownerOf(artifact.id).name },
+      // The folder's only writer locks within this process; on this computer the agent's script may write it too.
+      lock: commentLock,
+      outsideWrite: () => {
+        artifact.externalAt = Date.now();
+        void refreshStatus(artifact).catch(() => undefined);
+      },
       emit: (frame, except) => {
         emit(artifact, 'doc', frame, except);
         if (frame.kind === 'project' && artifact.title !== frame.project.name) {
@@ -997,10 +1003,16 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
   const startWatching = async (artifact: OpenArtifact): Promise<void> => {
     if (artifact.watcher || artifact.statusTimer || artifact.watching) return;
     if (artifact.sheet || artifact.doc) {
-      // A Sheet's or a doc's files change only through its store or host, which tells the pages itself. In events
-      // mode the status is told when it changes (`refreshStatus`, `agentChanged`), not polled.
-      if (eventsMode) artifact.watching = true;
-      else artifact.statusTimer = setInterval(() => refreshStatus(artifact).catch(() => undefined), 3_000);
+      // A Sheet's or a doc's files change through its store or host, which tells the pages itself. A doc's store also
+      // reads again what the agent's script wrote outside the server (it could not reach it), and its host looks for
+      // such writes while pages are open. In events mode the server is the only writer, and the status is told when it
+      // changes (`refreshStatus`, `agentChanged`), not polled.
+      if (eventsMode) {
+        artifact.watching = true;
+        return;
+      }
+      artifact.doc?.startNoticing();
+      artifact.statusTimer = setInterval(() => refreshStatus(artifact).catch(() => undefined), 3_000);
       return;
     }
     artifact.listing = await artifact.store.list();
@@ -1035,6 +1047,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
 
   const stopWatching = (artifact: OpenArtifact): void => {
     artifact.watching = false;
+    artifact.doc?.stopNoticing();
     artifact.watcher?.close();
     artifact.watcher = null;
     if (artifact.statusTimer) clearInterval(artifact.statusTimer);
@@ -1328,6 +1341,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         // A PDF prints in Chrome on the server's computer.
         if (hosting && url.searchParams.get('format') === 'pdf') throw unsupported('A PDF export');
         const owner = ownerOf(artifact.id);
+        doc.store.sync();
         const file = await exportDocFile(doc.store, { id: owner.id, name: owner.name }, url.searchParams);
         return send(res, 200, file.bytes, file.mime, {
           'content-disposition': `attachment; filename="${file.name.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`,
