@@ -1,6 +1,6 @@
 {
   "name": "@open-artifact/motion-stage",
-  "version": "0.21.1",
+  "version": "0.21.2",
   "private": true,
   "type": "module",
   "description": "The Motion stage runtime: the sandboxed in-frame player that runs a film's code (kit, scenes, score recorder, captions, snapshots, text scan), built into one classic script, with its message protocol, a Vite plugin that gives the page the script, and a standalone player.",
@@ -18,8 +18,8 @@
     }
   },
   "dependencies": {
-    "@open-artifact/motion-audio": "0.21.1",
-    "@open-artifact/motion-core": "0.21.1"
+    "@open-artifact/motion-audio": "0.21.2",
+    "@open-artifact/motion-core": "0.21.2"
   },
   "license": "Apache-2.0"
 }
