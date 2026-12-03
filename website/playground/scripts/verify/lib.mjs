@@ -170,9 +170,11 @@ const replayUrl = (type) => `${demoUrl(type)}${demoUrl(type).includes('?') ? '&'
  * answered, and the page is free. Then once more with a skip, which must end with the same. `changed`: an expression
  * true (in some frame) once the agent's answer to the comment has changed the artifact in the backend; `shows`: one
  * true once the page shows that change; `built`: one true once the page shows the artifact the build ends with.
+ * `rests`, for a page that moves by itself: one the Shell page answers true while it is still where the comment is,
+ * asked as the comment card opens and again a moment after the replay (and a skip) has ended.
  * Screenshots: `replay-<type>-1-building`, `-2-built`, `-3-comment`, `-4-done`, `-5-skipped`.
  */
-export async function replay(type, { built, changed, shows } = {}) {
+export async function replay(type, { built, changed, shows, rests } = {}) {
   console.log(`\n# ${type}: replay`);
   const browser = await launch({ width: 1200, height: 720 });
   try {
@@ -187,6 +189,7 @@ export async function replay(type, { built, changed, shows } = {}) {
       if (built) check('the page shows what the agent built', await page.waitFor(built, 10000));
       await shot(page, `replay-${type}-2-built`);
       check('a comment card opens over the page', await waitTop(page, "(n => n && !n.hidden)(document.querySelector('.pg-note'))", 10000));
+      if (rests) check('…which is at rest where the comment goes', await page.evaluate(rests));
       check('the comment is sent to the agent', await waitTop(page, 'window.__PLAYGROUND__.comments.list().some(t => t.agent)', 20000));
       await sleep(400);
       await shot(page, `replay-${type}-3-comment`);
@@ -195,7 +198,8 @@ export async function replay(type, { built, changed, shows } = {}) {
       check('the session shows the agent’s turn', await page.evaluate("!!document.querySelector('.pg-event') && document.querySelectorAll('.pg-tool').length > 4 && !document.querySelector('.pg-tool[data-run]')"));
       if (changed) check('the agent changed the artifact (backend)', await page.waitFor(changed, 5000));
       if (shows) check('the change shows on the page', await page.waitFor(shows, 10000));
-      await sleep(800);
+      await sleep(rests ? 2500 : 800);
+      if (rests) check('the replay leaves the page at rest there', await page.evaluate(rests));
       await shot(page, `replay-${type}-4-done`);
       cleanRun(page);
     } finally {
@@ -208,7 +212,8 @@ export async function replay(type, { built, changed, shows } = {}) {
       check('…with the comment answered', await skipped.evaluate("window.__PLAYGROUND__.comments.list().some(t => t.agent?.status === 'replied')"));
       if (changed) check('…and the artifact as the agent left it (backend)', await skipped.waitFor(changed, 5000));
       if (shows) check('…which the page shows', await skipped.waitFor(shows, 15000));
-      await sleep(800);
+      await sleep(rests ? 2500 : 800);
+      if (rests) check('…and rests there after a skip', await skipped.evaluate(rests));
       await shot(skipped, `replay-${type}-5-skipped`);
       check('no page problems after a skip', skipped.problems.length === 0, skipped.problems.join(' | '));
     } finally {

@@ -32,6 +32,11 @@ export interface ReplayHooks {
   /** The comment's place, when only the built artifact can say (ids an engine made while the replay built it). */
   comment?(demo: DemoArtifact, script: ReplayScript): Partial<CommentPlace> | Promise<Partial<CommentPlace>>;
   /**
+   * Called as the person's comment is about to be drawn: for a page that has moved on by itself since the build (a film
+   * that plays as it is made), which the person brings back to where the comment goes.
+   */
+  beforeComment?(demo: DemoArtifact): void | Promise<void>;
+  /**
    * Whether the editor is up, for a demo whose editor hears its engine and not the store (so the store never counts a
    * listener): asked in place of the store's count while the replay waits to show the page.
    */
@@ -432,6 +437,7 @@ export async function startReplay(demo: DemoArtifact, shell: HTMLElement, option
     view.say(t(script.made));
     await clock.wait(1500);
 
+    await hook.beforeComment?.(demo);
     const place: CommentPlace = { ...script.comment, ...(await hook.comment?.(demo, script)) };
     const text = t(script.comment.text);
     await view.comment(text, place.at);

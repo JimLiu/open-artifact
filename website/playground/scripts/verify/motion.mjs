@@ -5,6 +5,8 @@ import { ANY_TEXT, FRAME, IN_FRAME, agentRoundTrip, check, cleanRun, openDemo, r
 const OPENS = (hour) => `!!document.querySelector('.dawn-root.dawn-opens-${hour}')`;
 /** The agent's answer to the comment, in the backend: the first scene opens an hour later. */
 const WARMER = "window.__PLAYGROUND__.store.getDoc('modules/scene-dawn.js')?.text?.includes('const OPEN = { sky: 0.95, sun: 0.5 }')";
+/** The player paused at the film's start, which is where the replay's comment is and where the agent's change shows. */
+const PAUSED_AT_START = IN_FRAME("!document.querySelector('[data-animation-playing]') && /0:00\\s*\\/\\s*0:18/.test(document.body.innerText)");
 
 export default async function motion(browser) {
   const page = await openDemo(browser, 'motion', 4000);
@@ -37,5 +39,6 @@ export default async function motion(browser) {
     built: `${ANY_TEXT('First Light')} && ${OPENS('night')}`,
     changed: WARMER,
     shows: OPENS('morning'),
+    rests: PAUSED_AT_START,
   });
 }
