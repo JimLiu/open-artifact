@@ -119,6 +119,10 @@ export function viewContents(origin: string, version: string): Record<string, un
  * With no artifact (`ShowArtifact` from an app's sidebar or side pane) it frames the library page without the bar,
  * answers its `home_hello` with `host_hello` (`caps.artifacts`, the view's theme), and shows the artifact a card or a
  * type tile asks for (`open_artifact`) in the same frame, under the bar with a Library button back.
+ * The page may go elsewhere by itself (the Shell's Switch artifact, All artifacts or close button): the view follows
+ * what the frame says without loading it again. A `shell_hello` for another artifact puts that artifact in the bar, Open
+ * in browser and Send comments; a `home_hello` while an artifact shows takes the view back to its library, or, for a card
+ * that had none, makes the home page it reached its library.
  */
 export const VIEW_HTML = `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -145,7 +149,7 @@ button[hidden]{display:none}
 .stage{position:relative;flex:1;min-height:560px}
 body.full .stage,body.library .stage{min-height:0}
 .stage>p{position:absolute;inset:0;margin:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--muted)}
-iframe{position:relative;display:block;border:0;width:100%;height:100%;background:transparent}
+iframe{position:absolute;inset:0;display:block;border:0;width:100%;height:100%;background:transparent}
 iframe:not([src]){display:none}
 .notice{position:absolute;left:12px;right:12px;top:12px;z-index:1;display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);box-shadow:0 4px 18px rgba(0,0,0,.14)}
 .notice[hidden],.notice .row[hidden]{display:none}
@@ -175,6 +179,8 @@ iframe:not([src]){display:none}
   /* How long the page has to greet the view once its frame loaded, to load at all, and the host to open a link. */
   var HELLO_MS=4000,LOAD_MS=15000,LINK_MS=3000;
   var data=null,home=null,libOrigin='',nextId=1,pending={},mode='inline',modes=[],told=0,caps=null,library=false;
+  /* The address in the frame: what frame() loaded, or where the page said it went since; '' when not known. */
+  var framed='';
   var shown=false,stuck=false,blocked=false,linkOff=false,timer=0;
   var root=document.documentElement,$=function(id){return document.getElementById(id);};
   function post(m){window.parent.postMessage(m,'*');}
@@ -237,6 +243,7 @@ iframe:not([src]){display:none}
     f.addEventListener('load',loaded);
     shown=false;stuck=false;blocked=false;clearTimeout(timer);render();
     timer=setTimeout(fail,LOAD_MS);
+    framed=url;
     f.setAttribute('src',url);
   }
   /* The host's content policy refused the frame (Codex keeps http pages out of its cards): no wait, and no Retry. */
@@ -247,7 +254,8 @@ iframe:not([src]){display:none}
     if(at!==new URL(data.view_url,location.href).origin)return;
     blocked=true;clearTimeout(timer);fail();
   });
-  function show(d){
+  /* Shows an artifact, or the library (no url). With here, the frame is already there: the bar follows, the frame stays. */
+  function show(d,here){
     if(!d||(!d.url&&!d.view_url))return;
     data=d;
     library=!d.url;
@@ -259,7 +267,8 @@ iframe:not([src]){display:none}
     $('open').disabled=!d.view_url;
     $('send').disabled=library;
     syncSend();
-    if(d.view_url&&$('page').getAttribute('src')!==d.view_url)frame(d.view_url);
+    if(here!==undefined)framed=here;
+    else if(d.view_url&&framed!==d.view_url)frame(d.view_url);
     size();
   }
   function linkFailed(){linkOff=true;render();}
@@ -276,11 +285,24 @@ iframe:not([src]){display:none}
     if(e.source&&e.source===$('page').contentWindow){
       if(!m||typeof m.openArtifact!=='string')return;
       landed();
-      if(!library||!data||!data.view_url||e.origin!==new URL(data.view_url,location.href).origin)return;
-      /* The library page: it says hello, then asks for the artifacts a card or a tile opens. */
-      if(m.openArtifact==='home_hello'){libOrigin=e.origin;helloLibrary();}
-      else if(m.openArtifact==='open_artifact'&&typeof m.id==='string'&&/^art_[0-9a-z]+$/.test(m.id)){
-        show({url:'open-artifact://artifact/'+m.id,view_url:new URL('/a/'+m.id,data.view_url).href,title:typeof m.title==='string'?m.title:'',type:typeof m.type==='string'?m.type:''});
+      if(!data||!data.view_url||e.origin!==new URL(data.view_url,location.href).origin)return;
+      var str=function(v){return typeof v==='string'?v:'';},art=function(id){return typeof id==='string'&&/^art_[0-9a-z]+$/.test(id);};
+      /* A home page says hello: the library page, or the home page the Shell went to (its close button, All artifacts).
+         Away from the library, the view goes back to it where the frame now is; with no library of its own (a card in
+         the conversation), that page becomes its library. */
+      if(m.openArtifact==='home_hello'){
+        if(!library)show(home||{title:'Open Artifact',view_url:new URL('/',e.origin).href},'');
+        libOrigin=e.origin;helloLibrary();
+      }
+      /* The Shell says which artifact it shows (it may have switched in the frame): the bar, Open in browser and Send
+         comments follow it. */
+      else if(m.openArtifact==='shell_hello'&&art(m.id)){
+        var url='open-artifact://artifact/'+m.id,at=new URL('/a/'+m.id,e.origin).href;
+        if(library||data.url!==url)show({url:url,view_url:at,title:str(m.title),type:str(m.type)},at);
+      }
+      /* The library page asks for the artifact a card or a tile opens. */
+      else if(library&&m.openArtifact==='open_artifact'&&art(m.id)){
+        show({url:'open-artifact://artifact/'+m.id,view_url:new URL('/a/'+m.id,data.view_url).href,title:str(m.title),type:str(m.type)});
       }
       return;
     }
