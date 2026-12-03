@@ -33,6 +33,17 @@ import {
   videoTitle,
   type VideoRefusal,
 } from '../lib/video-files.ts';
+import {
+  canShrinkVideos,
+  EncoderMissing,
+  queueShrink,
+  setShrinkWaiting,
+  ShrinkCancelled,
+  shrinkCancelled,
+  ShrinkFailed,
+  shrinkFailureMessage,
+  type ShrinkTicket,
+} from '@open-artifact/editor-kit/video-shrink';
 
 /** A video refused, with why. */
 export class VideoRefused extends Error {
@@ -141,22 +152,74 @@ export interface UploadedVideo {
   alt: string;
   w: number;
   h: number;
+  /** Set when it was shrunk to fit: call `placed()` once it is on the canvas or given up. */
+  shrink?: ShrinkTicket;
+  /** It was shrunk to fit without its sound. */
+  soundDropped?: boolean;
 }
 
-/** Checks, reads and uploads one video (cover first). A cover that can't be stored refuses it as `cover`. */
-export async function uploadVideo(file: File): Promise<UploadedVideo> {
+/** The file to upload: `file` itself, or a smaller copy when it is over the limit and this browser can shrink it. */
+async function prepareVideo(file: File): Promise<{ file: File; shrink?: ShrinkTicket; soundDropped?: boolean }> {
   const refused = await checkVideoFile(file);
-  if (refused) throw new VideoRefused(refused);
-  const read = await readVideo(file);
-  const alt = videoTitle(file.name);
-  let src: string;
-  try {
-    src = await upload(read.cover, `${alt}.jpg`);
-  } catch (error) {
-    throw error instanceof VideoRefused && error.reason === 'no-uploads' ? error : new CoverNotStored();
+  if (refused === 'size' && canShrinkVideos()) {
+    const shrink = queueShrink(file);
+    try {
+      const shrunk = await shrink.result;
+      return { file: shrunk.file, shrink, soundDropped: shrunk.sound === 'dropped' };
+    } catch (error) {
+      shrink.placed();
+      throw error;
+    }
   }
-  const video = await upload(file, file.name);
-  return { src, video, alt, w: read.w, h: read.h };
+  if (refused) throw new VideoRefused(refused);
+  return { file };
+}
+
+/**
+ * Checks, reads and uploads one video (cover first), shrinking it first when
+ * it is over the limit. A cover that can't be stored refuses it as `cover`.
+ */
+export async function uploadVideo(original: File): Promise<UploadedVideo> {
+  const { file, shrink, soundDropped } = await prepareVideo(original);
+  try {
+    const read = await readVideo(file);
+    const alt = videoTitle(original.name);
+    let src: string;
+    try {
+      src = await upload(read.cover, `${alt}.jpg`);
+    } catch (error) {
+      throw error instanceof VideoRefused && error.reason === 'no-uploads' ? error : new CoverNotStored();
+    }
+    const video = await upload(file, file.name);
+    return { src, video, alt, w: read.w, h: read.h, ...(shrink ? { shrink } : {}), ...(soundDropped ? { soundDropped } : {}) };
+  } catch (error) {
+    shrink?.placed();
+    throw error;
+  }
+}
+
+/** What to say when a video could not be made ready (null: nothing, it was cancelled). */
+export function preparationMessage(error: unknown): string | null {
+  if (error instanceof ShrinkCancelled) return null;
+  if (error instanceof ShrinkFailed) return shrinkFailureMessage(error.failure);
+  if (error instanceof EncoderMissing) return error.message;
+  return null;
+}
+
+/** Resolves once no text box is being edited, or once every one of `shrinks` is cancelled. */
+function textEditLeft(shrinks: readonly ShrinkTicket[]): Promise<void> {
+  return new Promise((resolve) => {
+    const check = (): boolean => {
+      if (useView.getState().textEdit && !shrinks.every((shrink) => shrinkCancelled(shrink.id))) return false;
+      clearInterval(timer);
+      unsubscribe();
+      resolve();
+      return true;
+    };
+    const unsubscribe = useView.subscribe(() => void check());
+    const timer = setInterval(check, 300);
+    check();
+  });
 }
 
 /** The cover frame could not be uploaded. */
@@ -171,7 +234,10 @@ export async function captureCover(videoUrl: string, name: string): Promise<stri
 }
 
 const tellRefusal = (error: unknown, how: 'dropped' | 'pasted'): void => {
-  if (error instanceof CoverNotStored) toast.add({ title: VIDEO_MESSAGES.noCover(how) });
+  if (error instanceof ShrinkCancelled) return;
+  const prepared = preparationMessage(error);
+  if (prepared) toast.add({ title: prepared });
+  else if (error instanceof CoverNotStored) toast.add({ title: VIDEO_MESSAGES.noCover(how) });
   else toast.add({ title: videoRefusalMessage(error instanceof VideoRefused ? error.reason : 'unreadable') });
 };
 
@@ -213,10 +279,31 @@ export async function placeVideos(files: readonly File[], at: { x: number; y: nu
     const ids = new Set(pending.map((box) => box.id));
     useVideoUploads.setState({ boxes: useVideoUploads.getState().boxes.filter((box) => !ids.has(box.id)) });
   }
+  const shrinks = done.flatMap((video) => (video.shrink ? [video.shrink] : []));
+  try {
+    if (shrinks.length && useView.getState().textEdit) {
+      for (const shrink of shrinks) setShrinkWaiting(shrink.id, true);
+      await textEditLeft(shrinks);
+      for (const shrink of shrinks) setShrinkWaiting(shrink.id, false);
+    }
+    const kept = done.filter((video) => !video.shrink || !shrinkCancelled(video.shrink.id));
+    putVideos(kept, at, how, board, selectionBefore);
+  } finally {
+    for (const shrink of shrinks) shrink.placed();
+  }
+  if (done.some((video) => video.soundDropped)) toast.add({ title: shrinkFailureMessage('sound-dropped') });
+}
+
+/** Puts uploaded videos into the artboard `board`, or on the canvas as video notes. */
+function putVideos(done: readonly UploadedVideo[], at: { x: number; y: number }, how: 'dropped' | 'pasted', board: string | undefined, selectionBefore: unknown): void {
   if (!done.length) return;
   const sizes = done.map((video) => videoNoteSize(video.w, video.h));
   const places = videoRow(sizes, at);
   const entry = board ? useDocument.getState().canvas.boards[board] : undefined;
+  if (board && !entry) {
+    for (let i = 0; i < done.length; i++) toast.add({ title: VIDEO_MESSAGES.boardGone(how) });
+    return;
+  }
   if (board && entry) {
     for (const [i, video] of done.entries()) {
       // Inside an artboard a video takes the size a dropped image does: its long side at most 480.

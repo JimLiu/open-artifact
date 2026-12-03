@@ -19,6 +19,8 @@ import {
   liftedOnUngroup,
   positionedGroup,
   staysByPosition,
+  styleHasLooseHoles,
+  ungroupedTemplateStyle,
   writeBackPatch,
   type FlexLayout,
   type MeasuredElement,
@@ -263,6 +265,7 @@ export function ungroupSelection(): void {
     return;
   }
   const edits: { target: Address; patch: StylePatch }[] = [];
+  const templateStyles: { target: Address; style: string }[] = [];
   const childTids: number[] = [];
   for (const group of elements) {
     // A conditional child is measured and kept in place as the element it shows.
@@ -288,6 +291,14 @@ export function ungroupSelection(): void {
       if (!lifted[i]) return;
       const box = boxes[i]!;
       const patch = writeBackPatch(measured(child, box), inherited);
+      const style = attributeValue(child, 'style') ?? '';
+      if (patch && styleHasLooseHoles(style)) {
+        // Rewriting this style would lose an expression: it is written in place, or left as it is.
+        const written = ungroupedTemplateStyle(style, patch, isPositioned(box.computed.position), isRepeated(child));
+        if (written !== null) templateStyles.push({ target: addressOf(model, child), style: written });
+        else if (!isPositioned(box.computed.position)) flowFits = false;
+        return;
+      }
       if (isPositioned(box.computed.position)) {
         if (patch) edits.push({ target: addressOf(model, child), patch });
       } else if (patch) flowing.push({ target: addressOf(model, child), patch });
@@ -300,6 +311,9 @@ export function ungroupSelection(): void {
     const unwrapped = (() => {
       // A locked child stays locked and where it shows: its place is written back like the others'.
       if (!writeBack(board, edits, { ignoreLocks: true })) return false;
+      for (const { target, style } of templateStyles) {
+        if (tryEdit(board, { kind: 'attr', target, name: 'style', value: style }, { ignoreLocks: true }).kind !== 'done') return false;
+      }
       // Later groups first: unwrapping one renumbers only what follows it.
       for (const tid of [...groupTids].sort((a, b) => b - a)) {
         const current = templateOf(useDocument.getState().boards[board]!.source!);

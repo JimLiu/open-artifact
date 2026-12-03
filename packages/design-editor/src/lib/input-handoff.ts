@@ -48,6 +48,15 @@ export function endsCommitted(press: HandoffPress): boolean {
   return !press.meta && !isModifierKey(press.key) && !committedFieldPasses(press);
 }
 
+/**
+ * True when a blur ends the committed state. Switching to another window
+ * blurs the field but leaves it focused in its page; it is still committed
+ * when the window comes back.
+ */
+export function blurEndsCommitted(windowFocused: boolean, stillActive: boolean): boolean {
+  return windowFocused || !stillActive;
+}
+
 /** What an open text box does with a canvas shortcut: write first and run it, write and hold it, or nothing. */
 export type TextHandoff = 'commit' | 'hold' | null;
 

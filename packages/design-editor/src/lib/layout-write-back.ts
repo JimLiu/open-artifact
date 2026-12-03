@@ -93,6 +93,78 @@ export function writeBackPatch(element: MeasuredElement, inheritedThere: Readonl
   return patch;
 }
 
+/** Splits a style on `;` outside parentheses, quotes and `{{…}}`. */
+function stylePieces(style: string): string[] {
+  const pieces: string[] = [];
+  let depth = 0;
+  let quote = '';
+  let start = 0;
+  for (let i = 0; i < style.length; i++) {
+    const ch = style[i]!;
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === '(' || (ch === '{' && style[i + 1] === '{')) depth++;
+    else if (ch === ')' || (ch === '}' && style[i + 1] === '}')) depth = Math.max(0, depth - 1);
+    else if (ch === ';' && depth === 0) {
+      pieces.push(style.slice(start, i));
+      start = i + 1;
+    }
+  }
+  pieces.push(style.slice(start));
+  return pieces;
+}
+
+const propertyOf = (piece: string): string | null => {
+  const match = /^\s*(--[\w-]+|[a-zA-Z-]+)\s*:/.exec(piece);
+  return match ? (match[1]!.startsWith('--') ? match[1]! : match[1]!.toLowerCase()) : null;
+};
+
+/**
+ * True when a style holds an expression that rewriting its declarations
+ * would lose: the whole value, or one standing where a declaration would.
+ */
+export function styleHasLooseHoles(style: string): boolean {
+  return stylePieces(style).some((piece) => propertyOf(piece) === null && holes(piece) > 0);
+}
+
+/**
+ * `patch` written into `style` where each property stands (removed ones
+ * taken out, new ones added at the end); every other piece, expressions
+ * included, stays as written.
+ */
+export function patchStyleKeepingHoles(style: string, patch: StylePatch): string {
+  const rest = new Map(Object.entries(patch));
+  const pieces: string[] = [];
+  for (const piece of stylePieces(style)) {
+    const property = propertyOf(piece);
+    if (property === null || !rest.has(property)) {
+      if (piece.trim()) pieces.push(piece.trim());
+      continue;
+    }
+    const value = rest.get(property);
+    rest.delete(property);
+    if (value) pieces.push(`${property}: ${value}`);
+  }
+  for (const [property, value] of rest) if (value) pieces.push(`${property}: ${value}`);
+  return pieces.join('; ');
+}
+
+/**
+ * The style an ungroup writes on a child whose style holds a loose
+ * expression: none (it is left as it is) unless it is positioned at its own
+ * `left` and `top`; a child repeated from data gets only those two.
+ */
+export function ungroupedTemplateStyle(style: string, patch: StylePatch, positioned: boolean, repeated: boolean): string | null {
+  const own = new Set(stylePieces(style).map(propertyOf));
+  if (!positioned || !own.has('left') || !own.has('top')) return null;
+  const written: StylePatch = repeated ? { left: patch.left ?? null, top: patch.top ?? null } : patch;
+  if (repeated && !written.left && !written.top) return null;
+  const next = patchStyleKeepingHoles(style, repeated ? Object.fromEntries(Object.entries(written).filter(([, value]) => value)) : written);
+  return holes(next) < holes(style) ? null : next;
+}
+
 /**
  * The styles an element takes with it to keep looking the same: text
  * styles it inherited, and the background, border and corners its old

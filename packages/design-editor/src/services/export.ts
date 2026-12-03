@@ -40,6 +40,7 @@ import { useView } from '../state/view.ts';
 import { captureFigmaHtml, captureLimits, pageImage } from './capture.ts';
 import { documentBackground, documentBands, documentHeight, documentKeepBlocks, documentLinks, documentWords } from './print.ts';
 import { artifactPath, projectPath, session } from './session.ts';
+import { unfoldPage } from '../lib/unfold-page.ts';
 
 /* --------------------------------- sizes ---------------------------------- */
 
@@ -83,8 +84,8 @@ const BOOT_TIMEOUT = 15000;
 
 /**
  * Renders an artboard in a hidden frame of `width` × `height` and runs
- * `capture` on its document once it settled. `fullLength` grows the frame to
- * the page's full height first.
+ * `capture` on its document once it settled. `fullLength` unfolds the page
+ * (see {@link unfoldPage}) and grows the frame to its full height first.
  */
 async function withBoard<T>(path: string, size: { width: number; height: number; fullLength?: boolean }, capture: (doc: Document, width: number, height: number) => Promise<T>): Promise<T> {
   const source = useDocument.getState().boards[path]?.source;
@@ -118,6 +119,8 @@ async function withBoard<T>(path: string, size: { width: number; height: number;
     await settle(doc);
     let height = size.height;
     if (size.fullLength) {
+      unfoldPage(doc);
+      await settle(doc);
       height = Math.max(size.height, Math.ceil(doc.documentElement.scrollHeight));
       iframe.style.height = `${height}px`;
       await settle(doc);

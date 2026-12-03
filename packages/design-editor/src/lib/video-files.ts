@@ -129,4 +129,5 @@ export const VIDEO_MESSAGES = {
   uploading: (count: number) => (count === 1 ? 'Uploading video' : 'Uploading videos'),
   noCover: (how: 'dropped' | 'pasted') => `Couldn’t store a cover image for the ${how} video, so it wasn’t added. Try again.`,
   noNote: (how: 'dropped' | 'pasted') => `Couldn’t add the ${how} video to the canvas. Add it again.`,
+  boardGone: (how: 'dropped' | 'pasted') => `Could not place the ${how} video: that artboard is gone.`,
 } as const;

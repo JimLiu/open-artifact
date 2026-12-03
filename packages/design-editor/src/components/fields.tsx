@@ -12,7 +12,7 @@ import { cn, isComposingKey, useSelectAnnouncement } from '@open-artifact/ui';
 import { historyKeyOf, stepLength } from '../lib/field-keys.ts';
 import { DESIGN_ENTRY_WORDS, refusesKey, settleField, stepField, type NumberFieldRule } from '../lib/number-field.ts';
 import { announce } from '../services/announce.ts';
-import { COMMITTED_ATTRIBUTE, endsCommitted } from '../lib/input-handoff.ts';
+import { blurEndsCommitted, COMMITTED_ATTRIBUTE, endsCommitted } from '../lib/input-handoff.ts';
 import { isSaveKey } from '../lib/physical-keys.ts';
 import { redo, undo } from '../services/commands.ts';
 import { ChromeMenu, ChromeMenuItem, ChromeMenuLabel, Tip } from '@open-artifact/editor-kit/react';
@@ -155,7 +155,8 @@ export function PInput({ value, onCommit, placeholder, unit, prefix, disabled, c
           setDraft(event.target.value);
         }}
         onBlur={(event) => {
-          event.target.removeAttribute(COMMITTED_ATTRIBUTE);
+          const doc = event.target.ownerDocument;
+          if (blurEndsCommitted(doc.hasFocus(), doc.activeElement === event.target)) event.target.removeAttribute(COMMITTED_ATTRIBUTE);
           if (!cancelled.current) commit();
           cancelled.current = false;
         }}

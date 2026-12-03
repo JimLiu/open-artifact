@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { canLeaveFlow, carriedStyles, flowGroupStyle, isTablePart, liftedOnUngroup, pixels, positionedGroup, staysByPosition, writeBackPatch, type MeasuredElement } from '../src/lib/layout-write-back.ts';
+import { canLeaveFlow, carriedStyles, flowGroupStyle, isTablePart, liftedOnUngroup, patchStyleKeepingHoles, pixels, positionedGroup, staysByPosition, styleHasLooseHoles, ungroupedTemplateStyle, writeBackPatch, type MeasuredElement } from '../src/lib/layout-write-back.ts';
 
 const element = (over: Partial<MeasuredElement> = {}): MeasuredElement => ({
   tag: 'div',
@@ -138,5 +138,27 @@ describe('styles an element takes with it', () => {
     const patch = writeBackPatch(element({ computed: { ...element().computed, ...box }, there: bare }));
     assert.equal(patch?.['background-color'], 'rgb(255, 0, 0)');
     assert.equal(writeBackPatch(element({ inline: { left: '{{x}}px', position: 'absolute' }, computed: { position: 'absolute', 'margin-left': '0px', 'margin-top': '0px' } })), null);
+  });
+});
+
+describe('ungrouping a child whose style holds expressions', () => {
+  it('finds expressions a rewrite would lose', () => {
+    assert.equal(styleHasLooseHoles('{{ s }}'), true);
+    assert.equal(styleHasLooseHoles('left: 4px; {{ extra }}'), true);
+    assert.equal(styleHasLooseHoles('left: {{ x }}px; top: 2px'), false);
+    assert.equal(styleHasLooseHoles('color: red'), false);
+  });
+
+  it('writes declarations in place and keeps the rest as written', () => {
+    assert.equal(patchStyleKeepingHoles('left: 4px; {{ extra }}; top: 9px', { left: '10px', top: null, width: '20px' }), 'left: 10px; {{ extra }}; width: 20px');
+  });
+
+  it('moves only a child positioned at its own left and top; a repeated one gets only those', () => {
+    const patch = { position: 'absolute', left: '12px', top: '30px', width: '40px' };
+    assert.equal(ungroupedTemplateStyle('{{ s }}', patch, true, false), null);
+    assert.equal(ungroupedTemplateStyle('left: 1px; {{ s }}', patch, true, false), null);
+    assert.equal(ungroupedTemplateStyle('left: 1px; top: 2px; {{ s }}', patch, false, false), null);
+    assert.equal(ungroupedTemplateStyle('left: 1px; top: 2px; {{ s }}', patch, true, false), 'left: 12px; top: 30px; {{ s }}; position: absolute; width: 40px');
+    assert.equal(ungroupedTemplateStyle('left: 1px; top: 2px; {{ s }}', patch, true, true), 'left: 12px; top: 30px; {{ s }}');
   });
 });

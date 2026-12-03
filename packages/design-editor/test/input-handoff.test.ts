@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { committedFieldPasses, endsCommitted, textHandoffMessage, textHandoffOf } from '../src/lib/input-handoff.ts';
+import { blurEndsCommitted, committedFieldPasses, endsCommitted, textHandoffMessage, textHandoffOf } from '../src/lib/input-handoff.ts';
 
 const press = (key: string, mods: { meta?: boolean; shift?: boolean; alt?: boolean; code?: string } = {}) => ({ key, meta: false, shift: false, alt: false, ...mods });
 
@@ -51,5 +51,13 @@ describe('an open text box and canvas shortcuts', () => {
     assert.equal(textHandoffOf(press('a'), true), null);
     assert.equal(textHandoffOf(press('z', { meta: true }), true), null);
     assert.equal(textHandoffOf(press('Shift', { shift: true }), true), null);
+  });
+});
+
+describe('blur of a committed field', () => {
+  it('keeps the committed state while only the window lost focus', () => {
+    assert.equal(blurEndsCommitted(false, true), false);
+    assert.equal(blurEndsCommitted(true, false), true);
+    assert.equal(blurEndsCommitted(false, false), true);
   });
 });

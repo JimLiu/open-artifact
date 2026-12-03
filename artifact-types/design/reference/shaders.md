@@ -6,7 +6,9 @@ You don't run your work, so keep to this page's sample, kit and building blocks.
 
 ## The artboard
 
-The whole file. Change the title, size, background, aria-label, `data-props`, `FRAG` and `uniforms()`, and add any markup. Everything else stays unchanged. One exception: when the canvas is laid out on a PAGE (`expand: "fill"`), whether imported or written in place, give it `touch-action: pan-y` so a finger can still scroll the page. `function shaderStage` is the kit: it compiles `FRAG`, feeds it time, the pointer and `uniforms()`, handles reduced motion, boards off screen, slow machines and lost WebGL, and falls back to the root's background. When a shader fails, `renderVals()` throws the kit's message, so the artboard shows it and the editor passes it to you.
+The whole file. Change the title, size, background, aria-label, `data-props`, `FRAG` and `uniforms()`, and add any markup. Everything else stays unchanged. One exception: when the canvas is laid out on a PAGE (`expand: "fill"`), whether imported or written in place, give it `touch-action: pan-y` so a finger can still scroll the page. `function shaderStage` is the kit: it compiles `FRAG`, feeds it time, the pointer and `uniforms()`, adds a pause button, handles reduced motion, boards off screen, slow machines and lost WebGL, and falls back to the root's background. When a shader fails, `renderVals()` throws the kit's message, so the artboard shows it and the editor passes it to you.
+
+When the shader is decoration behind other content, mark its `<canvas>` with `aria-hidden="true"` and drop `role` and `aria-label`. When the shader is the image itself, keep both, including when text is layered over it. The kit draws its pause button in the lower-right corner of the box, so place no text, links or controls there. Leave the shader box without a z-index; any sticky or fixed bar that overlaps it needs z-index 10 or higher.
 
 ```html
 <!doctype html>
@@ -30,12 +32,29 @@ body{margin:0}
 <script type="text/x-dc" data-dc-script data-props='{"speed":{"editor":"range","min":0,"max":3,"step":0.01,"default":1,"section":"Motion"},"water":{"editor":"color","default":"#0B3A4A","section":"Color"},"light":{"editor":"color","default":"#E8FFF4","section":"Color"},"ripple":{"editor":"range","min":0,"max":1,"step":0.01,"default":0.6,"section":"Pointer"},"$preview":{"width":960,"height":600}}'>
 /* Shader kit */
 function shaderStage(logic, frag) {
-var calm = matchMedia('(prefers-reduced-motion: reduce)');
-var view, paint, buf, gl, uni, raf = 0, away = 0, shown = true, broken = false, fresh = true, before = '', tints = {};
+var calm = matchMedia('(prefers-reduced-motion: reduce)'), coarse = matchMedia('(any-pointer: coarse)'), toggle = document.createElement('button'), SVG = 'http://www.w3.org/2000/svg', icon = document.createElementNS(SVG, 'svg'), glyph = document.createElementNS(SVG, 'path');
+var view, paint, buf, gl, uni, raf = 0, away = 0, shown = true, broken = false, fresh = true, before = '', tints = {}, paused = false;
 var time = 12, clock = 0, last = 0, down = false, inside = false, press = 0;
 var level = 0, ticks = 0, due = 0, next = 0, wait = 2, sharp = 1.5, steppedDown = 0;
 var aim = [0.5, 0.5], mouse = [0.5, 0.5], trail = [], oops = 'This shader has an error. Ask the agent to fix it. ';
-function fail(text) { broken = true; halt(); sleep(); logic.error = text; logic.setState({}); }
+function fail(text) { broken = true; halt(); sleep(); showToggle(); logic.error = text; logic.setState({}); }
+function showToggle() {
+  toggle.style.display = broken || calm.matches ? 'none' : 'block';
+  toggle.style.opacity = paused || inside || coarse.matches || toggle.matches(':focus-visible') ? 1 : 0;
+}
+function setPaused(on) {
+  paused = on;
+  if (on) aim = mouse;
+  toggle.setAttribute('aria-label', on ? 'Play animation' : 'Pause animation');
+  glyph.setAttribute('d', on ? 'M4 2l10 6-10 6z' : 'M3 2h4v12H3zM9 2h4v12H9z');
+  showToggle();
+}
+function zoom() {
+  var f = frameElement, z = f && f.offsetWidth ? f.getBoundingClientRect().width / f.offsetWidth : 1;
+  toggle.style.transform = 'scale(' + Math.min(4, 1 / z) + ')';
+  showToggle();
+  return z;
+}
 function part(kind, code) {
   var s = gl.createShader(kind);
   if (!s) return;
@@ -92,7 +111,7 @@ function put(name, v) {
   else if (u.type === gl.FLOAT_VEC3) gl.uniform3fv(u.at, v);
 }
 function draw(now) {
-  var dt = Math.min(0.2, (now - last) / 1000), vals = logic.uniforms(), still = calm.matches, text = JSON.stringify(vals), rate = vals.speed == null ? 1 : vals.speed;
+  var dt = Math.min(0.2, (now - last) / 1000), vals = logic.uniforms(), still = paused || calm.matches, text = JSON.stringify(vals), rate = vals.speed == null ? 1 : vals.speed;
   last = now; clock += dt * rate;
   if (!still) time += dt * rate;
   if (!inside && !still) {
@@ -129,9 +148,8 @@ function frame(now) {
 }
 function count(now) { ticks = 0; due = now + 2e3; }
 function tune(now) {
-  var f = frameElement;
-  sharp = f && f.getBoundingClientRect().width < f.offsetWidth / 2 ? 1 : 1.5;
-  if (ticks < 50 && !calm.matches) { level += level < 5; if (steppedDown) wait = Math.min(wait * 2, 64); steppedDown = 0; next = now + wait * 1e3; }
+  sharp = zoom() < 0.5 ? 1 : 1.5;
+  if (ticks < 50 && !calm.matches && !paused) { level += level < 5; if (steppedDown) wait = Math.min(wait * 2, 64); steppedDown = 0; next = now + wait * 1e3; }
   else if (level) { if (now > next) { level--; steppedDown = now; next = now + wait * 1e3; } }
   else if (steppedDown && now - steppedDown > 3e4) { steppedDown = 0; wait = 2; }
   count(now);
@@ -154,6 +172,7 @@ function drop(force) {
 function point(e) {
   var box = view.getBoundingClientRect(), x = (e.clientX - box.left) / (box.width || 1), y = (e.clientY - box.top) / (box.height || 1);
   inside = x >= 0 && y >= 0 && x <= 1 && y <= 1;
+  showToggle();
   if (!inside) { down = false; return false; }
   aim = [x, 1 - y];
   if (shown) run();
@@ -162,9 +181,9 @@ function point(e) {
 var on = {
   pointerover: point,
   pointermove: (e) => { if (point(e)) drop(false); },
-  pointerdown: (e) => { if (!point(e)) return; down = true; drop(true); },
+  pointerdown: (e) => { if (!point(e) || toggle.contains(e.target)) return; down = true; drop(true); },
   pointerup: () => { down = false; },
-  pointerleave: () => { inside = false; down = false; }
+  pointerleave: () => { inside = false; down = false; showToggle(); }
 };
 var seen = new IntersectionObserver((es) => {
   clearTimeout(away);
@@ -180,11 +199,24 @@ function hold(el) {
   }
   seen.disconnect();
   view = el;
-  if (el) { paint = el.getContext('2d'); seen.observe(el); } else halt();
+  if (el) { paint = el.getContext('2d'); seen.observe(el); el.parentNode.append(toggle); } else { halt(); toggle.remove(); }
 }
 document.addEventListener('visibilitychange', () => count(performance.now()));
+toggle.type = 'button';
+icon.setAttribute('width', '16');
+icon.setAttribute('height', '16');
+icon.setAttribute('aria-hidden', 'true');
+glyph.setAttribute('fill', 'currentColor');
+icon.append(glyph);
+toggle.append(icon);
+toggle.style.cssText = 'all: revert; position: absolute; z-index: 9; right: 16px; bottom: 16px; width: 44px; height: 44px; padding: 14px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.67); color: #fff; line-height: 0; cursor: pointer; transform-origin: 100% 100%';
+toggle.onclick = (e) => { e.stopPropagation(); setPaused(!paused); };
+toggle.onfocus = toggle.onblur = showToggle;
+setPaused(false);
 hold(logic.view.current);
+zoom();
 if (wake()) frame(last = performance.now());
+showToggle();
 return {
   update() { if (logic.view.current !== view) hold(logic.view.current); if (shown) run(); },
   stop() { halt(); clearTimeout(away); hold(null); sleep(); }

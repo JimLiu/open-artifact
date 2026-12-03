@@ -11,7 +11,8 @@ import { useVideo } from '../state/video.ts';
 import { session } from './session.ts';
 import { announce } from './announce.ts';
 import { rememberPictureSize } from './picture-sizes.ts';
-import { captureCover, CoverNotStored, uploadVideo, VideoRefused } from './videos.ts';
+import { captureCover, CoverNotStored, preparationMessage, uploadVideo, VideoRefused, type UploadedVideo } from './videos.ts';
+import { ShrinkCancelled, shrinkFailureMessage } from '@open-artifact/editor-kit/video-shrink';
 import { looksLikeVideo, uploadRefusal, videoRefusalMessage } from '../lib/video-files.ts';
 import { heightForVideo, MEDIA_MESSAGES, MEDIA_UNDO, videoSettingPatch, type VideoToggle } from '../lib/video-settings.ts';
 
@@ -131,10 +132,12 @@ export async function replaceVideo(id: string, file: File): Promise<void> {
     toast.add({ title: MEDIA_MESSAGES.pickVideo });
     return;
   }
+  let uploaded: UploadedVideo | undefined;
   try {
-    const uploaded = await uploadVideo(file);
+    uploaded = await uploadVideo(file);
     const current = useDocument.getState().canvas.notes[id];
-    if (!current) {
+    // The note may have gone, or had its video changed, while this one was being shrunk and uploaded.
+    if (!current || current.video !== note.video) {
       toast.add({ title: MEDIA_MESSAGES.replaceFailed });
       return;
     }
@@ -145,10 +148,16 @@ export async function replaceVideo(id: string, file: File): Promise<void> {
     patchNote(id, { src: uploaded.src, video: uploaded.video, alt: uploaded.alt, h, crop: undefined, videoCover: undefined }, MEDIA_UNDO.video);
     announce(MEDIA_MESSAGES.videoReplaced);
   } catch (error) {
-    if (error instanceof VideoRefused) toast.add({ title: MEDIA_MESSAGES.notReplaced(videoRefusalMessage(error.reason, true)) });
+    const prepared = preparationMessage(error);
+    if (prepared !== null) toast.add({ title: prepared });
+    else if (error instanceof ShrinkCancelled) return;
+    else if (error instanceof VideoRefused) toast.add({ title: MEDIA_MESSAGES.notReplaced(videoRefusalMessage(error.reason, true)) });
     else if (error instanceof CoverNotStored) toast.add({ title: MEDIA_MESSAGES.replaceFailed });
     else toast.add({ title: MEDIA_MESSAGES.replaceFailed });
+  } finally {
+    uploaded?.shrink?.placed();
   }
+  if (uploaded?.soundDropped) toast.add({ title: shrinkFailureMessage('sound-dropped') });
 }
 
 /** Replaces a picture note's picture with an image file; its crop goes. */

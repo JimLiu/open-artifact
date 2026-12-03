@@ -840,6 +840,15 @@ function RemoveFillButton({ ctx }: { ctx: ElementContext }) {
   );
 }
 
+/** The button at the end of a row that takes its value off. */
+function RemoveRowButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <PTipButton tip={label} label={label} disabled={disabled} onClick={onClick}>
+      <X className="size-3.5" strokeWidth={1.75} />
+    </PTipButton>
+  );
+}
+
 /** The image layers of a background (a gradient or picture), as written: the shorthand, or `background-image`. */
 function LayersRow({ ctx }: { ctx: ElementContext }) {
   const background = ctx.inline.background;
@@ -856,6 +865,7 @@ function LayersRow({ ctx }: { ctx: ElementContext }) {
   return (
     <PRow label="Background">
       <PInput aria-label="Background image" mono value={image!} disabled={ctx.locked} onCommit={(next) => ctx.set({ 'background-image': next || null, ...(next ? {} : { 'background-size': null }) })} />
+      {/url\(/.test(image!) ? <RemoveRowButton label="Remove image" disabled={ctx.locked} onClick={() => ctx.set({ 'background-image': null, 'background-size': null })} /> : null}
     </PRow>
   );
 }
@@ -1046,6 +1056,7 @@ function EffectsSection({ ctx }: { ctx: ElementContext }) {
     <PSection title="Effects">
       <PRow label="Shadow">
         <PInput aria-label="Shadow" value={ctx.inline['box-shadow'] ?? ''} placeholder={!shadow || shadow === 'none' ? 'None' : shadow} disabled={ctx.locked} onCommit={(next) => ctx.set({ 'box-shadow': next || null })} />
+        <RemoveRowButton label="Remove shadow" disabled={ctx.locked || !ctx.inline['box-shadow']} onClick={() => ctx.set({ 'box-shadow': null })} />
       </PRow>
       <PRow label="Transform" title={ctx.lockedWhy ?? undefined}>
         <PInput aria-label="Transform" value={ctx.inline.transform ?? ''} placeholder={!ctx.computed.transform || ctx.computed.transform === 'none' ? 'None' : ctx.computed.transform} disabled={ctx.locked || ctx.lockedWhy !== null} onCommit={(next) => ctx.set({ transform: next || null })} />

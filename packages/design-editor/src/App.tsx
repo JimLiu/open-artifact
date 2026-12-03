@@ -4,7 +4,7 @@
  */
 
 import { Loader2, TriangleAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useBoardPaste, finishBoardPaste } from './services/clipboard.ts';
 import { Button, Dialog, EmptyState } from '@open-artifact/ui';
 import { useDocument } from './state/document.ts';
@@ -29,11 +29,12 @@ import { FollowChip } from './components/FollowChip.tsx';
 import { CollabAside, CollabCard, useCollabAside } from './components/Collab.tsx';
 import { CommentList } from './components/comments/CommentList.tsx';
 import { HistoryPreview } from './components/HistoryPreview.tsx';
+import { VideoShrinkNotice } from '@open-artifact/editor-kit/video-shrink/notice';
 import { startCollab } from './services/collab.ts';
 import { viewportCenter } from './services/commands.ts';
 import { installClipboard } from './services/clipboard.ts';
 import { startDesignSystems } from './services/design-systems.ts';
-import { startAnnouncer } from './services/announce.ts';
+import { announce, startAnnouncer } from './services/announce.ts';
 import { openPlaceInAddress, pageInAddress, startPageHistory } from './services/page-link.ts';
 import { startRecovery } from './services/recovery.ts';
 import { guardFileDrops } from '@open-artifact/editor-kit';
@@ -94,6 +95,31 @@ function Loading() {
   );
 }
 
+/** What is said when the saved layout stops (or starts again) being readable: the design is read-only meanwhile. */
+export const LAYOUT_WORDS = {
+  damaged: 'This design is read-only for now. Its saved layout has a problem. Ask the agent to fix the layout.',
+  damagedForViewer: 'This design’s saved layout has a problem. Someone who can edit it can ask the agent to fix the layout.',
+  fixed: 'Layout fixed. You can edit this design again.',
+  fixedReadOnly: 'Layout fixed',
+} as const;
+
+/** Announces a damaged canvas index once it is seen, and that it is fixed once it reads again. */
+function useLayoutProblemAnnouncement(ready: boolean, canvasError: string | null, readOnly: boolean): void {
+  const announced = useRef(false);
+  useEffect(() => {
+    if (!ready) return;
+    if (canvasError) {
+      announced.current = true;
+      const canRepair = !readOnly && Boolean(session().agent) && session().viewer.role === 'owner';
+      announce(canRepair ? LAYOUT_WORDS.damaged : LAYOUT_WORDS.damagedForViewer);
+      return;
+    }
+    if (!announced.current) return;
+    announced.current = false;
+    announce(readOnly ? LAYOUT_WORDS.fixedReadOnly : LAYOUT_WORDS.fixed);
+  }, [ready, canvasError, readOnly]);
+}
+
 export function App() {
   const status = useDocument((s) => s.status);
   const error = useDocument((s) => s.error);
@@ -106,6 +132,7 @@ export function App() {
   const panelOpen = useView((s) => s.panelOpen);
   const toolbarTop = useView((s) => s.toolbarTop);
   const aside = useCollabAside();
+  useLayoutProblemAnnouncement(status === 'ready', canvasError, readOnly);
 
   useEffect(() => {
     if (!booted) {
@@ -200,6 +227,7 @@ export function App() {
           <HistoryPreview />
           <CommentList />
           <Announcer />
+          <VideoShrinkNotice />
         </main>
         <div data-focus-region="panel" className="contents">
           {aside ? <CollabAside /> : panelOpen && mode === 'canvas' ? <PropertiesPanel /> : null}

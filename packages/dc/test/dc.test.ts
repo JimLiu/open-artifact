@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
   applyEdits,
@@ -238,6 +239,13 @@ describe('check', () => {
     assert.deepEqual(checkDcFile('Main.dc.html', fonts).filter((d) => d.level === 'error'), []);
     const other = MINIMAL.replace('<h1>{{title}}</h1>', '<link rel="preconnect" href="https://cdn.example.com"><h1>{{title}}</h1>');
     assert.ok(checkDcFile('Main.dc.html', other).some((d) => d.level === 'error'));
+  });
+
+  it('passes the shader artboard the design reference gives to copy', () => {
+    const reference = readFileSync(new URL('../../../artifact-types/design/reference/shaders.md', import.meta.url), 'utf8');
+    const board = /```html\n([\s\S]*?)\n```/.exec(reference)?.[1] ?? '';
+    assert.match(board, /function shaderStage/);
+    assert.deepEqual(checkDcFile('Main.dc.html', board).filter((d) => d.level === 'error'), []);
   });
 });
 
