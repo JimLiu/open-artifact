@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Rebuilds the Motion fixture for captions and photos: a talking clip with captions, the same clip split in two
-// sharing them, and a photo scene. Needs ffmpeg for the clip and the picture.
+// sharing them, and a photo scene. Needs ffmpeg for the clip and the picture. The three scenes are in the form the page
+// writes for a clip and a photo, which it reads back to edit captions and photos, so they draw without the runner; the
+// plan in shared.js says what each one shows, and the runner and the kit (shared-1-kit.js) are there for a scene drawn
+// over them later.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -69,9 +72,37 @@ const photoScene = [
   '',
 ].join('\n');
 
+// The plan: the stretch of the talking clip each clip scene plays, and the picture the photo scene shows.
+const shared = `window.W ||= {};
+W.plan = {
+  talk: { clip: 'talk.mp4', from: 0, to: 4 },
+  'talk-2': { clip: 'talk.mp4', from: 4, to: 8 },
+  '${photoId}': { photo: '${photoId}.png' },
+};
+W.run = (id, draw) => {
+  const plan = W.plan[id];
+  let move = null;
+  kit.scene(id, {
+    init(kit) {
+      move = draw(kit, W.frame(kit), plan) || null;
+    },
+    render(t) {
+      if (move) move(t);
+    },
+  });
+};`;
+
+const kitPart = `window.W ||= {};
+W.frame = (kit) => {
+  const frame = kit.el('div', { style: 'position:absolute;inset:0' });
+  kit.stage.append(frame);
+  return frame;
+};`;
+
 const scenes = {
   v: 1,
   stage: 'final',
+  prompt: '2',
   width: 640,
   height: 360,
   fps: 30,
@@ -89,6 +120,8 @@ const docs = {
   'film/meta': { v: 1, title: 'Motion captions and photos test' },
   'film/script': { code: 'window.CUT = kit.scenes();' },
   'modules/scenes.json': { kind: 'json', text: JSON.stringify(scenes) },
+  'modules/shared.js': { kind: 'js', text: shared },
+  'modules/shared-1-kit.js': { kind: 'js', text: kitPart },
   'modules/scene-talk.js': { kind: 'js', text: clipScene('talk', 0) },
   'modules/scene-talk-2.js': { kind: 'js', text: clipScene('talk-2', 4) },
   [`modules/scene-${photoId}.js`]: { kind: 'js', text: photoScene },

@@ -1,0 +1,1 @@
+{"kind":"js","text":"window.W ||= {};\nW.card = (kit, plan) => {\n  const wrap = kit.el('div', { class: 'wrap' });\n  wrap.append(kit.el('h1', { class: 'headline', text: plan.title }));\n  return wrap;\n};"}

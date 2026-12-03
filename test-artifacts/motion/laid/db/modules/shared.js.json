@@ -1,0 +1,1 @@
+{"kind":"js","text":"window.W ||= {};\nW.plan = {\n  intro: { title: 'Laid layers', clip: 'clip' },\n  outro: { title: 'See you soon' },\n};\nW.run = (id, draw) => {\n  const plan = W.plan[id];\n  let move = null;\n  kit.scene(id, {\n    init(kit) {\n      move = draw(kit, plan) || null;\n    },\n    render(t) {\n      if (move) move(t);\n    },\n  });\n};"}

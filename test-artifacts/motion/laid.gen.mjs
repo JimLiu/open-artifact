@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Rebuilds the Motion fixture for layers laid over scenes: a clip with sound, a photo, a video and shapes in laid.json.
-// Its two media files are made with ffmpeg (a test pattern with a tone, and a still of it).
+// Its two media files are made with ffmpeg (a test pattern with a tone, and a still of it). A plan and its runner are in
+// shared.js and the card both scenes show in shared-1-kit.js.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -46,6 +47,7 @@ const photoId = blob(photoFile, 'png');
 const scenes = {
   v: 1,
   stage: 'final',
+  prompt: '2',
   width: 640,
   height: 360,
   fps: 24,
@@ -75,20 +77,40 @@ const css = `:root {
 }
 .clip { width: 320px; height: 180px; }`;
 
-const intro = `kit.scene('intro', {
-  init(kit) {
-    const wrap = kit.h('<div class="wrap"><h1>Laid layers</h1></div>');
-    wrap.append(kit.video('clip', { sound: true, class: 'clip' }));
-    kit.stage.append(wrap);
-  },
-  render() {},
+// The plan: each scene's headline, and the clip the intro plays with its own sound.
+const shared = `window.W ||= {};
+W.plan = {
+  intro: { title: 'Laid layers', clip: 'clip' },
+  outro: { title: 'See you soon' },
+};
+W.run = (id, draw) => {
+  const plan = W.plan[id];
+  let move = null;
+  kit.scene(id, {
+    init(kit) {
+      move = draw(kit, plan) || null;
+    },
+    render(t) {
+      if (move) move(t);
+    },
+  });
+};`;
+
+const kitPart = `window.W ||= {};
+W.card = (kit, plan) => {
+  const wrap = kit.el('div', { class: 'wrap' });
+  wrap.append(kit.el('h1', { text: plan.title }));
+  return wrap;
+};`;
+
+const intro = `W.run('intro', (kit, plan) => {
+  const wrap = W.card(kit, plan);
+  wrap.append(kit.video(plan.clip, { sound: true, class: 'clip' }));
+  kit.stage.append(wrap);
 });`;
 
-const outro = `kit.scene('outro', {
-  init(kit) {
-    kit.stage.append(kit.h('<div class="wrap"><h1>See you soon</h1></div>'));
-  },
-  render() {},
+const outro = `W.run('outro', (kit, plan) => {
+  kit.stage.append(W.card(kit, plan));
 });`;
 
 const laid = {
@@ -107,6 +129,8 @@ const docs = {
   'film/script': { code: 'window.CUT = kit.scenes();' },
   'modules/scenes.json': { kind: 'json', text: JSON.stringify(scenes) },
   'modules/base.css': { kind: 'css', text: css },
+  'modules/shared.js': { kind: 'js', text: shared },
+  'modules/shared-1-kit.js': { kind: 'js', text: kitPart },
   'modules/scene-intro.js': { kind: 'js', text: intro },
   'modules/scene-outro.js': { kind: 'js', text: outro },
   'modules/laid.json': { kind: 'json', text: JSON.stringify(laid) },

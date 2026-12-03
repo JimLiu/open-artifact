@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// Rebuilds the two-scene Motion fixture used for playback, editing and export checks.
+// Rebuilds the two-scene Motion fixture used for playback, editing and export checks: a plan and its runner in
+// shared.js, the cards both scenes show in shared-1-kit.js, a captioned narration line and a score of one S.scene per
+// scene on the band's tracks.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -17,6 +19,7 @@ const narrationId = 'e3a9502b94fe4c9bd4a3d2e07f83ead2';
 const scenes = {
   v: 1,
   stage: 'final',
+  prompt: '2',
   width: 640,
   height: 360,
   fps: 24,
@@ -46,34 +49,57 @@ const css = `:root {
 }
 .headline { margin: 12px; }`;
 
-const intro = `let badge;
-kit.scene('intro', {
-  init(kit) {
-    const wrap = kit.h(
-      '<div class="wrap"><h1 class="headline">Hello motion</h1>' +
-      '<svg aria-label="Moving shapes" viewBox="0 0 180 100" width="180" height="100">' +
-      '<g class="badge"><rect x="10" y="20" width="64" height="50" rx="8" fill="var(--accent)"/>' +
-      '<circle cx="110" cy="54" r="22" fill="var(--second)"/></g></svg></div>'
-    );
-    kit.stage.append(wrap);
-    badge = wrap.querySelector('.badge');
-  },
-  render(t) {
-    badge.setAttribute('transform', 'translate(' + (t * 12).toFixed(2) + ' 0)');
-  },
+// The plan: each scene's headline and how fast the intro's shapes drift (pixels a second).
+const shared = `window.W ||= {};
+W.plan = {
+  intro: { title: 'Hello motion', drift: 12 },
+  outro: { title: 'See you soon' },
+};
+W.run = (id, draw) => {
+  const plan = W.plan[id];
+  let move = null;
+  kit.scene(id, {
+    init(kit) {
+      move = draw(kit, plan) || null;
+    },
+    render(t) {
+      if (move) move(t);
+    },
+  });
+};`;
+
+const kitPart = `window.W ||= {};
+W.card = (kit, plan) => {
+  const wrap = kit.el('div', { class: 'wrap' });
+  wrap.append(kit.el('h1', { class: 'headline', text: plan.title }));
+  return wrap;
+};`;
+
+const intro = `W.run('intro', (kit, plan) => {
+  const wrap = W.card(kit, plan);
+  wrap.append(kit.h(
+    '<svg aria-label="Moving shapes" viewBox="0 0 180 100" width="180" height="100">' +
+    '<g class="badge"><rect x="10" y="20" width="64" height="50" rx="8" fill="var(--accent)"/>' +
+    '<circle cx="110" cy="54" r="22" fill="var(--second)"/></g></svg>'
+  ));
+  kit.stage.append(wrap);
+  const badge = wrap.querySelector('.badge');
+  return (t) => badge.setAttribute('transform', 'translate(' + (t * plan.drift).toFixed(2) + ' 0)');
 });`;
 
-const outro = `kit.scene('outro', {
-  init(kit) {
-    kit.stage.append(kit.h('<div class="wrap"><h1 class="headline">See you soon</h1></div>'));
-  },
-  render() {},
+const outro = `W.run('outro', (kit, plan) => {
+  kit.stage.append(W.card(kit, plan));
 });`;
 
+// The first scene's note and the second's, on the keys track at 120 beats a minute (a beat is half a second).
 const score = `kit.score((S, T) => {
-  S.program('test', 'marimba');
-  S.note('test', 'C5', { t: 0, dur: 0.5, vel: 65 });
-  S.note('test', 'E5', { t: T.outro, dur: 0.5, vel: 60 });
+  S.tempo(120);
+  S.scene(T.intro, (n) => {
+    n('keys', 0, 1, 72, 0.51, 'marimba');
+  });
+  S.scene(T.outro, (n) => {
+    n('keys', 0, 1, 76, 0.47, 'marimba');
+  });
 });`;
 
 const narration = `kit.narration((T) => ({ lines: [
@@ -85,6 +111,8 @@ const docs = {
   'film/script': { code: 'window.CUT = kit.scenes();' },
   'modules/scenes.json': { kind: 'json', text: JSON.stringify(scenes) },
   'modules/base.css': { kind: 'css', text: css },
+  'modules/shared.js': { kind: 'js', text: shared },
+  'modules/shared-1-kit.js': { kind: 'js', text: kitPart },
   'modules/scene-intro.js': { kind: 'js', text: intro },
   'modules/scene-outro.js': { kind: 'js', text: outro },
   'modules/score.js': { kind: 'js', text: score },

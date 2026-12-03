@@ -1,1 +1,1 @@
-{"kind":"js","text":"kit.scene('outro', {\n  init(kit) {\n    kit.stage.append(kit.h('<div class=\"wrap\"><h1 class=\"headline\">See you soon</h1></div>'));\n  },\n  render() {},\n});"}
+{"kind":"js","text":"W.run('outro', (kit, plan) => {\n  kit.stage.append(W.card(kit, plan));\n});"}

@@ -1,0 +1,1 @@
+{"kind":"js","text":"window.W ||= {};\nW.frame = (kit) => {\n  const frame = kit.el('div', { style: 'position:absolute;inset:0' });\n  kit.stage.append(frame);\n  return frame;\n};"}
