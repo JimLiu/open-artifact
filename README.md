@@ -83,7 +83,7 @@ DeepSeek Harness installs its prebuilt package directly from npm.
 | [GitHub Copilot](plugins/copilot/README.md) in VS Code | Run **Chat: Install Plugin from Source** and select the extracted `copilot/` folder. |
 | [Antigravity](plugins/antigravity/README.md) | Run `agy plugin install https://github.com/JimLiu/open-artifact-agy` (or copy the extracted `antigravity/` folder to `~/.gemini/config/plugins/open-artifact`), then restart the app. |
 | [ZCode](plugins/zcode/README.md) | In Plugin Marketplace, add the extracted `zcode/` folder as a plugin marketplace, then install **Open Artifact** from the listing. |
-| [Orca](plugins/orca/README.md) (1.4.276+) | Alongside your agents' own plugins: run `orca plugin install` with the extracted `orca/` folder and approve the access it lists. |
+| [Orca](plugins/orca/README.md) (1.4.276+) | Alongside your agents' own plugins: run `orca plugin install https://github.com/JimLiu/open-artifact-orca`, then run it again with the `--approve <fingerprint>` it prints to approve the access it lists. |
 | [ChatGPT on the web](plugins/chatgpt/README.md) | Run the prebuilt connector from the extracted `chatgpt/` folder and connect it over HTTPS. |
 | [DeepSeek Harness](https://www.npmjs.com/package/dsh-open-artifact) | In Plugins, choose **Add plugin** and enter `dsh-open-artifact` as the npm package. In the CLI, run `dsh plugin --profile web add dsh-open-artifact` for the web profile. |
 | [Pi](plugins/pi/README.md) | Run `pi install npm:pi-open-artifact`, then start a new Pi session. |

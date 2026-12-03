@@ -91,6 +91,18 @@ export const APPS = [
     guide: ghFile('plugins/zcode/README.md'),
   },
   {
+    id: 'orca',
+    name: 'Orca',
+    sub: { en: 'Agents in its terminals', zh: '它终端里的 Agent' },
+    zip: false,
+    steps: {
+      en: ['With Orca 1.4.276 or later, use it alongside your agents\' own plugins.', 'Install it from its repository, check the access it lists, then run the command again with the --approve <fingerprint> it prints.'],
+      zh: ['需要 Orca 1.4.276 及以上，与各 Agent 自己的插件一起用。', '从插件仓库安装，核对它列出的权限后，带上它打印的 --approve <fingerprint> 再运行一次。'],
+    },
+    code: 'orca plugin install https://github.com/JimLiu/open-artifact-orca',
+    guide: ghFile('plugins/orca/README.md'),
+  },
+  {
     id: 'chatgpt',
     name: 'ChatGPT on the web',
     nameZh: '网页版 ChatGPT',
