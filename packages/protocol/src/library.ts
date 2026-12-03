@@ -228,6 +228,8 @@ export interface CloudAgentView {
 export interface CloudAskAnswer {
   via: 'link';
   status: 'delivered' | 'inbox';
+  /** The request's id: what the artifact's `requests` and `request/state` events name it by. */
+  id?: string;
 }
 
 /** `GET /api/open-artifact.artifact?id=`: one artifact with its folder size. */

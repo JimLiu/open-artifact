@@ -121,6 +121,27 @@ the queue, read by `wait` on that folder, and says where its requests stand by w
 A type server tells the daemon when the agent's work on an artifact stops (`type.quiet`): for a session known by its
 tool calls only, that is when what it took is done.
 
+### On a site
+
+A published artifact's pages on a site read the same states, from the site. The site keeps one row for every request
+and comment thread it sends to the owner's agent, by id, written with the message itself: `waiting` when the message is
+queued for the owner, `taken` when an MCP call takes it. A message that goes to the owner's computer is followed there
+by the daemon's ledger, and the daemon tells the site at every change (`POST link.requests`, on a site whose `hello`
+says `features.requests`): taken by a session, done, put back, failed. One for an artifact that is not published from
+that computer is reported `failed`. The daemon keeps the latest state of each until the site has it, and tries again
+when the site cannot be reached.
+
+The site only passes on what it was told. A computer running an older version acknowledges the message without saying
+it will report (`link.ack` without `follows`), and the site then drops the row: its pages keep what they showed. The
+site is not told when an MCP caller's turn ends, so what an MCP call took stays `taken`; such a row, and any `taken` or
+`drafted` one not heard of for two hours, is no longer listed. `done`, `stopped` and `failed` are said for ten minutes.
+
+A page on the site reads the rows as `requests` in its agent status, as it does locally. The site's
+`artifacts.ask` answers with the request's `id`, its `GET /api/open-artifact.artifact?id=` lists `requests` for those
+who may ask the agent, and its event stream sends `request/state` when the owner's computer reports a change. A staged
+request (`deliver: "stage"`) travels as staged (`stage` on the `wake` event), and waits on the owner's computer the way
+one staged there does.
+
 ## The payload
 
 `wake.deliver` carries:

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LINK_API_PREFIX } from '@open-artifact/protocol';
-import { queueDataRefresh } from '../src/core/link/outbox.ts';
+import { linkEventOf, queueDataRefresh } from '../src/core/link/outbox.ts';
 import { b64, EventReader, makeLinkHost, until, type LinkHost } from './link-fixture.ts';
 
 const open = async (host: LinkHost, token: string, after?: string): Promise<{ reader: EventReader; abort: AbortController }> => {
@@ -17,6 +17,12 @@ const wake = async (host: LinkHost, artifactId: string, toUser: string, text: st
   host.events.emit('outbox', { userId: toUser });
   return row.id;
 };
+
+test('a wake the person only prepared says so on its event', () => {
+  const row = { id: 7, artifactId: 'art_x', toUser: 'usr_x', kind: 'wake', createdAt: '', deliveredAt: null, ackedAt: null };
+  assert.deepEqual(linkEventOf({ ...row, payload: { requests: [{ id: 'r1', text: 'Later' }], stage: true } }), { id: '7', type: 'wake', artifact: 'art_x', requests: [{ id: 'r1', text: 'Later' }], stage: true });
+  assert.equal('stage' in linkEventOf({ ...row, payload: { requests: [{ id: 'r1', text: 'Now' }], stage: 'yes' } })!, false);
+});
 
 test('events: replay, live wakes, redelivery until ack, after=, two streams', async (t) => {
   const host = await makeLinkHost();

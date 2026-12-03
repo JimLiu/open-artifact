@@ -474,6 +474,117 @@ test('a wake an editor sent names them to the agent; a malformed or item-level s
   assert.doesNotMatch(plain[0]!.text, /From:/);
 });
 
+// 2026-12-03 (#120): a page on the site never learned what became of a request it sent to the owner's agent: the
+// daemon took it and said no more. It now tells the site where each one stands, by its id.
+test('the site is told where a request it sent stands: taken by the session, done when its turn ends, failed when it goes nowhere', async () => {
+  const id = await create('Followed card');
+  await publish(id);
+  await waitFor(() => host.streamCount === 1);
+  daemon.inbox.take(ownerKey);
+  const said = (): string[] => host.requestStates.filter((s) => s.artifact === id).map((s) => `${s.kind} ${s.id} ${s.state}`);
+  const stop = async (): Promise<void> => {
+    await fetch(`${state.url}/api/open-artifact.hook`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${state.token}` },
+      body: JSON.stringify({ event: 'Stop', harness: caller.harness, session: caller.session, workspace: caller.workspace, pids: [] }),
+    });
+  };
+
+  const thread = { id: 't_f1', messages: [{ from: 'user', name: 'Kim', text: 'Is this right?', at: new Date().toISOString() }] };
+  const event = host.emit({ type: 'wake', artifact: id, requests: [{ id: 'r_f1', text: 'Tidy it up' }], threads: [thread] } as never);
+  await waitFor(() => host.acked.has(event.id));
+  assert.ok(host.followed.has(event.id), 'acknowledged as followed: the site goes on saying it waits');
+  await waitFor(() => daemon.inbox.peek(ownerKey).length > 0);
+  assert.deepEqual(said(), [], 'in the inbox it waits, which the site says already');
+
+  // The session's next tool call takes both.
+  await waitFor(async () => (((await tool('Artifact', { action: 'list' })).messages as string[] | undefined)?.length ? true : null));
+  await waitFor(() => said().includes('request r_f1 taken') && said().includes('thread t_f1 taken'));
+  // Its turn ends (the stop hook, with nothing more to hand over).
+  await stop();
+  await waitFor(() => said().includes('request r_f1 done') && said().includes('thread t_f1 done'));
+  assert.deepEqual(daemon.requests.of(id).map((r) => r.state), ['done', 'done']);
+
+  // A site that is slow to take the report is told again; the latest state of each is what it hears last.
+  host.failRequests = 2;
+  const again = host.emit({ type: 'wake', artifact: id, requests: [{ id: 'r_f2', text: 'And the footer' }] } as never);
+  await waitFor(() => host.acked.has(again.id) && daemon.inbox.peek(ownerKey).length > 0);
+  await tool('Artifact', { action: 'list' });
+  await stop();
+  await waitFor(() => said().at(-1) === 'request r_f2 done');
+  assert.equal(host.failRequests, 0);
+
+  // A site that was away (or this daemon restarted) is told again where what it sent stands, when its stream is back.
+  host.requestStates.length = 0;
+  const connects = host.connects.length;
+  host.dropStreams();
+  await waitFor(() => host.connects.length > connects && host.streamCount === 1);
+  await waitFor(() => said().includes('request r_f2 done') && said().includes('request r_f1 done'));
+
+  // One for an artifact that is not published from here went nowhere: the site hears that it failed.
+  const stray = host.emit({ type: 'wake', artifact: 'art_unknown2', requests: [{ id: 'r_stray', text: 'Anyone?' }] } as never);
+  await waitFor(() => host.requestStates.some((s) => s.artifact === 'art_unknown2' && s.id === 'r_stray' && s.state === 'failed'));
+  assert.ok(host.acked.has(stray.id));
+});
+
+test('a site that keeps no request states is told none, and a wake is acknowledged the plain way', async () => {
+  const id = await create('Plain card');
+  await publish(id);
+  await waitFor(() => host.streamCount === 1);
+  daemon.inbox.take(ownerKey);
+  host.follows = false;
+  try {
+    // What a site offers is asked again when its stream reconnects.
+    const connects = host.connects.length;
+    host.dropStreams();
+    await waitFor(() => host.connects.length > connects && host.streamCount === 1);
+    const before = host.requestStates.length;
+    const event = host.emit({ type: 'wake', artifact: id, requests: [{ id: 'r_p1', text: 'Tidy it up' }] } as never);
+    await waitFor(() => host.acked.has(event.id) && daemon.inbox.peek(ownerKey).length > 0);
+    assert.equal(host.followed.has(event.id), false);
+    await tool('Artifact', { action: 'list' });
+    assert.equal(daemon.requests.of(id).find((r) => r.id === 'r_p1')?.state, 'taken', 'followed here all the same');
+    await new Promise((done) => setTimeout(done, 400));
+    assert.equal(host.requestStates.length, before);
+  } finally {
+    host.follows = true;
+    const connects = host.connects.length;
+    host.dropStreams();
+    await waitFor(() => host.connects.length > connects && host.streamCount === 1);
+  }
+});
+
+test('a request the person only prepared on the site waits here for the session, as one prepared on this computer does', async () => {
+  const staged: string[] = [];
+  const woken: string[] = [];
+  const store = new ArtifactStore();
+  const record = store.create({ root: tempDir('open-artifact-staged-'), type: 'card', owner: caller, title: 'Staged' });
+  store.update(record.id, { remote: { name: 'dev', host: host.url, url: `${host.url}/a/${record.id}`, publishedAt: new Date().toISOString() } as never });
+  const from: string[] = [];
+  const hub = new LinkHub({
+    store,
+    inbox: new Inbox(),
+    settings: () => DEFAULT_SETTINGS,
+    wake: async (_id, item): Promise<WakeResult> => (woken.push('request' in item ? item.request.id : item.thread.id), { via: 'inbox' }),
+    stage: (_id, request): WakeResult => (staged.push(request.id), { via: 'inbox' }),
+    fromSite: (_id, items, name) => void from.push(`${name}: ${[...(items.requests ?? []), ...(items.threads ?? [])].map((i) => i.id).join(' ')}`),
+    archive: async () => new Uint8Array(),
+    browse: null,
+    log: () => undefined,
+    version: 'test',
+  });
+  try {
+    const apply = (hub as unknown as { apply(name: string, event: unknown): Promise<boolean> }).apply.bind(hub);
+    assert.equal(await apply('dev', { id: '1', type: 'wake', artifact: record.id, requests: [{ id: 'r_later', text: 'Later' }], stage: true }), true);
+    assert.equal(await apply('dev', { id: '2', type: 'wake', artifact: record.id, requests: [{ id: 'r_now', text: 'Now' }] }), true);
+    assert.deepEqual([staged, woken], [['r_later'], ['r_now']]);
+    assert.deepEqual(from, ['dev: r_later', 'dev: r_now'], 'both are followed for the site');
+    assert.equal(await apply('dev', { id: '3', type: 'wake', artifact: 'art_unknown3', requests: [{ id: 'r_x', text: 'Nobody' }] }), false);
+  } finally {
+    hub.close();
+  }
+});
+
 test('an artifact removed on the host is local only again, and its owner is told', async () => {
   const id = await create('Removed card');
   await publish(id);

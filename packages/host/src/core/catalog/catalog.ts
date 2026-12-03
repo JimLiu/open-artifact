@@ -13,7 +13,7 @@
  * - Times are ISO-8601 strings from the `now` clock given to the constructor.
  */
 
-import { ARTIFACT_ID } from '@open-artifact/protocol';
+import { ARTIFACT_ID, isRequestSettled, wakeItemsOf, type ArtifactRequest, type RequestState, type WakeItemIds } from '@open-artifact/protocol';
 import { decryptString, encryptString, hmacSign, randomBytes, randomId, randomToken, sha256Hex } from '../crypto.ts';
 import { httpError } from '../http.ts';
 import type {
@@ -64,6 +64,21 @@ const EPOCH_KEY = 'epoch';
 const ACCESS_GENERATION_KEY = 'plugins.access_generation';
 /** The last outbox id handed out (migration 11); ids never come back, even after their rows are deleted. */
 const OUTBOX_SEQ_KEY = 'outbox.seq';
+
+/** How long the site goes on saying that a request is done, stopped or failed, ms. */
+const REQUEST_SAID_MS = 10 * 60_000;
+/** After how long a request that was taken or drafted, and not heard of since, is no longer listed, ms. */
+const REQUEST_GONE_MS = 2 * 60 * 60_000;
+/** Most requests and threads of one wake the site follows. */
+const REQUEST_MAX_PER_WAKE = 50;
+
+interface RequestStateRow {
+  kind: string;
+  request_id: string;
+  state: string;
+  sent_at: string;
+  state_at: string;
+}
 
 /** Who to match grants against: a user's id, verified email and groups. */
 export interface GrantSubjectQuery {
@@ -744,6 +759,7 @@ export class Catalog {
       { sql: 'DELETE FROM links WHERE artifact_id = ?', params: [id] },
       { sql: 'DELETE FROM grants WHERE artifact_id = ?', params: [id] },
       { sql: 'DELETE FROM outbox WHERE artifact_id = ?', params: [id] },
+      { sql: 'DELETE FROM request_states WHERE artifact_id = ?', params: [id] },
       { sql: 'DELETE FROM pins WHERE artifact_id = ?', params: [id] },
       { sql: 'DELETE FROM mcp_seen WHERE artifact_id = ?', params: [id] },
       { sql: 'DELETE FROM artifacts WHERE id = ?', params: [id] },
@@ -1252,8 +1268,79 @@ export class Catalog {
     );
     const id = Number(taken!.value);
     await this.driver.run('INSERT INTO outbox (id, artifact_id, to_user, kind, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?)', [id, input.artifactId, input.toUser, input.kind, payload, this.#iso()]);
+    if (input.kind === 'wake') await this.#requestsWait(id, input.artifactId, input.payload);
     const row = await this.driver.get<OutboxRow>('SELECT * FROM outbox WHERE id = ?', [id]);
     return toOutbox(row!);
+  }
+
+  // -------------------------------------------------------------------------
+  // Where requests to an owner's agent stand
+  //
+  // One row per request or comment thread of a wake, by its id: the one place the site keeps that state, and what
+  // its pages read (`requestsOf`). It is written where the wake's outbox row is: `waiting` when the row is queued,
+  // `taken` when an MCP call takes the row. A wake that goes to the owner's computer is followed there, and the
+  // computer reports what becomes of it (`reportRequests`); one that does not report leaves no row
+  // (`ackOutbox` without `follows`), so the site never says more than it was told.
+
+  /** The requests and threads of a wake just queued as outbox row `outboxId` wait for the owner's agent. */
+  async #requestsWait(outboxId: number, artifactId: string, payload: unknown): Promise<void> {
+    const items = wakeItemsOf({ source: (payload ?? null) as WakeItemIds | null }).slice(0, REQUEST_MAX_PER_WAKE);
+    if (items.length === 0) return;
+    const now = this.#iso();
+    await this.driver.batch(
+      items.map((item) => ({
+        sql: `INSERT INTO request_states (artifact_id, kind, request_id, state, sent_at, state_at, outbox_id, taker) VALUES (?, ?, ?, 'waiting', ?, ?, ?, NULL)
+              ON CONFLICT (artifact_id, kind, request_id) DO UPDATE SET state = 'waiting', state_at = excluded.state_at, outbox_id = excluded.outbox_id, taker = NULL`,
+        params: [artifactId, item.kind, item.id, now, now, outboxId],
+      })),
+    );
+  }
+
+  /**
+   * Where the artifact's requests and comment threads stand, oldest first: those that wait or were taken, and those
+   * settled in the last ten minutes. What was taken or drafted and not heard of for two hours is no longer listed
+   * (the site is not told when an MCP caller's turn ends), and is dropped here.
+   */
+  async requestsOf(artifactId: string): Promise<ArtifactRequest[]> {
+    const rows = await this.driver.all<RequestStateRow>('SELECT kind, request_id, state, sent_at, state_at FROM request_states WHERE artifact_id = ? ORDER BY sent_at, request_id', [artifactId]);
+    if (rows.length === 0) return [];
+    const now = this.#now().getTime();
+    const kept: ArtifactRequest[] = [];
+    let stale = false;
+    for (const row of rows) {
+      const state = row.state as RequestState;
+      const since = now - Date.parse(row.state_at);
+      if ((isRequestSettled(state) && since > REQUEST_SAID_MS) || ((state === 'taken' || state === 'drafted') && since > REQUEST_GONE_MS)) stale = true;
+      else kept.push({ id: row.request_id, kind: row.kind === 'thread' ? 'thread' : 'request', state, at: row.sent_at });
+    }
+    if (stale) {
+      await this.driver.run("DELETE FROM request_states WHERE artifact_id = ? AND ((state IN ('done', 'stopped', 'failed') AND state_at < ?) OR (state IN ('taken', 'drafted') AND state_at < ?))", [
+        artifactId,
+        this.#iso(-REQUEST_SAID_MS),
+        this.#iso(-REQUEST_GONE_MS),
+      ]);
+    }
+    return kept;
+  }
+
+  /**
+   * The owner's computer says where requests the site sent it stand. Only rows the site has, of artifacts that are
+   * `ownerUser`'s, and not ones an MCP call took (those never went to a computer), change. Returns the ones that
+   * changed.
+   */
+  async reportRequests<T extends { artifactId: string; id: string; kind: ArtifactRequest['kind']; state: RequestState }>(ownerUser: string, states: readonly T[]): Promise<T[]> {
+    const now = this.#iso();
+    const changed: T[] = [];
+    for (const item of states) {
+      const { changes } = await this.driver.run(
+        `UPDATE request_states SET state = ?, state_at = ?, taker = 'link'
+         WHERE artifact_id = ? AND kind = ? AND request_id = ? AND state <> ? AND (taker IS NULL OR taker = 'link')
+           AND artifact_id IN (SELECT id FROM artifacts WHERE owner_user = ?)`,
+        [item.state, now, item.artifactId, item.kind, item.id, item.state, ownerUser],
+      );
+      if (changes > 0) changed.push(item);
+    }
+    return changed;
   }
 
   /**
@@ -1300,6 +1387,8 @@ export class Catalog {
       taker === 'link'
         ? await this.driver.run('UPDATE outbox SET delivered_at = COALESCE(delivered_at, ?) WHERE id = ? AND to_user = ? AND acked_at IS NULL', [now, id, toUser])
         : await this.driver.run('UPDATE outbox SET delivered_at = ?, acked_at = ? WHERE id = ? AND to_user = ? AND delivered_at IS NULL AND acked_at IS NULL', [now, now, id, toUser]);
+    // An MCP call has it: its agent reads it in that call's answer.
+    if (taker === 'mcp' && changes === 1) await this.driver.run("UPDATE request_states SET state = 'taken', state_at = ?, taker = 'mcp' WHERE outbox_id = ? AND state = 'waiting'", [now, id]);
     return changes === 1;
   }
 
@@ -1314,7 +1403,9 @@ export class Catalog {
       'UPDATE outbox SET delivered_at = ?, acked_at = ? WHERE to_user = ? AND delivered_at IS NULL AND acked_at IS NULL AND id IN (SELECT value FROM json_each(?)) RETURNING id',
       [now, now, toUser, JSON.stringify([...ids])],
     );
-    return rows.map((row) => Number(row.id));
+    const took = rows.map((row) => Number(row.id));
+    if (took.length) await this.driver.run(`UPDATE request_states SET state = 'taken', state_at = ?, taker = 'mcp' WHERE state = 'waiting' AND outbox_id IN (${placeholders(took.length)})`, [now, ...took]);
+    return took;
   }
 
   async markOutboxDelivered(ids: readonly number[]): Promise<void> {
@@ -1322,10 +1413,19 @@ export class Catalog {
     await this.driver.run(`UPDATE outbox SET delivered_at = ? WHERE delivered_at IS NULL AND id IN (${placeholders(ids.length)})`, [this.#iso(), ...ids]);
   }
 
-  /** The user's agent confirms messages; returns how many it acknowledged (others' ids are ignored). */
-  async ackOutbox(toUser: string, ids: readonly number[]): Promise<number> {
+  /**
+   * The user's agent confirms messages; returns how many it acknowledged (others' ids are ignored). `follows`: the
+   * computer goes on to report where the requests of these messages stand ({@link reportRequests}). One that does not
+   * (an older version) leaves the site knowing nothing more of them, so their rows go: a page then keeps what it
+   * showed, as it did before the site followed requests.
+   */
+  async ackOutbox(toUser: string, ids: readonly number[], options: { follows?: boolean } = {}): Promise<number> {
     if (ids.length === 0) return 0;
-    return (await this.driver.run(`UPDATE outbox SET acked_at = ? WHERE to_user = ? AND acked_at IS NULL AND id IN (${placeholders(ids.length)})`, [this.#iso(), toUser, ...ids])).changes;
+    const { changes } = await this.driver.run(`UPDATE outbox SET acked_at = ? WHERE to_user = ? AND acked_at IS NULL AND id IN (${placeholders(ids.length)})`, [this.#iso(), toUser, ...ids]);
+    if (!options.follows) {
+      await this.driver.run(`DELETE FROM request_states WHERE state = 'waiting' AND taker IS NULL AND outbox_id IN (SELECT id FROM outbox WHERE to_user = ? AND id IN (${placeholders(ids.length)}))`, [toUser, ...ids]);
+    }
+    return changes;
   }
 
   // -------------------------------------------------------------------------

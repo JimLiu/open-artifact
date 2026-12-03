@@ -7,6 +7,8 @@
  * `onError`).
  */
 
+import type { RequestState } from '@open-artifact/protocol';
+
 /** The events and their payloads. */
 export interface HostEventMap {
   /** People wrote through a page: `author` is the type server's (`owner`, `guest:<name>`, …), `paths` what changed. */
@@ -19,6 +21,8 @@ export interface HostEventMap {
   outbox: { userId: string };
   /** A user's linked computer connected or went away (the first Link stream opened, or the last one closed). */
   'agent-changed': { userId: string };
+  /** The owner's computer said where a request or comment thread sent from artifact `id` stands. */
+  'request-state': { id: string; request: string; kind: 'request' | 'thread'; state: RequestState };
 }
 
 export type HostEventName = keyof HostEventMap;

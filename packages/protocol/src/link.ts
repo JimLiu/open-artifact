@@ -73,7 +73,7 @@
 import { archiveIncludes } from './archive-paths.ts';
 import { ARTIFACT_ID } from './refs.ts';
 import type { ArtifactRole } from './type-server.ts';
-import type { WakeRequestItem, WakeThread } from './wake.ts';
+import type { ArtifactRequest, RequestState, WakeRequestItem, WakeThread } from './wake.ts';
 
 /** What every Link route's path starts with. */
 export const LINK_API_PREFIX = '/api/open-artifact.link.';
@@ -117,6 +117,13 @@ export const LINK_ROUTES = {
   events: 'events',
   /** `POST` {@link LinkAckRequest} → `{}`. */
   ack: 'ack',
+  /**
+   * `POST` {@link LinkRequestsReport} → `{}`: where requests and comment threads the host sent in `wake` events stand
+   * on the owner's computer (taken by a session, done, put back…), for the pages on the host to show. Only on a host
+   * whose `hello` says `features.requests`. Entries the host did not send, or of artifacts that are not the person's,
+   * are left alone.
+   */
+  requests: 'requests',
   /**
    * `POST` {@link LinkCallRequest} → the action's result. Actions that need the host's own disk or Chrome (`upload`,
    * `snapshot`, `share`, Docs `duplicate` and `import`) are refused with 400 `unsupported`: run them on the working
@@ -351,7 +358,7 @@ export interface LinkHello {
    * site, Cloudflare for now), where a daemon keeps a page local. `types: 1`: a type catalog
    * ({@link LINK_ROUTES.typesImport} and the other `types.*` routes): artifacts of a type published there run on it.
    */
-  features?: { pages?: 1; types?: 1 };
+  features?: { pages?: 1; types?: 1; requests?: 1 };
   /** With `features.types`: who may publish a type ({@link TypesPublishPolicy}). */
   typesPublish?: TypesPublishPolicy;
 }
@@ -435,7 +442,16 @@ export interface LinkCallRequest {
 /** One event on `link.events`. */
 export type LinkEvent =
   /** People sent comments or requests to the owner's agent. */
-  | { id: string; type: 'wake'; artifact: string; threads?: WakeThread[]; requests?: Array<Omit<WakeRequestItem, 'id'> & { id?: string }>; from?: { name: string; role: ArtifactRole } }
+  | {
+      id: string;
+      type: 'wake';
+      artifact: string;
+      threads?: WakeThread[];
+      requests?: Array<Omit<WakeRequestItem, 'id'> & { id?: string }>;
+      from?: { name: string; role: ArtifactRole };
+      /** The person prepared the requests for later: they wait for a session to come for them, and wake none. */
+      stage?: true;
+    }
   /** Files changed on the host by a person through a page (`author` is who changed them; never the Link itself). */
   | { id: string; type: 'files'; artifact: string; author: string; paths: string[]; title?: string }
   /**
@@ -486,6 +502,24 @@ export interface DataRefreshResult {
 /** `POST link.ack`: the events the daemon has handled (ids that are not the person's are left alone). */
 export interface LinkAckRequest {
   ids: string[];
+  /**
+   * The daemon goes on to say where the requests of these events stand (`link.requests`). Without it the host knows
+   * no more of them once they are acknowledged, and stops saying that they wait.
+   */
+  follows?: boolean;
+}
+
+/** Where one request or comment thread of a `wake` event stands on the owner's computer. */
+export interface LinkRequestState {
+  artifact: string;
+  id: string;
+  kind: ArtifactRequest['kind'];
+  state: RequestState;
+}
+
+/** `POST link.requests`. */
+export interface LinkRequestsReport {
+  states: LinkRequestState[];
 }
 
 /** `POST link.unpublish`: take the artifact off the host. */

@@ -45,6 +45,9 @@ import {
   emitEvent,
   offerWake,
   queueDataRefresh,
+  requestsPresence,
+  wakePayloadOf,
+  wakeRequestIds,
   refKey,
   type Plugins,
   verifyPageToken,
@@ -219,20 +222,23 @@ export function createProductRoomHost(options: ProductRoomHostOptions): ProductR
         artifactId: id,
         toUser: artifact.ownerUser,
         kind: 'wake',
-        payload: { ...(body.threads ? { threads: body.threads } : {}), ...(body.requests ? { requests: body.requests } : {}), ...(from ? { from } : {}) },
+        payload: wakePayloadOf(body, from),
       });
       await hub.emit('outbox', { userId: artifact.ownerUser }).catch(() => undefined);
-      return { status: 'inbox', via: 'link' };
+      const ids = wakeRequestIds(body);
+      return { status: 'inbox', via: 'link', ...(ids.length ? { ids } : {}) };
     },
     async presence(id): Promise<TypeApiPresence> {
       const artifact = await catalog.getArtifact(id);
       if (!artifact) return { presence: 'none', canSend: false, canSendSession: false, busy: false, agentName: DEFAULT_AGENT_NAME };
       const online = await isOnline(artifact.ownerUser, id);
+      const standing = await requestsPresence(catalog, id);
       if (!online) {
         const mcp = await recentMcpToken(artifact.ownerUser);
-        if (mcp) return { presence: 'offline', canSend: true, canSendSession: true, busy: false, agentName: mcp.label || DEFAULT_AGENT_NAME, wakesIdle: false };
+        if (mcp) return { presence: 'offline', canSend: true, canSendSession: true, busy: false, agentName: mcp.label || DEFAULT_AGENT_NAME, wakesIdle: false, ...standing };
       }
       return {
+        ...standing,
         presence: online ? 'online' : 'offline',
         canSend: true,
         canSendSession: online,

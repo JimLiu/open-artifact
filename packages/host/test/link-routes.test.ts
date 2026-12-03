@@ -32,6 +32,7 @@ test('every Link route wants a Link token, and reaches only the token user\'s ow
     { path: url('call'), method: 'POST', body: { id: mine.id, action: 'context' } },
     { path: url('unpublish'), method: 'POST', body: { id: mine.id } },
     { path: url('ack'), method: 'POST', body: { ids: [] } },
+    { path: url('requests'), method: 'POST', body: { states: [] } },
     { path: url('events'), method: 'GET' },
   ];
   for (const route of routes) {
@@ -353,6 +354,41 @@ test('call forwards actions and refuses the ones a host cannot run; unpublish tr
   assert.equal(listed.artifacts.length, 0);
 });
 
+// 2026-12-03 (#120): the owner's computer says where the requests a site sent it stand, and the site passes it on.
+test('requests: the computer reports where requests stand; only its person\'s own, only ones the site sent', async (t) => {
+  const host = await makeLinkHost();
+  t.after(() => host.close());
+  const { user: ada } = await host.person('Ada');
+  const { user: bob } = await host.person('Bob');
+  const token = await host.token(ada);
+  const mine = await host.artifact(ada);
+  const bobs = await host.artifact(bob);
+  const hello = (await (await host.fetch(url('hello'), { token: token.access })).json()) as { features?: { requests?: number } };
+  assert.equal(hello.features?.requests, 1);
+
+  const wake = await host.catalog.appendOutbox({ artifactId: mine.id, toUser: ada.id, kind: 'wake', payload: { requests: [{ id: 'r1', text: 'Tidy' }] } });
+  await host.catalog.appendOutbox({ artifactId: bobs.id, toUser: bob.id, kind: 'wake', payload: { requests: [{ id: 'r1', text: 'Bob\'s own' }] } });
+  // Acknowledged by a computer that goes on to report: the site keeps saying it waits.
+  assert.equal((await host.call('ack', token.access, { ids: [String(wake.id)], follows: true })).status, 200);
+  assert.deepEqual((await host.catalog.requestsOf(mine.id)).map((r) => r.state), ['waiting']);
+
+  const said = await host.call('requests', token.access, {
+    states: [
+      { artifact: mine.id, id: 'r1', kind: 'request', state: 'taken' },
+      { artifact: bobs.id, id: 'r1', kind: 'request', state: 'done' },
+      { artifact: mine.id, id: 'never-sent', kind: 'request', state: 'done' },
+    ],
+  });
+  assert.equal(said.status, 200);
+  assert.deepEqual((await host.catalog.requestsOf(mine.id)).map((r) => `${r.id} ${r.state}`), ['r1 taken']);
+  assert.deepEqual((await host.catalog.requestsOf(bobs.id)).map((r) => `${r.id} ${r.state}`), ['r1 waiting'], 'another person\'s is left alone');
+  assert.deepEqual(host.heard['request-state'], [{ id: mine.id, request: 'r1', kind: 'request', state: 'taken' }], 'the Library stream is told of what changed');
+
+  for (const states of [[{ artifact: 'nope', id: 'r1', kind: 'request', state: 'done' }], [{ artifact: mine.id, id: 'r1', kind: 'request', state: 'finished' }], [{ artifact: mine.id, id: '', kind: 'request', state: 'done' }], [{ artifact: mine.id, id: 'r1', kind: 'note', state: 'done' }]])
+    assert.equal((await host.call('requests', token.access, { states })).status, 400, JSON.stringify(states));
+  assert.equal((await host.call('requests', token.access, {})).status, 400);
+});
+
 test('capabilities: only on a site that runs pages (its hello says so), for the owner\'s own artifact', async (t) => {
   const set: Array<{ id: string; capabilities: Record<string, unknown>; author: string }> = [];
   const pages = {
@@ -371,7 +407,7 @@ test('capabilities: only on a site that runs pages (its hello says so), for the 
   const mine = await host.artifact(ada, undefined, { type: 'page' });
   const bobs = await host.artifact(bob, undefined, { type: 'page' });
   const hello = (await (await host.fetch(url('hello'), { token: token.access })).json()) as { features?: unknown };
-  assert.deepEqual(hello.features, { pages: 1 });
+  assert.deepEqual(hello.features, { requests: 1, pages: 1 });
   assert.equal((await host.call('capabilities', token.access, { id: mine.id, capabilities: { db: true } })).status, 200);
   assert.deepEqual(set, [{ id: mine.id, capabilities: { db: true }, author: 'agent' }]);
   assert.equal((await host.call('capabilities', token.access, { id: bobs.id, capabilities: {} })).status, 404, 'not the token user\'s');
@@ -382,6 +418,6 @@ test('capabilities: only on a site that runs pages (its hello says so), for the 
   const plainToken = await plain.token(cy);
   const old = await plain.artifact(cy);
   const plainHello = (await (await plain.fetch(url('hello'), { token: plainToken.access })).json()) as { features?: unknown };
-  assert.equal(plainHello.features, undefined, 'a site without pages does not offer them');
+  assert.deepEqual(plainHello.features, { requests: 1 }, 'a site without pages does not offer them');
   assert.ok((await plain.call('capabilities', plainToken.access, { id: old.id, capabilities: {} })).status >= 400);
 });

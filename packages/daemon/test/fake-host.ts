@@ -115,6 +115,14 @@ export class FakeHost {
   onCall: CallHandler = (_id, action) => ({ ok: true, action });
   /** Runs page artifacts: `hello` says `features.pages`, and `link.capabilities` answers. */
   pages = false;
+  /** Keeps where requests stand: `hello` says `features.requests`, and `link.requests` answers. */
+  follows = true;
+  /** Every state a `link.requests` body carried, in order. */
+  readonly requestStates: Array<{ artifact: string; id: string; kind: string; state: string }> = [];
+  /** `link.requests` answers 500 this many more times. */
+  failRequests = 0;
+  /** The ids of the events acknowledged as followed (`follows: true`). */
+  readonly followed = new Set<string>();
   /** Every `link.capabilities` body, in order. */
   readonly capabilityLog: Array<{ id: string; capabilities: Record<string, unknown> }> = [];
   private serial = 0;
@@ -275,7 +283,22 @@ export class FakeHost {
 
     switch (route) {
       case 'hello':
-        return json(200, { openArtifact: 1, version: '0.12.3', user: this.user, limits: { maxBodyBytes: 50 << 20, maxFileBytes: 20 << 20 }, ...(this.pages ? { features: { pages: 1 } } : {}) });
+        return json(200, {
+          openArtifact: 1,
+          version: '0.12.3',
+          user: this.user,
+          limits: { maxBodyBytes: 50 << 20, maxFileBytes: 20 << 20 },
+          ...(this.pages || this.follows ? { features: { ...(this.pages ? { pages: 1 } : {}), ...(this.follows ? { requests: 1 } : {}) } } : {}),
+        });
+      case 'requests': {
+        if (!this.follows) return fail(404, 'not_found', `${route}: no such route`);
+        if (this.failRequests > 0) {
+          this.failRequests--;
+          return fail(500, 'server_failed', 'The report failed.');
+        }
+        this.requestStates.push(...((body().states as Array<{ artifact: string; id: string; kind: string; state: string }>) ?? []));
+        return json(200, {});
+      }
       case 'capabilities': {
         if (!this.pages) return fail(404, 'not_found', `${route}: no such route`);
         const ask = body() as { id: string; capabilities: Record<string, unknown> };
@@ -363,6 +386,7 @@ export class FakeHost {
         const ids = (body().ids as string[]) ?? [];
         this.ackLog.push(ids);
         for (const id of ids) this.acked.add(id);
+        if (body().follows === true) for (const id of ids) this.followed.add(id);
         return json(200, {});
       }
       case 'call': {

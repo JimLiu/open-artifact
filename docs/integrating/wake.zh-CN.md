@@ -61,6 +61,14 @@ Shell 的 **Ask** 面板会去掉消息首尾的空白，按 UTF-8 最多接受 
 
 类型服务器在 Agent 对一份作品的操作停下时告诉 daemon（`type.quiet`）：只靠工具调用认识的会话，它取走的请求就在这时算完成。
 
+### 在站点上
+
+发布到站点的作品，站点上的页面读的是同一套状态，由站点给出。站点发给所有者 Agent 的每条请求和评论线程，都按 id 记一行，和消息本身一起写：消息排进所有者的队列时是 `waiting`，被一次 MCP 调用取走时是 `taken`。送到所有者电脑上的消息由那边 daemon 的台账接着记，每次变化 daemon 都告诉站点（`POST link.requests`，站点的 `hello` 里有 `features.requests` 才发）：被会话取走、完成、放回、失败。作品不是从这台电脑发布的，报 `failed`。每条请求的最新状态 daemon 一直留着，直到站点收下；站点连不上就稍后再试。
+
+站点只转述它被告知的内容。旧版本的电脑确认消息时不说自己会回报（`link.ack` 不带 `follows`），站点随即删掉这一行：页面保持原来显示的样子。MCP 调用方的一轮什么时候结束，站点不知道，所以 MCP 取走的请求一直是 `taken`；这样的行，以及两小时没有新消息的 `taken`、`drafted`，不再列出。`done`、`stopped`、`failed` 说十分钟。
+
+站点上的页面和本地一样，从 Agent 状态的 `requests` 里读这些行。站点的 `artifacts.ask` 回答里带请求的 `id`；`GET /api/open-artifact.artifact?id=` 给可以向 Agent 提问的人列出 `requests`；所有者的电脑回报变化时，站点的事件流发 `request/state`。staged 请求（`deliver: "stage"`）带着 staged 标记过去（`wake` 事件上的 `stage`），在所有者电脑上和本地 staged 的一样等着。
+
 ## 载荷
 
 `wake.deliver` 携带：

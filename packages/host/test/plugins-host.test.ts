@@ -479,7 +479,11 @@ test('wake.deliver: a delivered Ask is not put in the outbox; without one it is'
   try {
     const ada = await app.person('Ada');
     const board = await app.artifact(ada.user);
-    const ask = async (): Promise<unknown> => (await app.fetch('/api/open-artifact.artifacts.ask', { cookie: ada.cookie, body: { id: board.id, text: 'go' } })).json();
+    const ask = async (): Promise<unknown> => {
+      const { id, ...rest } = (await (await app.fetch('/api/open-artifact.artifacts.ask', { cookie: ada.cookie, body: { id: board.id, text: 'go' } })).json()) as { id?: string };
+      assert.match(id ?? '', /^ask_/);
+      return rest;
+    };
     assert.deepEqual(await ask(), { via: 'link', status: 'delivered' });
     assert.deepEqual(delivered, [['Ada', 'go']]);
     assert.equal(app.heard.outbox.length, 0);

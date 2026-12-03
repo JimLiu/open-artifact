@@ -647,7 +647,11 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     // the router's live delivery, and of every turn's end; read by the pages (`presenceOf`, `request/state`).
     this.requests = new RequestLedger({
       goneMs: ownerGoneMs,
-      changed: (artifactId, entry) => this.broadcast({ type: 'request/state', artifactId, id: entry.id, kind: entry.kind, state: entry.state }),
+      changed: (artifactId, entry) => {
+        this.broadcast({ type: 'request/state', artifactId, id: entry.id, kind: entry.kind, state: entry.state });
+        // One a site sent here: its pages read where it stands from the site, which is told.
+        if (entry.origin) this.link?.requestState(entry.origin, artifactId, entry);
+      },
     });
     // A session took page requests that waited for it (or an adapter put them back): their pages show it.
     this.inbox = new Inbox({
@@ -685,6 +689,9 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       inbox: this.inbox,
       settings: () => this.settings,
       wake: (id, item) => this.queuePageWake(id, item),
+      stage: (id, request) => this.wake.stage(id, request),
+      fromSite: (id, items, name) => this.requests.from(id, items, name),
+      sentFrom: (name) => this.requests.sentFrom(name),
       archive: (record) => this.archiveBytes(record),
       browse,
       log,

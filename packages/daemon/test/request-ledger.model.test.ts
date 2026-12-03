@@ -9,6 +9,11 @@
  * 3. One that waits is in the inbox of the session that owns its artifact now (the unowned inbox when none does).
  * 4. What the artifact's page hears (`waiting`, and each request by id) is the same as 1–3.
  *
+ * Between those, without first letting the polling adapters come for what is kept for them:
+ *
+ * 5. A request no session has in its hands yet is `waiting`, wherever it is on its way (being merged, kept for an
+ *    adapter's next poll, taken out to be delivered again). A turn that ends meanwhile does not make it done.
+ *
  * And at the end, once every session that says when its turns end has ended one: nothing it took is still `taken`.
  *
  * 2026-12-03 (#120): each of these was broken on one path or another while every single path had its own test. A new
@@ -268,6 +273,22 @@ class World {
     }
   }
 
+  /**
+   * 5. What no session has yet is `waiting`. Unlike {@link check} this does not empty the pollers' queues first: a
+   * wake kept for an adapter that has not polled is exactly what it looks at.
+   */
+  async checkOnTheWay(): Promise<void> {
+    await Promise.all(this.sending.splice(0));
+    // An open poll that was handed a message resolves in a moment.
+    await new Promise((done) => setTimeout(done, 15));
+    for (const item of this.sent) {
+      if ([...this.held.values()].some((texts) => texts.some((text) => text.includes(item.token)))) continue;
+      const entry = daemon.requests.of(item.artifactId).find((e) => e.id === item.id);
+      if (!entry) this.fail(`${item.token} (${item.id}) is not in the ledger, and no session has it`);
+      if (entry.state !== 'waiting') this.fail(`${item.token} is with no session yet, and the ledger says ${entry.state}`);
+    }
+  }
+
   private fail(what: string): never {
     assert.fail(`${what}\nseed ${this.seed}:\n  ${this.log.join('\n  ')}`);
   }
@@ -340,6 +361,7 @@ test(`requests stay in one place, with their artifact's owner, and the ledger sa
     const world = new World(seed);
     for (let i = 0; i < 40; i += 1) {
       await world.step();
+      if (i % 6 === 2) await world.checkOnTheWay();
       if (i % 6 === 5) await world.check();
     }
     await world.end();

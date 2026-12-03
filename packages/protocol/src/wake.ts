@@ -298,6 +298,9 @@ export interface WakeSourceRequest {
  */
 export type RequestState = 'waiting' | 'drafted' | 'taken' | 'done' | 'stopped' | 'failed';
 
+/** Every {@link RequestState}, for checking one read from outside. */
+export const REQUEST_STATES: readonly RequestState[] = ['waiting', 'drafted', 'taken', 'done', 'stopped', 'failed'];
+
 /** One request or comment thread sent to the agent from an artifact's page, and where it stands. */
 export interface ArtifactRequest {
   /** The request's id (what the send answered), or the thread's. */

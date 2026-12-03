@@ -37,6 +37,8 @@ export interface LedgerEntry extends ArtifactRequest {
   stateAt: string;
   /** The key of the session that took it, while `taken`. */
   takenBy?: string;
+  /** The remote (a site) it was sent from, when it did not come from a page on this computer: told where it stands. */
+  origin?: string;
 }
 
 /** Options of {@link RequestLedger}. */
@@ -62,6 +64,8 @@ export class RequestLedger {
   private readonly options: RequestLedgerOptions;
   /** Entries by artifact id, then by kind and id. */
   private readonly entries = new Map<string, Map<string, LedgerEntry>>();
+  /** Where items not yet heard of come from ({@link from}), by artifact id and key; read when their entry is made. */
+  private readonly origins = new Map<string, string>();
 
   constructor(options: RequestLedgerOptions = {}) {
     this.options = options;
@@ -87,6 +91,26 @@ export class RequestLedger {
 
   private get goneMs(): number {
     return this.options.goneMs?.() ?? GONE_MS;
+  }
+
+  /**
+   * The items of `source` come from the remote `origin` (a site sent them here): their entries carry it, so whoever
+   * listens to `changed` can tell that site where they stand. Called before the items are routed.
+   */
+  from(artifactId: string, source: WakeItemIds, origin: string): void {
+    const entries = this.entries.get(artifactId);
+    let changed = false;
+    for (const item of wakeItemsOf({ source })) {
+      const known = entries?.get(keyOf(item));
+      if (!known) {
+        this.origins.set(`${artifactId}|${keyOf(item)}`, origin);
+        if (this.origins.size > MAX_ENTRIES) this.origins.delete(this.origins.keys().next().value!);
+      } else if (known.origin !== origin) {
+        known.origin = origin;
+        changed = true;
+      }
+    }
+    if (changed) this.save(artifactId);
   }
 
   /** The messages wait in an inbox (again, when they were put back): their items are `waiting`. */
@@ -166,6 +190,13 @@ export class RequestLedger {
     return [...entries.values()].sort((a, b) => a.at.localeCompare(b.at)).map(({ id, kind, state, at }) => ({ id, kind, state, at }));
   }
 
+  /** Every entry the remote `origin` sent, as it stands now: what that site is told again after it was out of reach. */
+  sentFrom(origin: string): Array<{ artifactId: string; id: string; kind: ArtifactRequest['kind']; state: RequestState }> {
+    const found: Array<{ artifactId: string; id: string; kind: ArtifactRequest['kind']; state: RequestState }> = [];
+    for (const [artifactId, entries] of this.entries) for (const entry of entries.values()) if (entry.origin === origin) found.push({ artifactId, id: entry.id, kind: entry.kind, state: entry.state });
+    return found;
+  }
+
   /** Whether anything is kept for the artifact (not aged: a cheap check before {@link of}). */
   has(artifactId: string): boolean {
     return this.entries.has(artifactId);
@@ -201,7 +232,14 @@ export class RequestLedger {
         const known = entries.get(keyOf(item));
         const entry: LedgerEntry = known ?? { ...item, state, at: message.at ?? new Date(this.now).toISOString(), stateAt: '' };
         if (known && known.state === state && known.takenBy === by) continue;
-        if (!known) entries.set(keyOf(item), entry);
+        if (!known) {
+          entries.set(keyOf(item), entry);
+          const origin = this.origins.get(`${artifactId}|${keyOf(item)}`);
+          if (origin) {
+            entry.origin = origin;
+            this.origins.delete(`${artifactId}|${keyOf(item)}`);
+          }
+        }
         this.set(artifactId, entry, state, by);
         touched.add(artifactId);
       }

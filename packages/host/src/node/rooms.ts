@@ -39,7 +39,7 @@ import type { Catalog } from '../core/catalog/catalog.ts';
 import { MCP_HARNESS, MCP_PRESENT_MS } from '../core/mcp/oauth.ts';
 import type { HostEvents } from '../core/events.ts';
 import { httpError } from '../core/http.ts';
-import { queueDataRefresh } from '../core/link/outbox.ts';
+import { queueDataRefresh, requestsPresence, wakePayloadOf, wakeRequestIds } from '../core/link/outbox.ts';
 import { artifactOfContentHost, checkPageToken, contentOriginOf, pageTokenClaims, signPageToken, verifyPageToken } from '../core/page-token.ts';
 import type { ArtifactRole, ArtifactRow, HostConfig, Principal } from '../core/types.ts';
 import { emitEvent, offerWake, type Plugins } from '../core/plugins/index.ts';
@@ -303,22 +303,26 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
         artifactId: id,
         toUser: artifact.ownerUser,
         kind: 'wake',
-        payload: { ...(body.threads ? { threads: body.threads } : {}), ...(body.requests ? { requests: body.requests } : {}), ...(from ? { from } : {}) },
+        payload: wakePayloadOf(body, from),
       });
       events.emit('outbox', { userId: artifact.ownerUser });
-      return { status: 'inbox', via: 'link' };
+      const ids = wakeRequestIds(body);
+      return { status: 'inbox', via: 'link', ...(ids.length ? { ids } : {}) };
     },
     async presence(id): Promise<TypeApiPresence> {
       const artifact = await catalog.getArtifact(id);
       if (!artifact) return { presence: 'none', canSend: false, canSendSession: false, busy: false, agentName: DEFAULT_AGENT_NAME };
       const online = linkPresence.online(artifact.ownerUser);
+      // Where what was sent from its pages stands, by request: the pages read it by the id their send answered.
+      const standing = await requestsPresence(catalog, id);
       if (!online) {
         // No Link, but an MCP client in recent use: its agent reads what is sent when it next calls (an MCP tool
         // hands wakes over), as a local ChatGPT does: there, not woken while it idles.
         const mcp = await recentMcpToken(artifact.ownerUser);
-        if (mcp) return { presence: 'offline', canSend: true, canSendSession: true, busy: false, agentName: mcp.label || DEFAULT_AGENT_NAME, wakesIdle: false };
+        if (mcp) return { presence: 'offline', canSend: true, canSendSession: true, busy: false, agentName: mcp.label || DEFAULT_AGENT_NAME, wakesIdle: false, ...standing };
       }
       return {
+        ...standing,
         presence: online ? 'online' : 'offline',
         // A wake is always kept in the outbox; it reaches the agent at once only while its Link is connected.
         canSend: true,
