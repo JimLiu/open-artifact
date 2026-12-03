@@ -40,7 +40,13 @@ import { toolLabelWithValue } from '../../tools/search-words.ts';
 import { customSortMessages, sortAndFilterMessages } from '../../tables/sort-filter-labels.ts';
 import { sheetMessages, textStyleLabel } from '../../i18n/sheet-messages.ts';
 import { shortcutKeysFor } from '../../keys/shortcut-list.ts';
-import { expandGroupsLabel, collapseGroupsLabel, groupLinesLabel, ungroupLinesLabel } from '../../messages/line-groups.ts';
+import {
+  expandGroupsLabel,
+  collapseGroupsLabel,
+  groupLinesLabel,
+  ungroupLinesLabel,
+  hideLinesLabel,
+} from '../../messages/line-groups.ts';
 import { shortcutFor } from '../../keys/key-press.ts';
 import { linkEditMessages } from '../../links/link-hover-card.tsx';
 import { OPEN_LINK_SHORTCUT } from '../../links/cell-links-view.tsx';
@@ -192,12 +198,20 @@ export function cellMenuCommands(props: CellMenuCommandsProps): MenuCommand[] {
     collapseCount,
     expandCount,
   }: NonNullable<PageView['groupChoices']>) => {
-    const { group: groupChange, ungroup: ungroupChange, collapse: collapseChange, expand: expandChange } = GROUP_CHANGES[lines];
+    const {
+      group: groupChange,
+      ungroup: ungroupChange,
+      collapse: collapseChange,
+      expand: expandChange,
+      hide: hideChange,
+    } = GROUP_CHANGES[lines];
+    const selectedCount = lines === 'rows' ? selectedRowCount : selectedColumnCount;
     return [
+      groupCommand(hideChange, hideLinesLabel(lines, selectedCount), hideChange),
       ...(expandCount > 0 ? [groupCommand(expandChange, expandGroupsLabel(expandCount), 'expandGroup')] : []),
-      ...(collapseCount > 0 ? [groupCommand(collapseChange, collapseGroupsLabel(collapseCount), 'collapseGroup')] : []),
-      groupCommand(groupChange, groupLinesLabel(lines, lines === 'rows' ? selectedRowCount : selectedColumnCount), 'group'),
+      groupCommand(groupChange, groupLinesLabel(lines, selectedCount), 'group'),
       ...(canUngroup ? [groupCommand(ungroupChange, ungroupLinesLabel(lines), 'ungroup')] : []),
+      ...(collapseCount > 0 ? [groupCommand(collapseChange, collapseGroupsLabel(collapseCount), 'collapseGroup')] : []),
     ];
   };
   const isSelectionOf = (kind: PageView['selectionIsOf']) => selectionIsOf === kind;
@@ -483,7 +497,7 @@ export function cellMenuCommands(props: CellMenuCommandsProps): MenuCommand[] {
             : [
                 {
                   id: 'menu.clearOwnFilter',
-                  label: filterMessages.clearFilter(),
+                  label: ownFilter.isOfSortAlone === true ? filterMessages.clearSort() : filterMessages.clearFilter(),
                   icon: 'FilterLines',
                   actsOn: 'view',
                   whyNot: null,
@@ -735,6 +749,7 @@ export interface GroupChanges {
   ungroup: SheetChange;
   collapse: SheetChange;
   expand: SheetChange;
+  hide: SheetChange;
 }
 export const GROUP_CHANGES: Record<LinesAxisName, GroupChanges> = {
   rows: {
@@ -742,12 +757,14 @@ export const GROUP_CHANGES: Record<LinesAxisName, GroupChanges> = {
     ungroup: 'ungroupRows',
     collapse: 'collapseRows',
     expand: 'expandRows',
+    hide: 'hideRows',
   },
   columns: {
     group: 'groupColumns',
     ungroup: 'ungroupColumns',
     collapse: 'collapseColumns',
     expand: 'expandColumns',
+    hide: 'hideColumns',
   },
 };
 export const OTHER_WORDS_KEYS_OF_CHANGES: Partial<Record<SheetChange, CommandWithSynonyms>> = {
@@ -763,6 +780,8 @@ export const OTHER_WORDS_KEYS_OF_CHANGES: Partial<Record<SheetChange, CommandWit
   deleteColumns: 'deleteColumns',
   resizeRows: 'resizeRows',
   resizeColumns: 'resizeColumns',
+  hideRows: 'hideRows',
+  hideColumns: 'hideColumns',
   groupRows: 'groupLines',
   groupColumns: 'groupLines',
   ungroupRows: 'ungroupLines',

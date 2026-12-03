@@ -1,15 +1,19 @@
-import { MESSAGE_LOCALE, translateMessage } from '../i18n/messages.ts';
+import { translateMessage, localeForSheetFormatting, sheetLanguageTag } from '../i18n/messages.ts';
+import { compareLabelsByCodePoint } from './import.ts';
 import type { ComboboxOption } from '../kit/combobox.tsx';
 export let languageNamesFormatter: Intl.DisplayNames | null;
 export function languageNameOfLocale(locale: string): string {
-  languageNamesFormatter ??= new Intl.DisplayNames(MESSAGE_LOCALE, {
+  languageNamesFormatter ??= new Intl.DisplayNames(localeForSheetFormatting('DisplayNames'), {
     type: 'language',
     languageDisplay: 'standard',
   });
   return languageNamesFormatter.of(locale) ?? locale;
 }
-export const sortByLabel = <Choice extends { label: string }>(choices: Iterable<Choice>): Choice[] =>
-  [...choices].toSorted((choice, other) => (choice.label < other.label ? -1 : choice.label > other.label ? 1 : 0));
+export const sortByLabel = function sortByLabel<Choice extends { label: string }>(choices: Iterable<Choice>): Choice[] {
+  let tag = sheetLanguageTag();
+  let compare = tag === undefined ? compareLabelsByCodePoint : new Intl.Collator(tag).compare;
+  return [...choices].toSorted((choice, other) => compare(choice.label, other.label));
+};
 export const foldTextForSearch = (text: string): string =>
   text
     .normalize('NFD')

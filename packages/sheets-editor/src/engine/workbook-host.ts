@@ -123,33 +123,38 @@ interface TablesFollowerOptions {
   afterMs(ms: number, then: () => void): void;
 }
 
-/** Reads the tables of the sheet in view again as it changes, more slowly when a read takes long. */
-export function createTablesFollower(options: TablesFollowerOptions): { follow(sheetId: string): void; keepUp(): void } {
-  let followed: string | null = null;
+/** Reads the tables of the sheets in view again as they change, more slowly when a read takes long. */
+export function createTablesFollower(options: TablesFollowerOptions): { follow(sheetIds: readonly string[]): void; keepUp(): void } {
+  let followed: readonly string[] = [];
   const reads = new Map<string, { sheet: WeakRef<object>; tookMs: number; endedAtMs: number; isToBeTriedAgain: boolean }>();
-  let changedAt: { sheet: object; atMs: number } | null = null;
-  let firstAskedAtMs: number | null = null;
+  /** Each followed sheet changed since its last read: when this state of it was first seen, and since when it is unread. */
+  const unread = new Map<string, { sheet: object; seenAtMs: number; sinceMs: number }>();
   let dueAtMs: number | null = null;
   function keepUp(): void {
-    const sheet = followed === null ? null : options.sheetAsItStands(followed);
-    if (followed === null || sheet === null || options.areFormulasLeft()) return;
-    const last = reads.get(followed);
+    for (const sheetId of followed) keepUpWith(sheetId);
+  }
+  function keepUpWith(sheetId: string): void {
+    const sheet = options.sheetAsItStands(sheetId);
+    if (sheet === null || options.areFormulasLeft()) return;
+    const last = reads.get(sheetId);
     if (last?.sheet.deref() === sheet && !last.isToBeTriedAgain) return;
     const nowMs = options.nowMs();
-    if (changedAt?.sheet !== sheet) changedAt = { sheet, atMs: nowMs };
-    firstAskedAtMs ??= nowMs;
+    const before = unread.get(sheetId);
+    const seenAtMs = before?.sheet === sheet ? before.seenAtMs : nowMs;
+    const sinceMs = before?.sinceMs ?? nowMs;
+    unread.set(sheetId, { sheet, seenAtMs, sinceMs });
     const readAtMs =
       last === undefined
         ? nowMs
-        : Math.max(Math.min(changedAt.atMs + keepUpDelayMs(last.tookMs), firstAskedAtMs + TABLES_READ_MAX_KEEP_UP_MS), last.endedAtMs + restDelayMs(last.tookMs));
+        : Math.max(Math.min(seenAtMs + keepUpDelayMs(last.tookMs), sinceMs + TABLES_READ_MAX_KEEP_UP_MS), last.endedAtMs + restDelayMs(last.tookMs));
     if (readAtMs <= nowMs) {
-      const tables = options.read(followed);
+      const tables = options.read(sheetId);
       const endedAtMs = options.nowMs();
       const isToBeTriedAgain = tables === null && last?.isToBeTriedAgain !== true;
-      reads.set(followed, { sheet: new WeakRef(sheet), tookMs: endedAtMs - nowMs, endedAtMs, isToBeTriedAgain });
-      firstAskedAtMs = null;
-      if (isToBeTriedAgain) return keepUp();
-      return options.tell(followed, limitTablesTold(tables ?? []));
+      reads.set(sheetId, { sheet: new WeakRef(sheet), tookMs: endedAtMs - nowMs, endedAtMs, isToBeTriedAgain });
+      unread.delete(sheetId);
+      if (isToBeTriedAgain) return keepUpWith(sheetId);
+      return options.tell(sheetId, limitTablesTold(tables ?? []));
     }
     if (readAtMs >= (dueAtMs ?? Infinity)) return;
     dueAtMs = readAtMs;
@@ -160,8 +165,9 @@ export function createTablesFollower(options: TablesFollowerOptions): { follow(s
     });
   }
   return {
-    follow(sheetId) {
-      followed = sheetId;
+    follow(sheetIds) {
+      followed = sheetIds;
+      for (const sheetId of unread.keys()) if (!sheetIds.includes(sheetId)) unread.delete(sheetId);
       keepUp();
     },
     keepUp,
@@ -439,7 +445,7 @@ export function hostWorkbook(options: WorkbookHostOptions): void {
         return tell({ kind: 'tableRead', table });
       }
       case 'followTablesOf':
-        return tablesFollower.follow(message.sheetId);
+        return tablesFollower.follow(message.sheetIds);
       case 'rowsOfATable':
         rowsOfATable = message;
         return;

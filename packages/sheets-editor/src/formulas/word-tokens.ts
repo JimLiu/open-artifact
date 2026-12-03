@@ -41,7 +41,8 @@ export function tokenizeFormulaWords(text: string): WordToken[] {
   };
   let takeSheetBang = () => {
     let before = position;
-    if (((position = endOfTableColumnBrackets(text, position)), position > before)) return true;
+    position = endOfTableColumnBrackets(text, position);
+    if (position > before) return true;
     if (text[position] !== '!' || text[position + 1] === '=') return false;
     position += 1;
     takeMatch(WORD_NAME_AT);
@@ -67,6 +68,11 @@ export function tokenizeFormulaWords(text: string): WordToken[] {
         let isWord = nameMatch.length > 1 && LETTERS_ONLY_WORD.test(nameMatch) && !BOOLEAN_WORD.test(nameMatch);
         pushToken(isWord ? 'word' : 'operand', nameMatch);
       }
+      continue;
+    }
+    position = endOfTableColumnBrackets(text, position);
+    if (position > tokenStart) {
+      pushToken('operand', text.slice(tokenStart, position));
       continue;
     }
     let numberOrError = takeMatch(WORD_NUMBER_AT) ?? takeMatch(WORD_ERROR_AT);

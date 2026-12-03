@@ -3,14 +3,15 @@ import type { TextInsets } from './cell-metrics.ts';
 import { firstLineHeight, CELL_PADDING_BY_DENSITY, GRIDLINE_THICKNESS } from './cell-metrics-values.ts';
 import { MAX_CHIP_BEYOND_LINE, chipBeyondLine } from './cell-metrics.ts';
 import { MAX_ROW_HEIGHT } from '../model/line-sizes.ts';
+import { ceilSheetPixels, toSheetPixels } from '../view/device-pixels.ts';
 export function rowHeightForPersonChipLines(lineCount: number, fontSize: number, density: CellDensity): number {
   let padding = CELL_PADDING_BY_DENSITY[density];
   let lineGap = PERSON_CHIP_LINE_GAP + chipBeyondLine(padding);
-  let linesHeight = lineCount * firstLineHeight(fontSize) + (lineCount - 1) * lineGap;
+  let linesHeight = ceilSheetPixels(lineCount * firstLineHeight(fontSize)) + (lineCount - 1) * lineGap;
   return Math.min(MAX_ROW_HEIGHT, padding.over + linesHeight + padding.under + GRIDLINE_THICKNESS);
 }
 export function personChipLinesInRowHeight(rowHeight: number, fontSize: number, padding: Pick<TextInsets, 'over' | 'under'>): number {
-  let lineHeight = firstLineHeight(fontSize);
+  let lineHeight = toSheetPixels( firstLineHeight(fontSize));
   let lineGap = PERSON_CHIP_LINE_GAP + chipBeyondLine(padding);
   let room = rowHeight - padding.over - padding.under - GRIDLINE_THICKNESS;
   return Math.max(1, Math.floor((room + lineGap) / (lineHeight + lineGap)));
@@ -23,7 +24,7 @@ export const PERSON_CHIP_ARROW_GAP = 4;
 export const PERSON_AVATAR_SIZE = 16;
 export const PERSON_AVATAR_GAP = 4;
 export const personChipInsetY = (fontSize: number): number =>
-  Math.ceil((firstLineHeight(fontSize) + MAX_CHIP_BEYOND_LINE - PERSON_AVATAR_SIZE) / 2);
+  Math.ceil((toSheetPixels(firstLineHeight(fontSize)) + MAX_CHIP_BEYOND_LINE - PERSON_AVATAR_SIZE) / 2);
 export const personChipWidth = (opensList: boolean, fontSize: number): number =>
   personChipInsetY(fontSize) +
   PERSON_AVATAR_SIZE +

@@ -24,6 +24,8 @@ export interface TableColumnTyped {
   typed: string;
   /** What is typed starts with `#`, as a part of the table (`#Headers`) does. */
   mayBeAWord: boolean;
+  /** The reference is to the same record's cell of a column (`[@Column]`). */
+  isOfThisRecord: boolean;
 }
 /** A function's name, upper-cased, and where it starts. */
 export interface FunctionNameAt {
@@ -102,12 +104,13 @@ export function tableColumnBeingTyped(textBeforeCaret: string): TableColumnTyped
   if (match === null) return null;
   let start = lookFrom + match.index;
   if (!expectsOperandAtEnd(textBeforeCaret.slice(0, start))) return null;
-  let [, quotedTable, bareTable = '', typed = ''] = match;
+  let [, quotedTable, bareTable = '', recordMark, typed = ''] = match;
   return {
     start,
     table: quotedTable?.replaceAll("''", "'") ?? bareTable,
     typed: typed.replaceAll(/'(.)/gsu, '$1'),
-    mayBeAWord: typed.startsWith('#'),
+    mayBeAWord: recordMark === undefined && typed.startsWith('#'),
+    isOfThisRecord: recordMark !== undefined,
   };
 }
 export function functionNameBefore(text: string, bracketAt: number): FunctionNameAt | null {
@@ -247,7 +250,7 @@ export const BARE_NAME_OR_EMPTY = new RegExp(
 );
 export const isInsideArrayLiteral = (text: string): boolean => scanBrackets(text, null).isBetweenCurlyBrackets;
 export const TABLE_TEXT_LOOKBACK = 1000;
-export const TABLE_COLUMN_TYPED_AT_END = /(?:'((?:''|[^'])+)'|([\w.\P{ASCII}]+))\[((?:'.|[^[\]'])*)$/su;
+export const TABLE_COLUMN_TYPED_AT_END = /(?:'((?:''|[^'])+)'|([\w.\P{ASCII}]*))\[(@\[?)?((?:'.|[^[\]'])*)$/su;
 export const expectsOperandAtEnd = (textBeforeCaret: string): boolean =>
   OPERAND_EXPECTED_AT_END.test(textBeforeCaret) && isOutsideQuotesAndArrays(textBeforeCaret);
 export const openBracketAhead = (textAfterCaret: string): string | null => OPEN_BRACKET_AHEAD.exec(textAfterCaret)?.[0] ?? null;

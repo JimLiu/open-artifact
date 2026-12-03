@@ -48,6 +48,14 @@ export function createTypedSearchAnnouncer(announce: (announcement: TypedSearchA
         TYPED_SEARCH_ANNOUNCE_DELAY_MS,
       );
     },
+    sayNow() {
+      if (lastGiven === null || lastGiven.found === false) return;
+      clearTimeout(announceTimer);
+      setAnnounced({
+        words: lastGiven.found,
+        times: announced.times + 1,
+      });
+    },
     stop() {
       lastGiven = null;
       clearTimeout(announceTimer);
@@ -95,6 +103,30 @@ export function TypedSearchAnnouncer({ typed, found, atOnce = null }: TypedSearc
   React.useEffect(() => announcer.give(typed, foundWords), [announcer, typed, foundWords]);
   React.useEffect(() => announcer.stop, [announcer]);
   return <LiveAnnouncer words={atOnce ?? (foundWords !== false && announced.words)} timesSaid={announced.times} />;
+}
+export interface SearchMatchesAnnouncerProps {
+  /** What is typed; the words wait until it stops changing. */
+  typed?: string;
+  words: FoundWords;
+  /** Counts up each time the person enters what they typed, to say the words at once. */
+  timesEntered?: number;
+  /** Whether words that come now are worth saying. */
+  isDue?: () => boolean;
+}
+/** Says the words a search or a field's check gives, once typing settles or at once when entered. */
+export function SearchMatchesAnnouncer({ typed = '', words, timesEntered = 0, isDue = () => true }: SearchMatchesAnnouncerProps) {
+  let [announced, setAnnounced] = React.useState(NO_TYPED_SEARCH_ANNOUNCEMENT);
+  let [announcer] = React.useState(() =>
+    createTypedSearchAnnouncer((announcement) =>
+      setAnnounced(isDue() ? announcement : { ...announcement, words: null }),
+    ),
+  );
+  React.useEffect(() => announcer.give(typed, words), [announcer, typed, words]);
+  React.useEffect(() => {
+    if (timesEntered > 0) announcer.sayNow();
+  }, [announcer, timesEntered]);
+  React.useEffect(() => announcer.stop, [announcer]);
+  return <LiveAnnouncer words={words !== false && announced.words} timesSaid={announced.times} />;
 }
 export const TYPED_SEARCH_ANNOUNCE_DELAY_MS = 1400;
 export const NO_TYPED_SEARCH_ANNOUNCEMENT: TypedSearchAnnouncement = {

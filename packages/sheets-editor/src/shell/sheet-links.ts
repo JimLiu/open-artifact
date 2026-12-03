@@ -36,8 +36,13 @@ export type HeardOnStream = SheetFrame | GuideOnStream;
 export interface GuideFromStream {
   heardOnStream(payload: HeardOnStream): void;
   /** Hands `listener` each walkthrough heard from now on, and first the kept one when it was this viewer's. */
-  start(listener: (stops: GuideStop[], isRestored: boolean) => void): () => void;
+  start(listener: (request: WalkthroughRequest, isRestored: boolean) => void): () => void;
   discard(): void;
+}
+/** A walkthrough to show, and whether the artifact itself asked for it. */
+export interface WalkthroughRequest {
+  stops: GuideStop[];
+  isFromArtifact: boolean;
 }
 
 export const SHEET_ANCHOR_PREFIX = 'sheet-';
@@ -190,7 +195,7 @@ export function createGuideFromStream(getStorage: () => Storage): GuideFromStrea
     }
   };
   let viewer: string | null = null;
-  let onGuide: ((stops: GuideStop[], isRestored: boolean) => void) | null = null;
+  let onGuide: ((request: WalkthroughRequest, isRestored: boolean) => void) | null = null;
   let heardOnStream = (payload: HeardOnStream): void => {
     viewer = (payload.phase === 'snapshot' ? payload.viewer.personId : null) ?? viewer;
     if (
@@ -198,8 +203,8 @@ export function createGuideFromStream(getStorage: () => Storage): GuideFromStrea
     )
       return;
     let { guide } = payload;
-    let stops = guideStopsOf(guide);
-    if (stops === null) return;
+    let request = readWalkthroughRequest(guide);
+    if (request === null) return;
     withStorage((storage) =>
       storage.setItem(
         GUIDE_STORAGE_KEY,
@@ -209,7 +214,7 @@ export function createGuideFromStream(getStorage: () => Storage): GuideFromStrea
         }),
       ),
     );
-    onGuide?.(stops, false);
+    onGuide?.(request, false);
   };
   return {
     heardOnStream,
@@ -218,13 +223,9 @@ export function createGuideFromStream(getStorage: () => Storage): GuideFromStrea
       let stored: unknown = withStorage((storage) =>
         JSON.parse(storage.getItem(GUIDE_STORAGE_KEY) ?? 'null'),
       );
-      let stops =
-        isNonNullObject(stored) &&
-        viewer !== null &&
-        stored.viewer === viewer
-          ? guideStopsOf(stored.guide)
-          : null;
-      if (stops !== null) listener(stops, true);
+      let request =
+        isNonNullObject(stored) && viewer !== null && stored.viewer === viewer ? readWalkthroughRequest(stored.guide) : null;
+      if (request !== null) listener(request, true);
       return () => {
         onGuide = null;
       };
@@ -235,4 +236,15 @@ export function createGuideFromStream(getStorage: () => Storage): GuideFromStrea
       );
     },
   };
+}
+/** Reads a walkthrough the agent sent, which may come wrapped as one the artifact itself asked for. */
+export function readWalkthroughRequest(guide: unknown): WalkthroughRequest | null {
+  let isFromArtifact = isNonNullObject(guide) && 'fromArtifact' in guide;
+  let stops = guideStopsOf(isNonNullObject(guide) && isFromArtifact ? guide.fromArtifact : guide);
+  return stops === null
+    ? null
+    : {
+        stops,
+        isFromArtifact,
+      };
 }

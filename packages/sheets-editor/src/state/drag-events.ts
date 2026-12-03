@@ -4,6 +4,10 @@ export function eventEffectOnDrag(message: PageEvent): EffectOnDrag {
     case 'pointerDragged':
     case 'pointerReleased':
     case 'gridResized':
+    case 'cellOfTableMeasured':
+    case 'columnToAddCame':
+    case 'columnToAddGivenUp':
+    case 'agentRepliedWithNameOfColumn':
     case 'cellEntryTyped':
     case 'wordsOfferedShown':
     case 'wordsOfferedWithdrawn':
@@ -190,6 +194,8 @@ export function eventEffectOnDrag(message: PageEvent): EffectOnDrag {
     case 'columnOfConnectedTablePicked':
     case 'cellOfConnectedTablePicked':
     case 'columnOfConnectedTableSized':
+    case 'formulaColumnAsked':
+    case 'formulaColumnActedOn':
     case 'ownSortRemoved':
     case 'ownSortMadeForEveryone':
     case 'namedViewPicked':
@@ -223,6 +229,7 @@ export function eventEffectOnDrag(message: PageEvent): EffectOnDrag {
     case 'gridlinesToggled':
     case 'interactiveWrote':
     case 'interactiveShowedCell':
+    case 'interactiveShowedCellAtAct':
     case 'interactiveResetChosen':
     case 'reversalInInteractiveAsked':
     case 'interactiveSaveAsDefaultChosen':

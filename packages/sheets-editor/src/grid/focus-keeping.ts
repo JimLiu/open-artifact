@@ -96,19 +96,29 @@ export function createWindowFocusCheck({
   timesFocusLeft,
 }: WindowFocusCheckSetup) {
   let checkTimer: ReturnType<typeof setTimeout> | undefined;
+  let putOffCheck: (() => void) | null = null;
   return {
-    windowGotFocus() {
+    /** With `isCheckPutOff`, the check waits for the first key, which moves the caret first in some browsers. */
+    windowGotFocus(isCheckPutOff = false) {
       clearTimeout(checkTimer);
+      putOffCheck = null;
       if (isDialogOpen() && !isDialogOwedCaret()) return check();
       let timesLeftAtFocus = timesFocusLeft();
       let isChecked = false;
       let checkOnce = () => {
         if (isChecked) return;
         isChecked = true;
+        if (putOffCheck === checkOnce) putOffCheck = null;
         if (timesFocusLeft() === timesLeftAtFocus) check();
       };
-      queueMicrotask(checkOnce);
+      if (isCheckPutOff) putOffCheck = checkOnce;
+      else queueMicrotask(checkOnce);
       checkTimer = setTimeout(checkOnce);
+    },
+    checkNowIfPutOff() {
+      let checkPutOff = putOffCheck;
+      checkPutOff?.();
+      return checkPutOff !== null;
     },
     stop: () => clearTimeout(checkTimer),
   };

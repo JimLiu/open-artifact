@@ -141,7 +141,7 @@ export type MessageToHost =
   | { kind: 'seeRowsInOwnOrder'; sheetId: SheetId; rows: readonly IdRun[] | null }
   | { kind: 'writeXlsxFile'; asked: XlsxFileAsked }
   | { kind: 'readTableAt'; cellId: CellId }
-  | { kind: 'followTablesOf'; sheetId: SheetId }
+  | { kind: 'followTablesOf'; sheetIds: readonly SheetId[] }
   | RowsOfATable
   | { kind: 'ask'; question: WorkbookQuestion }
   | { kind: 'storeAnswered'; questionNumber: number; answer: StoreAnswer }
@@ -182,7 +182,8 @@ export interface OpenedWorkbook {
   seeRowsInOwnOrder(sheetId: SheetId, rows: readonly IdRun[] | null, answer: () => void): void;
   xlsxFile(asked: XlsxFileAsked, answer: (file: XlsxFileAnswer | 'threw' | null) => void): void;
   tableAt(cellId: CellId, answer: (table: TableWithColumns | null) => void): void;
-  followTablesOf(sheetId: SheetId): void;
+  /** Keeps the tables of these sheets read as they change: the sheet in view, or the sheets an interactive reads. */
+  followTablesOf(sheetIds: readonly SheetId[]): void;
   tablesRead(): TablesRead;
   onTablesRead(listener: () => void): () => void;
   refusalOfEveryEdit(): RefusalOfEveryEdit | 'earlierVersionShown' | null;
@@ -339,7 +340,7 @@ export function openWorkbookOnWorker(options: WorkerWorkbookOptions): Promise<Op
   let loadedListeners = new Set<(caughtUp: CaughtUpByLoad | null) => void>();
   let tablesReadKeeper = createTablesReadKeeper();
   let tablesRead: TablesRead = NO_TABLES_READ;
-  let sheetIdFollowed: SheetId | null = null;
+  let sheetIdsFollowed: string | null = null;
   let areTablesReadChanged = false;
   let tablesReadListeners = new Set<() => void>();
   let answersListeners = new Set<() => void>();
@@ -890,13 +891,10 @@ export function openWorkbookOnWorker(options: WorkerWorkbookOptions): Promise<Op
                 cellId,
               });
             },
-            followTablesOf(sheetId) {
-              if (sheetId === sheetIdFollowed) return;
-              sheetIdFollowed = sheetId;
-              send({
-                kind: 'followTablesOf',
-                sheetId,
-              });
+            followTablesOf(sheetIds) {
+              if (sheetIds.join() === sheetIdsFollowed) return;
+              sheetIdsFollowed = sheetIds.join();
+              send({ kind: 'followTablesOf', sheetIds });
             },
             tablesRead: () => tablesRead,
             onTablesRead: syncListenerAdder(tablesReadListeners),

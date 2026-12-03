@@ -493,6 +493,26 @@ export const sheetMessages = {
       defaultMessage: 'Discard',
       id: 'LoFweD8s0E',
     }),
+  keepFixIn: (cell: string) =>
+    translateMessage(
+      {
+        defaultMessage: 'Keep the fix in {cell}',
+        id: 'nRlMCkL2Sy',
+      },
+      {
+        cell,
+      },
+    ),
+  discardFixIn: (cell: string) =>
+    translateMessage(
+      {
+        defaultMessage: 'Discard the fix in {cell}',
+        id: '6I9bzFbYcC',
+      },
+      {
+        cell,
+      },
+    ),
   discardAllFixes: () =>
     translateMessage({
       defaultMessage: 'Discard all',

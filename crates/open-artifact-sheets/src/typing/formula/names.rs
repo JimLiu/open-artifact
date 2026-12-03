@@ -18,7 +18,9 @@
 use std::rc::Rc;
 
 use crate::formula::parse::{parse, Expr};
-use crate::formula::{Reference, StoredFormula};
+use crate::formula::{Reference, StoredFormula, TableRows};
+use crate::workbook::connected::formulas::parseable_pieces;
+use crate::workbook::named_ranges::name_is_allowed;
 use crate::value::CellError;
 use crate::workbook::Workbook;
 
@@ -32,23 +34,35 @@ struct Name {
     is_alone: bool,
 }
 
-/// The formula with each name of a named range made a reference to it.
-pub fn named(workbook: &Workbook, formula: StoredFormula) -> StoredFormula {
-    if workbook.named_ranges.is_empty() {
+/// Resolve free names to named ranges. In a connected formula column a free name can also name all the
+/// records of a connected table; a named range with the same name takes precedence.
+pub fn named(workbook: &Workbook, formula: StoredFormula, column_sheet: Option<&str>) -> StoredFormula {
+    if workbook.named_ranges.is_empty() && column_sheet.is_none() {
         return formula;
     }
-    let Ok(expr) = parse(&formula.text_between_references) else { return formula };
+    let Ok(expr) = parse(&parseable_pieces(&formula, column_sheet)) else { return formula };
     let names = names_in(&formula.text_between_references);
     let mut free = Vec::with_capacity(names.len());
     walk(&expr, &names, &mut Vec::new(), &mut free, &mut |_, _| {});
     if free.len() != names.len() {
         return formula;
     }
-    let found: Vec<(&Name, &str)> = names
+    let found: Vec<(&Name, Reference)> = names
         .iter()
         .zip(&free)
         .filter(|(_, &is_free)| is_free)
-        .filter_map(|(name, _)| Some((name, workbook.named_range_named(&name.text)?)))
+        .filter_map(|(name, _)| {
+            let reference = if let Some(id) = workbook.named_range_named(&name.text) {
+                Reference::NamedRange { named_range_id: id.to_owned() }
+            } else {
+                if column_sheet.is_none() || !name_is_allowed(&name.text) {
+                    return None;
+                }
+                let sheet = workbook.connected_table_named(&name.text)?;
+                Reference::TablePart { sheet_id: sheet.id.clone(), columns: None, rows: TableRows::Records }
+            };
+            Some((name, reference))
+        })
         .collect();
     if found.is_empty() {
         return formula;
@@ -60,9 +74,9 @@ pub fn named(workbook: &Workbook, formula: StoredFormula) -> StoredFormula {
     for (i, piece) in pieces.iter().enumerate() {
         let chars: Vec<char> = piece.chars().collect();
         let mut from = 0;
-        while let Some((name, id)) = found.next_if(|(name, _)| name.piece == i) {
+        while let Some((name, reference)) = found.next_if(|(name, _)| name.piece == i) {
             new_pieces.push(chars[from..name.start].iter().collect());
-            new_references.push(Reference::NamedRange { named_range_id: id.to_owned() });
+            new_references.push(reference);
             from = name.end;
         }
         new_pieces.push(chars[from..].iter().collect());
@@ -75,19 +89,41 @@ pub fn named(workbook: &Workbook, formula: StoredFormula) -> StoredFormula {
 
 /// The references of a stored formula to named ranges whose names a LET or a LAMBDA around them gives a value to
 /// (by their index): written as their names they would not be read as the named ranges again.
-pub fn shadowed(workbook: &Workbook, formula: &StoredFormula) -> Vec<usize> {
-    if !formula.references.iter().any(|r| matches!(r, Reference::NamedRange { .. })) {
+pub fn shadowed(workbook: &Workbook, formula: &StoredFormula, column_sheet: Option<&str>) -> Vec<usize> {
+    let is_table_name = |r: &Reference| column_sheet.is_some()
+        && matches!(r, Reference::TablePart { columns: None, rows: TableRows::Records, .. });
+    if !formula.references.iter().any(|r| matches!(r, Reference::NamedRange { .. }) || is_table_name(r)) {
         return Vec::new();
     }
-    let Ok(expr) = parse(&formula.text_between_references) else { return Vec::new() };
+    let Ok(expr) = parse(&parseable_pieces(formula, column_sheet)) else {
+        // Incomplete expressions need an explicit table reference. If the column text could bind a
+        // local name, the engine also spells stored named ranges as addresses when it cannot determine scope.
+        let may_bind = column_sheet.is_some() && formula.text_between_references.iter().any(|piece| {
+            let text = piece.to_ascii_lowercase();
+            text.contains("let") || text.contains("lambda")
+        });
+        return formula.references.iter().enumerate().filter_map(|(i, r)| {
+            (is_table_name(r) || may_bind && matches!(r, Reference::NamedRange { .. })).then_some(i)
+        }).collect();
+    };
     let names = names_in(&formula.text_between_references);
     let mut shadowed = Vec::new();
     walk(&expr, &names, &mut Vec::new(), &mut Vec::with_capacity(names.len()), &mut |i, scope| {
-        if let Some(Reference::NamedRange { named_range_id }) = formula.references.get(i) {
-            let name = workbook.named_range(named_range_id).map(|range| range.name.to_uppercase());
-            if name.is_some_and(|name| scope.iter().any(|n| **n == *name)) {
-                shadowed.push(i);
-            }
+        let Some(reference) = formula.references.get(i) else { return };
+        let in_scope = |name: &str| {
+            let upper = name.to_uppercase();
+            scope.iter().any(|n| n.as_ref() == upper)
+        };
+        let explicit = match reference {
+            Reference::NamedRange { named_range_id } => workbook.named_range(named_range_id).is_some_and(|r| in_scope(&r.name)),
+            r if is_table_name(r) => workbook.sheet_index(r.sheet_id()).is_some_and(|s| {
+                let name = &workbook.sheets[s].name;
+                !name_is_allowed(name) || in_scope(name) || workbook.named_range_named(name).is_some()
+            }),
+            _ => false,
+        };
+        if explicit {
+            shadowed.push(i);
         }
     });
     shadowed

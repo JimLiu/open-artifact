@@ -73,6 +73,12 @@ pub fn inputs_of_view(workbook: &Workbook, view_id: &str) -> Answer {
             if written.iter().any(|write| write.input == input.name) {
                 with_limits(workbook, &cells, &mut rows);
                 with_defaults(workbook, input, written, &cells, &mut rows);
+                if rows.to_string().len() > BYTES {
+                    return Err(TooMuch::Bytes.refusal());
+                }
+            }
+            if matches!(element, ViewElement::Interactive { .. }) {
+                with_interactive_looks(workbook, &cells, &mut rows);
             }
             read.push(json!({"name": input.name, "rows": rows}));
         }
@@ -90,6 +96,44 @@ pub fn inputs_of_view(workbook: &Workbook, view_id: &str) -> Answer {
         }
     }
     Ok(answer)
+}
+
+/// Interactive ranges of 2–1000 returned cells carry their directly applied colors and weight.
+fn with_interactive_looks(workbook: &Workbook, read: &Read, rows: &mut Json) {
+    let Some((s, top, left)) = read.at else { return };
+    let count = read.rows.len() * read.rows.first().map_or(0, Vec::len);
+    if !(2..=1000).contains(&count) {
+        return;
+    }
+    let sheet = &workbook.sheets[s];
+    let mut styled = false;
+    for (i, row) in rows.as_array_mut().unwrap().iter_mut().enumerate() {
+        let r = sheet.rows.line(top + i).expect("live input row");
+        for (j, cell) in row.as_array_mut().unwrap().iter_mut().enumerate() {
+            let at = (r, sheet.columns.line(left + j).expect("live input column"));
+            let mut look = serde_json::Map::new();
+            if sheet.formats.get(Leaf::Bold, at).and_then(Json::as_bool) == Some(true) {
+                look.insert("isBold".into(), Json::Bool(true));
+            }
+            for (leaf, key) in [(Leaf::FillColor, "fillColor"), (Leaf::FontColor, "fontColor")] {
+                if let Some(color) = sheet.formats.get(leaf, at).filter(|c| c["kind"] != "none") {
+                    look.insert(key.into(), color.clone());
+                }
+            }
+            if !look.is_empty() {
+                cell["look"] = Json::Object(look);
+                styled = true;
+            }
+        }
+    }
+    // Keep values, text and limits if adding the looks would put this input over 256 KiB.
+    if styled && rows.to_string().len() > BYTES {
+        for row in rows.as_array_mut().unwrap() {
+            for cell in row.as_array_mut().unwrap() {
+                cell.as_object_mut().unwrap().remove("look");
+            }
+        }
+    }
 }
 
 /// Each cell an interactive writes told with the limits its values are held to (`min`, `max`: the ends it has).

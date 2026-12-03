@@ -56,12 +56,14 @@ pub fn make(workbook: &Workbook, edit: Edit, code: &str) -> Result<Made, Refused
             if !name_is_allowed(name) {
                 return Err(Refused::Because("nameOfNamedRangeNotAllowed"));
             }
-            if workbook.named_range_named(name).is_some_and(|id| Some(id) != named_range_id.as_deref()) {
-                return Err(Refused::Because("nameOfNamedRangeTaken"));
-            }
             let range = NamedRange { name: name.to_owned(), cells };
             if before == Some(&range) {
                 return Ok(Made::nothing());
+            }
+            if workbook.connected_table_named(name).is_some()
+                || workbook.named_range_named(name).is_some_and(|id| Some(id) != named_range_id.as_deref())
+            {
+                return Err(Refused::Because("nameOfNamedRangeTaken"));
             }
             (named_range_id.unwrap_or_else(|| format!("nrg_{code}.0")), Some(range))
         }

@@ -3,7 +3,7 @@ import { areasOfAllRanges, isAreaWithin } from '../selection/several-ranges.ts';
 import { placedTablesOfSheet, areaOfFilteredTable, isTableCertain, tableEdgesOf, hasCellsOnShowIn, tablesReadState } from './finding.ts';
 import { outlinableTablesOf } from './tables-in-view.ts';
 import { areasOverlap } from '../model/workbook.ts';
-import { ownFiltersOfSheet } from './own-filters.ts';
+import { ownFiltersOfSheet, NO_OWN_SORTS_TAKEN_BACK } from './own-filters.ts';
 import { hasNoUnformattedMark, unformattedMarksInHeader } from '../grid/sticky-headers.ts';
 import { withNoEffects } from '../state/transitions.ts';
 import { keepActiveCellClearOfStuckHeaders } from '../selection/keep-in-view.ts';
@@ -178,6 +178,7 @@ export function setFormatAsTable(
         before: marks,
       },
       ownSortChosenLast: null,
+      ownSortsTakenBack: NO_OWN_SORTS_TAKEN_BACK,
       lastDone: done,
     };
     return withNoEffects(keepActiveCellClearOfStuckHeaders(state, looked, workbook));
@@ -229,6 +230,7 @@ export function undoFormatAsTableChosenLast(state: PageState, workbook: ReadsWit
     ...state,
     tablesNotFormatted: before,
     formatAsTableChosenLast: null,
+    ownSortsTakenBack: NO_OWN_SORTS_TAKEN_BACK,
     lastDone: {
       what: isOn ? 'notFormattedAsTable' : 'formattedAsTable',
     },

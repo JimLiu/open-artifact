@@ -615,11 +615,7 @@ export function AskOrPickList<RowId extends string = string>({
   React.useLayoutEffect(() => {
     if (rowToPointAt !== null && !isTouch) pointAtRowNowEvent(rowToPointAt);
   }, [rowToPointAt, isTouch]);
-  let takeRowBeside = (rowId: RowId) => {
-    rowsBesidePopup.set(null);
-    onRowTaken(rowId);
-  };
-  let onKeyDownBeside = (event: React.KeyboardEvent<HTMLDivElement>) => {
+  let onKeyDownBeside = (event: React.KeyboardEvent<HTMLDivElement>): boolean => {
     if (!opensRowsBeside || rowsBeside === undefined || event.target !== fieldRef.current) return false;
     let { key, repeat, altKey, ctrlKey, metaKey, shiftKey } = event;
     let besideAction = listRowsPopupKeyAction(
@@ -651,6 +647,10 @@ export function AskOrPickList<RowId extends string = string>({
     let rowTaken = besideAction === 'take' ? rowsBeside.rows[besideHighlighted ?? -1] : undefined;
     if (rowTaken !== undefined) takeRowBeside(rowTaken.id);
     return true;
+  };
+  let takeRowBeside = (rowId: RowId) => {
+    rowsBesidePopup.set(null);
+    onRowTaken(rowId);
   };
   let moveBetweenArrowStops = (event: React.KeyboardEvent<HTMLDivElement>) => {
     let arrowStops = [...(boxRef.current?.querySelectorAll<HTMLElement>('[data-stop-of-arrows]:enabled') ?? [])];
@@ -698,7 +698,7 @@ export function AskOrPickList<RowId extends string = string>({
       ? list
       : <div className="scroll-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto">{shownOverList.map(
               ({ id, heading, controls }) =>
-                <fieldset key={id} aria-labelledby={`${listId}-${id}`} className="m-0 flex min-w-0 shrink-0 flex-col border-0 p-0"><div id={`${listId}-${id}`} className="px-md pt-2 pb-1 text-footnote font-medium text-muted select-none">{heading}</div>{controls}<Combobox.Separator className="forced-colors:bg-[CanvasText]" /></fieldset>,
+                <fieldset key={id} aria-labelledby={`${listId}-${id}`} className="m-0 flex min-w-0 shrink-0 flex-col border-0 p-0"><div id={`${listId}-${id}`} className="px-md pt-2 pb-1 text-footnote font-medium text-muted select-none">{heading}</div>{controls}<Combobox.Separator /></fieldset>,
             )}{list}</div>;
   let onKeyDownCapture = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return event.stopPropagation();
@@ -747,19 +747,19 @@ export function AskOrPickList<RowId extends string = string>({
   let rowHighlightClass = (rowId: RowId) => {
     if (rowsBesidePopup.stands !== null && rowId === openerRow?.id) return 'bg-fill-ghost-hover';
     if (besideHighlighted !== null) return 'data-[highlighted]:bg-transparent!';
-    if (highlighted !== null) return '';
+    if (highlighted !== null) return 'sheet-row-lit-without-focus';
     return rowId === filled ? agentRowHighlightProps.className : 'data-[highlighted]:bg-transparent!';
   };
   let renderRow = (row: AskListRow<RowId>) => {
     let { id, drawn, second, inFull, isTicked } = row;
     let { isChecked = false, isOutOfUse = false, easesIn = false } = row;
-    let item = <Combobox.Item key={id} render={<div id={rowElementId(id)} />} value={id} aria-selected={isChecked || undefined} aria-checked={isTicked === 'some' ? 'mixed' : isTicked} disabled={isOutOfUse || !areLive} description={second} className={`${!areLive && !isOutOfUse ? 'opacity-100!' : ''} ${easesIn ? 'sheet-row-eases-in' : ''} ${rowHighlightClass(id)}`}>{RowInside(row)}</Combobox.Item>;
+    let children = <Combobox.Item key={id} render={<div id={rowElementId(id)} />} value={id} aria-selected={isChecked || undefined} aria-checked={isTicked === 'some' ? 'mixed' : isTicked} disabled={isOutOfUse || !areLive} description={second} className={`${!areLive && !isOutOfUse ? 'opacity-100!' : ''} ${easesIn ? 'sheet-row-eases-in' : ''} ${rowHighlightClass(id)}`}>{RowInside(row)}</Combobox.Item>;
     let tooltipText = inFull ?? (typeof drawn === 'string' ? drawn : undefined);
     return tooltipText === undefined
-      ? item
+      ? children
       : <Tooltip key={id} content={tooltipText} side="inline-end" sideOffset={10} collisionAvoidance={{
               fallbackAxisSide: 'none',
-            }} hoverable={false} open={id === highlighted && isRowTooltipOpen}>{item}</Tooltip>;
+            }} hoverable={false} open={id === highlighted && isRowTooltipOpen}>{children}</Tooltip>;
   };
   let stepBack = () => {
     focusField();
@@ -854,11 +854,10 @@ export function AskOrPickList<RowId extends string = string>({
                             }),
                         )}</div>);
                     return heading === null
-                      ? (<div key={sectionId} role="presentation">{sectionIndex > 0 &&
-                                <Combobox.Separator className="forced-colors:bg-[CanvasText]" />}{rows.map(renderRow)}{lateRowsGroup}{section.rowsUnderLateRows?.map(renderRow)}</div>)
+                      ? <div key={sectionId} role="presentation">{sectionIndex > 0 && <Combobox.Separator />}{rows.map(renderRow)}{lateRowsGroup}{section.rowsUnderLateRows?.map(renderRow)}</div>
                       : (<Combobox.Group key={sectionId}>{sectionIndex > 0 &&
                                 sections[sectionIndex - 1]?.heading !== null &&
-                                <Combobox.Separator className="forced-colors:bg-[CanvasText]" />}<Combobox.GroupLabel>{heading}</Combobox.GroupLabel>{rows.map(renderRow)}{lateRowsGroup}{section.rowsUnderLateRows?.map(renderRow)}</Combobox.Group>);
+                                <Combobox.Separator />}<Combobox.GroupLabel>{heading}</Combobox.GroupLabel>{rows.map(renderRow)}{lateRowsGroup}{section.rowsUnderLateRows?.map(renderRow)}</Combobox.Group>);
                   })}</Combobox.List>),
               )
             : <div className={`scroll-fade-y min-h-0 overflow-y-auto pt-1 ${doesListGrow ? 'flex-1' : ''}`}>{inPlaceOfList}</div>}{stands === 'atRest' &&

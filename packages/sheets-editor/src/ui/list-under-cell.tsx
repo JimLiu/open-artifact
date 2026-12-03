@@ -851,7 +851,7 @@ export const isRowFocusOnIos = ({
   isEntryOpen,
 }: RowFocusOnIos): boolean => isWebKitOfIos && isRow && !isPressUnderWay && !isEntryOpen;
 export const LIST_ROW_CLASS = menuItemVariants({
-  className: `overflow-clip text-start data-[popup-open]:bg-fill-ghost-hover ${MENU_ITEM_FORCED_COLORS_HIGHLIGHT_CLASSES}`,
+  className: `sheet-row-lit-without-focus overflow-clip text-start data-[popup-open]:bg-fill-ghost-hover data-[popup-open]:data-[highlighted]:bg-fill-ghost-selected data-[popup-open]:hover:bg-fill-ghost-selected ${MENU_ITEM_FORCED_COLORS_HIGHLIGHT_CLASSES}`,
 });
 lastPointerPoint = {
   x: Number.NaN,
@@ -905,8 +905,10 @@ export const ListGroup = ({
       role: 'group',
       'aria-labelledby': headingId,
     })}>{heading !== null &&
-        <div id={headingId} className={doesHeadingStayInSight ? `${MENU_GROUP_LABEL_CLASSES} sticky top-0 z-1 bg-surface-3` : MENU_GROUP_LABEL_CLASSES}>{heading}</div>}{children}</div>;
-export const ListSeparator = () =>
+        (<div id={headingId} className={doesHeadingStayInSight
+            ? `${MENU_GROUP_LABEL_CLASSES} sticky top-0 z-1 bg-surface-popover`
+            : MENU_GROUP_LABEL_CLASSES}>{heading}</div>)}{children}</div>;
+export let ListSeparator = () =>
   <div aria-hidden><Menu.Separator /></div>;
 export const LIST_CARD_OPEN_DELAY_MS = 100;
 export const LIST_CARD_SHUT_DELAY_MS = 300;

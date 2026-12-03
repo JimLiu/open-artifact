@@ -66,7 +66,11 @@ impl Writer<'_> {
             written.push(self.expr(array)?.text);
         }
         let depth = self.scopes.len();
-        self.scopes.extend(names.iter().cloned());
+        // Resolve all arguments in the outer scope before the LAMBDA shadows any of its names.
+        let bindings: Vec<_> = names.iter().zip(arrays)
+            .map(|(name, array)| (name.clone(), self.gives_a_reference(array)))
+            .collect();
+        self.scopes.extend(bindings);
         let formula = self.expr(&lambda[lambda.len() - 1]);
         self.scopes.truncate(depth);
         let mut inner: Vec<String> = names.iter().map(|n| parameter(n)).collect();

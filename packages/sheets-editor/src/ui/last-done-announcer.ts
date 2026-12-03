@@ -70,6 +70,7 @@ export function useAnnouncedLastDone(store: Pick<SheetController, 'subscribe' | 
 type OwnCellOfLastDone = Extract<OwnCellLost, { cell: string }>;
 export const isLastDoneAboutCells = (lastDone: LastDone | null): boolean =>
   lastDone?.what === 'entryEmptiedCell' ||
+  lastDone?.what === 'optionPicked' ||
   lastDoneWorthKeeping({
     lastDone,
   }) !== null;

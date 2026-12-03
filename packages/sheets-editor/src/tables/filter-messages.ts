@@ -625,6 +625,11 @@ export const filterMessages = {
       defaultMessage: 'Clear filter',
       id: 'wLOio5vhje',
     }),
+  clearSort: () =>
+    translateMessage({
+      defaultMessage: 'Clear sort',
+      id: 'DyCvIUeaeP',
+    }),
   filterCutsCellsForAgent: () =>
     translateMessage({
       defaultMessage: 'Clear the filter to ask Agent about these cells.',

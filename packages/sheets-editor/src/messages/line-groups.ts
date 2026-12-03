@@ -37,6 +37,19 @@ export function lineGroupsDoneWords(done: GroupDone | GroupsDone | ShownToLevelD
           last: done.last,
         },
       );
+    case 'hidden':
+      return translateMessage(
+        {
+          defaultMessage:
+            '{lines, select, row {Hid row {first}} rows {Hid rows {first} to {last}} column {Hid column {first}} other {Hid columns {first} to {last}}}',
+          id: 'Gazo/9I0Hg',
+        },
+        {
+          lines: lineSpanSelector(done),
+          first: done.first,
+          last: done.last,
+        },
+      );
     case 'collapsed':
       return translateMessage(
         {
@@ -110,7 +123,7 @@ export function selectionWithHiddenLinesWords(cellsWords: string, { rowCount, co
     return translateMessage(
       {
         defaultMessage: '{count, plural, one {{cells} selected, # row hidden} other {{cells} selected, # rows hidden}}',
-        id: 'JSzXTgUyuC',
+        id: 'e/iW5i9ut+',
       },
       {
         cells: cellsWords,
@@ -121,7 +134,7 @@ export function selectionWithHiddenLinesWords(cellsWords: string, { rowCount, co
     return translateMessage(
       {
         defaultMessage: '{count, plural, one {{cells} selected, # column hidden} other {{cells} selected, # columns hidden}}',
-        id: '8CN/nA2CZp',
+        id: 'FfYOuYxg3Z',
       },
       {
         cells: cellsWords,
@@ -138,7 +151,7 @@ export function selectionWithHiddenLinesWords(cellsWords: string, { rowCount, co
       rows: translateMessage(
         {
           defaultMessage: '{count, plural, one {# row hidden} other {# rows hidden}}',
-          id: 'In4UBr19sw',
+          id: 'D4O8i3Trcj',
         },
         {
           count: rowCount,
@@ -147,7 +160,7 @@ export function selectionWithHiddenLinesWords(cellsWords: string, { rowCount, co
       columns: translateMessage(
         {
           defaultMessage: '{count, plural, one {# column hidden} other {# columns hidden}}',
-          id: 'QXs47o5Ff2',
+          id: '/WPa7eQ48O',
         },
         {
           count: columnCount,
@@ -264,3 +277,49 @@ export const lineGroupsLabel = (lineKind: LinesAxisName): string =>
         defaultMessage: 'Column groups',
         id: 'aZfLZk8Loz',
       });
+export const hideLinesLabel = (lineKind: LinesAxisName, count: number): string =>
+  lineKind === 'rows'
+    ? translateMessage(
+        {
+          defaultMessage: '{count, plural, one {Hide row} other {Hide # rows}}',
+          id: 'YWqIWIVvyH',
+        },
+        {
+          count,
+        },
+      )
+    : translateMessage(
+        {
+          defaultMessage: '{count, plural, one {Hide column} other {Hide # columns}}',
+          id: 'ET1RhIlrGO',
+        },
+        {
+          count,
+        },
+      );
+export const toggleGroupAtLabel = (group: Omit<GroupDone, 'what'>, isCollapsed: boolean): string =>
+  isCollapsed
+    ? translateMessage(
+        {
+          defaultMessage:
+            '{lines, select, row {Expand row {first}} rows {Expand rows {first} to {last}} column {Expand column {first}} other {Expand columns {first} to {last}}}',
+          id: 'cDM0L5QUGC',
+        },
+        {
+          lines: lineSpanSelector(group),
+          first: group.first,
+          last: group.last,
+        },
+      )
+    : translateMessage(
+        {
+          defaultMessage:
+            '{lines, select, row {Collapse row {first}} rows {Collapse rows {first} to {last}} column {Collapse column {first}} other {Collapse columns {first} to {last}}}',
+          id: 'BUNmXbBuQs',
+        },
+        {
+          lines: lineSpanSelector(group),
+          first: group.first,
+          last: group.last,
+        },
+      );

@@ -1,5 +1,5 @@
 import type { ErrorValue } from '@open-artifact/sheets-core';
-import { translateMessage, MESSAGE_LOCALE } from '../i18n/messages.ts';
+import { translateMessage, localeForSheetFormatting } from '../i18n/messages.ts';
 
 /** Why a cell shows its error, in terms short enough to tell in a sentence. */
 export type ErrorTell =
@@ -39,6 +39,7 @@ export type ErrorTell =
   | { cause: 'spilledTextInArithmetic'; cell: string; from: string }
   | { cause: 'filledByANestedSubtotal'; cells: string }
   | { cause: 'recordsAreNotHere'; table: string }
+  | { cause: 'tableIsYetToBeLoaded'; table: string; sheetId: string }
   | { cause: 'filledCellsInTheWay'; count: number; cells: string }
   | { cause: 'fewFilledCellsOnTwoSidesInTheWay'; cells: string[] }
   | { cause: 'manyFilledCellsOnTwoSidesInTheWay'; count: number }
@@ -402,6 +403,16 @@ export function errorTellExplanation(tell: ErrorTell, code: ErrorValue): string 
           table: tell.table,
         },
       );
+    case 'tableIsYetToBeLoaded':
+      return translateMessage(
+        {
+          defaultMessage: '“{table}” hasn’t been loaded yet. Open that sheet to load it.',
+          id: '5Bz0wPW3vb',
+        },
+        {
+          table: tell.table,
+        },
+      );
     case 'pivotTotalsNothing':
       return translateMessage({
         defaultMessage: 'PIVOT needs a way to total, such as “sum”, and a column.',
@@ -585,7 +596,7 @@ export function errorTellExplanation(tell: ErrorTell, code: ErrorValue): string 
           id: '8fRbXzRp/h',
         },
         {
-          cells: new Intl.ListFormat(MESSAGE_LOCALE).format(tell.cells),
+          cells: new Intl.ListFormat(localeForSheetFormatting('ListFormat')).format(tell.cells),
         },
       );
     case 'manyFilledCellsOnTwoSidesInTheWay':
@@ -648,5 +659,32 @@ export const formulasTookTooLongWords = () =>
     defaultMessage: 'Formulas took too long. You can remove or simplify some to see results.',
     id: 'vz1MlW5UWL',
   });
-export const errorExplanationWords = ({ code, tell }: ErrorExplanation, canEdit: boolean): string =>
-  tell === null || (tell.cause === 'readIfEnteredAgain' && !canEdit) ? errorCodeExplanation(code, canEdit) : errorTellExplanation(tell, code);
+/** Why a cell shows its error, in words. `isOwnLoadOffered`: the card offers to load the table, so the words leave that out. */
+export const errorExplanationWords = function errorExplanationWords(
+  { code, tell }: ErrorExplanation,
+  canEdit: boolean,
+  isOwnLoadOffered = false,
+): string {
+  if (tell === null || (tell.cause === 'readIfEnteredAgain' && !canEdit)) return errorCodeExplanation(code, canEdit);
+  if (tell.cause === 'tableIsYetToBeLoaded' && isOwnLoadOffered)
+    return translateMessage(
+      {
+        defaultMessage: '“{table}” hasn’t been loaded yet.',
+        id: 'Ab3cpFP1Qd',
+      },
+      {
+        table: tell.table,
+      },
+    );
+  return tell.cause === 'tableIsYetToBeLoaded' && !canEdit
+    ? translateMessage(
+        {
+          defaultMessage: '“{table}” hasn’t been loaded yet. Ask an editor to load it.',
+          id: 'dAlosY/3P1',
+        },
+        {
+          table: tell.table,
+        },
+      )
+    : errorTellExplanation(tell, code);
+};

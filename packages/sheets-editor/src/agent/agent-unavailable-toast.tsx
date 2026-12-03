@@ -6,7 +6,6 @@ import type { PlaceOfKeyboard } from './added-to-message-notices.tsx';
 import type { SheetController } from '../state/controller.ts';
 import type { SelectionForAgent } from '../state/initial-state.ts';
 import { getKeptOffCount } from '../app/keys-off-cells.ts';
-import { LiveAnnouncer } from '../ui/live-announcer.tsx';
 import { sheetMessages } from '../i18n/sheet-messages.ts';
 import { MountedToast } from '../ui/mounted-toast.tsx';
 interface AgentUnavailableToastProps {
@@ -74,9 +73,9 @@ export function AgentUnavailableToast({
   React.useEffect(() => {
     if (isToastUp) onToastUpNow();
   }, [isToastUp]);
-  return <><LiveAnnouncer words={isToastUp && sheetMessages.agentNotToBeHad()} timesSaid={timesRefused} />{isToastUp &&
-        (<MountedToast key={timesRefused} words={sheetMessages.agentNotToBeHad()} staysUntilClosed={false} onOver={() => {
-              setTimesDismissed(timesRefused);
-              onGone();
-            }} onTakenDown={onGone} />)}</>;
+  if (!isToastUp) return null;
+  return <MountedToast key={timesRefused} words={sheetMessages.agentNotToBeHad()} staysUntilClosed={false} onOver={() => {
+        setTimesDismissed(timesRefused);
+        onGone();
+      }} onTakenDown={onGone} />;
 }

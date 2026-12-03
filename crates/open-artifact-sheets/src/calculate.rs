@@ -201,6 +201,8 @@ pub(crate) struct FormulaCell {
     pub row: usize,
     pub column: usize,
     pub parsed: Rc<Result<Expr, ParseError>>,
+    /// The synthetic MAP that computes the records of a connected formula column.
+    pub connected_column: bool,
     /// Where each of the formula's references points now; `None` when a row, column or sheet of it is gone.
     pub places: Vec<Option<Place>>,
     /// Which of its references read the records of a connected table whose rows are not held: each is #N/A.
@@ -280,6 +282,7 @@ pub struct Calculation {
 
 impl Calculation {
     pub fn new(workbook: &Workbook, now: Option<f64>) -> Calculation {
+        let mut incomplete_tables = HashMap::new();
         let mut grids = Vec::with_capacity(workbook.sheets.len());
         let mut formulas = Vec::new();
         let mut pivot_sources = HashMap::new();
@@ -313,7 +316,7 @@ impl Calculation {
                     Input::Formula { formula } => {
                         let parsed = cell.parsed.clone().expect("a formula is read when it is set");
                         let records_not_held: Vec<bool> =
-                            formula.references.iter().map(|reference| reads_records_not_held(workbook, reference)).collect();
+                            formula.references.iter().map(|reference| reads_records_not_held(workbook, reference, &mut incomplete_tables)).collect();
                         let places: Vec<Option<Place>> = formula
                             .references
                             .iter()
@@ -342,6 +345,7 @@ impl Calculation {
                             row: r,
                             column: c,
                             parsed,
+                            connected_column: sheet.connected.columns.get(&column_id).is_some_and(|col| col.formula().is_some()),
                             places,
                             records_not_held,
                             calls_subtotal,
@@ -646,10 +650,11 @@ impl Calculation {
             Operand::Range(_) => one(Value::Error(CellError::Value)),
             Operand::Values(a) if a.is_single() => one(a.get(0, 0).clone()),
             Operand::Values(_) => one(Value::Error(CellError::Value)),
-            Operand::Array(a) => match self.trimmed(a) {
-                a if a.is_single() => one(a.get(0, 0).clone()),
-                a => self.spill(i, a),
-            },
+            Operand::Array(a) => {
+                // Every record occupies its row in a connected column, including trailing empty results.
+                let a = if self.formulas[i].connected_column { a } else { self.trimmed(a) };
+                if a.is_single() { one(a.get(0, 0).clone()) } else { self.spill(i, a) }
+            }
         }
     }
 
@@ -989,18 +994,26 @@ pub(crate) fn spill_areas(workbook: &Workbook) -> Vec<(Place, bool)> {
 
 /// Whether a reference reads the records of a connected table whose rows are not held (none fetched, or their
 /// file not here). One whose columns are gone is not: it is #REF!.
-fn reads_records_not_held(workbook: &Workbook, reference: &Reference) -> bool {
+fn reads_records_not_held(workbook: &Workbook, reference: &Reference, incomplete: &mut HashMap<usize, bool>) -> bool {
     let reads_records = match reference {
         Reference::TableColumn { .. } => true,
         Reference::TablePart { rows, .. } => *rows != crate::formula::TableRows::Heading,
         _ => false,
     };
-    reads_records
-        && workbook.sheet_index(reference.sheet_id()).map(|s| &workbook.sheets[s]).is_some_and(|sheet| {
-            sheet.connected.table.is_some()
-                && !matches!(workbook.holding(sheet), Some(crate::workbook::connected::Holding::Held(_)))
-        })
-        && workbook.locate(reference).is_some()
+    if !reads_records { return false; }
+    let Some(index) = workbook.sheet_index(reference.sheet_id()) else { return false };
+    let sheet = &workbook.sheets[index];
+    let not_held = incomplete.entry(index).or_insert_with(|| {
+        use crate::workbook::connected::{records_within_budget, Holding};
+        match (&sheet.connected.snapshot, workbook.holding(sheet)) {
+            // Cells can show the prefix that fits the snapshot even when its records as a range are unavailable.
+            (Some(snapshot), Some(Holding::Held(file))) => {
+                !file.holds_fields_of(sheet) || records_within_budget(snapshot, file) < file.row_count
+            }
+            _ => sheet.connected.table.is_some(),
+        }
+    });
+    *not_held && workbook.locate(reference).is_some()
 }
 
 /// Where a reference points now.
@@ -1021,7 +1034,11 @@ pub fn calculate(workbook: &mut Workbook, now: Option<f64>) {
             kept.insert((sheet.id.clone(), row, column), outcome);
         }
     }
-    drop(shown);
+    // Formula columns spill into rows created for a snapshot. The results kept on the stored
+    // workbook must use the same row ids as the materialized tables that produced them.
+    if let std::borrow::Cow::Owned(shown) = shown {
+        workbook.bases = shown.bases;
+    }
     workbook.outcomes = kept;
     workbook.needs_calculation = false;
     workbook.calculated_at = now;

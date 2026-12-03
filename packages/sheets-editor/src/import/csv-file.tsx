@@ -266,6 +266,7 @@ export async function readFileToImport(file: File, mostBytes: number): Promise<F
       return {
         kind: 'fileToImportNotRead',
         why: 'notText',
+        isTableByName: hasSheetExtension(file, IMPORTABLE_SHEET_EXTENSIONS),
       };
     let { delimiter, rows } = parseCsvText(text, file.name);
     let columnCount = rows.reduce((widest, row) => Math.max(widest, row.length), 0);
@@ -370,7 +371,7 @@ export const csvFileMessages = {
   notCsv: () =>
     translateMessage({
       defaultMessage: 'That file isn’t a CSV or TSV file.',
-      id: 'DW9Rkvunfz',
+      id: '1smGn2sccF',
     }),
   saveAsCsv: () =>
     translateMessage({
@@ -893,3 +894,7 @@ export const importFileChoices: ImportFileChoice[] = [
     inMenu: sheetMessages.importCsv,
   },
 ];
+export const EXCEL_FILE_EXTENSIONS: readonly string[] = ['.xlsx', '.xlsm', '.xls'];
+export const IMPORTABLE_SHEET_EXTENSIONS: readonly string[] = [...EXCEL_FILE_EXTENSIONS, '.xlsb', '.numbers', '.ods', '.csv', '.tsv', '.txt'];
+export const hasSheetExtension = ({ name }: Pick<File, 'name'>, extensions: readonly string[]): boolean =>
+  extensions.some((extension) => name.toLowerCase().endsWith(extension));

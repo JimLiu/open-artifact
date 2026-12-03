@@ -1,6 +1,6 @@
 import type { BorderStyle, Color, Edges, HorizontalAlignment, Hue, VerticalAlignment } from '@open-artifact/sheets-core';
 import type { CellType, CurrencyCode } from '../format/number-format-choices.ts';
-import { MESSAGE_LOCALE, translateMessage } from './messages.ts';
+import { translateMessage, localeForSheetFormatting, usesBaseMessageLocale } from './messages.ts';
 import { sheetMessages } from './sheet-messages.ts';
 import { CUSTOM_FORMAT_PLACEHOLDERS, isCurrencyCodeOffered } from '../format/number-format-choices.ts';
 import { colorsEqual, WHITE_COLOR, BLACK_COLOR, LIGHT_GRAY_COLOR } from '../model/colors.ts';
@@ -100,10 +100,11 @@ export function cellTypeLabel(cellType: CellType): string {
   }
 }
 export function currencyName(currency: CurrencyCode): string {
-  currencyNamesKnown ??= new Intl.DisplayNames(MESSAGE_LOCALE, {
+  currencyNamesKnown ??= new Intl.DisplayNames(localeForSheetFormatting('DisplayNames'), {
     type: 'currency',
   });
-  return (currencyNamesKnown.of(currency) ?? currency).replace(/ \S+$/u, (lastWord) => lastWord.toLowerCase());
+  let name = currencyNamesKnown.of(currency) ?? currency;
+  return usesBaseMessageLocale() ? name.replace(/ \S+$/u, (lastWord) => lastWord.toLowerCase()) : name;
 }
 export function numberFormatChoiceLabel(choice: CellFormatChoiceName): string {
   if (isCurrencyCodeOffered(choice)) return currencyName(choice);

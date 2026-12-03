@@ -13,6 +13,8 @@ addConnectedTable {name, call: {…}, columns: [{name, field, reading?: {…}|nu
 setCallOfConnectedTable {sheet, call: {…}}
 addColumnToConnectedTable {sheet, column: {name, field, …}, after?: string|null}
 changeColumnOfConnectedTable {sheet, column, to: {name, field, …}}
+addFormulaColumnToConnectedTable {sheet, name, formula, after?: string|null}
+setFormulaOfColumnOfConnectedTable {sheet, column, formula}
 
 readConnectedTable {sheet}
 ```
@@ -48,6 +50,19 @@ readConnectedTable {sheet}
 - `readCells` reads the rows as cells, the headings in row 1. A formula elsewhere names a column as
   `readConnectedTable` gives it in `reference`, such as `Customers[Id]`. A write to the sheet's cells is refused
   (`sheetIsAConnectedTable`): change the call or the columns instead.
+
+### Formula columns
+
+A formula column works out its value for each record from the record's other columns: `{name, formula}` in
+place of `{name, field}`, such as `{"name": "With tax", "formula": "=[@Price]*1.2"}`. Add one with
+`addFormulaColumnToConnectedTable` (after the last column when `after` is left out) and change its formula
+with `setFormulaOfColumnOfConnectedTable`; a column that shows a field has no formula to change
+(`notAFormulaColumn`).
+
+- The formula names the record's columns as `[@Column]`, whole columns of a table, and named ranges. It names
+  no cell by its address (`formulaOfColumnNamesCellsByAddress`), and `ROW()` and `COLUMN()` give `#VALUE!` in it.
+- A formula over 8,192 characters or with too many references is refused (`formulaTooLong`).
+- `readConnectedTable` lists a formula column with its `formula`, written as the page shows it.
 
 `readConnectedTable` answers `{revision, sheet, call, callDigest, freshness, columns, rows, fetched}`:
 `freshness` is `notFetched`, `current`, or `stale` when the call changed after the rows came; `rows.kind` is

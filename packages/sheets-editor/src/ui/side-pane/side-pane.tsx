@@ -81,8 +81,8 @@ export interface PaneRowProps {
   hasDot?: boolean;
   trailing?: React.ReactNode;
   isPointedAt?: boolean;
-  /** Whether a press on the row, off its controls, leaves the keys with the cells. */
-  leavesKeysToCells?: boolean;
+  /** Whether the row keeps the keys when one of its buttons is pressed while the row itself has them. */
+  keepsKeys?: boolean;
   children: React.ReactNode;
 }
 export interface PaneTableButtonProps {
@@ -461,7 +461,12 @@ export function SidePane(props: SidePaneProps) {
   return <ContentsBox onFocus={({ target }) => {
       lastFocusedRef.current = target;
       if (target.closest(`[${HOLDS_TOOLTIP_ATTRIBUTE}]`) === null) heldTooltip.end();
-      if (ref.current?.contains(target) === true && !target.hasAttribute(SIDE_PANE_TITLE_ATTRIBUTE)) lastFocusedInPane.set(ref.current, target);
+      if (
+        ref.current?.contains(target) === true &&
+        !target.hasAttribute(SIDE_PANE_TITLE_ATTRIBUTE) &&
+        !isPanePropertyRow(target)
+      )
+        lastFocusedInPane.set(ref.current, target);
     }} onBlur={({ target, relatedTarget }) => {
       let isStayingInPane = ref.current?.contains(relatedTarget) === true;
       let wasDisabledUnderFocus = relatedTarget === null && target.matches(':disabled');
@@ -477,7 +482,7 @@ export function SidePane(props: SidePaneProps) {
                 }} className="min-w-0 flex-1 truncate text-body-semibold text-primary outline-none">{title}</h2>{actions}<Button ref={closeButtonRef} variant="ghost" iconOnly icon={<Icon name="X" size="sm" />} aria-label={sheetMessages.close()} {...{
                   [HOLDS_TOOLTIP_ATTRIBUTE]: true,
                 }} {...heldTooltip.ofButton} className="text-secondary" onClick={onClose} /></TooltipGroup></div><div ref={aroundScrollerRef} {...SHORT_PANE_LAYOUT.aroundWhatScrollsAndFoot}><div ref={scrollerRef} className={`${SCROLL_FADE_CLASS} scroll-fade-hide-top flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-alpha-2 pb-3 ${SHORT_PANE_LAYOUT.whatScrolls.className} ${HIDDEN_SCROLLBAR_CLASSES} ${busyClass}`}><PaneButtonPropsContext value={heldTooltip.ofButton}>{children}</PaneButtonPropsContext><OverlayScrollbar /></div>{foot !== undefined &&
-              <div className={`flex shrink-0 flex-col gap-sm border-t border-alpha-2 py-md ps-lg pe-md ${busyClass}`}>{foot}</div>}</div><ResizeHandle side="inline-start" aria-label={sheetMessages.resizePane()} aria-valuenow={shownWidth} aria-valuemin={SIDE_PANE_MIN_WIDTH} aria-valuemax={maxWidth} className="[--ui-ring-inner:0px] [--ui-ring-outer:1px] max-[768px]:hidden" onResizeStart={() => {
+              <div className={`flex shrink-0 flex-col gap-sm border-t border-alpha-2 py-md ps-lg pe-md ${busyClass}`}>{foot}</div>}</div><ResizeHandle side="inline-start" aria-label={sheetMessages.resizePane()} aria-valuenow={shownWidth} aria-valuemin={SIDE_PANE_MIN_WIDTH} aria-valuemax={maxWidth} className="max-[768px]:hidden" onResizeStart={() => {
             widthAtResizeStartRef.current = shownWidth;
             widthHostRef.current = ref.current?.offsetParent ?? null;
           }} onResize={(delta) => {
@@ -512,16 +517,18 @@ export function PaneSection(props: PaneSectionProps) {
                       [PANE_SECTION_ACTIONS_ATTRIBUTE]: true,
                     }} className="-my-1 flex shrink-0 items-center gap-0.5">{actions}</span>)}</div></>)}{children}</PropertySection>;
 }
-export function keepFocusUnlessPressedOnControl(event: React.MouseEvent<HTMLElement>): void {
-  let control = event.target instanceof Element ? event.target.closest(':is(button,input,a,[role])') : null;
-  if (control === null || control === event.currentTarget || !event.currentTarget.contains(control)) event.preventDefault();
-}
 export function PaneRow(props: PaneRowProps) {
   let { label, labelInFull, labelEnd, hasDot = false, trailing } = props;
-  let { isPointedAt = false, leavesKeysToCells = false, children } = props;
-  return <PropertyRow {...(leavesKeysToCells && {
-      onClick: keepFocusUnlessPressedOnControl,
-    })} className={`relative ${PANE_PROPERTY_PAD_VARS} ${label === undefined ? '' : PANE_ROW_LABEL_COLUMNS} ${trailing === undefined ? '[--cmp-property-trailing:initial]' : '[--cmp-property-trailing:var(--ui-h-control)]'}`} {...(label !== undefined && {
+  let { isPointedAt = false, keepsKeys = false, children } = props;
+  return <PropertyRow onClick={({ target, currentTarget }: React.MouseEvent<HTMLElement>) => {
+      if (
+        target instanceof Element &&
+        target.closest('button') !== null &&
+        !keepsKeys &&
+        currentTarget.ownerDocument.activeElement === currentTarget
+      )
+        currentTarget.blur();
+    }} className={`relative ${PANE_PROPERTY_PAD_VARS} ${label === undefined ? '' : PANE_ROW_LABEL_COLUMNS} ${trailing === undefined ? '[--cmp-property-trailing:initial]' : '[--cmp-property-trailing:var(--ui-h-control)]'}`} {...(label !== undefined && {
       label: (<span className="flex min-w-0 gap-1" title={labelInFull}>{hasDot &&
             <span className="absolute inset-y-0 start-[7px] my-auto size-0 rounded-full border-[3px] border-[color:var(--ui-fill-accent)]" />}<span dir="auto" className="min-w-0 truncate">{label}</span>{labelEnd !== undefined &&
             <span className="shrink-0">{labelEnd}</span>}</span>),
@@ -531,7 +538,7 @@ export function PaneRow(props: PaneRowProps) {
 }
 export function PaneTableButton({ name, onPressed }: PaneTableButtonProps) {
   let isTouch = useCoarsePointer();
-  return <Button variant="ghost" size={isTouch ? 'sm' : 'xs'} iconOnly icon="Table" aria-label={name} className={`text-secondary ${isTouch ? 'relative after:absolute after:inset-x-[calc(50%-20px)] after:-inset-y-0.5' : ''}`} onMouseDown={preventMouseDownDefault} onClick={onPressed} />;
+  return <Button variant="ghost" size={isTouch ? 'sm' : 'xs'} iconOnly icon="Table" aria-label={name} className={`relative text-secondary after:absolute ${isTouch ? 'after:inset-x-[calc(50%-20px)] after:-inset-y-1.25' : 'after:-inset-px'}`} onMouseDown={preventMouseDownDefault} onClick={onPressed} />;
 }
 export function useNoteKeptInView(noteRef: React.RefObject<HTMLElement | null>, isRefusal: boolean) {
   React.useEffect(() => {
@@ -601,10 +608,7 @@ export function PaneSelect<Value extends string>(props: PaneSelectProps<Value>) 
   let pickedExample = picked?.inBox === undefined && beforeCaret === undefined ? picked?.example : undefined;
   let renderItem = (item: PaneSelectItem<Value>) =>
     <Menu.Item key={item.value} {...(item.icon !== undefined && {
-          icon:
-            item.isIconTurned === true
-              ? <Icon name={item.icon} size="auto" rotate={90} />
-              : item.icon,
+          icon: item.icon,
         })} checked={item.value === value} checkedRole="radio" label={item.label} description={item.description ?? null} {...(item.example !== undefined && {
           hint: item.example,
           hintDir: 'auto',
@@ -622,7 +626,7 @@ export function PaneSelect<Value extends string>(props: PaneSelectProps<Value>) 
               <span className="sr-only">{' '}{suggested.inWords}</span>}{item.hint !== undefined &&
               <span className={`text-footnote text-muted ${hasLongRows === true ? 'min-w-0 truncate' : 'shrink-0'}`}>{item.hint}</span>}</span></Menu.Item>;
   let trigger = <Menu.Trigger render={<button type="button" aria-label={name} aria-describedby={heard === undefined ? undefined : selectId} disabled={isOff} className={`${(isFlush === true ? PANE_SELECT_FLUSH_TRIGGER_CLASSES : PANE_SELECT_TRIGGER_CLASSES).className} ${hasLongRows === true ? 'min-h-control py-1 leading-snug pointer-coarse:min-h-10' : PANE_SELECT_HEIGHT_CLASSES.className}`}>{picked?.icon !== undefined &&
-          <Icon name={picked.icon} size="sm" rotate={picked.isIconTurned === true ? 90 : 0} className="shrink-0 text-secondary" />}<span dir="auto" className={`min-w-0 ${isFlush === true ? '' : 'flex-1'} ${hasLongRows === true ? 'line-clamp-3' : 'truncate'} ${pickedExample === undefined ? '' : '-me-1'}`}>{picked?.inBox ??
+          <Icon name={picked.icon} size="sm" className="shrink-0 text-secondary" />}<span dir="auto" className={`min-w-0 ${isFlush === true ? '' : 'flex-1'} ${hasLongRows === true ? 'line-clamp-3' : 'truncate'} ${pickedExample === undefined ? '' : '-me-1'}`}>{picked?.inBox ??
               picked?.label ??
               <span className="text-muted">{props.placeholder}</span>}{pickedExample !== undefined &&
               <span className="text-footnote text-muted">{' '}{pickedExample}</span>}</span>{beforeCaret}<PaneSelectCaret /></button>} />;
@@ -690,6 +694,7 @@ export const lastFocusedInPane = new WeakMap<Element, HTMLElement>();
 export const HOLDS_TOOLTIP_ATTRIBUTE = 'data-holds-tooltip-as-pane-opens';
 export const PaneButtonPropsContext: React.Context<TooltipHeldAsPaneOpens['ofButton'] | null> = React.createContext<TooltipHeldAsPaneOpens['ofButton'] | null>(null);
 export const SIDE_PANE_TITLE_ATTRIBUTE = 'data-title-of-side-pane';
+export const isPanePropertyRow = (element: Element): boolean => element.matches('[data-ui="PropertyRow"]');
 export const SidePaneShutContext = React.createContext(() => {});
 export const PANE_GUTTER_CLASSES = 'ps-[var(--sheet-pane-gutter,var(--ui-pad-lg))] pe-[var(--sheet-pane-gutter,var(--ui-pad-md))]';
 export const POINTED_AT_MARK = {

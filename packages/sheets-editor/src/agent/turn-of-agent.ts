@@ -6,11 +6,10 @@ import { cellsAreaWidth, cellsAreaHeight } from '../grid/geometry.ts';
 import { findSheetById } from '../grid/layout.ts';
 import { cachedSelectedArea } from '../presence/selections.ts';
 import { canCommentModePickNow } from '../comments/comment-state.ts';
-import { keyActInState } from '../keys/key-pressed.ts';
-import { filterButtonAtActiveCell } from '../tables/own-filter-list.ts';
+import { keyActInState, popupForActiveCell } from '../keys/key-pressed.ts';
 import { withNoEffects, type PageEffect } from '../state/transitions.ts';
 import { startTakingBack } from '../history/version-history.ts';
-import type { CellsChanged, CellsWrittenInTurn, CellsDoneByAgent, ChangeByAgent, DoneByAgent, PageState, SaidOfAgent } from '../state/initial-state.ts';
+import type { CellsChanged, CellsChangedInSheet, CellsWrittenInTurn, CellsDoneByAgent, ChangeByAgent, DoneByAgent, PageState, SaidOfAgent } from '../state/initial-state.ts';
 import type { CellId, WorkbookReads } from '../model/workbook.ts';
 import type { ReadsWithTextMeasurer } from '../state/controller.ts';
 import type { AgentActivityChanged, ChangeArrivedFromAgent, ChangedInTurnOfAgent, PageContext, PageEvent } from '../state/event-reducer.ts';
@@ -249,7 +248,14 @@ export function setAgentWorking(
     turnOfAgent: 'nothingSaid',
     writtenInTurnOfAgent: [],
     waitForNextEditOfAgent: null,
-    ...(isWorking && writtenInTurnOfAgentWith([], state.changesByAgent.filter(isChangeOfAgentSettled), turnContext.reads, writtenBefore)),
+    writtenWithNoTurn: null,
+    ...(isWorking &&
+      writtenInTurnOfAgentWith(
+        [],
+        state.changesByAgent.filter(isChangeOfAgentSettled),
+        turnContext.reads,
+        writtenBefore,
+      )),
     doneByAgent: doneShown,
     undoOfTurnOffered: undoOfTurn,
   };
@@ -350,7 +356,9 @@ export function changesByAgentArrived(
     changesByAgent: merged,
     ...(state.isAgentWorking && writtenInTurnOfAgentWith(state.writtenInTurnOfAgent, merged.filter(isChangeNotYetCounted(state)), reads)),
   };
-  if (!changes.some(isChangeNotYetCounted(state)) || !state.isAgentWorking || refusalOfEveryEdit !== null) return stateMerged;
+  if (!changes.some(isChangeNotYetCounted(state)) || refusalOfEveryEdit !== null) return stateMerged;
+  if (!state.isAgentWorking)
+    return latestUserEditPlaces(stateMerged, changes.filter(isChangeNotYetCounted(state)), reads);
   return state.turnOfAgent === 'nothingSaid'
     ? sayAgentHasEdited(stateMerged)
     : {
@@ -366,7 +374,7 @@ export function doesEventKeepUndoOffer(state: PageState, event: PageEvent, conte
   if (event.key === 'Enter' && isPlainKey && canCommentModePickNow(state)) return true;
   let keyAct = keyActInState(state, event, context);
   let opensFilterList =
-    keyAct?.kind === 'showSheetBeside' && keyAct.by === 1 && filterButtonAtActiveCell(state, context.reads, state.activeCell) !== null;
+    keyAct?.kind === 'showSheetBeside' && event.key === 'ArrowDown' && popupForActiveCell(state, context) !== null;
   return keyAct === null || (KEY_ACTS_KEEPING_UNDO_OFFER.has(keyAct.kind) && !opensFilterList);
 }
 export function dropUndoOfTurnOnEdit(
@@ -405,6 +413,47 @@ export function dropDoneCardOnEvent(state: PageState, event: PageEvent): PageSta
       }
     : state;
 }
+/** Keeps where the agent wrote for the viewer outside a turn, to say so once the edits stop for a while. */
+export function latestUserEditPlaces(
+  state: PageState,
+  changes: readonly ChangeArrivedFromAgent[],
+  reads: WorkbookReads,
+): PageState {
+  let ofViewer = changes.filter((change) => change.isOfViewer === true && change.isOfLayoutAlone !== true);
+  if (ofViewer.length === 0 || state.doneByAgent !== null) return state;
+  let places = ofViewer
+    .flatMap((change): CellsChangedInSheet[] => [change, ...(change.inOtherSheets ?? [])])
+    .flatMap((change) => change.groupsApart ?? [change.cells])
+    .filter((cells) => !changesSpanWholeLines([{ cells }], reads));
+  return {
+    ...state,
+    writtenWithNoTurn: {
+      cells: [...(state.writtenWithNoTurn?.cells ?? []), ...places],
+      wait: {
+        ms: UNTRACKED_EDIT_KEEP_MS,
+      },
+    },
+  };
+}
+/** Says what the agent wrote outside a turn, once the wait after its last edit is over. */
+export function keepUntrackedEditPlaces(state: PageState, context: Pick<PageContext, 'reads' | 'revisionHeld' | 'refusalOfEveryEdit'>): PageState {
+  if (context.refusalOfEveryEdit !== null)
+    return {
+      ...state,
+      writtenWithNoTurn: null,
+    };
+  let written = writtenOfTurn(state.writtenWithNoTurn?.cells ?? [], state.sheetId, context);
+  return {
+    ...state,
+    writtenWithNoTurn: null,
+    saidOfAgent: {
+      what: 'madeChanges',
+      ...(written !== null && {
+        written,
+      }),
+    },
+  };
+}
 export const DONE_CARD_WAIT_MS = 8000;
 export const MOST_DONE_PLACES = 3;
 export const MOST_DONE_CELLS = 1e4;
@@ -422,6 +471,8 @@ export const KEY_ACTS_KEEPING_UNDO_OFFER = new Set<KeyAct['kind']>([
   'selectAll',
   'selectTableOrAll',
   'selectWhole',
+  'selectActiveCellAlone',
+  'scrollToActiveCell',
   'showOrHideFormulas',
   'showSheetBeside',
   'goOnOutOfGrid',
@@ -489,6 +540,7 @@ export const isChangeNotYetCounted =
     !changesByAgent.some(
       (change) => [change, ...change.joinedWith].some((joinedChange) => joinedChange.revision === revision),
     );
+export const UNTRACKED_EDIT_KEEP_MS = 5000;
 export const stopSayingWorkingWhenCursorGone = (state: PageState, turnContext: TurnContext): PageState =>
   state.saidOfAgent?.what === 'isWorking' && state.saidOfAgent.staysWhileCursorShows && !isAgentWorkingOnBlank(state, turnContext)
     ? {

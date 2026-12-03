@@ -1,6 +1,6 @@
 import type { Color } from '@open-artifact/sheets-core';
 import type { DropdownCellsRefused, DropdownOptionRemovedDone, DropdownOptionsAddedDone } from '../state/initial-state.ts';
-import { translateMessage } from './messages.ts';
+import { translateMessage, withBaseMessageLocale } from './messages.ts';
 import { dropdownPaneMessages, cellColorName } from './format-labels.ts';
 import { DROPDOWN_OPTION_SETS, STATUS_OPTION_SET } from '../chips/dropdown-presets.ts';
 /** Options added to a dropdown: how many, how many skipped, whether the dropdown is now full, and the cells when not all of its cells. */
@@ -393,7 +393,7 @@ export const localizeDropdownPreset = ({ key, options }: DropdownPreset): Locali
   key,
   options: options.map(
     (option) => ({
-      label: dropdownPresetOptionLabel(option.key),
+      label: withBaseMessageLocale(() => dropdownPresetOptionLabel(option.key)),
       color: option.color,
     }),
   ),

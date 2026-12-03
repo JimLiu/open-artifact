@@ -11,7 +11,7 @@ export interface LingeringRow {
 }
 /** The rows drawn and the rows that linger after leaving the screen. */
 export interface LingeringRowsState {
-  rows: DrawnRow[];
+  rows: readonly DrawnRow[];
   pagesTurned: number;
   lingering: LingeringRow[];
   isTimeUp: boolean;
@@ -47,7 +47,7 @@ export function lingeringAfterTimeUp(state: LingeringRowsState): LingeringRowsSt
     }),
   };
 }
-export function lingeringAfterRows(state: LingeringRowsState, rows: DrawnRow[], pagesTurned: number): LingeringRowsState {
+export function lingeringAfterRows(state: LingeringRowsState, rows: readonly DrawnRow[], pagesTurned: number): LingeringRowsState {
   if (rows === state.rows && pagesTurned === state.pagesTurned) return state;
   if (pagesTurned === state.pagesTurned) {
     if (state.lingering.length === 0)
@@ -102,7 +102,7 @@ export function lingeringCellUpdated(cell: DrawnCell, cellNow: DrawnCell | undef
         isBehindBars,
       };
 }
-export function rowsWithLingering({ rows, lingering }: Pick<LingeringRowsState, 'rows' | 'lingering'>): DrawnRow[] {
+export function rowsWithLingering({ rows, lingering }: Pick<LingeringRowsState, 'rows' | 'lingering'>): readonly DrawnRow[] {
   if (lingering.length === 0) return rows;
   let offScreenRows = offScreenRowsByKey(rows);
   let lingeringRows = lingering.map(({ row }) => {
@@ -128,7 +128,7 @@ export function rowsWithLingering({ rows, lingering }: Pick<LingeringRowsState, 
     (a, b) => a.rowNumber - b.rowNumber,
   );
 }
-export function useLingeringRows(rows: DrawnRow[], pagesTurned: number, isOn: boolean): DrawnRow[] {
+export function useLingeringRows(rows: readonly DrawnRow[], pagesTurned: number, isOn: boolean): readonly DrawnRow[] {
   let [state, setState] = React.useState<LingeringRowsState>({
     rows,
     pagesTurned,

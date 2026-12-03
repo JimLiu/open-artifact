@@ -268,7 +268,7 @@ export const WriteWithAgentRow = ({ words }: { words: { write: string } }) =>
   <AgentRowContent icon={<AgentMark size={AGENT_ROW_WAND_SIZE} />}>{words.write}</AgentRowContent>;
 export const agentRowHighlightProps = {
   className:
-    'bg-fill-ghost-selected forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[color:Highlight] forced-colors:outline-solid',
+    'sheet-row-pressed-by-enter bg-fill-ghost-selected forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[color:Highlight] forced-colors:outline-solid',
 };
 export const AskForMoreRow = ({ words }: { words: { askForMore: string } }) =>
   <AgentRowContent icon={<AgentMark size={AGENT_ROW_WAND_SIZE} />} isAmongSamples>{words.askForMore}</AgentRowContent>;

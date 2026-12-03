@@ -167,19 +167,14 @@ export function editAsStored(edit: Edit, ownRowOrderOf: OwnRowOrderLookup): Edit
     inOrder(sheetId, edit, (order) => (check(order), edit));
   switch (edit.kind) {
     case 'moveCells':
-      return (
-        checkedIn(edit.cells.sheetId, (order) => refuseRowsSplitWhenStored(order, edit.cells.rows)),
-        inOrder(
-          edit.toSheetId,
-          edit,
-          (order) => ({
-            ...edit,
-            mayLandIn: mayLandInAsStored(order, edit.toTopLeft.r, edit.mayLandIn),
-          }),
-        )
-      );
+      checkedIn(edit.cells.sheetId, (order) => refuseRowsSplitWhenStored(order, edit.cells.rows));
+      return inOrder(edit.toSheetId, edit, (order) => ({
+        ...edit,
+        mayLandIn: mayLandInAsStored(order, edit.toTopLeft.r, edit.mayLandIn),
+      }));
     case 'pasteValuesOfCells':
-      return (refuseIf(ownRowOrderOf(edit.cells.sheetId) !== null || ownRowOrderOf(edit.toSheetId) !== null), edit);
+      refuseIf(ownRowOrderOf(edit.cells.sheetId) !== null || ownRowOrderOf(edit.toSheetId) !== null);
+      return edit;
     case 'importTableIntoSheet':
       return checkedIn(edit.table.sheetId, () => refuseIf(edit.table.how.kind !== 'addRows'));
     case 'mergeCells':
@@ -196,7 +191,7 @@ export function editAsStored(edit: Edit, ownRowOrderOf: OwnRowOrderLookup): Edit
       return inOrder(edit.sheetId, edit, (order) => {
         let insertAt = edit.afterRow === null ? 0 : (order.seen.indexOf(edit.afterRow) ?? 0) + 1;
         if (insertAt > order.firstIndex && insertAt < order.firstIndex + order.count) return edit;
-        let storedRowOf = (rowId: RowId | null | undefined) => (rowId === void 0 || rowId === null ? null : rowIdIn('stored', order, rowId));
+        let storedRowOf = (rowId: RowId | null | undefined) => (rowId === undefined || rowId === null ? null : rowIdIn('stored', order, rowId));
         return {
           ...edit,
           afterRow: afterRowAsStored(order, edit.afterRow),
@@ -209,22 +204,24 @@ export function editAsStored(edit: Edit, ownRowOrderOf: OwnRowOrderLookup): Edit
       return inOrder(edit.sheetId, edit, (order) => {
         let [oneRow, otherRow] = rowEndsIn('stored', order, [edit.oneRow, edit.otherRow], spanUnlessItCutsTheOrder);
         let moveTo = edit.afterRow === null ? 0 : (order.seen.indexOf(edit.afterRow) ?? 0) + 1;
-        return (
-          refuseIf(moveTo > order.firstIndex && moveTo < order.firstIndex + order.count),
-          {
-            ...edit,
-            oneRow,
-            otherRow,
-            afterRow: afterRowAsStored(order, edit.afterRow),
-          }
-        );
+        refuseIf(moveTo > order.firstIndex && moveTo < order.firstIndex + order.count);
+        return {
+          ...edit,
+          oneRow,
+          otherRow,
+          afterRow: afterRowAsStored(order, edit.afterRow),
+        };
       });
     case 'sortRows':
     case 'groupRows':
     case 'ungroupRows':
       return inOrder(edit.sheetId, edit, (order) => {
         let [oneRow, otherRow] = rowEndsIn('stored', order, [edit.oneRow, edit.otherRow], spanUnlessItCutsTheOrder);
-        return { ...edit, oneRow, otherRow };
+        return {
+          ...edit,
+          oneRow,
+          otherRow,
+        };
       });
     case 'sortCells':
     case 'moveColumnsOfCells':
@@ -254,7 +251,7 @@ export function editAsStored(edit: Edit, ownRowOrderOf: OwnRowOrderLookup): Edit
       );
     case 'changeConditionalFormat': {
       let { ranges } = edit;
-      return ranges === void 0
+      return ranges === undefined
         ? edit
         : inOrder(
             edit.sheetId,
@@ -303,11 +300,16 @@ export function editAsStored(edit: Edit, ownRowOrderOf: OwnRowOrderLookup): Edit
       return checkedIn(edit.sheetId, (order) => refuseHeaderOrFooterInOwnOrder(order, edit.cellTable));
     case 'setSheetSettings': {
       let { lastFrozenRow } = edit.settings;
-      return lastFrozenRow === void 0 || lastFrozenRow === null
+      return lastFrozenRow === undefined || lastFrozenRow === null
         ? edit
         : checkedIn(edit.sheetId, (order) => {
             let index = order.seen.indexOf(lastFrozenRow) ?? -1;
-            refuseIf(indexSpansOverlap(order, { firstIndex: index, count: 1 }));
+            refuseIf(
+              indexSpansOverlap(order, {
+                firstIndex: index,
+                count: 1,
+              }),
+            );
           });
     }
     case 'pasteRowsOfTexts':
@@ -352,6 +354,7 @@ export function editAsStored(edit: Edit, ownRowOrderOf: OwnRowOrderLookup): Edit
     case 'changePivotTable':
     case 'saveNamedView':
     case 'removeNamedView':
+    case 'setDefaultNamedView':
     case 'saveProtection':
     case 'removeProtection':
     case 'saveNamedRange':
@@ -360,6 +363,8 @@ export function editAsStored(edit: Edit, ownRowOrderOf: OwnRowOrderLookup): Edit
     case 'setCallOfConnectedTable':
     case 'addColumnToConnectedTable':
     case 'changeColumnOfConnectedTable':
+    case 'addFormulaColumnToConnectedTable':
+    case 'setFormulaOfColumnOfConnectedTable':
     case 'addSheet':
     case 'importTableAsNewSheet':
     case 'duplicateSheet':
@@ -414,30 +419,37 @@ export function requestAsStored(request: SessionRequest, ownRowOrderOf: OwnRowOr
         edit: editAsStored(queued.edit, ownRowOrderOf),
       });
       let { editsBefore, editsThatGoAlong } = request;
-      let formatOrders = [...(editsBefore ?? []), request, ...(editsThatGoAlong ?? [])].flatMap(({ edit: queuedEdit }) => {
-        let sheetId = sheetOfFormatEdit(queuedEdit);
-        let order = sheetId === null ? null : ownRowOrderOf(sheetId);
-        return sheetId === null || order === null ? [] : [{ sheetId, order }];
-      });
-      let [formatOrder] = formatOrders;
-      return (
-        refuseIf(formatOrders.some(({ sheetId }) => sheetId !== formatOrder?.sheetId)),
-        {
-          ...withEditAsStored(request),
-          ...(formatOrder !== undefined && {
-            ownRowOrder: {
-              sheetId: formatOrder.sheetId,
-              rows: firstNamedOrRefuse(formatOrder.order.seen.runsIn(formatOrder.order)),
-            },
-          }),
-          ...(editsBefore !== undefined && {
-            editsBefore: editsBefore.map(withEditAsStored),
-          }),
-          ...(editsThatGoAlong !== undefined && {
-            editsThatGoAlong: editsThatGoAlong.map(withEditAsStored),
-          }),
-        }
+      let formatOrders = [...(editsBefore ?? []), request, ...(editsThatGoAlong ?? [])].flatMap(
+        ({ edit: queuedEdit }) => {
+          let sheetId = sheetOfFormatEdit(queuedEdit);
+          let order = sheetId === null ? null : ownRowOrderOf(sheetId);
+          return sheetId === null || order === null
+            ? []
+            : [
+                {
+                  sheetId,
+                  order,
+                },
+              ];
+        },
       );
+      let [formatOrder] = formatOrders;
+      refuseIf(formatOrders.some(({ sheetId }) => sheetId !== formatOrder?.sheetId));
+      return {
+        ...withEditAsStored(request),
+        ...(formatOrder !== undefined && {
+          ownRowOrder: {
+            sheetId: formatOrder.sheetId,
+            rows: firstNamedOrRefuse(formatOrder.order.seen.runsIn(formatOrder.order)),
+          },
+        }),
+        ...(editsBefore !== undefined && {
+          editsBefore: editsBefore.map(withEditAsStored),
+        }),
+        ...(editsThatGoAlong !== undefined && {
+          editsThatGoAlong: editsThatGoAlong.map(withEditAsStored),
+        }),
+      };
     }
     case 'readCellsToCopy':
       return inOrder(request.cells.sheetId, request, (order) => cellsToCopyInSeenOrder(order, request));
@@ -472,7 +484,11 @@ export function requestAsStored(request: SessionRequest, ownRowOrderOf: OwnRowOr
     case 'readRowsInSortedOrder':
       return inOrder(request.sheetId, request, (order) => {
         let [oneRow, otherRow] = rowEndsIn('stored', order, [request.oneRow, request.otherRow], coveringRowSpanIn);
-        return { ...request, oneRow, otherRow };
+        return {
+          ...request,
+          oneRow,
+          otherRow,
+        };
       });
     case 'readFilteredRows':
     case 'readValuesOfFilteredColumn':
@@ -488,7 +504,7 @@ export function requestAsStored(request: SessionRequest, ownRowOrderOf: OwnRowOr
       return inOrder(request.sheetId, request, (order) => (refuseHeaderOrFooterInOwnOrder(order, request.cellTable), request));
     case 'readFormatsGiven': {
       let { asIf } = request;
-      return asIf === void 0
+      return asIf === undefined
         ? request
         : inOrder(
             request.sheetId,
@@ -517,6 +533,7 @@ export function requestAsStored(request: SessionRequest, ownRowOrderOf: OwnRowOr
     case 'receiveStreamedEdit':
     case 'receiveSendOutcome':
     case 'receiveServerRevision':
+    case 'linesOfLoad':
     case 'receiveLinesOfLoad':
     case 'receiveLinesOfTableFile':
     case 'tableFileIsGone':
@@ -552,7 +569,6 @@ export function requestAsStored(request: SessionRequest, ownRowOrderOf: OwnRowOr
     case 'readCellsChangedFromTheirDefaults':
     case 'readCellsToCopyInTheOrderOfTheirRows':
       return request;
-    case 'receiveLoadPage':
     case 'readSharedCellFormat':
     default:
       throw new RowNotNamedInTheWayError();

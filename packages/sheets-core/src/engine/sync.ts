@@ -99,7 +99,7 @@ export interface SendEditStep {
 export type NextStep =
   | null
   | { kind: 'stop'; reason: StopReason }
-  /** Fetch the page of edits starting at a revision, and give it with `receiveLoadPage` (or `receiveLinesOfLoad`). */
+  /** Fetch the page of the load starting at `from`, and give it with `receiveLinesOfLoad`. */
   | { kind: 'fetchLoadPage'; from: number; isRepeat: boolean }
   | SendEditStep;
 
@@ -166,31 +166,27 @@ export interface ReceiveClockReadingRequest {
   timeZone?: string | null;
 }
 
-/** A page of the server's edits, as `fetchLoadPage` asked. */
-export interface ReceiveLoadPageRequest {
-  kind: 'receiveLoadPage';
-  from: number;
-  /** The revision the page brings the workbook to. */
-  revision: number;
-  /** The format version the operations are written in. */
-  v: number;
-  /** Operations as written in that version. */
+/** The workbook after some operations (from the empty workbook), written as the lines a load is read from. */
+export interface LinesOfLoadRequest {
+  kind: 'linesOfLoad';
   ops: unknown[];
-  /** Where the next page starts; `null`: this is the last. */
-  next: number | null;
+}
+
+export interface LinesOfLoadAnswer {
+  kind: 'linesOfLoad';
+  lines: string;
 }
 
 /**
- * A page of the load written as lines of a snapshot (one JSON piece to a line)
- * rather than as operations. The first page starts with the workbook's piece
- * and the last ends with the end piece; a load is read one way or the other
- * throughout, and a page that does not read stops the session (`unreadableLoad`).
+ * A page of the load, as `fetchLoadPage` asked: lines of a snapshot (one JSON piece to a line). The first page starts
+ * with the workbook's piece and the last ends with the end piece; a page that does not read stops the session
+ * (`unreadableLoad`, or `unknownFormatVersion` when `v` is newer than the engine).
  */
 export interface ReceiveLinesOfLoadRequest {
   kind: 'receiveLinesOfLoad';
   from: number;
   revision: number;
-  /** The format version of the load; the lines carry their own, so it is not read. */
+  /** The format version of the load: read only to say why lines that do not read were not. */
   v: number;
   lines: string;
   next: number | null;
@@ -494,7 +490,7 @@ export interface SessionKinds extends ReadKinds, PackedReadKinds {
   calculate: { request: CalculateRequest; answer: SyncStateAnswer };
   receiveServerRevision: { request: ReceiveServerRevisionRequest; answer: SyncStateAnswer };
   receiveClockReading: { request: ReceiveClockReadingRequest; answer: SyncStateAnswer };
-  receiveLoadPage: { request: ReceiveLoadPageRequest; answer: SyncStateAnswer };
+  linesOfLoad: { request: LinesOfLoadRequest; answer: LinesOfLoadAnswer };
   receiveLinesOfLoad: { request: ReceiveLinesOfLoadRequest; answer: SyncStateAnswer };
   receiveStreamedEdit: { request: ReceiveStreamedEditRequest; answer: SyncStateAnswer };
   receiveSendOutcome: { request: ReceiveSendOutcomeRequest; answer: SyncStateAnswer };

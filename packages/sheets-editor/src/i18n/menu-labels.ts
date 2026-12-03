@@ -1,13 +1,14 @@
 import { AGENT_NAME } from '../agent/agent-name.ts';
 import type { LocalizedDropdownPreset } from './chip-labels.ts';
 import type { CellFormatChoiceName } from './format-labels.ts';
-import { translateMessage, MESSAGE_LOCALE } from './messages.ts';
+import { translateMessage, localeForSheetFormatting } from './messages.ts';
 import { localizedDropdownPresets, localizeDropdownPreset } from './chip-labels.ts';
 import { dropdownPaneMessages, numberFormatChoiceLabel } from './format-labels.ts';
 import { STATUS_OPTION_SET } from '../chips/dropdown-presets.ts';
 import { sheetMessages } from './sheet-messages.ts';
 import { isoDayOfDate } from '../chips/calendar.ts';
 import { truncateGraphemes, PERSON_NAME_IN_NOTICE_MAX_CHARACTERS } from './grid-action-labels.ts';
+import { joinAsUnitList } from '../tables/sort-filter-labels.ts';
 /** An offer of the @ menu to make cells a dropdown of a preset set of options. */
 export interface DropdownOfSetOffer {
   kind: 'dropdownOfSet';
@@ -136,7 +137,7 @@ export function peopleOnSheetText(names: readonly string[]): string {
       },
       {
         count: namedPeople.length,
-        people: new Intl.ListFormat(MESSAGE_LOCALE).format(namedPeople),
+        people: new Intl.ListFormat(localeForSheetFormatting('ListFormat')).format(namedPeople),
       },
     );
   return translateMessage(
@@ -146,9 +147,7 @@ export function peopleOnSheetText(names: readonly string[]): string {
     },
     {
       count: othersCount,
-      people: new Intl.ListFormat(MESSAGE_LOCALE, {
-        type: 'unit',
-      }).format(namedPeople),
+      people: joinAsUnitList(namedPeople),
     },
   );
 }

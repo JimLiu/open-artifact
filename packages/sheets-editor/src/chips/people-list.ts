@@ -296,6 +296,7 @@ export function peopleListAskOf(state: PageState, workbook: WorkbookReads, isAsk
         }
       : null;
   if (mode.isExpanded === true || hasEntryLists(mode)) return null;
+  if (workbook.connectedTableIn(cellId.sheetId) !== null) return null;
   let text = cleanEnteredCellText(mode.text);
   if (isMentionText(text))
     return {

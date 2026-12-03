@@ -184,6 +184,27 @@ export const chartMessages = {
         name,
       },
     ),
+  placeOfChart: (cell: string, name: string | null) =>
+    name === null
+      ? translateMessage(
+          {
+            defaultMessage: 'At {cell}.',
+            id: 'e57WA4A5Yc',
+          },
+          {
+            cell,
+          },
+        )
+      : translateMessage(
+          {
+            defaultMessage: 'At {cell}, with data from {cells}.',
+            id: 'JkAKTZ1i7s',
+          },
+          {
+            cell,
+            cells: name,
+          },
+        ),
   keys: () =>
     translateMessage({
       defaultMessage: 'Use the arrow keys to move it, Shift and an arrow key to resize it, or Delete to delete it.',

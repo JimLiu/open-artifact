@@ -1,6 +1,6 @@
 /**
  * Making the agent's edits into one logged edit. The workbook is opened in a sync session, as the page opens it
- * (answerBeforeCalculating, the server's revision, one load page); the agent's edits are queued there as the engine's
+ * (answerBeforeCalculating, the server's revision, a load of its lines); the agent's edits are queued there as the engine's
  * own edits, and each recorded edit the session would send is taken as saved at once. What they recorded, together,
  * is one edit of the log: its operations and the format version they were written in.
  */
@@ -31,35 +31,12 @@ export function describeEngine(engine: Engine): { newest: number; localeOfANewWo
   };
 }
 
-const oldestVersions = new WeakMap<Engine, number>();
-
-/**
- * The oldest format version the engine takes: a load page in each version, the oldest up, until one is turned away
- * for something other than its version. The engine writes its own edits in it when they fit it, so operations no edit
- * of the engine makes are logged in it too (an edit logged in another version is one the history reads cannot match).
- */
-export function oldestFormatVersion(engine: Engine, newest: number): number {
-  const known = oldestVersions.get(engine);
-  if (known !== undefined) return known;
-  let oldest = newest;
-  for (let v = 0; v < newest; v++) {
-    const session = engine.session();
-    try {
-      session.answer({ kind: 'answerBeforeCalculating' });
-      session.answer({ kind: 'receiveServerRevision', revision: 1 });
-      const answer = session.answer({ kind: 'receiveLoadPage', from: 0, revision: 1, v, ops: [], next: null });
-      const step = isObject(answer.nextStep) ? answer.nextStep : null;
-      const reason = step?.kind === 'stop' ? step.reason : null;
-      if (reason !== 'formatVersionNoLongerTaken' && reason !== 'unknownFormatVersion') {
-        oldest = v;
-        break;
-      }
-    } finally {
-      session.free();
-    }
-  }
-  oldestVersions.set(engine, oldest);
-  return oldest;
+/** Whether the session took `ops` as the whole of its history up to `revision`, given as the engine writes a load. */
+function isHistoryLoaded(session: EngineSession, ops: unknown[], revision: number, newest: number): boolean {
+  const asLines = session.answer({ kind: 'linesOfLoad', ops });
+  if (asLines.kind !== 'linesOfLoad' || typeof asLines.lines !== 'string') return false;
+  const state = session.answer({ kind: 'receiveLinesOfLoad', from: 0, revision, v: newest, lines: asLines.lines, next: null });
+  return state.isLoaded === true && state.confirmedRevision === revision;
 }
 
 /**
@@ -71,7 +48,10 @@ export function syncSession(engine: Engine, ops: unknown[], revision: number, ne
   const session = engine.session();
   session.answer({ kind: 'answerBeforeCalculating' });
   session.answer({ kind: 'receiveServerRevision', revision });
-  if (revision > 0) session.answer({ kind: 'receiveLoadPage', from: 0, revision, v: newest, ops, next: null });
+  if (revision > 0 && !isHistoryLoaded(session, ops, revision, newest)) {
+    session.free();
+    throw new AgentError('historyDoesNotMatch', 'The Sheet could not load its saved edits before applying the update.');
+  }
   if (person !== undefined) session.answer({ kind: 'receivePerson', person: { kind: 'user', userId: person } });
   return session;
 }
@@ -129,9 +109,8 @@ export interface RecordingLog {
   engine: Engine;
   /** Each logged edit's operations, in order. */
   steps: readonly unknown[][];
-  /** The newest format version the engine takes, and the oldest (what operations of no engine edit are logged in). */
+  /** The newest format version the engine takes. */
   newest: number;
-  oldest: number;
   localeOfANewWorkbook: string;
   widgets: WidgetLookup;
   /** Who the edits are made as (an engine person id): the editor a new protection names when it names none. */
@@ -191,7 +170,7 @@ export function recordEdits(log: RecordingLog, make: (context: EditContext) => v
       },
       // Operations no edit of the engine makes: checked by a load of everything with them (a load, not an apply: an
       // apply after a load cannot bring a deleted sheet back), then a new sync session that holds them.
-      apply: (raw, v = log.oldest) => {
+      apply: (raw, v) => {
         const check = engine.session();
         try {
           const loaded = check.answer({ kind: 'load', ops: [...before, ...ops, ...raw] });

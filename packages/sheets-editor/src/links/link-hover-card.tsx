@@ -436,7 +436,7 @@ export const LINK_CARD_LEAVE_MS = 300;
 export const linkElementOf = (target: EventTarget | null): Element | null =>
   target instanceof Element
     ? (target.closest(`[${LINK_AMONG_TEXT_ATTR}]`) ??
-      target.closest(`[role=gridcell]:has(:is(${LINK_ELEMENT_SELECTOR}):not([${LINK_AMONG_TEXT_ATTR}]))`))
+      target.closest(`.sheet-cell:has(:is(${LINK_ELEMENT_SELECTOR}):not([${LINK_AMONG_TEXT_ATTR}]))`))
     : null;
 export const linkUnderMouse = ({ pointerType, buttons, target }: Pick<PointerEvent, 'pointerType' | 'buttons' | 'target'>): Element | null =>
   pointerType === 'mouse' && buttons === 0 ? linkElementOf(target) : null;
@@ -685,7 +685,7 @@ export const LinkCard = React.memo(function ({
       }}>{shownUrls?.map((url, index) => {
           let isRowWrapped = isWholeOffered || splitUrlForDisplay(url).isSiteLong;
           let tooltipSide: TooltipSide = isRowWrapped ? 'bottom' : 'top';
-          return (<div key={`${shownCellKey} ${shownIsBuilt} ${url}`} ref={onlyUrl === null ? null : rowElementRef} className={`flex items-start gap-1 rounded-lg ${isRowWrapped ? 'flex-wrap' : ''} data-[highlighted]:bg-fill-ghost-selected ${MENU_ITEM_FORCED_COLORS_HIGHLIGHT_CLASSES}`} data-highlighted={index === shownMarked || undefined} data-is-marked={index === shownMarked || undefined} {...{
+          return (<div key={`${shownCellKey} ${shownIsBuilt} ${url}`} ref={onlyUrl === null ? null : rowElementRef} className={`sheet-row-lit-without-focus flex items-start gap-1 rounded-lg ${isRowWrapped ? 'flex-wrap' : ''} data-[highlighted]:bg-fill-ghost-selected ${MENU_ITEM_FORCED_COLORS_HIGHLIGHT_CLASSES}`} data-highlighted={index === shownMarked || undefined} data-is-marked={index === shownMarked || undefined} {...{
                 [ROW_OF_ADDRESS_ATTRIBUTE]: url,
               }}><LinkAddressButton ref={rowRef} className={isRowWrapped ? 'basis-full' : 'flex-1'} url={url} isOnTouch={isOnTouch} isWrapped={shownIsInWords === true} isGivenTwoLines={urlsGivenTwoLines.includes(url)} isBuilt={shownIsBuilt} onOpened={() => onLinkOpened(url)} /><div className="flex flex-none items-center gap-1">{isWholeOffered &&
                       <Button variant="ghost" size="sm" tabIndex={-1} icon={isWholeShown === (side === 'top') ? 'CaretDown' : 'CaretUp'} aria-expanded={isWholeShown} onClick={() => setWholeShownAt(isWholeShown ? null : roomAbove)}>{sheetMessages.wholeLinkAddress()}</Button>}{(isWholeOffered || !isRowWrapped) && <BarSeparator />}{shownUrls.length > 1 &&

@@ -24,6 +24,7 @@ enum Token {
     Quoted(String),
     /// A text in double quotes.
     Text,
+    Structured(Reference, bool),
     Punctuation(char),
     Space,
 }
@@ -45,11 +46,23 @@ fn is_space(c: char) -> bool {
 
 /// The tokens of a text, each with the range of characters it takes.
 fn lex(chars: &[char]) -> Vec<(Token, usize, usize)> {
-    let mut tokens = Vec::new();
+    lex_with_table(chars, None)
+}
+
+/// In a connected formula column an unqualified bracket names the current table. Consume the full
+/// bracket before tokenizing its contents so an escaped quote in a column name stays in that name.
+fn lex_with_table(chars: &[char], table: Option<(&Workbook, &Sheet)>) -> Vec<(Token, usize, usize)> {
+    let mut tokens: Vec<(Token, usize, usize)> = Vec::new();
     let mut i = 0;
     while i < chars.len() {
         let start = i;
         let c = chars[i];
+        if let Some((workbook, sheet)) = table.filter(|_| c == '[') {
+            if let Some(end) = lex_column_bracket(chars, i, workbook, sheet, &mut tokens) {
+                i = end;
+                continue;
+            }
+        }
         let token = match c {
             '"' | '\'' => {
                 let mut inside = String::new();
@@ -93,6 +106,60 @@ fn lex(chars: &[char]) -> Vec<(Token, usize, usize)> {
         tokens.push((token, start, i));
     }
     tokens
+}
+
+/// A bracket may be qualified by a table name and/or marked as one record's value. Leave a
+/// syntactically valid but unresolved reference in the text, including its whole bracket.
+fn lex_column_bracket(
+    chars: &[char], at: usize, workbook: &Workbook, sheet: &Sheet, tokens: &mut Vec<(Token, usize, usize)>,
+) -> Option<usize> {
+    let prefix = tokens.last().and_then(|(token, _, end)| match token {
+        Token::Word(name) | Token::Quoted(name) if *end == at => Some(name),
+        _ => None,
+    });
+    let target = match prefix {
+        None => Some(sheet),
+        Some(name) => workbook.connected_table_named(name),
+    };
+    let before = tokens.len() - usize::from(prefix.is_some());
+    let marked = before > 0 && matches!(tokens[before - 1].0, Token::Punctuation('@'));
+    let shorthand = chars.get(at + 1) == Some(&'@');
+    let end = closing_bracket(chars, at)?;
+    let resolve_in = target.unwrap_or(sheet);
+    let parsed = if shorthand {
+        // [@Qty] and [@[Net price]] each name exactly one column.
+        let label = &chars[at + 2..end - 1];
+        let bracket = if label.first() == Some(&'[') && label.last() == Some(&']') {
+            label.to_vec()
+        } else {
+            std::iter::once('[').chain(label.iter().copied()).chain([']']).collect()
+        };
+        if bracket.get(1) == Some(&'[') { None } else {
+            table_part(&bracket, 0, workbook, resolve_in).filter(|(_, e)| *e == bracket.len())
+        }
+    } else {
+        table_part(chars, at, workbook, resolve_in)
+    };
+    let Some((reference, _)) = parsed else {
+        // A malformed outer bracket can still contain a reference, e.g. an inner [Qty].
+        // Its preceding word is literal, so the ordinary parser must not swallow that bracket.
+        if prefix.is_some() { tokens.last_mut()?.0 = Token::Text; }
+        return None;
+    };
+    let nested_row = shorthand && chars.get(at + 2) == Some(&'[');
+    let consume_mark = marked && !nested_row;
+    let from = before - usize::from(consume_mark);
+    let start = tokens.get(from).map_or(at, |token| token.1);
+    let part_of_word = chars.get(end).is_some_and(|&c| !is_space(c) && !is_punctuation(c));
+    let called = chars[end..].iter().copied().find(|&c| !is_space(c)) == Some('(');
+    let reference = target.and(reference).filter(|_| !part_of_word && !called).filter(|r| {
+        !(marked || shorthand) || ((marked != shorthand || nested_row) && matches!(r,
+            Reference::TableColumn { sheet_id, has_its_heading: false, .. } if sheet_id == &sheet.id))
+    });
+    let token = reference.map_or(Token::Text, |r| Token::Structured(r, marked || shorthand));
+    tokens.truncate(from);
+    tokens.push((token, start, end));
+    Some(end)
 }
 
 /// One end of a reference as written: a cell, a column or a row, each part with its `$`.
@@ -157,21 +224,40 @@ enum Found {
 
 /// The formula's text the en-US way and its references, names of named ranges among them (`names`).
 pub fn stored(text: &str, workbook: &Workbook, sheet: usize, locale: &Locale) -> StoredFormula {
+    stored_in(text, workbook, sheet, locale, false)
+}
+
+pub fn stored_column(text: &str, workbook: &Workbook, sheet: usize, locale: &Locale) -> StoredFormula {
+    stored_in(text, workbook, sheet, locale, true)
+}
+
+fn stored_in(text: &str, workbook: &Workbook, sheet: usize, locale: &Locale, column: bool) -> StoredFormula {
     let text = from_locale(text, locale);
     let chars: Vec<char> = text.chars().collect();
-    let tokens = lex(&chars);
+    let tokens = lex_with_table(&chars, column.then(|| (workbook, &workbook.sheets[sheet])));
     let mut pieces = Vec::new();
     let mut references = Vec::new();
     let mut last = 0;
     let mut i = 0;
     while i < tokens.len() {
-        let found = match table_reference_at(&chars, &tokens, i, workbook) {
+        if let Token::Structured(reference, of_row) = &tokens[i].0 {
+            let mut before: String = chars[last..tokens[i].1].iter().collect();
+            if *of_row { before.push('@'); }
+            pieces.push(before);
+            references.push(reference.clone());
+            last = tokens[i].2;
+            i += 1;
+            continue;
+        }
+        let found = match table_reference_at(&chars, &tokens, i, workbook, column) {
             Found::Nothing => reference_at(&tokens, i, workbook, sheet),
             found => found,
         };
         match found {
             Found::Nothing => i += 1,
             Found::Text(next) => i = next,
+            Found::One(reference, next) if column && matches!(reference, Reference::TableColumn { .. } | Reference::TablePart { .. })
+                && tokens[i].1.checked_sub(1).is_some_and(|p| chars[p] == '@') => i = next,
             Found::One(reference, next) => {
                 let (start, end) = (tokens[i].1, tokens[next - 1].2);
                 pieces.push(chars[last..start].iter().collect());
@@ -182,14 +268,14 @@ pub fn stored(text: &str, workbook: &Workbook, sheet: usize, locale: &Locale) ->
         }
     }
     pieces.push(chars[last..].iter().collect());
-    names::named(workbook, StoredFormula { text_between_references: pieces, references })
+    names::named(workbook, StoredFormula { text_between_references: pieces, references }, column.then(|| workbook.sheets[sheet].id.as_str()))
 }
 
 /// A reference to a connected table at token `i`: its name (capitals aside), alone (its records) or with what of it
 /// is taken between brackets: `[]` (its records), `[Id]` (a column's records), `[#Headers]`, `[#Data]`, `[#All]`,
 /// or a list of those and a column or two columns joined by `:` (`[[#All],[Id]:[Name]]`). A name followed by
 /// brackets that take nothing it has (`Customers[Nope]`, `Customers[#Totals]`) is text, brackets and all.
-fn table_reference_at(chars: &[char], tokens: &[(Token, usize, usize)], i: usize, workbook: &Workbook) -> Found {
+fn table_reference_at(chars: &[char], tokens: &[(Token, usize, usize)], i: usize, workbook: &Workbook, column: bool) -> Found {
     let name = match &tokens[i].0 {
         Token::Word(w) => w,
         Token::Quoted(q) if chars.get(tokens[i].2) == Some(&'[') => q,
@@ -202,8 +288,11 @@ fn table_reference_at(chars: &[char], tokens: &[(Token, usize, usize)], i: usize
     let token_at = |end: usize| tokens.iter().position(|t| t.1 >= end).unwrap_or(tokens.len());
     let fits = |k: usize, end: usize| k == tokens.len() && tokens.last().is_some_and(|t| t.2 == end) || tokens.get(k).is_some_and(|t| t.1 == end);
     let at = tokens[i].2;
-    let lower = name.to_lowercase();
-    let Some(sheet) = workbook.sheets.iter().find(|s| s.connected.table.is_some() && s.name.to_lowercase() == lower) else {
+    // In a formula column, bare names are resolved with named ranges after parsing, within LET/LAMBDA scope.
+    if column && chars.get(at) != Some(&'[') {
+        return Found::Nothing;
+    }
+    let Some(sheet) = workbook.connected_table_named(name) else {
         // A word right before brackets, a cell's name too (`A1[x]`), is a name no table has: text, brackets and all;
         // not one after a sheet's name or `:`, nor one with a `$`.
         let after_sheet_or_colon = i > 0 && matches!(tokens[i - 1].0, Token::Punctuation('!' | ':'));
@@ -236,14 +325,14 @@ fn table_reference_at(chars: &[char], tokens: &[(Token, usize, usize)], i: usize
         return Found::One(Reference::TablePart { sheet_id, columns: None, rows: TableRows::Records }, i + 1);
     }
     match table_part(chars, at, workbook, sheet) {
-        Some((reference, end)) => {
+        Some((Some(reference), end)) => {
             let k = token_at(end);
             if !fits(k, end) {
                 return Found::Nothing;
             }
-            Found::One(reference(sheet_id), k)
+            Found::One(reference, k)
         }
-        None => match closing_bracket(chars, at) {
+        _ => match closing_bracket(chars, at) {
             Some(end) if fits(token_at(end), end) => Found::Text(token_at(end)),
             _ => Found::Nothing,
         },
@@ -277,8 +366,7 @@ fn closing_bracket(chars: &[char], at: usize) -> Option<usize> {
 }
 
 /// What of a connected table the brackets at `at` take, and the character past them.
-#[allow(clippy::type_complexity)]
-fn table_part(chars: &[char], at: usize, workbook: &Workbook, sheet: &Sheet) -> Option<(Box<dyn Fn(String) -> Reference>, usize)> {
+fn table_part(chars: &[char], at: usize, workbook: &Workbook, sheet: &Sheet) -> Option<(Option<Reference>, usize)> {
     #[derive(Clone, Copy, PartialEq)]
     enum Item {
         Rows(TableRows, bool),
@@ -308,7 +396,7 @@ fn table_part(chars: &[char], at: usize, workbook: &Workbook, sheet: &Sheet) -> 
         let lower = name.to_lowercase();
         let p = sheet.columns.lines().iter().position(|l| {
             sheet.connected.columns.get(l).is_some_and(|c| c.name.to_lowercase() == lower)
-        })?;
+        }).unwrap_or(usize::MAX);
         Some((p, k + 1))
     };
     let keyword = |k: usize| -> Option<(Item, usize)> {
@@ -381,28 +469,25 @@ fn table_part(chars: &[char], at: usize, workbook: &Workbook, sheet: &Sheet) -> 
         Some((&Item::Columns(a, b), kinds)) => (Some((a, b)), kinds),
         _ => (None, &items[..]),
     };
-    let kinds: Vec<TableRows> =
-        kinds.iter().map(|item| match item { Item::Rows(rows, _) => Some(*rows), Item::Columns(..) => None }).collect::<Option<_>>()?;
+    let Some(kinds) =
+        kinds.iter().map(|item| match item { Item::Rows(rows, _) => Some(*rows), Item::Columns(..) => None }).collect::<Option<Vec<TableRows>>>() else { return Some((None, end)) };
     let rows = match kinds[..] {
         [] | [TableRows::Records] => TableRows::Records,
         [TableRows::Heading] => TableRows::Heading,
         [TableRows::HeadingAndRecords] | [TableRows::Heading, TableRows::Records] => TableRows::HeadingAndRecords,
-        _ => return None,
+        _ => return Some((None, end)),
     };
-    let id = |p: usize| workbook.bases.text(sheet.columns.line(p).expect("a column"));
-    let reference: Box<dyn Fn(String) -> Reference> = match spanned {
-        None => Box::new(move |sheet_id| Reference::TablePart { sheet_id, columns: None, rows }),
-        Some((a, b)) if a == b && rows != TableRows::Heading => {
-            let c = id(a);
-            let has_its_heading = rows == TableRows::HeadingAndRecords;
-            Box::new(move |sheet_id| Reference::TableColumn { sheet_id, c: c.clone(), has_its_heading })
-        }
-        Some((a, b)) => {
-            let columns = TableColumns { left: id(a), right: id(b) };
-            Box::new(move |sheet_id| Reference::TablePart { sheet_id, columns: Some(columns.clone()), rows })
-        }
+    let id = |p: usize| workbook.bases.text(sheet.columns.line(p).expect("resolved column"));
+    let sheet_id = sheet.id.clone();
+    let reference = match spanned {
+        Some((_, usize::MAX)) => return Some((None, end)),
+        None => Reference::TablePart { sheet_id, columns: None, rows },
+        Some((a, b)) if a == b && rows != TableRows::Heading => Reference::TableColumn {
+            sheet_id, c: id(a), has_its_heading: rows == TableRows::HeadingAndRecords,
+        },
+        Some((a, b)) => Reference::TablePart { sheet_id, columns: Some(TableColumns { left: id(a), right: id(b) }), rows },
     };
-    Some((reference, end))
+    Some((Some(reference), end))
 }
 
 /// Whether a word before `!` names a sheet: not with a `$` in it, nor starting with `.`, nor a number (`1`,

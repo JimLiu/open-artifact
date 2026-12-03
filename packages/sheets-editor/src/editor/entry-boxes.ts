@@ -311,6 +311,7 @@ export function useEntryBoxes(store: EntryBoxStore, { cell, formulaBar }: EntryB
     [cell, formulaBar, writtenLog],
   );
 }
+export let ENTRY_EDITOR_GAP = 6;
 export const typingBoxOf = (mode: PageMode, boxes: EntryBoxes): EntryBox | null => (mode.kind === 'editing' ? boxes[mode.typingIn].current : null);
 export const composingBoxes = new WeakSet<EventTarget>();
 isPastingIntoEntry = false;

@@ -85,7 +85,7 @@ export function markImportedCells(
         ? 'updated'
         : null;
   let markedRows = rows.filter((row) => row.cells.some((cell) => markOfCell(row, cell.key) !== null));
-  let staggerMs = Math.min(120, 1200 / markedRows.length);
+  let staggerMs = Math.min(IMPORT_CELL_HIGHLIGHT_DELAY_MS, IMPORT_CELL_MARK_FADE_MS / markedRows.length);
   return rows.map((row) => {
     let markedIndex = markedRows.indexOf(row);
     return markedIndex < 0
@@ -114,7 +114,10 @@ export const IMPORT_MARKS_VIEW_KEYS: (keyof StateWhenImportMarked)[] = [
   'gridHeight',
   'zoom',
 ];
-export const IMPORT_MARKS_SHOWN_MS = 2400;
+export let IMPORT_CELL_MARK_FADE_MS = 1200;
+export let IMPORT_HEADER_MARK_FADE_MS = 1200;
+export const IMPORT_MARKS_SHOWN_MS = IMPORT_CELL_MARK_FADE_MS + IMPORT_HEADER_MARK_FADE_MS;
+export let IMPORT_CELL_HIGHLIGHT_DELAY_MS = 120;
 export const areImportMarksStillShown = (state: PageState, { stateWhenSet }: MarksOfImport) =>
   IMPORT_MARKS_VIEW_KEYS.every((key) => state[key] === stateWhenSet[key]) &&
   state.mode.kind !== 'editing' &&

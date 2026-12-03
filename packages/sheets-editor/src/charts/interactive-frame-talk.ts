@@ -259,3 +259,21 @@ export function createInteractiveWrites(inputs: ChartInputs, host: InteractiveWr
     },
   };
 }
+/** Tells of a trouble once it has waited, and no sooner than `spacingMs` after it was last told; calls while one waits fold into it. */
+export function deferInteractiveTrouble(spacingMs: number, tell: () => void): () => void {
+  let [isWaiting, lastToldAtMs] = [false, Number.NEGATIVE_INFINITY];
+  return () => {
+    if (isWaiting) return;
+    isWaiting = true;
+    setTimeout(
+      () => {
+        [isWaiting, lastToldAtMs] = [false, Date.now()];
+        tell();
+      },
+      Math.max(INTERACTIVE_ACTIVATION_WAIT_MS, lastToldAtMs + spacingMs - Date.now()),
+    );
+  };
+}
+/** How long a press in an interactive waits for the person's activation to reach the page. */
+export const INTERACTIVE_ACTIVATION_WAIT_MS = 25;
+export const INTERACTIVE_PROBLEM_DELAY_MS = 1000;

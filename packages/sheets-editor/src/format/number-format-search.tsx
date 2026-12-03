@@ -390,6 +390,7 @@ export function numberFormatSearchField(props: NumberFormatSearchProps) {
     },
   };
 }
+export let numberFormatSearchCache = new Map();
 export const INSERT_OTHER_WORDS_KEYS = {
   checkbox: 'insertCheckbox',
   dropdown: 'insertDropdown',

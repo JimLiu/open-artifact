@@ -34,6 +34,8 @@ fn op_is_well_formed(op: &Op) -> bool {
             // A person's id is checked as typing checks it (`userIdNotWellFormed`), not here.
             Input::User { .. } | Input::Users { .. } | Input::RichText { .. } => true,
         }),
+        Op::SetColumnsOfConnectedTable { columns, .. } => columns.iter().filter_map(|c| c.column.as_ref()?.formula())
+            .all(|formula| formula.references.iter().all(reference_is_well_formed)),
         Op::SetDropdowns { dropdowns, .. } => dropdowns.iter().all(|d| {
             is_id(&d.dropdown_id, "ddn")
                 && d.options.iter().flatten().all(|o| is_id(&o.option_id, "opt"))

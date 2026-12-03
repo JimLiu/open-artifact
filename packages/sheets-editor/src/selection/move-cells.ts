@@ -97,6 +97,8 @@ export interface GridOfTableHandles {
   body: Pick<PaneRect, 'left' | 'top'>;
   handlesOfTables: TableHandle[];
   areCellsHeld: boolean;
+  /** Whether the cells held were taken by a table's handle. */
+  areCellsHeldByHandle: boolean;
 }
 /** What the cells being moved are held by: a table's handle, an edge of the selection, or a table's outline. */
 export type HoldOfMovingCells = 'handle' | 'edge' | 'outline';
@@ -330,7 +332,7 @@ export function tableHandleUnderPointer(pointer: GridPoint, grid: GridOfTableHan
   let [x, y] = [pointer.x - grid.body.left, pointer.y - grid.body.top];
   let held = grid.handlesOfTables.find(({ table }) => table.key === heldKey);
   if (held !== undefined && isPointInBox(x, y, held)) return heldKey;
-  if (grid.areCellsHeld) return null;
+  if (grid.areCellsHeld) return grid.areCellsHeldByHandle && held !== undefined ? heldKey : null;
   if (held !== undefined && (isPointInBox(x, y, held.wayThere) || isPointInBox(x, y, held.near))) return heldKey;
   return grid.handlesOfTables.find(({ near, takesPress }) => takesPress && isPointInBox(x, y, near))?.table.key ?? null;
 }

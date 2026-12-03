@@ -138,3 +138,6 @@ export const zoomedStyle = (zoom: number): CSSProperties =>
         transform: `scale(${zoom})`,
       };
 export const unzoomLength = (length: number, zoom: number): number => length / zoom;
+/** Asks over a channel whether the page named after it is still open; the page answers with {@link GRID_PRESENCE_PONG} and its name. */
+export const GRID_PRESENCE_PING = 'areYouThere ';
+export const GRID_PRESENCE_PONG = 'here ';

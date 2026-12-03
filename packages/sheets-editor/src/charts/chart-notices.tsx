@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useIsTrueForVisibleMs, SAID_NOTICE_SHOWN_MS } from '../ui/save-status.tsx';
 import { LiveAnnouncer } from '../ui/live-announcer.tsx';
+import { subscribeVersionClock, readVersionClock, noVersionClockTime } from '../history/version-clock.ts';
 /** What a chart says in place of itself, and the code it says it of, if any. */
 export interface ChartNotice {
   words: string;
@@ -99,6 +100,14 @@ export function NoChartNotice() {
   useChartNotice(null);
   return null;
 }
+/** The time now, to the minute, while `isTicking`; `null` while it is not. */
+export function useCurrentSheetTime(isTicking = true): number | null {
+  return React.useSyncExternalStore(
+    isTicking ? subscribeVersionClock : subscribeToStoppedClock,
+    isTicking ? readVersionClock : noVersionClockTime,
+    noVersionClockTime,
+  );
+}
 export const NO_CHART_NOTICES: ChartNotices = {
   ofEach: new Map(),
   said: null,
@@ -112,3 +121,7 @@ export const ChartNoticeOfViewContext = React.createContext<TellOfChartNotice>((
 export const ignoreChartNotice = () => {
   return;
 };
+export const ignoreClockTick = (): void => {
+  return;
+};
+export const subscribeToStoppedClock = (): (() => void) => ignoreClockTick;

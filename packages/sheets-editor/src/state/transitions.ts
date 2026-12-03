@@ -75,6 +75,7 @@ export type PageEffect =
   | ({ kind: 'askAgentForANumberFormat'; asked: { words: string; data: null } } & AskOfAgent)
   | { kind: 'stopAskingAgentForAFormula' }
   | ({ kind: 'askAgentForAFix'; asked: AgentPrompt } & AskOfAgent)
+  | ({ kind: 'askAgentForNameOfColumn'; asked: AgentPrompt } & AskOfAgent)
   | { kind: 'stopAskingAgentForFixes' }
   | ({ kind: 'readVersions'; before: { firstRevision: number; firstSeq: number } | null; isLookAgain?: true } & AskOfAgent)
   | ({ kind: 'lookAtVersion'; revision: number; pane: VersionHistoryInPane } & AskOfAgent)

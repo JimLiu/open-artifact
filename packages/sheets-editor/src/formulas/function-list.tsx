@@ -26,6 +26,7 @@ import {
   formulaAutocompleteLabel,
 } from '../messages/formula-autocomplete.ts';
 import { LiveAnnouncer } from '../ui/live-announcer.tsx';
+import { unscaleComputedPixels } from '../view/device-pixels.ts';
 import { namedRangeMessages } from '../messages/named-ranges.ts';
 import { rememberCaretAtEnd } from '../editor/entry-boxes.ts';
 import { entryEditorOf } from '../dom/entry-editor.ts';
@@ -187,8 +188,14 @@ export function measureTextWidth(element: HTMLElement, text: string): number {
   if (style === undefined) return 0;
   let probe = ownerDocument.createElement('span');
   probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
-  for (let property of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing'] satisfies (keyof CSSStyleDeclaration)[])
+  for (let property of [
+    'fontFamily',
+    'fontWeight',
+    'fontStyle',
+    'letterSpacing',
+  ] satisfies (keyof CSSStyleDeclaration)[])
     probe.style[property] = style[property];
+  probe.style.fontSize = unscaleComputedPixels(style.fontSize);
   probe.style.fontFeatureSettings = style.fontFeatureSettings;
   probe.style.fontVariantNumeric = style.fontVariantNumeric;
   probe.textContent = text;

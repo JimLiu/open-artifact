@@ -1,5 +1,5 @@
 import type { ShownColor } from '@open-artifact/sheets-core';
-import { selectedChartInputAreas } from '../charts/placed-views.ts';
+import { chartInputAreasWithHue } from '../charts/placed-views.ts';
 import { areasOverlap } from '../model/workbook.ts';
 import { isCommentMarkedOnGrid } from '../comments/comment-state.ts';
 import { selectedAreaAsSeen } from '../presence/selections.ts';
@@ -46,7 +46,7 @@ export function makeIsAreaMarkedByEntry(state: PageState, reads: WorkbookReads):
     ...state.referencesInEntry.flatMap(
       (reference) => (reference.sheetId === state.sheetId ? (reference.pieces ?? [reference.area]) : []),
     ),
-    ...(state.referencesInEntry.length > 0 ? [] : selectedChartInputAreas(state, reads)).map(({ area }) => area),
+    ...(state.referencesInEntry.length > 0 ? [] : chartInputAreasWithHue(state, reads)).map(({ area }) => area),
   ];
   return (area: CellArea): boolean => areasMarked.some((markedArea: CellArea) => areasOverlap(markedArea, area));
 }

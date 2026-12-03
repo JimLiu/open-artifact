@@ -186,8 +186,9 @@ export function findFormulaReferences(formula: string, decimalSign: DecimalSignN
         end: bracketsEnd,
         isClosed,
       });
+      let piece = TABLE_REFERENCE_PREFIX_CHAR.test(dotted[index - 1] ?? '');
       columnsOfTables.push({
-        start: previousPieceStart,
+        start: piece ? previousPieceStart : index,
         end: bracketsEnd,
         isClosed,
       });
@@ -304,6 +305,52 @@ export function referencesWithNamedRangesExpanded(reads: WorkbookReads, { refere
     return referenceById.get(reference.namedRangeId) ?? [];
   });
 }
+/** A column of a connected table that a formula names, and where in the formula it is named. */
+export interface TableColumnReferenced {
+  start: number;
+  end: number;
+  sheetId: SheetId;
+  columnId: ColumnId;
+  name: string;
+  /** Named as `[@Column]`: the record's own value, not the whole column. */
+  isOfThisRecord: boolean;
+}
+/** The columns of connected tables a formula names; a bare `[Column]` is of the table on `sheetId`. */
+export function referencedTableColumns(
+  text: string,
+  sheetId: SheetId,
+  reads: Pick<WorkbookReads, 'listSheets' | 'connectedTableIn'> & { decimalSign: DecimalSignName },
+): TableColumnReferenced[] {
+  let { columnsOfTables } = findFormulaReferences(text, reads.decimalSign);
+  return columnsOfTables.flatMap(({ start, end, isClosed }) => {
+    let written = text.slice(start, end).toLowerCase();
+    let match = reads
+      .listSheets()
+      .find(({ sheetId: sheetOfTable, name }) =>
+        written.startsWith('[') ? sheetOfTable === sheetId : written.startsWith(`${sheetNameForFormula(name).toLowerCase()}[`),
+      );
+    let table = match === undefined || !isClosed ? null : reads.connectedTableIn(match.sheetId);
+    if (match === undefined || table === null) return [];
+    let length = sheetNameForFormula(match.name).length;
+    let columnWritten = written.startsWith('[') ? written : written.slice(length);
+    let columnId = table.references.find(
+      ({ text: reference }) => normalizeColumnReference(reference.slice(length)) === normalizeColumnReference(columnWritten),
+    )?.c;
+    let name = table.columns.find(({ c }) => c === columnId)?.column.name;
+    if (columnId === undefined || name === undefined) return [];
+    let isOfThisRecord = columnWritten.startsWith('[@');
+    return [
+      {
+        start,
+        end,
+        sheetId: match.sheetId,
+        columnId,
+        name,
+        isOfThisRecord,
+      },
+    ];
+  });
+}
 export const NAME_CHARS_AT = /[A-Za-z0-9_.$\u0080-\uffff]*/y;
 export const SHEET_NAME_AT = /[A-Za-z_\u0080-\uffff][A-Za-z0-9_.\u0080-\uffff]*/y;
 export const DOT_DECIMAL_NUMBER_AT = /(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?/y;
@@ -340,7 +387,8 @@ export const lineSpanOfEnds = (oneIndex: number | null, otherIndex: number | nul
 export const sheetPrefixForFormula = (sheetName: string): string =>
   execStickyAt(SHEET_NAME_AT, sheetName, 0)?.[0] === sheetName ? `${sheetName}!` : `'${sheetName.replaceAll("'", "''")}'!`;
 export const sheetNameForFormula = (sheetName: string): string => sheetPrefixForFormula(sheetName).slice(0, -1);
-export const lowerCaseAsciiLetters = (text: string): string =>
+export const TABLE_REFERENCE_PREFIX_CHAR = /[\w.$'\P{ASCII}]/u;
+export let lowerCaseAsciiLetters = (text: string): string =>
   text.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 export const findSheetNamed = (name: string, sheets: readonly SheetSummary[]): SheetSummary | undefined =>
   sheets.find((sheet) => sheet.name === name) ??
@@ -354,7 +402,12 @@ export const referenceCoversCell = (
   { rows, columns }: WrittenReference,
   { rowIndex, columnIndex }: CellPosition,
 ): boolean => isIndexInLineSpan(rowIndex, rows) && isIndexInLineSpan(columnIndex, columns);
-export const absoluteRow = (r: RowId): RowPoint => ({
+export const normalizeColumnReference = (reference: string): string =>
+  reference
+    .replace(/^\[\s*@?\s*(\[.*\])\s*\]$/su, '$1')
+    .replace(/^\[@/u, '[')
+    .toLowerCase();
+export let absoluteRow = (r: RowId): RowPoint => ({
   r,
   isRowAbsolute: true,
 });

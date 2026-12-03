@@ -117,7 +117,8 @@ export function tokenizeFormula(text: string, decimalSign: DecimalSignName): Tok
     }
     let followsValue = VALUE_ENDING_TOKEN_KINDS.has(tokens.at(-1)?.kind ?? 'open') || isSignToken(tokens.at(-1), '%}');
     let numberMatch =
-      readMatch(FORMULA_NUMBER_PATTERNS[decimalSign]) ?? (followsValue ? null : readMatch(FORMULA_FRACTION_PATTERNS[decimalSign]));
+      readMatch(FORMULA_NUMBER_PATTERNS[decimalSign]!) ??
+      (followsValue ? null : readMatch(FORMULA_FRACTION_PATTERNS[decimalSign]!));
     if (numberMatch !== null) {
       tokens.push({
         kind: 'number',
@@ -187,7 +188,7 @@ export const FORMULA_FRACTION_PATTERNS: Record<DecimalSignName, RegExp> = {
 export const VALUE_ENDING_TOKEN_KINDS = new Set<FormulaTokenKind>(['text', 'name', 'number', 'error', 'close']);
 export const FORMULA_ANY_CHARACTER_PATTERN = /./suy;
 export const TABLE_COLUMN_BRACKETS_PATTERN =
-  /(?<=[\w.$'\P{ASCII}])\[(?:\s*(?:\[(?:'.|[^[\]'])*(?:\]\s*[,:]\s*(?=\[|$)|\])?){1,4}(?:\s*\])?|(?:'.|[^[\]'])*\]?)/suy;
+  /\[(?:@?\s*(?:\[(?:'.|[^[\]'])*(?:\]\s*[,:]\s*(?=\[|$)|\])?){1,4}(?:\s*\])?|(?:'.|[^[\]'])*\]?)/suy;
 export const PARENTHESIS_TOKEN_KINDS: { readonly [sign: string]: 'open' | 'close' | undefined } = {
   '(': 'open',
   ')': 'close',

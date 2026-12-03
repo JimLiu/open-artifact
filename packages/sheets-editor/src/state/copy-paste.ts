@@ -9,7 +9,7 @@ import type { decodeChartFromClipboard } from '../clipboard/chart-marker.ts';
 import { selectedArea, selectionOfArea, isSameCell } from '../selection/model.ts';
 import { withNoEffects, clearPassingNotice } from './transitions.ts';
 import { refuseWhenSeveralRanges, hasOtherRanges } from '../selection/several-ranges.ts';
-import { connectedTableColumnsName, withConnectedTableEditRefused } from '../tables/connected-table-refresh.ts';
+import { connectedTableColumnsName, refuseConnectedTableEdit } from '../tables/connected-table-refresh.ts';
 import { refuseIfRowsOutOfViewInTheWay, noticeRowsOutOfViewInTheWay, actOfEdit } from '../edits/rows-out-of-view.ts';
 import { filteredRowRunsIn } from '../tables/filtered-rows.ts';
 import { areaToA1AsStored } from '../formulas/from-words/where.ts';
@@ -31,7 +31,10 @@ import { layoutOfView } from '../grid/layout.ts';
 import { scrollPositionAtPixel, pixelOfScrollPosition } from '../model/line-sizes.ts';
 import { MARK_SIGN_CHARS } from '../editor/entry-looks-values.ts';
 import type { ReadsWithTextMeasurer } from './controller.ts';
-export function copyOrCutSelection(state: PageState, workbook: WorkbookReads, cutToken: string | null): PageTransition {
+import { recordsOfConnectedTable } from '../tables/sort.ts';
+import { recordsShownInViewport } from '../tables/connected-table-view.ts';
+import type { RecordRowSpan } from '../tables/connected-table-messages.ts';
+export function copyOrCutSelection(state: PageState, workbook: ReadsWithTextMeasurer, cutToken: string | null): PageTransition {
   let area = selectedArea(state, workbook);
   if (area === null) return withNoEffects(state);
   // On a connected table the cells are told by column names, and cutting is refused.
@@ -39,7 +42,7 @@ export function copyOrCutSelection(state: PageState, workbook: WorkbookReads, cu
   let refusal =
     cutToken === null
       ? null
-      : ((columnsOfTable === null ? null : withNoEffects(withConnectedTableEditRefused(state))) ??
+      : ((columnsOfTable === null ? null : withNoEffects(refuseConnectedTableEdit(state))) ??
         refuseWhenSeveralRanges(state, 'cut') ??
         refuseIfRowsOutOfViewInTheWay(state, workbook, 'cut'));
   if (refusal !== null)
@@ -54,12 +57,17 @@ export function copyOrCutSelection(state: PageState, workbook: WorkbookReads, cu
   let rowsLeftOut = filteredRowRunsIn(state, workbook, area);
   let copiedWhat: CopiedOrCutDone['what'] = rowsLeftOut.length === 0 ? 'copied' : 'copiedWithoutRowsOutOfView';
   let done: CopiedOrCutDone['what'] = cutToken === null ? copiedWhat : 'cut';
+  let records = recordsOfConnectedTable(state, workbook);
+  let rowsOfTable = records === null ? null : recordsShownInViewport(records, area);
   return {
     state: {
       ...clearPassingNotice(state),
       lastDone: {
         what: done,
         cells: columnsOfTable ?? areaToA1AsStored(area, ownRowOrderOfSheet(workbook, state.sheetId)),
+        ...(rowsOfTable !== null && {
+          rowsOfTable,
+        }),
       },
     },
     effects: [
@@ -607,6 +615,8 @@ export interface PasteRefusedNotice {
 export interface CopiedOrCutDone {
   what: 'copied' | 'copiedWithoutRowsOutOfView' | 'cut';
   cells: ReturnType<typeof areaToA1AsStored>;
+  /** On a connected table, the records copied, told with the columns. */
+  rowsOfTable?: RecordRowSpan;
 }
 /** What the page last did when a chart it pasted is selected. */
 export interface ChartPastedDone {

@@ -13,12 +13,12 @@ import {
 import { layoutOfView } from './layout.ts';
 import { COLUMN_HEADER_HEIGHT } from './cell-metrics.ts';
 import { ROW_HEADER_WIDTH } from './cell-metrics-values.ts';
-import type { OwnFilter, PageState, TableNotFormatted } from '../state/initial-state.ts';
+import type { NewsOfLoss, OwnFilter, PageState, TableNotFormatted } from '../state/initial-state.ts';
 import type { CellId, SheetRead, WorkbookReads } from '../model/workbook.ts';
 import type { ReadsWithTextMeasurer } from '../state/controller.ts';
 import type { CellArea, CellPosition } from '../selection/model.ts';
 import type { PartsOfPlacedTable, TableIndexRun } from '../selection/table-select.ts';
-import type { MenuAsked, PageContext, PageEvent, PointerPressed, PointerPressedTwice } from '../state/event-reducer.ts';
+import type { EditsDropped, MenuAsked, PageContext, PageEvent, PointerPressed, PointerPressedTwice } from '../state/event-reducer.ts';
 import type { GridLayout } from './layout.ts';
 import type { CellFoundBy, GridPoint, RowLines } from './geometry.ts';
 /** A table placed on the grid: its key, its sheet, the table read, and the rows and columns it spans. */
@@ -459,6 +459,11 @@ export function isRowUnderStuckHeader(rowIndex: number, view: PageState, book: R
   let rowBottom = layout.rowEdges.startOf(rowIndex + 1) - view.scrollTop;
   return first?.areRowNumbersItsOwn === true && rowIndex >= layout.frozenRowCount && rowBottom <= first.top + first.height;
 }
+/** The news of a loss to tell, without where it happened when news of an earlier loss is already shown. */
+export function withoutRepeatedNoticePlace(shown: NewsOfLoss | null, dropped: EditsDropped): EditsDropped {
+  let { where: _where, ...withoutPlace } = dropped;
+  return shown === null ? dropped : withoutPlace;
+}
 export const MAX_STICKY_HEADER_SHARE = 0.3333333333333333;
 export const hasNoUnformattedMark = (
   { tablesNotFormatted }: Pick<PageState, 'tablesNotFormatted'>,
@@ -541,3 +546,51 @@ export const rowPushedBelowHeaders = (rowIndex: number, candidate: number, fromR
   Math.max(rowIndex, fromRow >= rowIndex ? Math.min(candidate, fromRow) : candidate);
 export const isPointerOverFrozenRows = (point: Pick<GridPoint, 'y'>, layout: RowLines): boolean =>
   point.y - COLUMN_HEADER_HEIGHT < frozenRowsHeight(layout);
+export let NOTICES_WITH_CELL_LOCATION = {
+  oneRangeNeeded: true,
+  linkHeldByCommentMode: true,
+  rowsOutOfViewInTheWay: true,
+  ownSortInTheWay: true,
+  ownSortIsOver: false,
+  editRefused: true,
+  cellHoldsNoMorePeople: true,
+  groupsTooDeep: true,
+  tooManyNamedViews: true,
+  tooManyProtections: true,
+  tooManyCellsWithADefault: true,
+  sheetNameRefused: false,
+  dropdownCellsRefused: false,
+  mergeWouldClearCells: true,
+  cellsNotCopied: true,
+  chartNotCut: true,
+  chartsBeingCopied: false,
+  chartsLeftBehindByDuplicate: false,
+  changedSinceEdit: false,
+  formatsTooMixedSinceEdit: false,
+  nothingElseLeftSinceEdit: false,
+  sheetNameTakenSinceEdit: false,
+  sheetNotBroughtBack: false,
+  stepGivenUp: false,
+  editsDropped: false,
+  undoStepsLeftInEarlierPage: false,
+  entryDroppedByMerge: false,
+  entryDroppedByRemoval: false,
+  entriesNotKept: false,
+  entryNotForCheckbox: false,
+  linkNotCopied: true,
+  fileNotImported: true,
+  noTableToFilter: true,
+  filteredTableIsGone: false,
+  ownFilterNotWorkedOut: true,
+  alreadySorted: true,
+  matchesNotReplaced: true,
+  textsNotConverted: true,
+  fixesCameToNothing: false,
+  callsForFixesFailed: true,
+  fixesGoneWithChange: false,
+  versionNotTakenBack: true,
+  turnOfAgentNotUndone: false,
+  versionNotShown: true,
+  versionNameNotSaved: true,
+  tooManyVersionNames: true,
+};

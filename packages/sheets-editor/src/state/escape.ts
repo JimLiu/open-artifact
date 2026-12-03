@@ -46,6 +46,9 @@ export const stepBackIntoCells = (state: PageState): PageState => ({
 });
 export const MODIFIER_KEYS = new Set<string>(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock']);
 export const doesKeyStepBackIntoCells = (key: string): boolean => key !== 'Escape' && key !== 'Tab' && !MODIFIER_KEYS.has(key);
+/** Whether Escape would let go of the cells a link lit and nothing else: no other layer is up and comments are not picking cells. */
+export const canDismissLinkedCells = (state: PageState): boolean =>
+  !state.doesCommentModePickCells && !hasLayerForEscape({ ...state, cellsLinkedTo: null });
 /** Which comment Escape shuts: the box of a new comment, or an open comment card. */
 export type CommentToShut = 'box' | 'card';
 /** What Escape does while the cells have the keys: leaves the page's keys, lets go of a layer, or steps out of the cells. */

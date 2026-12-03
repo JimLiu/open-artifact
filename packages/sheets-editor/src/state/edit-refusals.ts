@@ -56,6 +56,7 @@ export function isEffectAnEdit(effect: PageEffect) {
     case 'stopAskingAgentAboutImport':
     case 'askAgentAboutConditionalFormats':
     case 'stopAskingAgentAboutConditionalFormats':
+    case 'askAgentForNameOfColumn':
     case 'askAgentWhichRowsAreAskedFor':
     case 'askAgentAheadWhichRowsAreAskedFor':
     case 'tellAgentWhichRowsAreAskedFor':
@@ -151,6 +152,7 @@ export function triesToEdit(state: PageState, { state: transition, effects }: Pa
     (transition.linkForm !== null && state.linkForm === null) ||
     (transition.notice !== null && transition.notice !== state.notice && isNoticeOfEditAttempt(transition.notice)) ||
     ((transition.lastDone?.what === 'noDateEntered' ||
+      transition.lastDone?.what === 'noTimeEntered' ||
       transition.lastDone?.what === 'markSetInEntry' ||
       transition.lastDone?.what === 'linkSetInEntry' ||
       transition.lastDone?.what === 'listSetInEntry' ||
@@ -357,4 +359,12 @@ export const isNothingOpenButPane = (state: PageState) =>
 export const leavesEntryUnchanged = (state: PageState, { effects }: PageTransition) =>
   state.mode.kind === 'editing' &&
   [state.mode.textAtStart, entryCellTextAsEdited(state)].includes(state.mode.text) &&
-  effects.some((effect) => effect.kind === 'queueEdit' && effect.edit.kind === 'enter' && !effect.ifQueued.leavesEntryOpen);
+  effects.some(
+    (effect) =>
+      effect.kind === 'queueEdit' &&
+      (effect.edit.kind === 'enter' ||
+        effect.edit.kind === 'addFormulaColumnToConnectedTable' ||
+        effect.edit.kind === 'setFormulaOfColumnOfConnectedTable' ||
+        effect.edit.kind === 'changeColumnOfConnectedTable') &&
+      !effect.ifQueued.leavesEntryOpen,
+  );

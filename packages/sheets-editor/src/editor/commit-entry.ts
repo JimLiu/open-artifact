@@ -41,6 +41,7 @@ import type { DoneToCells, EntryEmptiedCell, OfferedWordsEnteredDone, PageState 
 import type { EditingMode, PageTransition } from '../state/transitions.ts';
 import type { CaretInEntry, EditTextChanged, IfQueued } from '../state/event-reducer.ts';
 import type { ReadsWithTextMeasurer } from '../state/controller.ts';
+import { isConnectedFormulaCell } from './connected-formula-edit.ts';
 /** What a typed entry tells once it is in, or that it changed nothing. */
 export type TypedTextDone = DoneToCells & { what: 'typedTextEntered' | 'typedTextChangedNothing' };
 /** How an entry is committed: the selection after it, if it moves on, and how the cell moved to was found. */
@@ -252,8 +253,10 @@ export function commitEntryToSelection(state: PageState, workbook: ReadsWithText
   let { mode } = takeTimeFromList(state, workbook, 'key');
   let selection = selectionOfShownPieces(state, workbook, 'allOfIt');
   let areas = areasOfAllRanges(selection, workbook);
-  let isSeveralRanges = !isSelectionMoreThanActiveCell(selection, workbook);
-  if (mode.kind !== 'editing' || isSeveralRanges) return commitEntryAndMove(withoutOtherRanges(state), workbook, keyMoveOriginOf(state));
+  let isSeveralRanges =
+    !isSelectionMoreThanActiveCell(selection, workbook) || isConnectedFormulaCell(workbook, state.activeCell);
+  if (mode.kind !== 'editing' || isSeveralRanges)
+    return commitEntryAndMove(withoutOtherRanges(state), workbook, keyMoveOriginOf(state));
   if (
     (isBlankText(mode.text) && areas.some((area) => areaHasPickerCell(workbook, state.sheetId, area))) ||
     isBareMentionEntry(state)
@@ -387,6 +390,7 @@ export function entryEditToSave(state: PageState, reads: WorkbookReads): EnterEd
   let isNotForCell = isEntryForPicker(state, reads) || isTextEntryForCheckbox(state, reads) || isEntryRefusedByCell(state, reads);
   if (state.mode.kind !== 'editing' || isNotForCell) return null;
   if (state.formulaFromWords.stage !== null) return null;
+  if (isConnectedFormulaCell(reads, state.activeCell)) return null;
   if (enteredTextOf(state.mode.text) === '') return null;
   if (state.peopleList !== null && isMentionText(cleanEnteredCellText(state.mode.text))) return null;
   let input = entryInputWithLooks(state, reads, state.activeCell, enteredTextOf(state.mode.text), doesEntryReadSigns(state, reads));

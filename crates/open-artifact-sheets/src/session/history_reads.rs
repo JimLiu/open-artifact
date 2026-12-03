@@ -24,6 +24,9 @@
 //!   sets a cell must set what it holds now (and a cell no edit sets must hold nothing): `historyDoesNotMatch`
 //!   otherwise.
 
+mod compact;
+mod objects;
+
 use std::collections::BTreeMap;
 use hashbrown::HashMap;
 use std::ops::Range;
@@ -139,6 +142,7 @@ pub fn edits_that_take_back(workbook: &Workbook, edits: &[Kept], taking: Taking)
     let mut after = workbook.clone();
     // Each edit's reverse taken back, last edit first.
     let mut taken: Vec<Vec<Op>> = Vec::new();
+    let mut fit = true;
     match taking {
         Taking::AllSince => {
             let mut left: Vec<&Kept> = Vec::new();
@@ -173,7 +177,8 @@ pub fn edits_that_take_back(workbook: &Workbook, edits: &[Kept], taking: Taking)
                 let before = edit.reverse.iter().any(sets_groups).then(|| after.clone());
                 let Ok(again) = after.apply(&edit.reverse) else { return refused("reverseNotAccepted") };
                 let nest = before.is_none_or(|before| history::groups_still_nest(&before, &after, &edit.reverse));
-                if !nest || !fits(&edit.reverse, &again) {
+                fit &= fits(&edit.reverse, &again);
+                if !nest {
                     return refused("reverseNotAccepted");
                 }
                 taken.push(edit.reverse.clone());
@@ -181,7 +186,6 @@ pub fn edits_that_take_back(workbook: &Workbook, edits: &[Kept], taking: Taking)
         }
         Taking::Undo => {
             // What was done changed since, or a reverse is none, before an edit that cannot be queued.
-            let mut fit = true;
             for edit in edits.iter().rev() {
                 // What the edit did, all of it looked at before any is taken back.
                 if !history::edit_holds(&after, &edit.ops) {
@@ -206,10 +210,17 @@ pub fn edits_that_take_back(workbook: &Workbook, edits: &[Kept], taking: Taking)
                 fit &= fits(&back, &again);
                 taken.push(back);
             }
-            if !fit {
-                return refused("reverseNotAccepted");
-            }
         }
+    }
+    if let Some(reduced) = compact::compact(workbook, &after.bases, &taken) {
+        let mut state = workbook.clone();
+        for ops in &reduced {
+            let Ok(reverse) = state.apply_in_place(ops) else { return refused("reverseNotAccepted") };
+            if !fits(ops, &reverse) { return refused("reverseNotAccepted"); }
+        }
+        taken = reduced;
+    } else if !fit {
+        return refused("reverseNotAccepted");
     }
     // Into edits to queue: whole reverses, as many as fit.
     let mut groups: Vec<Range<usize>> = Vec::new();

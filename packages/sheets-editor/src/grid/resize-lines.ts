@@ -3,10 +3,18 @@ import { shownRowRunsBetween } from '../model/cell-blocks.ts';
 import { selectedArea, selectionOfArea, selectionAreaAndKind } from '../selection/model.ts';
 import { withNoEffects } from '../state/transitions.ts';
 import { queueEdit, IF_QUEUED_DEFAULTS, holdUntilAnswered } from '../model/edit-effects.ts';
-import { layoutOfView, lineBeingResized, clampScrollOfView } from './layout.ts';
-import { rangeSpansOnScreen, isSpanEndInSight, rowResizeLineAt, columnResizeLineAt, clampColumnWidth, clampRowHeight } from './geometry.ts';
+import { layoutOfView, lineBeingResized, clampScrollOfView, type LineResize } from './layout.ts';
+import {
+  rangeSpansOnScreen,
+  isSpanEndInSight,
+  rowResizeLineAt,
+  columnResizeLineAt,
+  clampColumnWidth,
+  clampRowHeight,
+  isInSpan,
+} from './geometry.ts';
 import { ROW_HEADER_WIDTH } from './cell-metrics-values.ts';
-import { COLUMN_HEADER_HEIGHT } from './cell-metrics.ts';
+import { COLUMN_HEADER_HEIGHT, heightAfterShrinkingFont } from './cell-metrics.ts';
 import { isRowUnderStuckHeader } from './sticky-headers.ts';
 import type { PageState } from '../state/initial-state.ts';
 import type { WorkbookReads } from '../model/workbook.ts';
@@ -16,6 +24,7 @@ import type { LineToResize, ResizingDrag } from '../selection/pointer.ts';
 import type { PagePoint } from '../comments/page-comments.ts';
 import type { DoneWithDetail, PageContext, PointerPressed } from '../state/event-reducer.ts';
 import type { PageTransition } from '../state/transitions.ts';
+import { DEFAULT_CELL_FORMAT } from '../model/cell-format.ts';
 export type SetRowHeightsEdit = Extract<Edit, { kind: 'setRowHeights' }>;
 export type SetColumnWidthsEdit = Extract<Edit, { kind: 'setColumnWidths' }>;
 /** An edit that sizes rows or columns, or fits columns to their text. */
@@ -175,9 +184,9 @@ export function finishResizeDrag(
 ): PageTransition {
   let { line, sizeAtPress } = drag;
   let view = endDragKeepingScroll(state, reads);
-  let sizeInPixels = lineBeingResized(state, reads)?.sizeInPixels;
-  let isUnchanged = sizeInPixels === sizeAtPress || drag.sizeInPixels === sizeAtPress;
-  if (sizeInPixels === undefined || isUnchanged) return withNoEffects(view);
+  let sizeInPixels = lineBeingResized(state, reads);
+  let isUnchanged = sizeInPixels?.sizeInPixels === sizeAtPress || drag.sizeInPixels === sizeAtPress;
+  if (sizeInPixels === null || isUnchanged) return withNoEffects(view);
   if (refusalOfEveryEdit !== null)
     return withNoEffects({
       ...view,
@@ -189,8 +198,8 @@ export function finishResizeDrag(
     });
   let edit =
     line.isA === 'row'
-      ? rowHeightsEditForLine(state, reads, line, sizeInPixels)
-      : setColumnWidthsEdit(state.sheetId, ...columnsToResizeForLine(state, reads, line), sizeInPixels);
+      ? rowHeightsEditForLine(state, reads, line, nextResizedRowFontSize(state, reads, sizeInPixels))
+      : setColumnWidthsEdit(state.sheetId, ...columnsToResizeForLine(state, reads, line), sizeInPixels.sizeInPixels);
   return edit === null ? withNoEffects(view) : holdUntilAnswered(queueResizeEdit(view, edit), drag);
 }
 export function resetRowHeightOnDoublePress(
@@ -245,4 +254,15 @@ export const endDragKeepingScroll = (state: PageState, reads: ReadsWithTextMeasu
       dragging: null,
     },
     reads,
+  );
+/** The height a resized row takes, shrunk to fit the largest font in it. */
+export const nextResizedRowFontSize = (
+  { sheetId }: Pick<PageState, 'sheetId'>,
+  reads: Pick<WorkbookReads, 'rowSizingOf'>,
+  { index, sizeInPixels }: Pick<LineResize, 'index' | 'sizeInPixels'>,
+): number =>
+  heightAfterShrinkingFont(
+    sizeInPixels,
+    reads.rowSizingOf(sheetId).find((run) => isInSpan(index, run.firstIndex, run.count))?.largestFontSizeInPoints ??
+      DEFAULT_CELL_FORMAT.font.size,
   );

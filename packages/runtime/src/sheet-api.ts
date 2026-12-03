@@ -209,7 +209,7 @@ export type SendRefusal =
   | 'refreshUnderWay'
   | (string & {});
 
-/** The workbook's operations from a revision on, one page (the engine's `receiveLoadPage`). */
+/** The workbook's operations from a revision on, one page: the page has its engine write them as the lines it loads. */
 export type LoadPage = {
   kind: 'loadPage';
   from: number;
@@ -274,6 +274,8 @@ export type SheetReadRequest =
   | { kind: 'load'; from?: number }
   | { kind: 'loadAtRevision'; revision: number }
   | { kind: 'versions'; limit?: number; before?: number; beforeSeq?: number }
+  /** Every named version older than `before`, newest first. */
+  | { kind: 'namedVersions'; before?: number; beforeSeq?: number }
   /** The same rows as `versions`: what a summary of each version would be written from. */
   | { kind: 'versionsWithChanges'; limit?: number; before?: number; beforeSeq?: number }
   /** A slice of the file a connected table's snapshot keeps (`snapshotId`), from byte `from`. */
@@ -292,6 +294,7 @@ export interface SheetReadAnswers {
   load: LoadPage;
   loadAtRevision: LoadPage;
   versions: { kind: 'versions'; rows: VersionRow[] };
+  namedVersions: { kind: 'namedVersions'; rows: VersionRow[] };
   versionsWithChanges: { kind: 'versionsWithChanges'; rows: VersionRowWithChanges[] };
   loadTableFile: TableFileSlice;
   editsThatRestore: EditsToTakeBack;

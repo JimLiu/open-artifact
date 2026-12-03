@@ -5,7 +5,7 @@ import { findBarMessages } from '../i18n/find-labels.ts';
 import { expandGroupsLabel, collapseGroupsLabel } from './line-groups.ts';
 import { linkEditMessages } from '../links/link-hover-card.tsx';
 import { listKindName } from './import.ts';
-import { numberFormatChoiceLabel } from '../i18n/format-labels.ts';
+import { numberFormatChoiceLabel, borderEdgesLabel } from '../i18n/format-labels.ts';
 export function shortcutGroupLabel(group: KeyShortcutGroupName): string {
   switch (group) {
     case 'general':
@@ -26,7 +26,7 @@ export function shortcutGroupLabel(group: KeyShortcutGroupName): string {
     case 'rowsColumnsAndSheets':
       return translateMessage({
         defaultMessage: 'Rows, columns, and sheets',
-        id: 'jgNPFV+1jT',
+        id: '9DDBjcd1fU',
       });
     case 'groups':
       return translateMessage({
@@ -177,6 +177,26 @@ export function shortcutActionLabel(action: KeyShortcutAct): string {
         defaultMessage: 'Move down one screen',
         id: 'ZzzQ2lCT0h',
       });
+    case 'moveDownThroughSelection':
+      return translateMessage({
+        defaultMessage: 'Move down through the selected cells',
+        id: 'r4R0ZQgUNi',
+      });
+    case 'moveUpThroughSelection':
+      return translateMessage({
+        defaultMessage: 'Move up through the selected cells',
+        id: '4jHnd2VuqF',
+      });
+    case 'scrollToActiveCell':
+      return translateMessage({
+        defaultMessage: 'Scroll to the current cell',
+        id: '44/sXtLnZ7',
+      });
+    case 'goToCell':
+      return translateMessage({
+        defaultMessage: 'Go to a cell',
+        id: 'lFArp0SVOp',
+      });
     case 'showNextSheet':
       return translateMessage({
         defaultMessage: 'Go to the next sheet',
@@ -217,6 +237,11 @@ export function shortcutActionLabel(action: KeyShortcutAct): string {
         defaultMessage: 'Select all',
         id: 'w7aWR9Zb0D',
       });
+    case 'selectActiveCellAlone':
+      return translateMessage({
+        defaultMessage: 'Select only the current cell',
+        id: 'PO+Y6Nhlp0',
+      });
     case 'insertRowsOrColumns':
       return translateMessage({
         defaultMessage: 'Insert rows or columns',
@@ -226,6 +251,16 @@ export function shortcutActionLabel(action: KeyShortcutAct): string {
       return translateMessage({
         defaultMessage: 'Delete rows or columns',
         id: 'QqEzxmbhoA',
+      });
+    case 'hideRows':
+      return translateMessage({
+        defaultMessage: 'Hide rows',
+        id: 'zBw82hayQ4',
+      });
+    case 'hideColumns':
+      return translateMessage({
+        defaultMessage: 'Hide columns',
+        id: '4T+5VP7SSP',
       });
     case 'addSheet':
       return sheetMessages.addSheet();
@@ -290,6 +325,11 @@ export function shortcutActionLabel(action: KeyShortcutAct): string {
         defaultMessage: 'Insert today’s date',
         id: 'WihkwMG8Ia',
       });
+    case 'enterCurrentTime':
+      return translateMessage({
+        defaultMessage: 'Insert the current time',
+        id: 'VnWvDPBT/b',
+      });
     case 'sumUp':
       return translateMessage({
         defaultMessage: 'Insert a sum',
@@ -299,6 +339,11 @@ export function shortcutActionLabel(action: KeyShortcutAct): string {
       return translateMessage({
         defaultMessage: 'Check or uncheck a checkbox',
         id: 'T/BBxDznn7',
+      });
+    case 'openDropdownList':
+      return translateMessage({
+        defaultMessage: 'Open a cell’s dropdown',
+        id: 'G0p9EIBG5w',
       });
     case 'openLink':
       return sheetMessages.openLink();
@@ -416,6 +461,13 @@ export function shortcutActionLabel(action: KeyShortcutAct): string {
         defaultMessage: 'Align center',
         id: 'qeAGWnETuk',
       });
+    case 'alignRight':
+      return translateMessage({
+        defaultMessage: 'Align right',
+        id: 'm0EUGn9OO3',
+      });
+    case 'outerBorders':
+      return borderEdgesLabel('outer');
     case 'formatAsNumber':
       return numberFormatChoiceLabel('number');
     case 'formatAsTime':

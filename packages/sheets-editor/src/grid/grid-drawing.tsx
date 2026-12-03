@@ -11,7 +11,7 @@ import type { GridOfPage } from '../view/page-view.ts';
 import type { FlagsHidden } from '../presence/flags-at-pointer.ts';
 import type { PlacedFlag } from '../presence/flags.ts';
 import type { ChipPerson, SelectionSummaryPlace } from './cards-place.ts';
-import type { ChipPaints, PaintPair, StyleWithVariables, TextTintName } from './cell-drawing.tsx';
+import type { BlankCellWords, ChipPaints, PaintPair, RoundedCorners, StyleWithVariables, TextTintName } from './cell-drawing.tsx';
 import type { CellDensity } from './cell-metrics-values.ts';
 import type { TextAlignment, TextInsets } from './cell-metrics.ts';
 import type { GridPoint, LinesAxisName, PaneRect } from './geometry.ts';
@@ -49,8 +49,12 @@ import {
   CellChip,
   fadesFromRightButton,
   personChipLinesOfCell,
+  groupSpotlightsByViewport,
+  clippedTableSpotlights,
+  FIX_PILL_ID,
+  useInvisibleGridText,
+  KeyboardLikelyContext,
 } from './cell-drawing.tsx';
-import { jsx, Fragment } from 'react/jsx-runtime';
 import { preventMouseDownDefault, IS_APPLE_PLATFORM } from '../ui/dom-events.ts';
 import { sheetMessages } from '../i18n/sheet-messages.ts';
 import { keyOfLine, NO_LINE_KEYS, LIST_KEY_SUFFIX } from './line-keys.ts';
@@ -62,10 +66,11 @@ import {
   cellTextInsets,
   listIndentOfLevel,
   textOverflowAtSides,
+  headerFontSizeThatFits,
 } from './cell-metrics.ts';
-import { rowHeightForLines, firstLineLeading, nextLineHeight } from './cell-metrics-values.ts';
+import { rowHeightForLines, firstLineLeading, nextLineHeight, DEFAULT_ROW_HEIGHT } from './cell-metrics-values.ts';
 import { bandClipPath, groupIndexAt, useLinesSlide, createSlideTold } from './lines-slide.ts';
-import { useSheenDelayStyle, ChangeByAgentMark } from '../agent/changes-by-agent-marks.tsx';
+import { useSheenDelayStyle, ChangeByAgentMark, IS_ANDROID_SHEET_BROWSER } from '../agent/changes-by-agent-marks.tsx';
 import { NO_FLAGS_HIDDEN } from '../presence/flags-at-pointer.ts';
 import { IS_IOS_BROWSER } from './cell-drawing-values.ts';
 import { columnLetters } from '../model/a1-references.ts';
@@ -86,10 +91,16 @@ import { turnsChipsWhite } from '../format/cell-colors.ts';
 import { MENU_CARETS } from '../ui/menu-trigger.tsx';
 import { flagTop } from '../presence/flags.ts';
 import { clampBetween } from './geometry.ts';
-import { cornerStyleOnTables } from '../agent/agent-at-work.tsx';
+import { cornerStyleOnTables, isOutsideTableRadius } from '../agent/agent-at-work.tsx';
 import { changedFromDefaultLabel } from '../messages/defaults-and-limits.ts';
 import { protectionMessages } from '../messages/protection.ts';
 import { PARKED_DRAFT } from '../comments/anchors.ts';
+import { columnsInsideSpan, headersMissingFromRows, accessibleColumnNumbers, missingColumnNumbers } from '../view/accessible-grid-rows.ts';
+import type { RowForReader } from '../view/accessible-grid-rows.ts';
+import { OFF_SCREEN_TOP } from '../view/page-view.ts';
+import { toSheetPixels, fromSheetPixels } from '../view/device-pixels.ts';
+import { updateReaderColumn, announceColumnChange } from './headings-for-readers.ts';
+import type { ReaderColumn } from './headings-for-readers.ts';
 /** Where the grid's body starts: right of the row numbers and under the column letters. */
 export type BodyOrigin = Pick<PaneRect, 'left' | 'top'>;
 /** A checkbox drawn in a cell: whether it is checked, where its middle is, and whether it can be changed. */
@@ -132,6 +143,9 @@ export interface DrawnCell {
   mergedColumnCount: number | null;
   hiddenAtLeft: number;
   hiddenAtTop: number;
+  /** How much of the cell, from its left and its top, lies under frozen lines. */
+  coveredAtLeft: number;
+  coveredAtTop: number;
   text: string;
   spokenText: string | null;
   textColor: TextTintName | null;
@@ -163,6 +177,7 @@ export interface DrawnCell {
   isInHand: boolean;
   cornersOfTable: string | null;
   isHeadingOfTable: boolean;
+  headsItsColumn: boolean;
   hasColorOfHeading: boolean;
   indentToCenter: number;
   linesInTextBox: readonly number[];
@@ -189,6 +204,7 @@ export interface DrawnCell {
   looksLikeError: boolean;
   isErrorMuted: boolean;
   isFormulaOfFix: boolean;
+  isFixAskedFor: boolean;
   shownForFixThatWaits: string | null;
   areKeysForFix: boolean;
   markOfImport: 'added' | 'updated' | null;
@@ -199,6 +215,8 @@ export interface DrawnRow {
   key: string;
   headerText: string;
   rowNumber: number;
+  /** The row's number as stored, which an own sort of a table does not change. */
+  rowNumberWritten: number;
   top: number;
   height: number;
   outOfViewAbove: number;
@@ -207,6 +225,8 @@ export interface DrawnRow {
   isFrozen: boolean;
   isNumberBehindBars: boolean;
   isBehindBars: boolean;
+  /** How much of the row number lies under frozen rows. */
+  numberCoveredAtTop: number;
   cells: DrawnCell[];
 }
 /** A column letter as the grid draws it. */
@@ -338,11 +358,22 @@ export interface GridRowProps {
   arePlacesHeld?: boolean;
   isNamed?: boolean;
   keysOfColumns?: LineKeys;
+  /** Columns the row has no cell in that screen readers should still find a cell for. */
+  columnsToHoldAPlaceFor?: readonly number[] | null;
+  /** The columns drawn in the grid, so cells covered by others still count as places. */
+  columnNumbersDrawn?: readonly number[];
 }
 export interface ColumnHeaderRowProps {
   columnHeaders: readonly ColumnHeaderDrawn[];
   body: BodyOrigin;
   keysOfColumns?: LineKeys;
+  columnsToHoldAPlaceFor?: readonly number[] | null;
+}
+export interface GridRowForReaderProps {
+  row: RowForReader;
+  grid: Pick<GridOfPage, 'body' | 'headersKept'>;
+  isNamed: boolean;
+  columnsToHoldAPlaceFor: readonly number[] | null;
 }
 export interface EndOfFrozenLinesProps {
   isOf: LinesAxisName;
@@ -380,7 +411,7 @@ export type TablesOfCorners = Pick<GridOfPage, 'foundTableOutlines' | 'filteredT
 export interface CellsLitByLinkProps {
   boxes: readonly BoxLitByLink[];
   body: BodyOrigin;
-  tables?: TablesOfCorners;
+  tables: TablesOfCorners;
 }
 export interface ReferenceMarksProps {
   marks: readonly ReferenceMark[];
@@ -413,6 +444,11 @@ export interface GridDrawingProps {
   rowNumberUnderHandle?: number | null;
   areRowsNamed?: boolean;
   arePlacesHeld?: boolean;
+  /** Whether cells covered by others still hold their places for screen readers. */
+  areCoveredPlacesHeld?: boolean;
+  /** Whether table headings out of sight are read before the rows under them. */
+  areHeadersStoodInFor?: boolean;
+  doAllRowsHoldTheSamePlaces?: boolean;
   rows?: readonly DrawnRow[];
   keysOfColumns?: LineKeys;
   linesOnShow?: LinesOnShow | null;
@@ -432,6 +468,8 @@ export interface GridCellProps extends Omit<DrawnCell, 'key'> {
 }
 export interface AriaPlaceKeeperProps {
   role: 'rowheader' | 'gridcell';
+  /** The place follows a cell drawn without a line at its right. */
+  afterNoLineAtRight?: boolean;
 }
 export interface WordsThatMakeRoomProps {
   forButton: string;
@@ -450,7 +488,7 @@ export interface RidingRowsDrawingProps extends RowsDrawingProps {
   borderLines: readonly BorderLinesInBox[];
 }
 export function cellPositionOfElement(element: Element): CellPosition | null {
-  let cellElement = element.closest('[role="gridcell"]');
+  let cellElement = element.closest('.sheet-cell');
   let indexTexts = [
     cellElement?.getAttribute('aria-rowindex') ?? cellElement?.closest('[role="row"]')?.getAttribute('aria-rowindex'),
     cellElement?.getAttribute('aria-colindex'),
@@ -517,16 +555,24 @@ export function RowWithSteadyBlankWords(props: GridRowProps) {
 export function GridRow(props: GridRowProps) {
   let { row, body, density, cellsAsBefore, isNumberUnderHandle } = props;
   let arePlacesHeld = props.arePlacesHeld === true && !row.isBehindBars;
+  let columnsToHoldAPlaceFor = props.columnsToHoldAPlaceFor ?? null;
+  let coveredPlacesBefore = placeHoldersBeforeColumns(row.cells, props.columnNumbersDrawn ?? []);
   return <div role="row" aria-hidden={row.isBehindBars || undefined} aria-rowindex={ariaIndex(row.rowNumber)} {...ariaRowIndexText(row.headerText)} aria-label={props.isNamed === true ? row.headerText : undefined} className="sheet-row" data-row={row.key} style={{
       top: body.top + row.top,
       height: row.height,
     }}>{arePlacesHeld &&
         row.isNumberBehindBars &&
-        <AriaPlaceKeeper role="rowheader" />}<div role="rowheader" aria-hidden={row.isNumberBehindBars || undefined} aria-colindex={1} {...ariaRowIndexText(row.headerText)} className={row.isActive ? 'sheet-row-header is-active' : 'sheet-row-header'} data-is-frozen={row.isFrozen || undefined} data-is-under-handle={isNumberUnderHandle === true || undefined} style={{
-          width: body.left,
-          paddingTop: row.outOfViewAbove,
-          paddingBottom: row.outOfViewBelow,
-        }}>{row.headerText}</div>{row.cells
+        <AriaPlaceKeeper role="rowheader" />}<div key={row.numberCoveredAtTop > 0 ? 'number+strip' : 'number'} role="rowheader" aria-hidden={row.isNumberBehindBars || undefined} aria-colindex={1} {...ariaRowIndexText(row.headerText)} className={row.isActive ? 'sheet-row-header is-active' : 'sheet-row-header'} data-is-frozen={row.isFrozen || undefined} data-is-under-handle={isNumberUnderHandle === true || undefined} style={{
+            width: body.left,
+            fontSize: headerFontSizeThatFits(row.headerText),
+            paddingTop: row.outOfViewAbove,
+            paddingBottom: row.outOfViewBelow,
+          }}>{row.numberCoveredAtTop === 0
+              ? row.headerText
+              : (<><span aria-hidden>{row.headerText}</span><WordsForScreenReader words={row.headerText} from={{
+                        left: 0,
+                        top: row.numberCoveredAtTop,
+                      }} /></>)}</div>{row.cells
         .filter(({ cornersOfTable }) => cornersOfTable !== null)
         .map(
           ({
@@ -552,17 +598,23 @@ export function GridRow(props: GridRowProps) {
                   }),
                 }} />),
         )}{row.cells.flatMap(
-        ({ key, ...cell }) => [
+        ({ key, ...cell }, index) => [
+          ...renderPlaceHolders(columnsToHoldAPlaceFor, row.cells[index - 1]?.columnNumber, cell.columnNumber),
+          ...Array.from(
+            { length: coveredPlacesBefore[index] ?? 0 },
+            (_slot, place) =>
+              <AriaPlaceKeeper key={`${key}-covered-${place}`} role="gridcell" afterNoLineAtRight={row.cells[index - 1]?.hasLineAtRight === false} />,
+          ),
           arePlacesHeld &&
             cell.isBehindBars &&
             <AriaPlaceKeeper key={`${key}-held`} role="gridcell" />,
-          (<GridCell key={keyOfLine(
+          (<GridCell key={`${keyOfLine(
               key,
               props.keysOfColumns ?? NO_LINE_KEYS,
               cell.opensDropdownList || cell.opensPeopleList || cell.opensCalendar ? LIST_KEY_SUFFIX : undefined,
-            )} bodyLeft={body.left} density={density} {...cell} />),
+            )}${cell.coveredAtLeft > 0 || cell.coveredAtTop > 0 ? '+strip' : ''}`} bodyLeft={body.left} density={density} {...cell} />),
         ],
-      )}{cellsAsBefore.map(({ keyOfMark, goesAfterMs, cell: { key: cellKey, ...cellBefore } }) => {
+      )}{renderPlaceHolders(columnsToHoldAPlaceFor, row.cells.at(-1)?.columnNumber, undefined)}{cellsAsBefore.map(({ keyOfMark, goesAfterMs, cell: { key: cellKey, ...cellBefore } }) => {
         let cellNow = row.cells.find((cell) => cell.key === cellKey);
         return (
           cellNow !== undefined &&
@@ -572,17 +624,23 @@ export function GridRow(props: GridRowProps) {
 }
 export function ColumnHeaderRow(props: ColumnHeaderRowProps) {
   let { columnHeaders, body, keysOfColumns = NO_LINE_KEYS } = props;
+  let placesBetween = (after: number | undefined, before: number | undefined) =>
+    columnsInsideSpan(props.columnsToHoldAPlaceFor ?? [], after, before).map((columnNumber) =>
+      <div key={`place ${columnNumber}`} role="columnheader" aria-colindex={ariaIndex(columnNumber)} {...ariaColIndexText(columnLetters(columnNumber - 1))} className="pointer-events-none absolute overflow-hidden opacity-0" style={{
+            top: OFF_SCREEN_TOP,
+          }}>{columnLetters(columnNumber - 1)}</div>,
+    );
   return <div role="row" aria-rowindex={1} className="sheet-header-row" style={{
       height: body.top,
     }}><div role="columnheader" aria-colindex={1} className="sheet-corner" style={{
           width: body.left,
-        }}><span className="sr-only">{sheetMessages.rowNumbers()}</span></div>{columnHeaders.map(
-        ({ key, text, columnNumber, left, width, isActive, isFrozen }) =>
-          (<div key={keyOfLine(key, keysOfColumns)} role="columnheader" aria-colindex={ariaIndex(columnNumber)} {...ariaColIndexText(text)} className={isActive ? 'sheet-column-header is-active' : 'sheet-column-header'} data-is-frozen={isFrozen || undefined} style={{
-                left: body.left + left,
-                width,
-              }}>{text}</div>),
-      )}</div>;
+        }}><span className="sr-only">{sheetMessages.rowNumbers()}</span></div>{columnHeaders.flatMap(({ key, text, columnNumber, left, width, isActive, isFrozen }, index) => [
+        ...placesBetween(columnHeaders[index - 1]?.columnNumber, columnNumber),
+        (<div key={keyOfLine(key, keysOfColumns)} role="columnheader" aria-colindex={ariaIndex(columnNumber)} {...ariaColIndexText(text)} className={isActive ? 'sheet-column-header is-active' : 'sheet-column-header'} data-is-frozen={isFrozen || undefined} style={{
+              left: body.left + left,
+              width,
+            }}>{text}</div>),
+      ])}{placesBetween(columnHeaders.at(-1)?.columnNumber, undefined)}</div>;
 }
 export function EndOfFrozenLines(props: EndOfFrozenLinesProps) {
   let { isOf, end, crossedBy = null, isHeld, body } = props;
@@ -722,7 +780,7 @@ export function cellEntryBoxStyle(
     (scale > 1 && roomToAlignIn < 0
       ? 0.5
       : SHARE_OF_SLACK_BY_VERTICAL[alignment.vertical]) * roomToAlignIn;
-  let lineLeading = marginDown + firstLineLeading(font.size);
+  let lineLeading = marginDown + toSheetPixels(firstLineLeading(font.size));
   let zoomedLeading = isOneLineRowZoomed ? lineLeading : 0;
   let hiddenInset = hiddenInsetOfBox(box, lineOverlap);
   let [clipTop, clipLeft] = [hiddenInset.top, hiddenInset.left].map((hidden) => (hidden > 0 ? hidden / scale : -ENTRY_CLIP_OVERSHOOT));
@@ -734,7 +792,7 @@ export function cellEntryBoxStyle(
     paddingTop: lineOverlap.y + (clearOver - ENTRY_TEXT_NUDGE) + alignShift + lineLeading - zoomedLeading + (marginAlong > 0 ? ENTRY_TEXT_NUDGE : 0),
     paddingBottom: clearUnder - ENTRY_TEXT_NUDGE + roomToAlignIn - alignShift + lineLeading - zoomedLeading,
     ...(zoomedLeading > 0 && {
-      lineHeightInPixels: nextLineHeight(font.size) + 2 * zoomedLeading,
+      lineHeightInPixels: nextLineHeight(font.size) + fromSheetPixels(2 * zoomedLeading),
     }),
     ...(hiddenInset.top + hiddenInset.left > 0 && {
       clipPath: `inset(${clipTop}px ${-ENTRY_CLIP_OVERSHOOT}px ${-ENTRY_CLIP_OVERSHOOT}px ${clipLeft}px)`,
@@ -874,14 +932,47 @@ export function BorderLines({ grid }: BorderLinesProps) {
           )}</svg>,
   );
 }
-export function CellsLitByLink({ boxes, body, tables }: CellsLitByLinkProps) {
+export function CellsLitByLink({ boxes: litBoxes, body, tables }: CellsLitByLinkProps) {
+  let { foundTableOutlines, filteredTableOutlines } = tables;
+  let spotlights = React.useMemo(() => {
+    let cornersOf = (box: PaneRect): RoundedCorners => {
+      let corners = cornerStyleOnTables(box, { foundTableOutlines, filteredTableOutlines });
+      return {
+        topLeft: isOutsideTableRadius(corners['--sheet-top-left-on-table']),
+        topRight: isOutsideTableRadius(corners['--sheet-top-right-on-table']),
+        bottomRight: isOutsideTableRadius(corners['--sheet-bottom-right-on-table']),
+        bottomLeft: isOutsideTableRadius(corners['--sheet-bottom-left-on-table']),
+      };
+    };
+    return groupSpotlightsByViewport(
+      litBoxes.map(({ box }) => box),
+      cornersOf,
+    );
+  }, [litBoxes, foundTableOutlines, filteredTableOutlines]);
+  let spotlightLayer = (className: string, path: 'wash' | 'outline') =>
+    <svg aria-hidden className={className} style={body}>{spotlights.map(({ showsIn: { left, top, width, height }, [path]: d }) =>
+        <svg key={`${left} ${top} ${width} ${height}`} x={left} y={top} width={width} height={height} viewBox={`${left} ${top} ${width} ${height}`}><path d={d} /></svg>,
+      )}</svg>;
   let maskId = React.useId();
-  return <><svg aria-hidden className="sheet-veil-round-cells-lit" style={body}><mask id={maskId}><rect width="100%" height="100%" fill="white" />{boxes.map(({ key, box }) => {
-            let { left, top, width, height } = clipBoxToShown(box);
-            return <rect key={key} x={left} y={top} width={width} height={height} />;
-          })}</mask><rect width="100%" height="100%" mask={`url(#${maskId})`} /></svg>{boxes.map(({ key, box }) =>
-        <div key={key} aria-hidden className="sheet-cells-lit-by-link" style={clippedBoxStyle(box, body, tables)} />,
-    )}</>;
+  let litShown = litBoxes.map(({ key, box }) => ({
+    key: `lit ${key}`,
+    box: clipBoxToShown(box),
+  }));
+  let litRects = litShown.map(({ box }) => box);
+  let veilHoles = [
+    ...litShown,
+    ...clippedTableSpotlights(litRects, foundTableOutlines).map(({ tableKey, box }) => ({
+      key: `found ${tableKey}`,
+      box,
+    })),
+    ...clippedTableSpotlights(litRects, filteredTableOutlines).map(({ tableKey, box }) => ({
+      key: `filtered ${tableKey}`,
+      box,
+    })),
+  ];
+  return <><svg aria-hidden className="sheet-veil-round-cells-lit" style={body}><mask id={maskId} shapeRendering="crispEdges"><rect width="100%" height="100%" fill="white" />{veilHoles.map(({ key, box: { left, top, width, height } }) =>
+                <rect key={key} x={left} y={top} width={width} height={height} />,
+              )}</mask><rect width="100%" height="100%" mask={`url(#${maskId})`} /></svg>{spotlightLayer('sheet-wash-on-cells-lit', 'wash')}{spotlightLayer('sheet-cells-lit-by-link', 'outline')}</>;
 }
 export function ReferenceMarks({ marks, body, tables }: ReferenceMarksProps) {
   return marks.map(({ cells, box, hue, leavesTextAsItIs, arrivesAtPart }) => {
@@ -1052,13 +1143,16 @@ export function PlainGridDrawing({ grid }: PlainGridDrawingProps) {
 }
 export function GridDrawing({
   grid,
+  areCoveredPlacesHeld = DRAW_EXTRA_GRID_TEXT,
   cornerOnTop = null,
   cornersCalledUp = NO_CORNERS_CALLED_UP,
   flagsHidden = NO_FLAGS_HIDDEN,
   cellsAsBefore = NO_CELLS_AS_BEFORE,
   rowNumberUnderHandle = null,
   areRowsNamed = false,
-  arePlacesHeld = IS_IOS_BROWSER,
+  arePlacesHeld = IS_IOS_BROWSER || IS_ANDROID_SHEET_BROWSER,
+  areHeadersStoodInFor = !IS_IOS_BROWSER,
+  doAllRowsHoldTheSamePlaces = false,
   rows = grid.rowsDrawn,
   keysOfColumns = NO_LINE_KEYS,
   linesOnShow = null,
@@ -1071,6 +1165,7 @@ export function GridDrawing({
     selectionSummary,
     freezeBars,
   } = grid;
+  let columnNumbersDrawn = areCoveredPlacesHeld && !doAllRowsHoldTheSamePlaces ? columnHeaders.map(({ columnNumber }) => columnNumber) : [];
   let [slideTold] = React.useState(createSlideTold);
   let activeCellCutout = activeCellBox === null ? undefined : activeCellCutoutPath(activeCellBox, body);
   let outlinedBoxes =
@@ -1095,12 +1190,13 @@ export function GridDrawing({
           ...grid.otherRangeBoxes,
         ]
       : [];
-  let activeDrawnCell = React.use(AnnounceActiveCellContext)
-    ? grid.rowsDrawn.flatMap((row) => row.cells).find((cell) => cell.elementId !== null)
-    : undefined;
-  let activeCellAddress = activeDrawnCell === undefined ? null : `${columnLetters(activeDrawnCell.columnNumber - 1)}${activeDrawnCell.rowNumberWritten},`;
-  return <>{activeCellAddress !== null &&
-        <span id={ACTIVE_CELL_ADDRESS_ID} hidden>{activeCellAddress}</span>}<span id={LINK_DESCRIPTION_ID} hidden>{sheetMessages.link()}</span><span id={COMMENT_DESCRIPTION_ID} hidden>{sheetMessages.hasComment()}</span>{grid.defaultThatActiveCellIsChangedFrom !== null &&
+  let announcesActiveCell = React.use(AnnounceActiveCellContext);
+  let headersForReaders = headersMissingFromRows(areHeadersStoodInFor ? grid.headingsForReaders.lastRowsOfHeaders : [], rows, doAllRowsHoldTheSamePlaces);
+  let columnsForReaders = doAllRowsHoldTheSamePlaces ? accessibleColumnNumbers(columnHeaders, rows) : null;
+  let placesMissingFrom = (cells: readonly { columnNumber: number }[]) =>
+    columnsForReaders === null ? null : missingColumnNumbers(cells, columnsForReaders);
+  return <>{announcesActiveCell &&
+        <GridRowsForReader grid={grid} />}<span id={LINK_DESCRIPTION_ID} hidden>{sheetMessages.link()}</span><span id={COMMENT_DESCRIPTION_ID} hidden>{sheetMessages.hasComment()}</span>{grid.defaultThatActiveCellIsChangedFrom !== null &&
         <span id={CHANGED_FROM_DEFAULT_ID} hidden>{changedFromDefaultLabel(grid.defaultThatActiveCellIsChangedFrom)}</span>}<span id={PROTECTED_DESCRIPTION_ID} hidden>{protectionMessages.saidOfCell()}</span>{LINK_COUNTS_IN_TEXT.map(
         (linkCount) =>
           <span key={linkCount} id={linksInTextDescriptionId(linkCount)} hidden>{linkCountLabel(linkCount)}</span>,
@@ -1152,11 +1248,19 @@ export function GridDrawing({
                 }
               : {
                   left: body.left + grid.landingLine.offset,
-                }} />)}<LinesAsBefore grid={grid} linesOnShow={linesOnShow} slideTold={slideTold} />{/* The column headers are drawn after the lines as before, over them. */}<ColumnHeaderRow columnHeaders={columnHeaders} body={body} keysOfColumns={keysOfColumns} /><TooltipGroup>{rows.map(
-          (bodyRow) =>
-            (<RowWithSteadyBlankWords key={bodyRow.key} keysOfColumns={keysOfColumns} row={bodyRow} body={body} density={grid.density} cellsAsBefore={cellsAsBefore.length === 0
+                }} />)}<LinesAsBefore grid={grid} linesOnShow={linesOnShow} slideTold={slideTold} />{/* The column headers are drawn after the lines as before, over them. */}<ColumnHeaderRow columnHeaders={columnHeaders} body={body} keysOfColumns={keysOfColumns} columnsToHoldAPlaceFor={placesMissingFrom(columnHeaders)} /><TooltipGroup>{rows.flatMap(
+          (bodyRow) => [
+          ...headersForReaders.flatMap((header) =>
+            header.goesBefore === bodyRow
+              ? [
+                  <GridRowForReader key={`header ${header.row.rowNumber}`} row={header.row} grid={grid} isNamed={areRowsNamed} columnsToHoldAPlaceFor={placesMissingFrom(header.row.cells)} />,
+                ]
+              : [],
+          ),
+            (<RowWithSteadyBlankWords key={bodyRow.key} keysOfColumns={keysOfColumns} row={bodyRow} body={body} columnNumbersDrawn={columnNumbersDrawn} density={grid.density} cellsAsBefore={cellsAsBefore.length === 0
                     ? NO_CELLS_AS_BEFORE
-                    : cellsAsBefore.filter(({ rowKey }) => rowKey === bodyRow.key)} isNumberUnderHandle={bodyRow.rowNumber === rowNumberUnderHandle} arePlacesHeld={arePlacesHeld} isNamed={areRowsNamed} />),
+                    : cellsAsBefore.filter(({ rowKey }) => rowKey === bodyRow.key)} isNumberUnderHandle={bodyRow.rowNumber === rowNumberUnderHandle} arePlacesHeld={arePlacesHeld} columnsToHoldAPlaceFor={bodyRow.isBehindBars ? null : placesMissingFrom(bodyRow.cells)} isNamed={areRowsNamed} />),
+        ]
         )}</TooltipGroup><BorderLinesOfSlide grid={grid} slideTold={slideTold} /><EndOfFrozenLines isOf="rows" end={grid.endOfFrozenRows} isHeld={grid.freezeBarHeld === 'rows'} body={body} /><EndOfFrozenLines isOf="columns" end={grid.endOfFrozenColumns} crossedBy={grid.endOfFrozenRows} isHeld={grid.freezeBarHeld === 'columns'} body={body} />{freezeBars !== null &&
         <TooltipGroup><FreezeBar isOf="columns" bar={freezeBars.columns} isHeld={grid.freezeBarHeld === 'columns'} body={body} /><FreezeBar isOf="rows" bar={freezeBars.rows} isHeld={grid.freezeBarHeld === 'rows'} body={body} /></TooltipGroup>}{grid.boxesReachedByEditor.map(
         (box) =>
@@ -1184,10 +1288,7 @@ export function GridDrawing({
         ({ key, isOpen, isPointedAt, endsWith, ...box }) =>
           (<div key={key} aria-hidden className="sheet-comment-mark" data-is-open={isOpen} data-is-comment-pointed-at={isPointedAt || undefined} data-is-parked={key === PARKED_DRAFT || undefined} {...{
                 [COMMENT_LAYER_ATTR]: key,
-              }} data-is-corner-under-outline={endsWith !== null} style={clippedBoxStyle(box, body)}>{jsx('div', {
-                [COMMENT_CORNER_ATTR]: key,
-                ...(key === PARKED_DRAFT ? { title: PARKED_DRAFT_TITLE } : {}),
-              })}</div>),
+              }} data-is-corner-under-outline={endsWith !== null} style={clippedBoxStyle(box, body)}><div {...{ [COMMENT_CORNER_ATTR]: key }} title={key === PARKED_DRAFT ? PARKED_DRAFT_TITLE : undefined} /></div>),
       )}{grid.marksOfProtections.map(
         ({ isKeptFromViewer, ...box }, index) =>
           <div key={index} aria-hidden className="sheet-protected" data-is-kept-from-viewer={isKeptFromViewer} style={clippedBoxStyle(box, body)} />,
@@ -1238,13 +1339,13 @@ export function GridDrawing({
           )}</div>)}<div aria-hidden className="sheet-name-flags" style={{
           clipPath: activeCellCutout,
         }}>{grid.marksOnChangesByAgent.map(
-          ({ key, fadeBeginsAtMs, name, box }) =>
-            name !== null &&
-            <ChangeByAgentMark key={key} keyOfMark={key} fadeBeginsAtMs={fadeBeginsAtMs} place={{
-                ...flagPlaceStyle(name, box, body),
-                ...cornerStyleOnTables(name.box, grid),
-              }} nameStands={name.stands} isHidden={flagsHidden.isOfAgent} />,
-        )}</div>{selectionSummary !== null &&
+            ({ key, fadeBeginsAtMs, name, box }) =>
+              name !== null &&
+              (<ChangeByAgentMark key={key} keyOfMark={key} fadeBeginsAtMs={fadeBeginsAtMs} place={{
+                    ...flagPlaceStyle(name, box, body),
+                    ...cornerStyleOnTables(name.box, grid),
+                  }} nameStands={name.stands} isHidden={flagsHidden.isOfAgent} />),
+          )}</div>{selectionSummary !== null &&
         <Surface aria-hidden id={SELECTION_SUMMARY_ID} elevation="popover" className="sheet-selection-summary" data-opens-menu={selectionSummary.opensMenu} style={selectionSummaryStyle(selectionSummary, body)}><span className="sheet-selection-summary-words">{selectionSummaryText(selectionSummary.summary)}</span></Surface>}{grid.fillHandleBox !== null &&
         (<div aria-hidden className="sheet-fill-handle" data-has-flag-beside={grid.isFlagInSquareOfFillHandle || undefined} style={{
             ...boxInBody(grid.fillHandleBox, body),
@@ -1255,13 +1356,85 @@ export function GridDrawing({
             }),
           }} />)}{grid.roomOfAgentAtWork !== null &&
         (<AgentAtWork style={boxInBody(
-            {
-              ...grid.roomOfAgentAtWork,
-              left: 0,
-              top: 0,
-            },
-            body,
-          )} />)}</>;
+              {
+                ...grid.roomOfAgentAtWork,
+                left: 0,
+                top: 0,
+              },
+              body,
+            )} />)}</>;
+}
+/** A cell's content with the reader words, the drawn text and the fix's claim beside it, keyed so none remounts as others come and go. */
+export function wrapLineContent(wordsForReader: ReactNode, children: ReactNode, claimOfFix: ReactNode = null): ReactNode {
+  if (typeof children === 'string' && wordsForReader === null && claimOfFix === null) return children;
+  let held =
+    React.isValidElement(children)
+      ? React.cloneElement(children, { key: 'held' })
+      : children === '' || children === null || children === undefined || children === false
+        ? null
+        : <span key="held">{children}</span>;
+  let parts = [wordsForReader, held, claimOfFix].filter((part) => part !== null);
+  return parts.length === 1 ? parts[0] : parts;
+}
+/** For each cell of a row, how many drawn columns before it the row has no cell for (they are covered by a merged cell). */
+export function placeHoldersBeforeColumns(
+  cells: readonly Pick<DrawnCell, 'columnNumber' | 'mergedColumnCount'>[],
+  columnNumbersDrawn: readonly number[],
+): number[] {
+  let index = 0;
+  return cells.map(({ columnNumber, mergedColumnCount }) => {
+    let startIndex = index;
+    while ((columnNumbersDrawn[index] ?? Infinity) < columnNumber) index += 1;
+    let skipped = index - startIndex;
+    if ((columnNumbersDrawn[index] ?? Infinity) < columnNumber + (mergedColumnCount ?? 1)) index += 1;
+    return skipped;
+  });
+}
+/** A table's heading row read before the rows under it when it is scrolled out of sight. */
+export function GridRowForReader({ row, grid, isNamed, columnsToHoldAPlaceFor }: GridRowForReaderProps) {
+  let { rowNumber, headerText, cells } = row;
+  let offScreen = {
+    top: OFF_SCREEN_TOP,
+    height: DEFAULT_ROW_HEIGHT,
+  };
+  let [kept = offScreen] = grid.headersKept.flatMap(({ rows, top, leavesBy }) =>
+    rows.flatMap((keptRow) => {
+      let shownTop = Math.max(keptRow.top - leavesBy, top);
+      let height = keptRow.top - leavesBy + keptRow.height - shownTop;
+      return keptRow.rowNumber === rowNumber && height > 0 ? [{ top: grid.body.top + shownTop, height }] : [];
+    }),
+  );
+  return <div role="row" aria-rowindex={ariaIndex(rowNumber)} {...ariaRowIndexText(headerText)} aria-label={isNamed ? headerText : undefined}><div role="rowheader" aria-colindex={1} {...ariaRowIndexText(headerText)} className="pointer-events-none absolute overflow-hidden opacity-0" style={{
+          left: 0,
+          width: grid.body.left,
+          ...offScreen,
+        }}>{headerText}</div>{cells.flatMap(
+        ({ key, columnNumber, left, width, words, headsItsColumn }, index) => [
+          ...renderPlaceHolders(columnsToHoldAPlaceFor, cells[index - 1]?.columnNumber, columnNumber),
+          (<div key={key} role={headsItsColumn ? 'columnheader' : 'gridcell'} aria-colindex={ariaIndex(columnNumber)} {...ariaRowIndexText(headerText)} {...ariaColIndexText(columnLetters(columnNumber - 1))} className="pointer-events-none absolute overflow-hidden whitespace-nowrap opacity-0" style={{
+                left: grid.body.left + left,
+                width,
+                ...(words === null ? offScreen : kept),
+              }}>{words}</div>),
+        ],
+      )}{renderPlaceHolders(columnsToHoldAPlaceFor, cells.at(-1)?.columnNumber, undefined)}</div>;
+}
+/** The address of the active cell for screen readers, with the table column it moved into. */
+export function GridRowsForReader({ grid }: { grid: Pick<GridOfPage, 'activeCellElementId' | 'headingsForReaders' | 'rowsDrawn'> }) {
+  let { activeCellElementId, headingsForReaders, rowsDrawn } = grid;
+  let keyOfColumn = headingsForReaders.overActiveCell?.keyOfColumn ?? null;
+  let [readerColumn, setReaderColumn] = React.useState<ReaderColumn>({
+    cell: activeCellElementId,
+    keyOfColumn,
+    isInNewColumn: keyOfColumn !== null,
+  });
+  let readerColumnNow = updateReaderColumn(readerColumn, activeCellElementId, keyOfColumn);
+  if (readerColumnNow !== readerColumn) setReaderColumn(readerColumnNow);
+  let activeCell = rowsDrawn.flatMap((row) => row.cells).find((cell) => cell.elementId !== null);
+  if (activeCell === undefined) return null;
+  let columnTitle = announceColumnChange(readerColumnNow, headingsForReaders);
+  let address = `${columnLetters(activeCell.columnNumber - 1)}${activeCell.rowNumberWritten}`;
+  return <span id={ACTIVE_CELL_ADDRESS_ID} hidden>{columnTitle === null ? `${address},` : `${address}, ${columnTitle},`}</span>;
 }
 export const isSamePerson = (person: ChipPerson, other: ChipPerson | undefined): boolean =>
   person.userId === other?.userId && person.name === other.name && person.avatarUrl === other.avatarUrl;
@@ -1289,7 +1462,7 @@ export const LineInCell = ({
   children,
 }: LineInCellProps) =>
   <span className="sheet-line-in-cell" data-line={line} {...listAttributesOf(drawnBefore)}>{drawnBefore.list.kind === 'checkbox' &&
-        <><CheckboxOfLine isChecked={drawnBefore.list.isChecked} /><span className="sr-only">{checkedStateWords(drawnBefore.list.isChecked)}{' '}</span></>}{whereCut === null
+        <><CheckboxOfLine isChecked={drawnBefore.list.isChecked} /><span className="sr-only">{`${checkedStateWords(drawnBefore.list.isChecked)} `}</span></>}{whereCut === null
         ? children
         : <span className="sheet-text-that-fades" style={whereCut}>{children}</span>}</span>;
 export const LINK_COUNTS_IN_TEXT: readonly number[] = Array.from(
@@ -1337,25 +1510,33 @@ export const GridCell = React.memo(function (props: GridCellProps) {
   } = props;
   let { checkbox, isError, looksLikeError, isErrorMuted } = props;
   let announcesActiveCell = React.use(AnnounceActiveCellContext) && elementId !== null;
-  let blankCellWords = React.use(BlankCellWordsContext);
+  let blankCellWordsOfGrid = React.use(BlankCellWordsContext);
+  let { coveredAtLeft, coveredAtTop } = props;
+  // A cell partly under frozen lines says its words from the part that shows.
+  let isPartlyCovered = blankCellWordsOfGrid === 'allByName' && (coveredAtLeft > 0 || coveredAtTop > 0);
+  let isNamedByLabel = blankCellWordsOfGrid === 'allByName' && !isPartlyCovered;
+  let blankCellWords: BlankCellWords = isPartlyCovered ? 'allAndText' : isNamedByLabel ? 'all' : blankCellWordsOfGrid;
   // "allAndText" also says the text of plain cells through the reader words.
   let saysAllCells = blankCellWords === 'all' || blankCellWords === 'allAndText';
   let isBlankForReader = text.trim() === '' && linkUrl === null && !isPerson;
   let isTextBoxOffCell = textLeft !== left || textWidth !== width;
   let saysTextAsWords =
-    (blankCellWords === 'allAndText' || (blankCellWords === 'all' && isTextBoxOffCell)) &&
+    (blankCellWords === 'allAndText' || (blankCellWords === 'all' && (isTextBoxOffCell || props.isFixAskedFor))) &&
     !isBlankForReader &&
     linkUrl === null &&
     !isPerson &&
     listLines.length === 0 &&
-    partsWithLinks.every(({ url }) => url === null);
+    (isTextBoxOffCell || partsWithLinks.every(({ url }) => url === null));
   let hasWordsForReader =
     saysTextAsWords ||
-    (isBlankForReader && blankCellWords !== 'none' && (saysAllCells || checkbox !== null || opensDropdownList || props.isActive));
-  let areWordsInsteadOfLabel = hasWordsForReader && !saysAllCells;
+    (isBlankForReader &&
+      blankCellWords !== 'none' &&
+      (saysAllCells || checkbox !== null || opensDropdownList || props.isActive));
+  let areWordsInsteadOfLabel = hasWordsForReader && (!saysAllCells || isPartlyCovered);
+  let isKeyboardLikely = props.shownForFixThatWaits === null || React.use(KeyboardLikelyContext);
   let cellLabel =
     props.shownForFixThatWaits !== null
-      ? agentFixLabel(text, props.shownForFixThatWaits, props.areKeysForFix)
+      ? agentFixLabel(text, props.shownForFixThatWaits, props.areKeysForFix, isKeyboardLikely)
       : checkbox === null
         ? (spokenText ?? undefined)
         : checkboxCellLabel(checkbox);
@@ -1404,10 +1585,7 @@ export const GridCell = React.memo(function (props: GridCellProps) {
   let drawParts = (parts: readonly PartDrawn[]) =>
     groupLinkParts(parts).map((group: PartDrawn[]) => {
       let partSpans = group.map(
-        ({ startsAt, marks, drawn }) =>
-          marks.length === 0
-            ? drawn
-            : <span key={startsAt} style={textMarksStyle(marks)}>{drawn}</span>,
+        ({ startsAt, marks, drawn }) => <span key={startsAt} style={marks.length === 0 ? undefined : textMarksStyle(marks)}>{drawn}</span>,
       );
       let [{ startsAt: groupStartsAt, url: groupUrl, isLinkOnWords: isGroupLinkOnWords }] = group;
       return groupUrl === null
@@ -1433,9 +1611,10 @@ export const GridCell = React.memo(function (props: GridCellProps) {
       ? textAsDrawn(text)
       : listLines.length === 0
         ? drawParts(partsDrawn)
-        : partsByLine(partsDrawn).map(
-            ({ breakBefore, ofLine }, line) =>
-              <React.Fragment key={ofLine[0]?.startsAt ?? `empty ${line}`}>{!isTextWrapped && breakBefore?.drawn}<LineInCell line={line} drawnBefore={listLines[line]} whereCut={lineFadeStyle(listLines[line])}>{drawParts(ofLine)}</LineInCell></React.Fragment>,
+        : partsByLine(partsDrawn).map(({ breakBefore, ofLine }, line) =>
+            <React.Fragment key={ofLine[0]?.startsAt ?? `empty ${line}`}>{!isTextWrapped &&
+                    breakBefore !== null &&
+                    <span>{breakBefore.drawn}</span>}<LineInCell line={line} drawnBefore={listLines[line]} whereCut={lineFadeStyle(listLines[line])}>{drawParts(ofLine)}</LineInCell></React.Fragment>,
           );
   let needsOwnSpan = isStruckWithDoubleUnderline || indentToCenter !== 0 || linkParts.length > 0;
   // When the reader words say the text, the drawn text is hidden from the reader.
@@ -1458,7 +1637,7 @@ export const GridCell = React.memo(function (props: GridCellProps) {
             textDecorationLine,
             marginLeft: indentToCenter === 0 ? undefined : indentToCenter,
           }}>{textDrawn}</span>
-      : textDrawn;
+      : textAsDrawn(text);
   let textFade = props.mayTextFade ? textFadeStyle(props, textClearance) : null;
   let withFade = (content: ReactNode) =>
     textFade === null
@@ -1496,7 +1675,51 @@ export const GridCell = React.memo(function (props: GridCellProps) {
     props.isSaidToBeChangedFromDefault ? CHANGED_FROM_DEFAULT_ID : null,
     props.isKeptFromViewer ? PROTECTED_DESCRIPTION_ID : null,
   ].filter(Boolean);
-  return <div role="gridcell" aria-hidden={props.isBehindBars || undefined} id={elementId ?? undefined} aria-rowindex={mergedFromRowNumber === null ? undefined : ariaIndex(mergedFromRowNumber)} aria-colindex={ariaIndex(columnNumber)} aria-rowspan={mergedRowCount ?? undefined} aria-colspan={mergedColumnCount ?? undefined} aria-describedby={describedByIds.length === 0 ? undefined : describedByIds.join(' ')} data-is-error={isError || undefined} data-looks-like-error={looksLikeError || undefined} data-is-error-muted={isErrorMuted || undefined} data-fix-waits={props.shownForFixThatWaits !== null || undefined} aria-keyshortcuts={keyShortcuts.length === 0 ? undefined : keyShortcuts.join(' ')} aria-selected={isSelected} aria-label={areWordsInsteadOfLabel ? undefined : cellLabel} aria-haspopup={opensDropdownList || opensPeopleList ? 'listbox' : opensCalendar ? 'dialog' : undefined} aria-expanded={opensDropdownList ? isDropdownListOpen : opensPeopleList ? isPeopleListOpen : opensCalendar ? isCalendarOpen : undefined} {...ariaRowIndexText(props.rowNumberWritten)} {...ariaColIndexText(columnLetters(columnNumber - 1))} className="sheet-cell" data-is-active={props.isActive || undefined} data-comes-at-key={props.comesAtKey} data-frozen-by={frozenBy ?? undefined} data-has-no-line-at-right={!hasLineAtRight || undefined} data-text-runs-on={isTextBoxOffCell || undefined} data-is-cut-at-end-only={isCutAtEndOnly || undefined} data-chips-wrap={chipLineCount > 1 || undefined} data-may-text-fade={props.mayTextFade || fadesCutLines || undefined} data-is-cut-by-view={cutByViewAt !== null || undefined} data-has-fill={paints.fill !== null || undefined} data-turns-chips-white={(usesTextPaint && turnsChipsWhite(paints)) || undefined} data-has-text-paint={(!isTextBoxOffCell && usesTextPaint) || undefined} data-has-tint-of-filter-header={props.hasTintOfFilterHeader || undefined} data-has-ground-of-found-header={props.hasGroundOfFoundHeader || undefined} data-is-in-table={props.isInTable || undefined} data-is-in-hand={props.isInHand || undefined} data-corners-of-table={props.cornersOfTable ?? undefined} data-has-color-of-heading={props.hasColorOfHeading || undefined} data-has-weight-of-heading={(props.isHeadingOfTable && !format.font.bold && !isTextWrapped) || undefined} data-mark-of-import={props.markOfImport ?? undefined} data-words-for-voiceover={hasWordsForReader && blankCellWords === 'whereAPressActsByCss' ? (cellLabel ?? sheetMessages.blankCell()) : undefined} style={{
+  let words = hasWordsForReader
+    ? (cellLabel ?? (saysTextAsWords ? textAsDrawn(text) : sheetMessages.blankCell()))
+    : undefined;
+  let wordsForReader =
+    words !== undefined && blankCellWords !== 'whereAPressActsByCss' && !isNamedByLabel
+      ? <WordsForScreenReader key="stop" words={words} isOnTop={blankCellWords === 'allAndText' && checkbox !== null} from={isPartlyCovered ? { left: coveredAtLeft, top: coveredAtTop } : null} describedBy={isPartlyCovered && describedByIds.length > 0 ? describedByIds.join(' ') : undefined} />
+      : null;
+  // Without a keyboard the fix pill is not reachable by keys, so the cell owns it for screen readers.
+  let claimOfFix =
+    props.areKeysForFix && elementId !== null && !isKeyboardLikely
+      ? <span key="claim" aria-owns={FIX_PILL_ID} className="absolute" />
+      : null;
+  let content =
+    checkbox !== null
+      ? <CellCheckbox checkbox={checkbox} />
+      : isTextBoxOffCell
+        ? (<TextThatRunsOn left={textLeft - left} cell={props} style={cellStyle} hasTextPaint={usesTextPaint} letsPointerThroughWords={saysTextAsWords && props.shownForFixThatWaits === null && !isError} isHiddenFromScreenReaders={saysTextAsWords && isNamedByLabel}><span {...hiddenFromReader} style={{
+                textDecorationLine,
+              }}>{withFade(textDrawn)}</span></TextThatRunsOn>)
+        : linkUrl !== null && props.linkDrawnAs === 'words'
+          ? isTextWrapped
+            ? (<span className="sheet-wrapped-text" style={{
+                  textAlign: alignment,
+                  ...wrappedTextLineStyle(format.font.size),
+                }}>{linkOnWords(linkUrl)}</span>)
+            : linkOnWords(linkUrl)
+          : linkUrl !== null
+            ? <CellLinkSpan url={linkUrl} cellKeyOfWords={null} holdsChip={githubLinkFace(linkUrl) !== null}><LinkAddressOrGithubChip url={linkUrl} isTypedWithWww={props.linkDrawnAs === 'addressWithoutScheme'} /></CellLinkSpan>
+            : isPerson
+              ? (<PeopleChips first={{
+                    name: text,
+                    avatarUrl,
+                  }} firstName={textInBox} textDecorationLine={textDecorationLine} others={otherPeople} cellWidth={width} lineCount={chipLineCount} font={format.font} opensList={opensPeopleList} />)
+              : isPillFillingCell
+                ? (<CellChip optionPaints={pill} hasBox={pill !== null} fillsCell isBlank={pill !== null && text === ''} isBold={format.font.bold} textProps={{
+                      style: {
+                        textAlign: alignment,
+                      },
+                    }} after={opensDropdownList && MENU_CARETS.chipInCell}>{textInBox}</CellChip>)
+                : props.keyOfColumnButton !== null
+                  ? <WordsThatMakeRoom forButton={props.keyOfColumnButton} by={props.moveForColumnButton}>{textInBox}</WordsThatMakeRoom>
+                  : props.takenAtRight > 0 && !isTextWrapped
+                    ? <span className="sheet-text-short-of-button" data-ends-at-button={(textFade !== null && fadesFromRightButton(props)) || undefined}>{withFade(textInBox)}</span>
+                    : withFade(textInBox);
+  return <div role={props.headsItsColumn && !isBlankForReader ? 'columnheader' : 'gridcell'} aria-hidden={props.isBehindBars || undefined} id={elementId ?? undefined} aria-rowindex={mergedFromRowNumber === null ? undefined : ariaIndex(mergedFromRowNumber)} aria-colindex={ariaIndex(columnNumber)} aria-rowspan={mergedRowCount ?? undefined} aria-colspan={mergedColumnCount ?? undefined} aria-describedby={describedByIds.length === 0 ? undefined : describedByIds.join(' ')} data-is-error={isError || undefined} data-looks-like-error={looksLikeError || undefined} data-is-error-muted={isErrorMuted || undefined} data-fix-waits={props.shownForFixThatWaits !== null || undefined} aria-keyshortcuts={keyShortcuts.length === 0 ? undefined : keyShortcuts.join(' ')} aria-selected={isSelected} aria-label={areWordsInsteadOfLabel ? undefined : isNamedByLabel ? (words ?? cellLabel) : cellLabel} aria-haspopup={opensDropdownList || opensPeopleList ? 'listbox' : opensCalendar ? 'dialog' : undefined} aria-expanded={opensDropdownList ? isDropdownListOpen : opensPeopleList ? isPeopleListOpen : opensCalendar ? isCalendarOpen : undefined} {...ariaRowIndexText(props.rowNumberWritten)} {...ariaColIndexText(columnLetters(columnNumber - 1))} className="sheet-cell" data-is-active={props.isActive || undefined} data-comes-at-key={props.comesAtKey} data-frozen-by={frozenBy ?? undefined} data-has-no-line-at-right={!hasLineAtRight || undefined} data-text-runs-on={isTextBoxOffCell || undefined} data-is-cut-at-end-only={isCutAtEndOnly || undefined} data-chips-wrap={chipLineCount > 1 || undefined} data-may-text-fade={props.mayTextFade || fadesCutLines || undefined} data-is-cut-by-view={cutByViewAt !== null || undefined} data-has-fill={paints.fill !== null || undefined} data-turns-chips-white={(usesTextPaint && turnsChipsWhite(paints)) || undefined} data-has-text-paint={(!isTextBoxOffCell && usesTextPaint) || undefined} data-has-tint-of-filter-header={props.hasTintOfFilterHeader || undefined} data-has-ground-of-found-header={props.hasGroundOfFoundHeader || undefined} data-is-in-table={props.isInTable || undefined} data-is-in-hand={props.isInHand || undefined} data-corners-of-table={props.cornersOfTable ?? undefined} data-has-color-of-heading={props.hasColorOfHeading || undefined} data-has-weight-of-heading={(props.isHeadingOfTable && !format.font.bold && !isTextWrapped) || undefined} data-mark-of-import={props.markOfImport ?? undefined} data-words-for-voiceover={hasWordsForReader && blankCellWords === 'whereAPressActsByCss' ? (cellLabel ?? sheetMessages.blankCell()) : undefined} style={{
       ...(props.markOfImport !== null && importMarkDelayStyle(props.markOfImportDelayMs)),
       left: bodyLeft + left,
       width,
@@ -1518,48 +1741,26 @@ export const GridCell = React.memo(function (props: GridCellProps) {
       ...(cutByViewAt !== null && cutByViewStyle(cutByViewAt)),
       ...fillPaintStyle(paints.fill),
       ...(isTextBoxOffCell ? undefined : cellStyle),
-    }}>{hasWordsForReader &&
-        blankCellWords !== 'whereAPressActsByCss' &&
-        <WordsForScreenReader words={cellLabel ?? (saysTextAsWords ? textAsDrawn(text) : sheetMessages.blankCell())} isOnTop={blankCellWords === 'allAndText' && checkbox !== null} />}{checkbox !== null
-        ? <CellCheckbox checkbox={checkbox} />
-        : isTextBoxOffCell
-          ? (<TextThatRunsOn left={textLeft - left} cell={props} style={cellStyle} hasTextPaint={usesTextPaint} letsPointerThroughWords={saysTextAsWords && props.shownForFixThatWaits === null && !isError}><span {...hiddenFromReader} style={{
-                  textDecorationLine,
-                }}>{withFade(textDrawn)}</span></TextThatRunsOn>)
-          : linkUrl !== null && props.linkDrawnAs === 'words'
-            ? isTextWrapped
-              ? (<span className="sheet-wrapped-text" style={{
-                    textAlign: alignment,
-                    ...wrappedTextLineStyle(format.font.size),
-                  }}>{linkOnWords(linkUrl)}</span>)
-              : linkOnWords(linkUrl)
-            : linkUrl !== null
-              ? <CellLinkSpan url={linkUrl} cellKeyOfWords={null} holdsChip={githubLinkFace(linkUrl) !== null}><LinkAddressOrGithubChip url={linkUrl} isTypedWithWww={props.linkDrawnAs === 'addressWithoutScheme'} /></CellLinkSpan>
-              : isPerson
-                ? (<PeopleChips first={{
-                      name: text,
-                      avatarUrl,
-                    }} firstName={textInBox} textDecorationLine={textDecorationLine} others={otherPeople} cellWidth={width} lineCount={chipLineCount} font={format.font} opensList={opensPeopleList} />)
-                : isPillFillingCell
-                  ? (<CellChip optionPaints={pill} hasBox={pill !== null} fillsCell isBlank={pill !== null && text === ''} isBold={format.font.bold} textProps={{
-                        style: {
-                          textAlign: alignment,
-                        },
-                      }} after={opensDropdownList && MENU_CARETS.chipInCell}>{textInBox}</CellChip>)
-                  : props.keyOfColumnButton !== null
-                    ? <WordsThatMakeRoom forButton={props.keyOfColumnButton} by={props.moveForColumnButton}>{textInBox}</WordsThatMakeRoom>
-                  : props.takenAtRight > 0 && !isTextWrapped
-                    ? <span className="sheet-text-short-of-button" data-ends-at-button={(textFade !== null && fadesFromRightButton(props)) || undefined}>{withFade(textInBox)}</span>
-                    : withFade(textInBox)}</div>;
+    }}>{wrapLineContent(wordsForReader, content, claimOfFix)}</div>;
 }, areCellPropsEqual);
-export const AriaPlaceKeeper = ({ role }: AriaPlaceKeeperProps) =>
-  <div role={role} style={{
+export const AriaPlaceKeeper = ({ role, afterNoLineAtRight = false }: AriaPlaceKeeperProps) =>
+  <div role={role} className={afterNoLineAtRight ? 'sheet-place-held sheet-place-after-no-line' : 'sheet-place-held'} style={{
       position: 'absolute',
       width: 0,
       height: 0,
     }} />;
 export const ARE_ROWS_NAMED_HERE =
   IS_APPLE_PLATFORM && !IS_IOS_BROWSER && typeof CSS < 'u' && !CSS.supports('-moz-appearance', 'none') && !CSS.supports('font', '-apple-system-body');
+export const renderPlaceHolders = (
+  columnsToHoldAPlaceFor: readonly number[] | null,
+  after: number | undefined,
+  before: number | undefined,
+) =>
+  columnsInsideSpan(columnsToHoldAPlaceFor ?? [], after, before).map((columnNumber) =>
+    <AriaPlaceKeeper key={`place ${columnNumber}`} role="gridcell" />,
+  );
+export const USE_HIDDEN_CELL_TEXT = useInvisibleGridText;
+export const DRAW_EXTRA_GRID_TEXT = !IS_IOS_BROWSER && !IS_APPLE_PLATFORM;
 export const PROTECTED_DESCRIPTION_ID = 'protected-description';
 export const COMMENT_DESCRIPTION_ID = 'comment-description';
 export const CHANGED_FROM_DEFAULT_ID = 'changed-from-default';

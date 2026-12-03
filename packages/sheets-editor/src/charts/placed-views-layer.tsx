@@ -300,6 +300,8 @@ export function PlacedView({
     viewId,
     name,
     caption,
+    cell,
+    cellsDrawnFrom,
     box,
     isInView,
     chart,
@@ -535,16 +537,11 @@ export function PlacedView({
   });
   let changeOffers = React.useMemo(() => chartChangeOffers(kindsToOffer.onOffer, chart, canAgentWrite), [kindsToOffer.onOffer, chart, canAgentWrite]);
   let onAsked = (kind: ChartKindOrAny, words: string) => {
-    if (kind === kindsToOffer.kindNow && cleanAskWords(words) === '')
-      return (
-        onAskChanged(
-          viewId,
-          () => ({
-            words: '',
-          }),
-        ),
-        closeCard()
-      );
+    if (kind === kindsToOffer.kindNow && cleanAskWords(words) === '') {
+      onAskChanged(viewId, () => ({ words: '' }));
+      closeCard();
+      return;
+    }
     let askWords = askWordsOfKind(kind, words);
     if (cleanAskWords(askWords) === '' || askTooLong(words)) return;
     let isKindSwap =
@@ -638,9 +635,14 @@ export function PlacedView({
     '--sheet-cut-off-right': `${String(toolsCutOffRight)}px`,
     '--sheet-cut-off-top': `${String(clampToolsCutOff(showsIn.top - box.top, box.height, PLACED_VIEW_TOOLS_MIN_PX))}px`,
   };
+  let placeOfChart = chartMessages.placeOfChart(cell, cellsDrawnFrom);
+  let [placeSaid, setPlaceSaid] = React.useState(placeOfChart);
+  let [isPlaceHeld, setIsPlaceHeld] = React.useState(false);
+  if (!isPlaceHeld && placeSaid !== placeOfChart) setPlaceSaid(placeOfChart);
   let describedBy = [
     placedViewDrawingId(placementId),
     ...(caption === '' ? [] : [placedViewCaptionId(placementId)]),
+    placedViewPlaceholderId(placementId),
     ...(canBeChanged ? [PLACED_VIEW_KEYS_HINT_ID] : []),
     ...(isCardOffered ? [PLACED_VIEW_TYPING_HINT_ID] : []),
   ];
@@ -661,7 +663,7 @@ export function PlacedView({
         onMouseIsOver(placementId, false);
         if (pointerType !== 'touch' || tap === null) pointerOfShownRef.current?.isAt(null);
       }}>{caption !== '' &&
-          <span id={placedViewCaptionId(placementId)} hidden>{caption}</span>}<button type="button" id={placedViewCaretId(placementId)} className={PLACED_VIEW_CARET_CLASS} tabIndex={0} aria-label={chartMessages.chartNamed(name)} aria-describedby={describedBy.join(' ')} onClick={({ currentTarget }) =>
+          <span id={placedViewCaptionId(placementId)} hidden>{caption}</span>}<span id={placedViewPlaceholderId(placementId)} hidden>{placeSaid}</span><button type="button" id={placedViewCaretId(placementId)} className={PLACED_VIEW_CARET_CLASS} tabIndex={0} aria-label={chartMessages.chartNamed(name)} aria-describedby={describedBy.join(' ')} onFocus={() => setIsPlaceHeld(true)} onBlur={() => setIsPlaceHeld(false)} onClick={({ currentTarget }) =>
             currentTarget.focus({
               preventScroll: true,
             })} /><Surface elevation="panel" className="sheet-ground-of-chart size-full"><div id={placedViewDrawingId(placementId)} className="sheet-chart"><ChartNoticeScope id={placementId}><PlacedViewFixContext value={fixNoticeContext}>{!isRun
@@ -1163,7 +1165,8 @@ export const FOCUS_WITHOUT_SCROLL: FocusOptions = {
   preventScroll: true,
 };
 export const middleOfChartTitle = ({ width, height }: Pick<PaneRect, 'width' | 'height'>) => 22 / Math.max(1, 320 / width, 200 / height);
-export const CHART_NOTICE_OF_MISSING_CODE: Readonly<Record<WhyNoChartCode, ChartProblem>> = {
+export const placedViewPlaceholderId = (placementId: string) => `place-of-${placedViewCaretId(placementId)}`;
+export let CHART_NOTICE_OF_MISSING_CODE: Readonly<Record<WhyNoChartCode, ChartProblem>> = {
   notPublished: 'cantBeShown',
   notCompiled: 'cantBeShown',
   notFetched: 'notLoaded',

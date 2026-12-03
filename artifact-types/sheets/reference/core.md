@@ -74,6 +74,8 @@ addConnectedTable {name, call: {…}, columns: [{…}], afterSheet?: string|null
 setCallOfConnectedTable {sheet, call: {…}}
 addColumnToConnectedTable {sheet, column: {…}, after?: string|null}
 changeColumnOfConnectedTable {sheet, column, to: {…}}
+addFormulaColumnToConnectedTable {sheet, name, formula, after?: string|null}
+setFormulaOfColumnOfConnectedTable {sheet, column, formula}
 ```
 - `sheet` is a sheet's name. `range` is `A1:C4` or one address such as `B2`, `rows` is `3:4` or `3`, and `columns` is `B:C` or `B`. None takes a `$` or a sheet's name, and a `range` names both its corners: `A:A` is none.
 

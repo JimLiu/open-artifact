@@ -1,6 +1,6 @@
 import { withNoEffects } from '../state/transitions.ts';
 import { queueEdit, IF_QUEUED_DEFAULTS } from '../model/edit-effects.ts';
-import { MESSAGE_LOCALE, translateMessage } from '../i18n/messages.ts';
+import { translateMessage, localeForSheetFormatting } from '../i18n/messages.ts';
 import { sortByLabel } from '../messages/locale.ts';
 import type { LocaleSetDone, PageState, PickForWorkbook, TimeZoneSetDone } from '../state/initial-state.ts';
 import type { WorkbookReads } from '../model/workbook.ts';
@@ -117,7 +117,7 @@ export function longTimeZoneName(timeZone: string): string | null {
   let longName: string | null = null;
   try {
     longName =
-      new Intl.DateTimeFormat(MESSAGE_LOCALE, {
+      new Intl.DateTimeFormat(localeForSheetFormatting('DateTimeFormat'), {
         timeZone,
         timeZoneName: 'longGeneric',
       })

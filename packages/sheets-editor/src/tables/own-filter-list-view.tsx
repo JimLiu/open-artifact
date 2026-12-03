@@ -47,6 +47,7 @@ import { usePopupFieldFocus } from '../ui/popup-field-focus.ts';
 import { isOnPhone, useTouchBelowSm } from '../app/media-queries.ts';
 import { useBottomInsetWhileOpen, popupCollisionPadding } from '../shell/bottom-insets.ts';
 import { wrapTabFocusInBar } from '../ui/dom-events.ts';
+import { SearchMatchesAnnouncer } from '../ui/search-announcer.tsx';
 export type OwnFilterListActs = (act: OwnFilterListAct) => void;
 export type OwnFilterListSorts = (direction: SortDirection) => void;
 export interface OwnFilterConditionEditorProps {
@@ -135,6 +136,10 @@ export function OwnFilterConditionEditor({
   let areFieldsFilled = fieldKinds.every(
     (fieldKind, fieldIndex) => (fieldIndex === 0 ? held.first : held.second).trim() !== '',
   );
+  let heldSide =
+    condition.isMistyped.includes(true) &&
+    (fieldKinds.includes('count') ? wholeNumberRangeHint(mostCounted) : CONDITIONAL_FORMATTING_WORDS.enterANumber());
+  let [timesEntered, setTimesEntered] = React.useState(0);
   let choicesShown = choices.includes(held.choice) ? choices : [held.choice, ...choices];
   return <div ref={(element) => {
       editorRef.current = element;
@@ -160,27 +165,36 @@ export function OwnFilterConditionEditor({
                     editorRef.current,
                   );
               }} /></div>{fieldKinds.map((fieldKind, fieldIndex) => {
-            const heldSide = fieldIndex === 0 ? 'first' : 'second';
+            let fieldName: 'first' | 'second' = fieldIndex === 0 ? 'first' : 'second';
             let fieldLabel =
-              fieldKinds.length === 1 ? CONDITIONAL_FORMATTING_WORDS.value() : fieldIndex === 0 ? filterMessages.from() : filterMessages.to();
-            return (<div key={heldSide} className={`min-w-0 ${fieldKind === 'day' ? 'flex-[1_1_7.5rem]' : fieldKind === 'text' ? 'flex-[1_1_5rem]' : 'flex-[1_1_4rem]'}`}>{fieldKind === 'day'
-                    ? (<SheetDateInput aria-label={fieldLabel} size="sm" className={UNDERLINED_FIELD_PROPS.className} value={isIsoDateText(held[heldSide]) ? held[heldSide] : null} onValueCommitted={(day) =>
+              fieldKinds.length === 1
+                ? CONDITIONAL_FORMATTING_WORDS.value()
+                : fieldIndex === 0
+                  ? filterMessages.from()
+                  : filterMessages.to();
+            return (<div key={fieldName} className={`min-w-0 ${fieldKind === 'day' ? 'flex-[1_1_7.5rem]' : fieldKind === 'text' ? 'flex-[1_1_5rem]' : 'flex-[1_1_4rem]'}`}>{fieldKind === 'day'
+                    ? (<SheetDateInput aria-label={fieldLabel} size="sm" className={UNDERLINED_FIELD_PROPS.className} value={isIsoDateText(held[fieldName]) ? held[fieldName] : null} onValueCommitted={(day) =>
                           changeHeld({
                             ...held,
-                            [heldSide]: day ?? '',
+                            [fieldName]: day ?? '',
                           })} />)
-                    : (<FieldRoot invalid={condition.isMistyped[fieldIndex] === true}><TextInput fullWidth aria-label={fieldLabel} aria-describedby={condition.isMistyped[fieldIndex] === true ? mistypedNoteId : undefined} placeholder={fieldLabel} inputMode={fieldKind === 'count' ? 'numeric' : undefined} autoCapitalize="off" autoCorrect="off" className={`${COARSE_POINTER_TALL_CLASS} ${UNDERLINED_FIELD_PROPS.className}`} value={held[heldSide]} onChange={({ currentTarget }) =>
+                    : (<FieldRoot invalid={condition.isMistyped[fieldIndex] === true}><TextInput fullWidth aria-label={fieldLabel} aria-describedby={condition.isMistyped[fieldIndex] === true ? mistypedNoteId : undefined} placeholder={fieldLabel} inputMode={fieldKind === 'count' ? 'numeric' : undefined} autoCapitalize="off" autoCorrect="off" className={`${COARSE_POINTER_TALL_CLASS} ${UNDERLINED_FIELD_PROPS.className}`} value={held[fieldName]} onChange={({ currentTarget }) =>
                             changeHeld({
                               ...held,
-                              [heldSide]: currentTarget.value,
+                              [fieldName]: currentTarget.value,
                             })} onKeyDown={(keyEvent) => {
                             let isComposing = keyEvent.nativeEvent.isComposing || keyEvent.keyCode === 229;
-                            if (keyEvent.key !== 'Enter' || isComposing || !areFieldsFilled) return;
+                            if (keyEvent.key !== 'Enter' || isComposing) return;
+                            setTimesEntered(timesEntered + 1);
+                            if (!areFieldsFilled) return;
                             keyEvent.preventDefault();
                             onDone(held, keyEvent.currentTarget);
                           }} /></FieldRoot>)}</div>);
-          })}{condition.isMistyped.includes(true) &&
-            <p id={mistypedNoteId} className="basis-full pb-1 text-caption leading-snug text-danger">{fieldKinds.includes('count') ? wholeNumberRangeHint(mostCounted) : CONDITIONAL_FORMATTING_WORDS.enterANumber()}</p>}</div>{removeButton}</div>;
+          })}{heldSide !== false &&
+            <p id={mistypedNoteId} className="basis-full pb-1 text-caption leading-snug text-danger">{heldSide}</p>}<SearchMatchesAnnouncer typed={[held.first, held.second].filter(
+              (value, needsNoFields) => condition.isMistyped[needsNoFields] === true,
+            ).join(`
+`)} words={heldSide} timesEntered={timesEntered} /></div>{removeButton}</div>;
 }
 export function OwnFilterConditionControls({ list, onAct }: OwnFilterConditionControlsProps) {
   let [editingKey, setEditingKey] = React.useState<number | null>(null);
@@ -237,17 +251,20 @@ export function OwnFilterConditionControls({ list, onAct }: OwnFilterConditionCo
               })}</div>);
       })}{conditions.map((condition, conditionIndex) => {
         let { key: conditionKey, held: conditionHeld, said } = condition;
-        let saidText = said === null ? null : describeFilterCondition(said);
-        let removeButton = renderRemoveButton(saidText === null ? filterMessages.removeCondition() : removeFilterLineLabel(saidText), {
-          kind: 'removeCondition',
-          key: conditionKey,
-        });
+        let title = said === null ? null : describeFilterCondition(said);
+        let removeButton = renderRemoveButton(
+          title === null ? filterMessages.removeCondition() : removeFilterLineLabel(title),
+          {
+            kind: 'removeCondition',
+            key: conditionKey,
+          },
+        );
         return (<React.Fragment key={conditionKey}>{conditionIndex > 0 &&
-                (<div className="flex shrink-0 ps-md"><Button variant="ghost" size="xs" flush="start" className="text-secondary pointer-coarse:h-10" aria-label={conditionJoinHint(join)} onClick={() =>
+                (<div className="flex shrink-0 ps-md"><Button variant="ghost" size="xs" flush="start" className="pointer-coarse:h-10" aria-label={conditionJoinHint(join)} onClick={() =>
                       onAct({
                         kind: 'joinConditions',
                         by: join === 'and' ? 'or' : 'and',
-                      })}>{join === 'and' ? filterMessages.and() : filterMessages.or()}</Button></div>)}{saidText === null || (conditionKey === editingKey && !isSameHeldCondition(conditionHeld, heldAtDone))
+                      })}>{join === 'and' ? filterMessages.and() : filterMessages.or()}</Button></div>)}{title === null || (conditionKey === editingKey && !isSameHeldCondition(conditionHeld, heldAtDone))
                 ? (<OwnFilterConditionEditor condition={condition} list={list} box={takeFocusWhenShown(conditionKey, true)} x={removeButton} onAct={onAct} onChanged={() => {
                       focusToMoveRef.current = null;
                       setHeldAtDone(null);
@@ -257,11 +274,11 @@ export function OwnFilterConditionControls({ list, onAct }: OwnFilterConditionCo
                       setHeldAtDone(doneHeld);
                       setEditingKey(conditionKey);
                     }} />)
-                : (<div ref={takeFocusWhenShown(conditionKey, false)} className="flex shrink-0 items-center"><Combobox.FooterAction {...ARROW_STOP_ATTRIBUTES} className={`min-w-0 flex-1 ${FOCUS_SHADOW_CLASS}`} aria-label={changeConditionLabel(saidText)} onClick={({ currentTarget }) => {
+                : (<div ref={takeFocusWhenShown(conditionKey, false)} className="flex shrink-0 items-center"><Combobox.FooterAction {...ARROW_STOP_ATTRIBUTES} className={`min-w-0 flex-1 ${FOCUS_SHADOW_CLASS}`} aria-label={changeConditionLabel(title)} onClick={({ currentTarget }) => {
                           noteFocusToMove(conditionKey, true, currentTarget);
                           setHeldAtDone(null);
                           setEditingKey(conditionKey);
-                        }}><span className="min-w-0 flex-1 truncate text-start" title={saidText}>{saidText}</span></Combobox.FooterAction>{removeButton}</div>)}</React.Fragment>);
+                        }}><span className="min-w-0 flex-1 truncate text-start" title={title}>{title}</span></Combobox.FooterAction>{removeButton}</div>)}</React.Fragment>);
       })}{hasChoices &&
         conditions.length < MAX_FILTER_CONDITIONS &&
         (<Combobox.FooterAction ref={addConditionButtonRef} {...ARROW_STOP_ATTRIBUTES} className={FOCUS_SHADOW_CLASS} onClick={({ currentTarget }) => {

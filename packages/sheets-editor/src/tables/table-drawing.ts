@@ -38,6 +38,7 @@ import type { StickyHeaderInView, StuckHeader } from '../grid/sticky-headers.ts'
 import type { PaintPair } from '../grid/cell-drawing.tsx';
 import type { RuleColumn } from '../messages/conditional-format.ts';
 import type { OutlinableTable } from './tables-in-view.ts';
+import { toSheetPixels } from '../view/device-pixels.ts';
 /** A column under a filter button held in view, and the part of it the button covers. */
 export interface ColumnUnderHeldButton {
   left: number;
@@ -296,7 +297,12 @@ export function doesHeaderTextWrapBesideButton(
   let flatText = flattenLineBreaks(cellText);
   let textRoom = textRoomPastPadding(cellWidth - filterButtonRoomInCell(cellWidth)) + (cellPaddingBeside('comfortable') - clearAtLeft);
   let textWidth = textMeasurer.widthOfCharacters(flatText, font);
-  if (firstLineHeight(font.size) > FILTER_BUTTON_SIZE || textWidth <= textRoom || textWidth > textRoomPastPadding(cellWidth)) return false;
+  if (
+    toSheetPixels(firstLineHeight(font.size)) > FILTER_BUTTON_SIZE ||
+    textWidth <= textRoom ||
+    textWidth > textRoomPastPadding(cellWidth)
+  )
+    return false;
   let [lineCount = 1] = textMeasurer.lineCountsOfWrappedTexts([
     {
       text: flatText,

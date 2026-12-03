@@ -6,6 +6,7 @@ import type { CellDensity } from '../grid/cell-metrics-values.ts';
 import { MAX_UNPAINTED_OPENS_OF_KEPT_FILTERS } from '../tables/kept-own-filters.ts';
 import { savedPlaceForLinkedSheet } from '../links/sheet-links.ts';
 import { isSameCell } from '../selection/model.ts';
+import { GRID_PRESENCE_PING, GRID_PRESENCE_PONG } from '../grid/zoom.ts';
 
 /** Where the place is kept: the tab's storage, the browser's, and whose page this is. */
 export interface KeptPlaceStorages {
@@ -180,6 +181,81 @@ export function keepPlaceAcrossReloads(
     isStopped = true;
     unsubscribe();
   };
+}
+/** Which interactive sheets were being started by pages that froze, kept for the tab across reloads. */
+export interface InteractiveBeingStarted {
+  /** Whether a page froze while starting the interactive of this node, and no page has started it since. */
+  wasLeftStarting(nodeId: string): boolean;
+  /** Calls back when a page that seemed frozen turns out to be alive. */
+  follow(listener: () => void): () => void;
+  starts(nodeId: string): void;
+  hasNotFrozen(): void;
+}
+const INTERACTIVES_RUN_BY_PAGE_KEY = 'sheets:interactives-run-by-page';
+/** Interactives started by each page of the tab; a page that answers when asked was not frozen, so its interactive is not held back. */
+export function createInteractiveRunHistory(
+  findStorage: () => Storage,
+  openChannel: (name: string) => BroadcastChannel,
+  pageId: string,
+): InteractiveBeingStarted {
+  let readRunByPage = (): Map<string, string> => {
+    let kept: unknown = tryReadInteractiveStorage(() =>
+      JSON.parse(findStorage().getItem(INTERACTIVES_RUN_BY_PAGE_KEY) ?? '{}'),
+    );
+    return new Map(
+      isPlaceRecord(kept)
+        ? Object.entries(kept).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+        : [],
+    );
+  };
+  let changeRunByPage = (change: (runByPage: Map<string, string>) => void) => {
+    let runByPage = readRunByPage();
+    change(runByPage);
+    tryReadInteractiveStorage(() =>
+      findStorage().setItem(INTERACTIVES_RUN_BY_PAGE_KEY, JSON.stringify(Object.fromEntries(runByPage))),
+    );
+  };
+  let leftStartingByPage = readRunByPage();
+  let listeners = new Set<() => void>();
+  let post: ((message: string) => void) | null = null;
+  let openedPost = () => {
+    let channel = post === null ? tryReadInteractiveStorage(() => openChannel(INTERACTIVES_RUN_BY_PAGE_KEY)) : null;
+    if (channel === null) return post;
+    post = channel.postMessage.bind(channel);
+    channel.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
+      if (data === GRID_PRESENCE_PING + pageId) post?.(GRID_PRESENCE_PONG + pageId);
+      if (typeof data !== 'string' || !data.startsWith(GRID_PRESENCE_PONG)) return;
+      if (leftStartingByPage.delete(data.slice(GRID_PRESENCE_PONG.length))) for (let listener of listeners) listener();
+    });
+    return post;
+  };
+  for (let otherPageId of leftStartingByPage.keys()) openedPost()?.(GRID_PRESENCE_PING + otherPageId);
+  return {
+    wasLeftStarting: (nodeId) => [...leftStartingByPage.values()].includes(nodeId),
+    follow(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    starts(nodeId) {
+      openedPost();
+      changeRunByPage((runByPage) => {
+        for (let [otherPageId, startedNodeId] of leftStartingByPage) {
+          if (startedNodeId !== nodeId) continue;
+          leftStartingByPage.delete(otherPageId);
+          runByPage.delete(otherPageId);
+        }
+        runByPage.set(pageId, nodeId);
+      });
+    },
+    hasNotFrozen: () => changeRunByPage((runByPage) => void runByPage.delete(pageId)),
+  };
+}
+export function tryReadInteractiveStorage<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
 }
 export const KEPT_PLACE_KEY = 'sheets-place';
 export const NO_KEPT_PLACE = 'null';

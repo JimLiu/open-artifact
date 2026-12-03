@@ -334,8 +334,8 @@ export function AgentAtWork({ style }: AgentAtWorkProps) {
   let bubbleRef = React.useRef<HTMLSpanElement | null>(null);
   let widthBubbleRef = React.useRef<HTMLSpanElement | null>(null);
   let lines = agentBubbleTips(useCoarsePointer());
-  let lineIndex = useWorkingLineIndex(lines.length);
   let isMotionReduced = useReducedMotion();
+  let lineIndex = useWorkingLineIndex(isMotionReduced ? 1 : lines.length);
   React.useLayoutEffect(() => {
     let [area, cursor, bubble] = [areaRef.current, cursorRef.current, bubbleRef.current];
     let widthBubble = widthBubbleRef.current;
@@ -422,4 +422,6 @@ export const AgentWordsCrossfade = React.memo(function ({ words }: AgentWordsCro
       width: measured?.width,
     }}><span ref={measureRef}>{words}</span><span data-is-shown={pair.isFirstShown}>{pair.first}</span><span data-is-shown={!pair.isFirstShown}>{pair.second}</span></span>;
 });
+/** Whether a corner style from `cornerStyleOnTables` is the table's rounding, not a cut corner. */
+export const isOutsideTableRadius = (corner: string | number | undefined): boolean => corner === 'var(--sheet-radius-outside-table)';
 export const areEdgesTogether = (edge: number, other: number): boolean => Math.abs(edge - other) < 0.01;

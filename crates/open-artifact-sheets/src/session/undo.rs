@@ -199,7 +199,7 @@ impl WorkbookSession {
             parts.push(Part { op_id: id, ops, reverse });
         }
         if !is_made {
-            let place = place::of_ops(&before, &self.workbook, &all).to_json(&self.workbook);
+            let place = place::of_unapplied_ops(&self.workbook, &all).to_json(&self.workbook);
             return (Step { parts, name: op_id.to_owned(), roles: None, is_one_action, made_by: None, moved: Vec::new() }, self.as_shown(place));
         }
         self.applied(&before, &all);

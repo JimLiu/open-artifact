@@ -17,7 +17,7 @@ export type PageKeyFromInteractive = 'leave' | 'nextPart' | 'previousPart' | 'un
  * taken (written or turned down): the frame shows the writes after it over the inputs until they are answered too.
  */
 export type PageToInteractive =
-  | { kind: 'draw'; artifact: string; inputs: ChartInputs; look: ChartLook; canWrite: boolean }
+  | { kind: 'draw'; artifact: string; inputs: ChartInputs; look: ChartLook; canWrite: boolean; locale?: string }
   | { kind: 'areYouThere' }
   | { kind: 'inputsChanged'; inputs: ChartInputs; answered: number }
   | { kind: 'lookChanged'; look: ChartLook }

@@ -82,10 +82,10 @@ enum Piece {
         entries: Vec<CellFormat>,
     },
     RowGroups {
-        entries: Vec<Json>,
+        entries: Vec<GroupEntry>,
     },
     ColumnGroups {
-        entries: Vec<Json>,
+        entries: Vec<GroupEntry>,
     },
     /// The columns of a connected table, those not deleted.
     ColumnsOfConnectedTable {
@@ -112,6 +112,15 @@ enum Piece {
     End {
         lines_before: usize,
     },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GroupEntry {
+    group_id: String,
+    ends: layout::EndsOfGroup,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_collapsed: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -338,6 +347,26 @@ fn nest_entries(entries: Vec<Json>, id_key: &str, object_key: &str) -> Option<Ve
         .collect()
 }
 
+// Each snapshot entry describes a complete group. An omitted collapse flag means the group is expanded.
+fn read_groups(workbook: &mut Workbook, index: usize, rows: bool, entries: Vec<GroupEntry>) -> Option<()> {
+    let sheet = &mut workbook.sheets[index];
+    let (axis, groups) = if rows {
+        (&sheet.rows, &mut sheet.row_groups)
+    } else {
+        (&sheet.columns, &mut sheet.column_groups)
+    };
+    for GroupEntry { group_id, ends, is_collapsed } in entries {
+        if !axis.knows(workbook.bases.parse(&ends.first)?) || !axis.knows(workbook.bases.parse(&ends.last)?) {
+            return None;
+        }
+        let key = layout::id_key(&group_id);
+        if groups.insert(key, (group_id, layout::Group { ends, is_collapsed })).is_some() {
+            return None;
+        }
+    }
+    Some(())
+}
+
 fn read_sheet_piece(workbook: &mut Workbook, index: usize, id: &str, piece: Piece) -> Option<()> {
     match piece {
         Piece::MergedRanges { entries } => {
@@ -374,20 +403,8 @@ fn read_sheet_piece(workbook: &mut Workbook, index: usize, id: &str, piece: Piec
                 .collect::<Vec<_>>();
             apply_entries(workbook, id, "setCellFormats", "formats", formats)
         }
-        Piece::RowGroups { entries } => apply_entries(
-            workbook,
-            id,
-            "setRowGroups",
-            "groups",
-            nest_entries(entries, "groupId", "group")?,
-        ),
-        Piece::ColumnGroups { entries } => apply_entries(
-            workbook,
-            id,
-            "setColumnGroups",
-            "groups",
-            nest_entries(entries, "groupId", "group")?,
-        ),
+        Piece::RowGroups { entries } => read_groups(workbook, index, true, entries),
+        Piece::ColumnGroups { entries } => read_groups(workbook, index, false, entries),
         Piece::ConditionalFormats { entries } => apply_entries(
             workbook,
             id,
@@ -508,9 +525,9 @@ fn write_sheet_pieces(
     use super::Input;
 
     if !sheet.merged_ranges.is_empty() {
-        pieces.push(Piece::MergedRanges {
-            entries: sheet.merged_ranges.clone(),
-        });
+        let mut entries = sheet.merged_ranges.clone();
+        entries.sort_unstable();
+        pieces.push(Piece::MergedRanges { entries });
     }
     let bases = &workbook.bases;
     let widths = sizes_written(bases, &sheet.column_widths, "columns", "widthInPixels");
@@ -594,12 +611,10 @@ fn write_sheet_pieces(
     let groups = |groups: &std::collections::BTreeMap<layout::IdKey, (String, layout::Group)>| {
         groups
             .values()
-            .map(|(id, group)| {
-                let mut entry = json!({"groupId": id, "ends": group.ends});
-                if group.is_collapsed {
-                    entry["isCollapsed"] = json!(true);
-                }
-                entry
+            .map(|(id, group)| GroupEntry {
+                group_id: id.clone(),
+                ends: group.ends.clone(),
+                is_collapsed: group.is_collapsed,
             })
             .collect::<Vec<_>>()
     };
@@ -612,20 +627,6 @@ fn write_sheet_pieces(
         pieces.push(Piece::ColumnGroups {
             entries: groups(&sheet.column_groups),
         });
-    }
-    // The columns of a connected table, in order; those deleted are left out.
-    let columns_of_table: Vec<super::connected::ColumnToSet> = sheet
-        .columns
-        .lines()
-        .iter()
-        .filter(|_| !is_deleted)
-        .filter_map(|c| {
-            let column = Some(sheet.connected.columns.get(c)?.clone());
-            Some(super::connected::ColumnToSet { c: bases.text(*c), column })
-        })
-        .collect();
-    if !columns_of_table.is_empty() {
-        pieces.push(Piece::ColumnsOfConnectedTable { entries: columns_of_table });
     }
     if !is_deleted && !sheet.conditional_formats.is_empty() {
         let entries = sheet.conditional_formats.values().map(|(id, format)| json!({
@@ -659,6 +660,21 @@ fn write_sheet_pieces(
     }
     if !is_deleted && !sheet.protections.is_empty() {
         pieces.push(Piece::Protections { entries: super::protections::entries(sheet) });
+    }
+    // Connected columns follow protections, sorted by the complete serialized column id.
+    let mut columns_of_table: Vec<super::connected::ColumnToSet> = sheet
+        .columns
+        .lines()
+        .iter()
+        .filter(|_| !is_deleted)
+        .filter_map(|c| {
+            let column = Some(sheet.connected.columns.get(c)?.clone());
+            Some(super::connected::ColumnToSet { c: bases.text(*c), column })
+        })
+        .collect();
+    if !columns_of_table.is_empty() {
+        columns_of_table.sort_unstable_by(|a, b| a.c.cmp(&b.c));
+        pieces.push(Piece::ColumnsOfConnectedTable { entries: columns_of_table });
     }
     if !is_deleted {
         pieces.extend(

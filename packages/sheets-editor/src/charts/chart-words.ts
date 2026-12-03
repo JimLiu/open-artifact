@@ -1,4 +1,4 @@
-import { translateMessage } from '../i18n/messages.ts';
+import { translateMessage, withBaseMessageLocale } from '../i18n/messages.ts';
 import { chartMessages, type ChartChangeRefusal } from '../messages/charts.ts';
 import { STOCK_KINDS, type StockKind } from './stock-programs.ts';
 import { cleanAskWords, MAX_ASK_WORDS_LENGTH } from '../agent/ask-words.ts';
@@ -279,7 +279,8 @@ export const CHART_MESSAGES = {
 export const chartCaptionOrName = (chartKind: ChartKindOrAny, caption: string): string =>
   caption !== '' ? caption : chartKind === 'any' ? CHART_MESSAGES.quickChart() : chartKindName(chartKind);
 export const chartKindNameOrAny = (chartKind: ChartKindOrAny): string =>
-  chartKind === 'any' ? CHART_MESSAGES.nameOfChartOfAnyKind() : chartKindName(chartKind);
+  withBaseMessageLocale(() => (
+  chartKind === 'any' ? CHART_MESSAGES.nameOfChartOfAnyKind() : chartKindName(chartKind)));
 export const chartRefusalText = (why: WhyNoChart): string =>
   (
     ({

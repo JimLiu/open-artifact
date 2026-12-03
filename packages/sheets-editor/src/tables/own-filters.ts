@@ -132,6 +132,13 @@ export interface OwnSortChoice {
   tableKey: string;
   by: SortKeyOfColumn[];
   before: SortKeyOfColumn[] | null;
+  /** The choice made before this one on the same table, which undo goes back to next. */
+  earlier: OwnSortChoice | null;
+}
+/** An own sort undone, kept to be redone: the choice, and the table's own filter as it was before the undo. */
+export interface OwnSortTakenBack {
+  chosen: OwnSortChoice;
+  held: OwnFilter | null;
 }
 /** Columns of a table moved inside it: a cell of the table, and each column that went to another. */
 export interface ColumnsWentTo {
@@ -375,8 +382,8 @@ export function canSortOwnFilterTable(reads: WorkbookReads, ownFilter: TableToFi
     !isInSpan(sheet.frozenRowCount - 1, rows.firstIndex, rows.count) &&
     !cutsRowGroup(rows, sheet.rowGroups) &&
     !reads.mergedAreasIn(sheetId, rowsAcross).some(isTallAndInRows) &&
-    !reads.cellsWithSpillIn(sheetId).some(
-      ({ r: rowId, c: columnId }) =>
+    (isOwnFilterOfConnectedTable(reads, ownFilter) ||
+      !reads.cellsWithSpillIn(sheetId).some(({ r: rowId, c: columnId }) =>
         isTallAndInRows(
           reads.spillOver({
             sheetId,
@@ -384,7 +391,7 @@ export function canSortOwnFilterTable(reads: WorkbookReads, ownFilter: TableToFi
             columnId,
           })?.area,
         ),
-    )
+      ))
   );
 }
 export function saidOfSortColumn(reads: WorkbookReads, ownFilter: TableToFilter, { c: columnId, direction }: SortKeyOfColumn): SaidOfSortColumn {
@@ -747,13 +754,14 @@ export function ownSortChoiceAfter(
   by: SortKeyOfColumn[],
 ): OwnSortChoice | null {
   let before = sort?.by ?? null;
-  return isSameByJson(before, by)
-    ? state.ownSortChosenLast
-    : {
-        tableKey,
-        by,
-        before,
-      };
+  let ownSortChosenLast = state.ownSortChosenLast;
+  if (isSameByJson(before, by)) return ownSortChosenLast;
+  return {
+    tableKey,
+    by,
+    before,
+    earlier: ownSortChosenLast?.tableKey === tableKey ? ownSortChosenLast : null,
+  };
 }
 export function withNamedViewInHand(state: PageState, tableKey: string, namedViewInHand: NamedViewInHand | null): PageState {
   let ownFilter = ownFilterByKey(state, tableKey);
@@ -769,49 +777,50 @@ export function withNamedViewInHand(state: PageState, tableKey: string, namedVie
       );
 }
 export function sortOwnFilter(state: PageState, reads: WorkbookReads, ownFilter: OwnFilter, by: SortKeyOfColumn[] | null): PageState {
-  let { sheetId } = ownFilter.table,
-    sort =
-      by === null
+  let { sheetId } = ownFilter.table;
+  let sort =
+    by === null
+      ? null
+      : lookAtOwnSort(
+          reads,
+          ownFilter,
+          {
+            by,
+            rows: null,
+          },
+          null,
+        );
+  let ownFilters = ownFiltersOfSheet(state, sheetId).flatMap((other) =>
+    other.key === ownFilter.key
+      ? [withOwnSort(other, sort)]
+      : other.sort !== null && other.filter === null
+        ? []
+        : [withOwnSort(other, null)],
+  );
+  let listTableKey = state.ownFilterList?.tableKey;
+  let withList =
+    listTableKey !== undefined && !ownFilters.some(({ key }) => key === listTableKey)
+      ? {
+          ...state,
+          ownFilterList: null,
+        }
+      : state;
+  let { namedViewInHand } = ownFilter;
+  let next: PageState = {
+    ...withNamedViewInHand(
+      takeOwnRowOrderFromSorts(setOwnFiltersOfSheet(withList, sheetId, ownFilters), sheetId),
+      ownFilter.key,
+      namedViewInHand === null
         ? null
-        : lookAtOwnSort(
-            reads,
-            ownFilter,
-            {
-              by,
-              rows: null,
-            },
-            null,
-          ),
-    ownFilters = ownFiltersOfSheet(state, sheetId).flatMap((other) =>
-      other.key === ownFilter.key
-        ? [withOwnSort(other, sort)]
-        : other.sort !== null && other.filter === null
-          ? []
-          : [withOwnSort(other, null)],
+        : {
+            ...namedViewInHand,
+            isSortLeftOut: false,
+          },
     ),
-    listTableKey = state.ownFilterList?.tableKey,
-    withList =
-      listTableKey !== undefined && !ownFilters.some(({ key }) => key === listTableKey)
-        ? {
-            ...state,
-            ownFilterList: null,
-          }
-        : state,
-    { namedViewInHand } = ownFilter,
-    next: PageState = {
-      ...withNamedViewInHand(
-        takeOwnRowOrderFromSorts(setOwnFiltersOfSheet(withList, sheetId, ownFilters), sheetId),
-        ownFilter.key,
-        namedViewInHand === null
-          ? null
-          : {
-              ...namedViewInHand,
-              isSortLeftOut: false,
-            },
-      ),
-      ownSortChosenLast: sort === null ? null : ownSortChoiceAfter(state, ownFilter, sort.by),
-    },
-    columnIndex = sort === null ? null : reads.columnIndexOf(sheetId, sort.by[0].c);
+    ownSortChosenLast: sort === null ? null : ownSortChoiceAfter(state, ownFilter, sort.by),
+    ownSortsTakenBack: NO_OWN_SORTS_TAKEN_BACK,
+  };
+  let columnIndex = sort === null ? null : reads.columnIndexOf(sheetId, sort.by[0].c);
   if (sort === null || columnIndex === null) return next;
   let [firstSaid] = sort.said;
   const column = firstSaid!.column.kind === 'named' && isOwnFilterOfConnectedTable(reads, ownFilter) ? firstSaid!.column.name : columnLetters(columnIndex);
@@ -834,14 +843,19 @@ export function ownSortToUndo(state: Pick<PageState, 'ownSortChosenLast' | 'ownF
   return isSameByJson(ownFilter?.sort?.by, chosen?.by) ? chosen : null;
 }
 export function undoOwnSortChoice(state: PageState, reads: ReadsWithTextMeasurer): PageState | null {
-  if (state.ownSortChosenLast === null) return null;
-  let { tableKey, before } = state.ownSortChosenLast,
-    refreshed = refreshStaleOwnFilters(state, reads, state.sheetId),
-    ownFilter = ownFilterByKey(refreshed, tableKey),
-    restored = ownFilter === null ? refreshed : sortOwnFilter(refreshed, reads, ownFilter, before);
+  let ownFilter = state.ownSortChosenLast;
+  if (ownFilter === null) return null;
+  let held = ownFilterByKey(refreshStaleOwnFilters(state, reads, state.sheetId), ownFilter.tableKey);
   return {
-    ...dropUnusedOwnFilter(restored, reads, tableKey),
-    ownSortChosenLast: null,
+    ...restoreOwnSortChoice(state, reads, ownFilter.tableKey, ownFilter.before, null),
+    ownSortChosenLast: ownFilter.earlier,
+    ownSortsTakenBack: [
+      ...state.ownSortsTakenBack,
+      {
+        chosen: ownFilter,
+        held,
+      },
+    ],
     lastDone: {
       what: 'undone',
       cells: null,
@@ -1084,9 +1098,72 @@ export function addOwnFilter(state: PageState, reads: ReadsWithTextMeasurer, own
   });
   return putOwnFiltersInForce(state, reads, ownFilter.table.sheetId, [...kept, ownFilter]);
 }
+/** The own sorts still to redo after an event: none once the own sorts were changed some other way. */
+export function ownSortsTakenBackAfter(
+  stateBefore: Pick<PageState, 'ownSortsTakenBack' | 'ownFilters'>,
+  stateAfter: Pick<PageState, 'ownSortsTakenBack' | 'ownFilters'>,
+): readonly OwnSortTakenBack[] {
+  let ownSortsTakenBack = stateAfter.ownSortsTakenBack;
+  if (
+    ownSortsTakenBack === stateBefore.ownSortsTakenBack &&
+    ownSortsTakenBack.length > 0 &&
+    !isSameByJson(ownFilterSortKeys(stateBefore), ownFilterSortKeys(stateAfter))
+  )
+    return NO_OWN_SORTS_TAKEN_BACK;
+  return ownSortsTakenBack;
+}
+export function redoOwnSortChoice(state: PageState, reads: ReadsWithTextMeasurer): PageState | null {
+  let takenBack = state.ownSortsTakenBack.at(-1);
+  if (takenBack === undefined) return null;
+  let { chosen, held } = takenBack;
+  let ownSortsTakenBack = state.ownSortsTakenBack.slice(0, -1);
+  let restored = restoreOwnSortChoice(state, reads, chosen.tableKey, chosen.by, held);
+  if ((ownFilterByKey(restored, chosen.tableKey)?.sort ?? null) === null)
+    return {
+      ...state,
+      ownSortsTakenBack,
+    };
+  return {
+    ...restored,
+    ownSortsTakenBack,
+    lastDone: {
+      what: 'redone',
+      cells: null,
+    },
+  };
+}
+/** Sorts a table by `by` again, putting back its own filter as `held` if it has gone since. */
+export function restoreOwnSortChoice(
+  state: PageState,
+  reads: ReadsWithTextMeasurer,
+  tableKey: string,
+  by: SortKeyOfColumn[] | null,
+  held: OwnFilter | null,
+): PageState {
+  let refreshed = refreshStaleOwnFilters(state, reads, state.sheetId);
+  let isStillThere = ownFilterByKey(refreshed, tableKey) !== null;
+  let sheetOfTable = held?.table.sheetId ?? state.sheetId;
+  let withFilter =
+    isStillThere || held === null
+      ? refreshed
+      : refreshStaleOwnFilters(
+          setOwnFiltersOfSheet(refreshed, sheetOfTable, [...ownFiltersOfSheet(refreshed, sheetOfTable), { ...held, sort: null }]),
+          reads,
+          sheetOfTable,
+        );
+  let ownFilter = ownFilterByKey(withFilter, tableKey);
+  let sorted = ownFilter === null ? withFilter : sortOwnFilter(withFilter, reads, ownFilter, by);
+  return dropUnusedOwnFilter(sorted, reads, tableKey);
+}
 export const filterTableAtCell = (reads: WorkbookReads, cellId: CellId): FilterTable | null => filterTableOfCellTable(reads.cellTableAt(cellId));
-export const NO_OWN_ROW_ORDERS = new Map<SheetId, IdRun[]>();
-export const isOwnFilterUnused = ({ filter, sort }: Pick<OwnFilter, 'filter' | 'sort'>): boolean => filter === null && sort === null;
+export const NO_OWN_SORTS_TAKEN_BACK: readonly OwnSortTakenBack[] = [];
+export const ownFilterSortKeys = ({ ownFilters }: Pick<PageState, 'ownFilters'>) =>
+  [...ownFilters].map(([sheetId, ownFiltersOfSheet]) => [
+    sheetId,
+    ownFiltersOfSheet.map(({ key, filter, sort }) => [key, filter, sort?.by ?? null]),
+  ]);
+export let isOwnFilterUnused = ({ filter, sort }: Pick<OwnFilter, 'filter' | 'sort'>): boolean => filter === null && sort === null;
+export const EMPTY_OWN_ROW_ORDERS = new Map<SheetId, IdRun[]>();
 export const NO_OWN_FILTERS = new Map<SheetId, OwnFilter[]>();
 export const ownFiltersOfSheet = ({ ownFilters }: StateOfOwnFilters, sheetId: SheetId): OwnFilter[] => ownFilters.get(sheetId) ?? [];
 export const isOwnFilterDrawn = (state: StateOfFiltersDrawn, { key }: Pick<OwnFilter, 'key'>): boolean => key !== ownFilterKeyNotDrawnYet(state);

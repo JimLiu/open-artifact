@@ -51,6 +51,7 @@ import { errorExplanationWords } from '../messages/formula-errors.ts';
 import { agentFixLabel } from './formula-fix-labels.ts';
 import { timeZoneSetText } from '../ui/locale-time-zone-pick.ts';
 import { localeSetWords } from '../messages/locale.ts';
+import { recordColumnSpanWords } from '../tables/connected-table-messages.ts';
 /** A column cells were sorted by after the first one, and which way. */
 export type ThenSortedBy = Pick<CellsSortedDone, 'column' | 'direction'>;
 /** What the page did last, with the fields some kinds carry that `LastDone` does not list yet. */
@@ -236,7 +237,12 @@ export function describeLastDone(givenDone: LastDoneTold): string {
           ...givenDone,
           cells: cellGroupCountText(givenDone.rangeCount!),
         }
-      : givenDone;
+      : 'rowsOfTable' in givenDone
+        ? {
+            ...givenDone,
+            cells: recordColumnSpanWords(givenDone.cells, givenDone.rowsOfTable),
+          }
+        : givenDone;
   switch (lastDone.what) {
     case 'rulesAdded':
     case 'ruleChanged':
@@ -414,6 +420,7 @@ export function describeLastDone(givenDone: LastDoneTold): string {
       );
     case 'grouped':
     case 'ungrouped':
+    case 'hidden':
     case 'collapsed':
     case 'expanded':
     case 'groupsCollapsed':
@@ -569,6 +576,17 @@ export function describeLastDone(givenDone: LastDoneTold): string {
           words: lastDone.words,
         },
       );
+    case 'optionPicked':
+      return translateMessage(
+        {
+          defaultMessage: 'Picked “{label}” in {cell}',
+          id: 'Z/4Bxy4Zbu',
+        },
+        {
+          label: truncateGraphemes(lastDone.label, PERSON_NAME_IN_NOTICE_MAX_CHARACTERS),
+          cell: lastDone.cells,
+        },
+      );
     case 'undoOfferMade': {
       let { title, description }: UndoOfferWords =
         lastDone.offer.kind === 'dropdownOptionDeleted' ? dropdownOptionDeletedOffer(lastDone.offer, 1 / 0) : describeUndoOffer(lastDone.offer);
@@ -686,6 +704,16 @@ export function describeLastDone(givenDone: LastDoneTold): string {
         {
           defaultMessage: 'Today’s date entered in {cell}',
           id: '3iJbhHO7QU',
+        },
+        {
+          cell: lastDone.cells,
+        },
+      );
+    case 'currentTimeEntered':
+      return translateMessage(
+        {
+          defaultMessage: 'Current time entered in {cell}',
+          id: 'RJb+lqF8lT',
         },
         {
           cell: lastDone.cells,
@@ -940,11 +968,23 @@ export function describeLastDone(givenDone: LastDoneTold): string {
       return localeSetWords(lastDone.locale);
     case 'noDateEntered':
       return noDateEnteredText(lastDone);
+    case 'noTimeEntered':
+      return noTimeEnteredText(lastDone);
     case 'sheetRenamed':
       return translateMessage(
         {
           defaultMessage: 'Renamed to “{name}”',
           id: '7pTvo6jl2H',
+        },
+        {
+          name: lastDone.name,
+        },
+      );
+    case 'columnNamedByAgent':
+      return translateMessage(
+        {
+          defaultMessage: 'Agent named the column “{name}”',
+          id: 'IcW+hEqwMU',
         },
         {
           name: lastDone.name,
@@ -1050,6 +1090,31 @@ export function describeLastDone(givenDone: LastDoneTold): string {
             defaultMessage: 'Arrow keys move in the formula',
             id: '3ZBdADeCOL',
           });
+  }
+}
+/** Why no time was entered: the cell is a control that takes none. */
+export function noTimeEnteredText({ cellHas, cell }: { cellHas: 'dropdown' | 'checkbox'; cell: string }): string {
+  switch (cellHas) {
+    case 'dropdown':
+      return translateMessage(
+        {
+          defaultMessage: 'No time entered. {cell} has a dropdown.',
+          id: '4GanmWiHSF',
+        },
+        {
+          cell,
+        },
+      );
+    case 'checkbox':
+      return translateMessage(
+        {
+          defaultMessage: 'No time entered. {cell} is a checkbox.',
+          id: 'iEsSJ0xUoE',
+        },
+        {
+          cell,
+        },
+      );
   }
 }
 export const cellGroupCountText = (count: number): string =>

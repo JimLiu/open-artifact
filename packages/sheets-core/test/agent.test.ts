@@ -11,7 +11,6 @@ import {
   describeStockChart,
   engineOf,
   type Engine,
-  oldestFormatVersion,
   parseRange,
   personId,
   readWorkbook,
@@ -33,11 +32,10 @@ import {
 
 const engine: Engine = engineOf(sheetsEngine());
 const { newest, localeOfANewWorkbook } = describeEngine(engine);
-const oldest = oldestFormatVersion(engine, newest);
 
 /** A log in memory: each edit's operations. */
 function logOf(steps: unknown[][]): RecordingLog {
-  return { engine, steps, newest, oldest, localeOfANewWorkbook, widgets: { get: () => null } };
+  return { engine, steps, newest, localeOfANewWorkbook, widgets: { get: () => null } };
 }
 
 function record(steps: unknown[][], edits: unknown[]): unknown[][] {
@@ -45,7 +43,7 @@ function record(steps: unknown[][], edits: unknown[]): unknown[][] {
     applyEdits(edits, context);
   });
   assert.ok(made, 'the edits recorded something');
-  assert.ok(made.v >= oldest && made.v <= newest);
+  assert.ok(made.v >= 0 && made.v <= newest);
   return [...steps, made.ops];
 }
 

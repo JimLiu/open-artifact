@@ -20,7 +20,6 @@ import {
   ListUnderCell,
   withHighlightedRowIdOr,
 } from '../ui/list-under-cell.tsx';
-import { IS_IOS_BROWSER } from '../grid/cell-drawing-values.ts';
 import {
   personAlreadyInCellText,
   keepAsTextLabel,
@@ -41,6 +40,7 @@ import {
 import { ASK_AGENT_ICON_SIZE } from '../agent/ask-agent-menu.tsx';
 import type { PeopleListView } from '../view/page-view.ts';
 import type { PeopleListRow, ProfileOfPerson } from './people-list.ts';
+import { USE_MOBILE_KEYBOARD_HIDE } from '../agent/added-to-message-notices.tsx';
 /** What a list under a cell is placed against: anything that tells where it is on the page. */
 export interface AnchorOnPage {
   getBoundingClientRect(): DOMRect;
@@ -102,7 +102,7 @@ export function peopleListCardIds({ rows, highlightedRow, card }: Pick<PeopleLis
 // On iOS the first person is highlighted while typing in the field, so VoiceOver reads it.
 export function peopleListIdsForVoiceOver(
   list: Pick<PeopleListView, 'rows' | 'highlightedRow' | 'card' | 'inField'>,
-  isOnIos = IS_IOS_BROWSER,
+  isOnIos = USE_MOBILE_KEYBOARD_HIDE,
 ): ListboxIds | null {
   let [firstRow] = list.rows;
   if (!isOnIos || list.inField === null || firstRow === undefined) return null;

@@ -1,5 +1,5 @@
 import { AGENT_NAME } from '../agent/agent-name.ts';
-import { translateMessage, MESSAGE_LOCALE } from '../i18n/messages.ts';
+import { translateMessage, localeForSheetFormatting } from '../i18n/messages.ts';
 import type { HistoryWhy, VersionNotTakenNotice, VersionRestoredOffer } from '../state/initial-state.ts';
 import { MOST_VERSION_NAMES, type ShownAuthor } from './version-history.ts';
 import type { VersionNameOutcome } from './requests.ts';
@@ -50,7 +50,7 @@ export function versionTimeText(atMs: number, nowMs: number): string {
         id: 'nsfitrZH80',
       },
       {
-        weekday: new Intl.DateTimeFormat(MESSAGE_LOCALE, {
+        weekday: new Intl.DateTimeFormat(localeForSheetFormatting('DateTimeFormat'), {
           weekday: 'long',
         }).format(atMs),
         time: timeOfDay,
@@ -63,7 +63,7 @@ export function versionTimeText(atMs: number, nowMs: number): string {
     },
     {
       date: new Intl.DateTimeFormat(
-        MESSAGE_LOCALE,
+        localeForSheetFormatting('DateTimeFormat'),
         isSameCalendarYear(atMs, nowMs)
           ? {
               month: 'long',
@@ -304,12 +304,12 @@ export const startOfDayMs = (atMs: number): number => new Date(atMs).setHours(0,
 export const isSameCalendarYear = (atMs: number, nowMs: number): boolean =>
   new Date(atMs).getFullYear() === new Date(nowMs).getFullYear();
 export const formatTimeOfDay = (atMs: number): string =>
-  new Intl.DateTimeFormat(MESSAGE_LOCALE, {
+  new Intl.DateTimeFormat(localeForSheetFormatting('DateTimeFormat'), {
     hour: 'numeric',
     minute: '2-digit',
   }).format(atMs);
 export const formatShortDate = (atMs: number, nowMs: number): string =>
-  new Intl.DateTimeFormat(MESSAGE_LOCALE, {
+  new Intl.DateTimeFormat(localeForSheetFormatting('DateTimeFormat'), {
     month: 'short',
     day: 'numeric',
     ...(!isSameCalendarYear(atMs, nowMs) && {
@@ -317,7 +317,7 @@ export const formatShortDate = (atMs: number, nowMs: number): string =>
     }),
   }).format(atMs);
 export const formatLongDateTime = (atMs: number, nowMs: number): string =>
-  new Intl.DateTimeFormat(MESSAGE_LOCALE, {
+  new Intl.DateTimeFormat(localeForSheetFormatting('DateTimeFormat'), {
     month: 'long',
     day: 'numeric',
     ...(!isSameCalendarYear(atMs, nowMs) && {
@@ -327,7 +327,13 @@ export const formatLongDateTime = (atMs: number, nowMs: number): string =>
     minute: '2-digit',
   }).format(atMs);
 export const versionAuthorName = (author: ShownAuthor): string => {
-  if (author.kind === 'agent') return AGENT_NAME;
+  if (author.kind === 'agent') {
+    if (author.nameOfPerson !== '') return agentForPersonName(author.nameOfPerson);
+    return translateMessage({
+      defaultMessage: 'Agent',
+      id: 'Fa+180yLJt',
+    });
+  }
   if (author.name === null) return '';
   if (author.name !== '') return author.name;
   return translateMessage({
@@ -335,7 +341,17 @@ export const versionAuthorName = (author: ShownAuthor): string => {
     id: 'zOTWnVXc9G',
   });
 };
-export const versionHistoryMessages = {
+export let agentForPersonName = (name: string): string =>
+  translateMessage(
+    {
+      defaultMessage: 'Agent for {name}',
+      id: 'qdczxA5Aa0',
+    },
+    {
+      name,
+    },
+  );
+export let versionHistoryMessages = {
   title: () =>
     translateMessage({
       defaultMessage: 'Version history',
@@ -436,6 +452,31 @@ export const versionHistoryMessages = {
       defaultMessage: 'Summaries by Agent can be incomplete or wrong.',
       id: '79fH2q5yw+',
     }),
+  aboutSummaries: () =>
+    translateMessage({
+      defaultMessage: 'About summaries',
+      id: '1+hT4uA8CS',
+    }),
+  namedVersions: () =>
+    translateMessage({
+      defaultMessage: 'Named versions',
+      id: 'DosLzHyhYB',
+    }),
+  allVersions: () =>
+    translateMessage({
+      defaultMessage: 'All versions',
+      id: 'ku/gCqddXW',
+    }),
+  showAllNamedVersions: () =>
+    translateMessage({
+      defaultMessage: 'Show all',
+      id: 'jGIs10gbYT',
+    }),
+  showFewerNamedVersions: () =>
+    translateMessage({
+      defaultMessage: 'Show fewer',
+      id: '/U/J5DPxTc',
+    }),
   summaryByAgent: () =>
     translateMessage({
       defaultMessage: 'Summary by Agent:',
@@ -445,6 +486,16 @@ export const versionHistoryMessages = {
     translateMessage({
       defaultMessage: 'Loading summaries…',
       id: 'H0f6BU9kLT',
+    }),
+  summariesLoaded: () =>
+    translateMessage({
+      defaultMessage: 'Summaries loaded',
+      id: 'Tpjm/4b4yy',
+    }),
+  noSummariesLoaded: () =>
+    translateMessage({
+      defaultMessage: 'No summaries loaded',
+      id: 'j1U4dy1OJK',
     }),
   tryAgain: () =>
     translateMessage({

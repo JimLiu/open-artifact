@@ -17,7 +17,7 @@
 //!   revision already confirmed, it came back as another's edit and is confirmed as that one. Refused, it is dropped.
 //! - Another's edit streamed from the server (`receiveStreamedEdit`) at the revision after the confirmed one is
 //!   applied to the confirmed workbook, and the page's own edits on top of it again; any other revision ahead means
-//!   edits were missed, and the workbook is loaded afresh (`fetchLoadPage`, `receiveLoadPage`).
+//!   edits were missed, and the workbook is loaded afresh (`fetchLoadPage`, `receiveLinesOfLoad`).
 //! - Streams ahead of the confirmed revision are kept and taken in order once it reaches them (`catch_up`): another's
 //!   edit applies, a stream of the page's own edit confirms it as the stream has it. When no stream is next, the
 //!   edits saved next are confirmed by their outcomes alone, one after another, and the streams kept for their
@@ -98,12 +98,6 @@ struct Forgotten {
 }
 
 impl Forgotten {
-    fn of(ops: &[Op]) -> Forgotten {
-        let mut forgotten = Forgotten::default();
-        forgotten.add(ops);
-        forgotten
-    }
-
     fn from_snapshot(workbook: &Workbook) -> Self {
         let mut forgotten = Self::default();
         forgotten.sheets.extend(workbook.deleted_sheets.iter().map(|sheet| sheet.id.clone()));
@@ -162,7 +156,6 @@ struct Loading {
     from: u64,
     /// The revision the pages are of, after the first one: a page of another revision starts the load over.
     revision: Option<u64>,
-    ops: Vec<Op>,
     snapshot: Option<snapshot::Snapshot>,
     is_repeat: bool,
     /// Whether the load is needed whatever revision is confirmed: an edit of others could not be applied.
@@ -308,21 +301,13 @@ enum Request {
         utc_offset_in_minutes: i32,
         time_zone: Option<String>,
     },
-    ReceiveLoadPage {
-        from: u64,
-        revision: u64,
-        v: u32,
-        ops: Vec<Json>,
-        next: Option<u64>,
-    },
     LinesOfLoad {
         ops: Vec<Op>,
     },
     ReceiveLinesOfLoad {
         from: u64,
         revision: u64,
-        #[serde(rename = "v")]
-        _v: u32,
+        v: u32,
         lines: String,
         next: Option<u64>,
     },
@@ -1337,7 +1322,7 @@ impl WorkbookSession {
                     self.calculate_now();
                 }
                 let mut next = 0;
-                self.workbook.with_tables().contents_written().pack(|cells| packed::send(cells, &mut next, &mut take)).to_string()
+                self.workbook.with_tables().contents_for_transport(true).pack(|cells| packed::send(cells, &mut next, &mut take)).to_string()
             }
             Request::ReadRowsWithCellsPacked { sheet_id, rows, columns } => {
                 if !(self.answer_before_calculating && self.is_calculation_due) {
@@ -1395,15 +1380,6 @@ impl WorkbookSession {
                 self.settle_formulas();
                 self.sync_state()
             }
-            Request::ReceiveLoadPage { from, revision, v, ops, next } => {
-                self.start_syncing();
-                if self.stop.is_some() {
-                    return self.sync_state();
-                }
-                self.receive_load_page(from, revision, v, &ops, next);
-                self.catch_up();
-                self.sync_state()
-            }
             Request::ReceiveLinesOfTableFile { snapshot_id, .. } | Request::TableFileIsGone { snapshot_id }
                 if !crate::workbook::connected::is_snapshot_id(&snapshot_id) =>
             {
@@ -1437,10 +1413,10 @@ impl WorkbookSession {
                 Ok(lines) => json!({"kind": "linesOfLoad", "lines": lines}).to_string(),
                 Err(why) => refused(why),
             },
-            Request::ReceiveLinesOfLoad { from, revision, lines, next, .. } => {
+            Request::ReceiveLinesOfLoad { from, revision, v, lines, next } => {
                 self.start_syncing();
                 if self.stop.is_none() {
-                    self.receive_lines_of_load(from, revision, &lines, next);
+                    self.receive_lines_of_load(from, revision, v, &lines, next);
                     self.catch_up();
                 }
                 self.sync_state()
@@ -2253,7 +2229,14 @@ impl WorkbookSession {
             let place = place::of_ops(&before, &self.confirmed, &ops);
             // Deletions are reported by position. Other edits here are reported by the cells they changed.
             let deletes_lines = ops.iter().any(|op| matches!(op, Op::DeleteRows { .. } | Op::DeleteColumns { .. }));
-            if deletes_lines { OthersPlace::Later(place) } else { OthersPlace::Now(place.to_json(&self.confirmed)) }
+            if let place::Place::Gone(id) = place {
+                // A queued local undo can still show a sheet deleted in the confirmed workbook.
+                OthersPlace::Later(place::Place::sheet(&id))
+            } else if deletes_lines {
+                OthersPlace::Later(place)
+            } else {
+                OthersPlace::Now(place.to_json(&self.confirmed))
+            }
         };
         let (touched, retold, changed) = touches_formulas(&before, &self.confirmed, &ops);
         self.report.touched |= touched;
@@ -2296,49 +2279,19 @@ impl WorkbookSession {
         Some(loading)
     }
 
-    fn receive_load_page(&mut self, from: u64, revision: u64, v: u32, ops: &[Json], next: Option<u64>) {
+    fn receive_lines_of_load(&mut self, from: u64, revision: u64, v: u32, lines: &str, next: Option<u64>) {
         let Some(loading) = self.start_load_page(from, revision) else { return };
-        if loading.snapshot.is_some() {
-            self.stop = Some("unreadableLoad");
-            return;
-        }
-        if v < version::OLDEST {
-            self.stop = Some("formatVersionNoLongerTaken");
-            return;
-        }
-        if !version::is_known(v) {
-            self.stop = Some("unknownFormatVersion");
-            return;
-        }
-        let Some(ops) = read_ops(ops) else {
-            self.stop = Some("unreadableLoad");
-            return;
+        // Compatible line snapshots can be read regardless of the writer's version.
+        let unreadable = || if v < version::OLDEST {
+            "formatVersionNoLongerTaken"
+        } else if !version::is_known(v) {
+            "unknownFormatVersion"
+        } else {
+            "unreadableLoad"
         };
-        loading.revision = Some(revision);
-        loading.is_repeat = false;
-        loading.ops.extend(ops);
-        if let Some(next) = next {
-            loading.from = next;
-            return;
-        }
-        let loading = self.loading.take().expect("loading");
-        let mut loaded = Workbook::default();
-        if loaded.apply(&loading.ops).is_err() {
-            self.stop = Some("unreadableLoad");
-            return;
-        }
-        self.finish_load(revision, loaded, Forgotten::of(&loading.ops));
-    }
-
-    fn receive_lines_of_load(&mut self, from: u64, revision: u64, lines: &str, next: Option<u64>) {
-        let Some(loading) = self.start_load_page(from, revision) else { return };
-        if !loading.ops.is_empty() {
-            self.stop = Some("unreadableLoad");
-            return;
-        }
         let snapshot = loading.snapshot.get_or_insert_with(snapshot::Snapshot::new);
         if snapshot.append(lines, next.is_none()).is_none() {
-            self.stop = Some("unreadableLoad");
+            self.stop = Some(unreadable());
             return;
         }
         loading.revision = Some(revision);
@@ -2348,7 +2301,7 @@ impl WorkbookSession {
             return;
         }
         let Some(loaded) = self.loading.take().and_then(|loading| loading.snapshot?.finish()) else {
-            self.stop = Some("unreadableLoad");
+            self.stop = Some(unreadable());
             return;
         };
         let forgotten = Forgotten::from_snapshot(&loaded);

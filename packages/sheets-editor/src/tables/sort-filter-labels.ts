@@ -2,7 +2,7 @@ import type { SortDirection } from '@open-artifact/sheets-core';
 import type { SortHoldsOfColumn, SuggestedAskWhat } from '../state/initial-state.ts';
 import type { SaidOfFilterItem, SaidOfSortColumn } from './own-filters.ts';
 import { sortOrderLabel } from '../i18n/grid-action-labels.ts';
-import { translateMessage, joinMessageParts, MESSAGE_LOCALE } from '../i18n/messages.ts';
+import { translateMessage, joinMessageParts, localeForSheetFormatting } from '../i18n/messages.ts';
 import { filterMessages, describeFilterLineAlternatives } from './filter-messages.ts';
 import { ruleColumnName } from '../messages/conditional-format.ts';
 /** What rows a filter lets through, line by line, and the columns they are sorted by. */
@@ -317,7 +317,7 @@ export const sortAndFilterMessages = {
         id: 'PsmATlHCcO',
       },
       {
-        words: new Intl.ListFormat(MESSAGE_LOCALE).format(wordsNotKnown.map(quotedFilterWords)),
+        words: new Intl.ListFormat(localeForSheetFormatting('ListFormat')).format(wordsNotKnown.map(quotedFilterWords)),
       },
     ),
   tableHasBlankRows: (blankRows: number) =>
@@ -390,6 +390,14 @@ export const sortedByWords = ([firstKey, ...otherKeys]: readonly SaidOfSortColum
     otherKeys,
   );
 export const joinAsUnitList = (parts: readonly string[]): string =>
-  new Intl.ListFormat(MESSAGE_LOCALE, {
-    type: 'unit',
-  }).format(parts);
+  parts.length === 0
+    ? ''
+    : parts.reduce((before, next) =>
+        translateMessage(
+          {
+            defaultMessage: '{before}, {next}',
+            id: 'NUR40Q4VB4',
+          }, {
+    before,
+            next,
+  },),);

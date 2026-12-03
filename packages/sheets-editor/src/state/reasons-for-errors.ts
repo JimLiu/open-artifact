@@ -2,7 +2,7 @@ import type { ErrorExplained, PageState, ReasonsForErrors } from './initial-stat
 import type { EditAnswered, PageContext } from './event-reducer.ts';
 import type { PageTransition } from './transitions.ts';
 import type { CellId, WorkbookReads } from '../model/workbook.ts';
-import { cellExplained, keepIfSameJson } from './explained-under-cell.ts';
+import { cellExplained, keepIfSameJson, errorOfCellForExplanation } from './explained-under-cell.ts';
 import { explainCellError, cellKeyOf } from '../formulas/error-tells.ts';
 import { activeAnchorCell, isSameCell, areaOfPosition } from '../selection/model.ts';
 import { fixableErrorAt } from '../formulas/fix/ask.ts';
@@ -12,10 +12,12 @@ import { areaToA1AsStored } from '../formulas/from-words/where.ts';
 import { ownRowOrderOfSheet } from '../model/line-ids.ts';
 import { unansweredEntryOf } from '../editor/unanswered-entries.ts';
 import type { ReadsWithTextMeasurer } from './controller.ts';
+import { connectedTableColumnsName } from '../tables/connected-table-refresh.ts';
+import { readsAsStored } from '../model/workbook.ts';
 export function updateReasonsForErrors(state: PageState, reads: ReadsWithTextMeasurer, doCausesWaitForCalculation: boolean): PageState {
   let reasonsForErrors = state.reasonsForErrors;
   let explained = cellExplained(state, reads);
-  let ofEntryCell = keepIfSameJson(explainCellError(reads, activeAnchorCell(state, reads)), reasonsForErrors.ofEntryCell);
+  let ofEntryCell = keepIfSameJson(errorOfCellForExplanation(reads, activeAnchorCell(state, reads)), reasonsForErrors.ofEntryCell,);
   let ofCellExplained = keepIfSameJson(explained === null ? null : explainCellError(reads, explained.cellId), reasonsForErrors.ofCellExplained);
   let fixAtExplained = explained === null ? null : fixableErrorAt(state, reads, explained.cellId);
   let isFixInPlaceYetToBeKnown = fixAtExplained === 'yetToBeKnown';
@@ -82,7 +84,8 @@ export function entryCameToError(
     : {
         what: 'entryCameToError',
         cellId,
-        cell: areaToA1AsStored(areaOfPosition(position), ownRowOrderOfSheet(reads, cellId.sheetId)),
+        cell:
+          connectedTableColumnsName(reads, cellId.sheetId, areaOfPosition(position)) ?? areaToA1AsStored(areaOfPosition(position), ownRowOrderOfSheet(reads, cellId.sheetId)),
         reason,
       };
 }
@@ -120,6 +123,31 @@ export function noteEntryError(
       ...state,
       lastDone: errorOfEntry,
     };
+  if (
+    (edit.kind === 'setFormulaOfColumnOfConnectedTable' || edit.kind === 'addFormulaColumnToConnectedTable') &&
+    outcome.kind === 'editQueued'
+  ) {
+    let { sheetId } = edit;
+    let rowId = readsAsStored(reads).cellIdAt(sheetId, 1, 0)?.rowId;
+    let columnId =
+      'c' in edit
+        ? edit.c
+        : reads.connectedTableIn(sheetId)?.columns.find((value) => value.column.name === edit.name)?.c;
+    let firstRecordCell =
+      rowId === undefined || columnId === undefined
+        ? null
+        : {
+            sheetId,
+            rowId,
+            columnId,
+          };
+    let errorOfColumn = firstRecordCell === null ? null : entryCameToError(state, reads, firstRecordCell);
+    if (errorOfColumn !== null)
+      return {
+        ...state,
+        lastDone: errorOfColumn,
+      };
+  }
   return lastDone === null ? state : refreshEntryError(state, reads, lastDone);
 }
 export function refreshEntryErrorOnRead(state: PageState, reads: WorkbookReads, cellIdRead: CellId | null): PageState {

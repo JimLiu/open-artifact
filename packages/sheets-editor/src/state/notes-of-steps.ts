@@ -77,6 +77,13 @@ export function answerAwaitedAfter(answerAwaited: AnswerAwaited, event: PageEven
   for (let effect of effects) {
     if (effect.kind === 'undoOrRedo') return 'toUndoOrRedo';
     if (effect.kind === 'queueEdit' && effect.edit.kind === 'importTableAsNewSheet') return 'toImportAsNewSheet';
+    if (
+      effect.kind === 'queueEdit' &&
+      (effect.edit.kind === 'addDropdownOption' ||
+        (effect.edit.kind === 'enter' && effect.edit.entry.kind === 'dropdownOption')) &&
+      (answerAwaited === null || answerAwaited === 'toPickFromDropdown')
+    )
+      return 'toPickFromDropdown';
   }
   return event.kind === 'undoOrRedoAnswered' || (event.kind === 'editAnswered' && event.ifQueued.endsEntryAtOnce !== true) ? null : answerAwaited;
 }
@@ -130,4 +137,4 @@ export interface NotesOfSteps {
   undone: string[];
   latest: string | null;
 }
-export type AnswerAwaited = 'toUndoOrRedo' | 'toImportAsNewSheet' | null;
+export type AnswerAwaited = 'toUndoOrRedo' | 'toImportAsNewSheet' | 'toPickFromDropdown' | null;

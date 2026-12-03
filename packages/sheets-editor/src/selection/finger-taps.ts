@@ -60,6 +60,8 @@ export interface PressToTap {
   at: GridPoint;
   on: string | null;
   hasPersonActedSinceLast?: boolean;
+  /** Set for a tap a screen reader or switch control sent: its second tap may come any time later. */
+  isByAssistiveTool?: boolean;
 }
 /** The taps once a finger is lifted, and where the grid was pressed twice when it was. */
 export interface TapsSettled {
@@ -99,7 +101,8 @@ export function tapsAfterPress({ last }: Pick<Taps, 'last'>, press: PressToTap |
   let { pointerId, atMs, at, on, hasPersonActedSinceLast = false } = press;
   let sinceLast = last !== null && last.on === on ? atMs - last.endedAtMs : 1 / 0;
   let mayBeUnhurried = on?.startsWith('cell-') === true && !hasPersonActedSinceLast;
-  let isSecond = sinceLast <= (mayBeUnhurried ? UNHURRIED_DOUBLE_TAP_GAP_MS : DOUBLE_TAP_GAP_MS);
+  let unhurriedGap = press.isByAssistiveTool === true ? Number.MAX_VALUE : UNHURRIED_DOUBLE_TAP_GAP_MS;
+  let isSecond = sinceLast <= (mayBeUnhurried ? unhurriedGap : DOUBLE_TAP_GAP_MS);
   let isUnhurried = isSecond && sinceLast > DOUBLE_TAP_GAP_MS;
   return {
     last: null,

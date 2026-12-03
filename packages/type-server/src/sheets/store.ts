@@ -53,7 +53,6 @@ import {
   MAX_EDIT_BYTES,
   MOST_VERSION_NAME_LENGTH,
   MOST_VERSION_NAMES,
-  oldestFormatVersion,
   personId,
   pickSheet,
   readWorkbook,
@@ -301,8 +300,6 @@ export class SheetStore {
   private readonly sendToAgent: ((request: AgentRequest) => boolean | Promise<boolean>) | null;
   private readonly log: (line: string) => void;
   private readonly newest: number;
-  /** The oldest format version the engine takes: operations no engine edit makes are logged in it. */
-  private readonly oldest: number;
   private readonly localeOfANewWorkbook: string;
   private workbook: EngineSession;
   private edits: StoredEdit[] = [];
@@ -351,7 +348,6 @@ export class SheetStore {
     const described = describeEngine(this.engine);
     this.newest = described.newest;
     this.localeOfANewWorkbook = described.localeOfANewWorkbook;
-    this.oldest = oldestFormatVersion(this.engine, this.newest);
     this.workbook = this.engine.session();
     this.reload();
     this.refreshesRead = refreshesSize(this.dir, this.files);
@@ -654,6 +650,8 @@ export class SheetStore {
       }
       case 'versions':
         return { kind: 'versions', rows: this.versionRows(request.limit, request.before ?? request.beforeSeq) };
+      case 'namedVersions':
+        return { kind: 'namedVersions', rows: this.versionRows(MOST_VERSION_NAMES, request.before ?? request.beforeSeq, true) };
       case 'versionsWithChanges': {
         // The same rows, each with what its edits did; the summary itself is the agent's to write.
         const rows = this.versionRows(request.limit, request.before ?? request.beforeSeq);
@@ -702,12 +700,12 @@ export class SheetStore {
    * The versions, newest first, that end before `before`. A version's first edit stands in the log at its revision,
    * so `firstSeq` is `firstRevision`, and a page asked for `beforeSeq` is the one asked for `before`.
    */
-  private versionRows(limit: unknown, before: unknown): VersionRow[] {
-    const most = isCount(limit) && limit > 0 ? Math.min(limit, 200) : 50;
+  private versionRows(limit: unknown, before: unknown, namedOnly = false): VersionRow[] {
+    const most = namedOnly ? MOST_VERSION_NAMES : isCount(limit) && limit > 0 ? Math.min(limit, 200) : 50;
     const until = isCount(before) ? before : this.revision + 1;
     const names = this.versionNames();
     return versionsOf(this.edits, new Set(names.keys()))
-      .filter((version) => version.last < until)
+      .filter((version) => version.last < until && (!namedOnly || names.has(version.last)))
       .slice(0, most)
       .map(({ first, last, by }) => {
         const name = names.get(last);
@@ -1138,7 +1136,7 @@ export class SheetStore {
     // The agent edits as the owner, whom the owner's pages name by the same id: its protections leave the owner in.
     const person = personId(by === AGENT ? this.ownerId : by);
     const recorded = recordEdits(
-      { engine: this.engine, steps: this.edits.map((e) => e.ops), newest: this.newest, oldest: this.oldest, localeOfANewWorkbook: this.localeOfANewWorkbook, widgets: this.widgets, person },
+      { engine: this.engine, steps: this.edits.map((e) => e.ops), newest: this.newest, localeOfANewWorkbook: this.localeOfANewWorkbook, widgets: this.widgets, person },
       (context) => {
         changedNothing = applyEdits(edits, context).changedNothing;
       },

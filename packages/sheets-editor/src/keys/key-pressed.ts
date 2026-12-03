@@ -58,7 +58,12 @@ import { isCheckboxFormat } from '../chips/checkboxes.ts';
 import { activeAnchorCell, moveActiveCellTo, isSameCell, scrollToShowActiveCell, selectedArea, selectionKindOf } from '../selection/model.ts';
 import { isColumnPick, moveFunctionListHighlight, pickFunctionListRow, shutFunctionList } from '../formulas/autocomplete.ts';
 import { isEntryWorkPending } from '../editor/unanswered-entries.ts';
-import { withoutOtherRanges, refuseWhenSeveralRanges, oneRangeActOfCommand } from '../selection/several-ranges.ts';
+import {
+  withoutOtherRanges,
+  refuseWhenSeveralRanges,
+  oneRangeActOfCommand,
+  actOnEveryRange,
+} from '../selection/several-ranges.ts';
 import { jumpOrExtendSelection } from '../selection/jumps.ts';
 import { selectTableOrAll } from '../selection/table-select.ts';
 import {
@@ -94,7 +99,7 @@ import {
 import { moveInListCard, takeListCardRow, shutListCard, goIntoListCard, popupOverEntry } from '../state/list-cards.ts';
 import { moveInTimeList } from '../editor/time-list.ts';
 import { clearCellsOrDropdown } from '../selection/cells-seen.ts';
-import { withCalendarShut, enterTodayInCell, withCalendarOpen } from '../chips/calendar.ts';
+import { withCalendarShut, enterTodayInCell, withCalendarOpen, enterTimeInCell } from '../chips/calendar.ts';
 import { fillDownOrRight, withoutFillDrag } from '../selection/fill-handle.ts';
 import { insertAutoSum } from '../formulas/auto-sum.ts';
 import { undoOrRedo } from '../history/steps-together.ts';
@@ -128,6 +133,7 @@ import type { PageTransition } from '../state/transitions.ts';
 import type { CellId } from '../model/workbook.ts';
 import type { KeyMove } from '../selection/keyboard.ts';
 import type { KeyAct } from './key-acts.ts';
+import { drawBordersOnSelection } from '../format/borders.ts';
 export function pressSpaceInCell(state: PageState, reads: ReadsWithTextMeasurer): PageTransition | null {
   let toggled = toggleCheckboxesByKey(state, 'space', reads);
   if (toggled !== null) return toggled;
@@ -146,7 +152,7 @@ export function stepKeyPressed(state: PageState, keyEvent: KeyPressed, context: 
   if (act === null) return withNoEffects(stateAfterWords);
   if (keyEvent.hasWaitedForPeople === true && isPeopleCellEditedWithoutList(stateAfterWords, reads)) return withDropWhatIsHeld(stateAfterWords);
   let isRepeatableAct =
-    act.kind === 'move' ||
+    (act.kind === 'move' && keyEvent.key !== 'Enter') ||
     act.kind === 'extendSelection' ||
     act.kind === 'pointAtCells' ||
     (act.kind === 'jump' && (act.to.kind === 'page' || act.to.kind === 'edgeOfData')) ||
@@ -165,7 +171,12 @@ export function stepKeyPressed(state: PageState, keyEvent: KeyPressed, context: 
     act.kind === 'jump' && act.to.kind === 'page' && !act.isExtending ? scrollThroughTallCell(stateAfterWords, reads, act.to.by) : null;
   if (pagedState !== null) return withNoEffects(pagedState);
   let dropsRangeWalked =
-    act.kind === 'move' || act.kind === 'extendSelection' || act.kind === 'jump' || act.kind === 'selectAll' || act.kind === 'selectWhole';
+    act.kind === 'move' ||
+    act.kind === 'extendSelection' ||
+    act.kind === 'jump' ||
+    act.kind === 'selectAll' ||
+    act.kind === 'selectWhole' ||
+    act.kind === 'selectActiveCellAlone';
   let stateForAct =
     dropsRangeWalked && walkWithin === null
       ? {
@@ -204,7 +215,8 @@ export function stepKeyAct(
     walkedTo ?? (keyEvent.key === 'Enter' && move.rowDelta === 1 ? cellBelowTabRunStart(state, reads) : null) ?? cellAfterKeyMove(state, reads, move);
   if (
     (act.kind === 'sumUp' ||
-      (act.kind === 'enterToday' && isCheckboxFormat(reads.formatOf(activeAnchorCell(state, reads)))) ||
+      ((act.kind === 'enterToday' || act.kind === 'enterCurrentTime') &&
+        isCheckboxFormat(reads.formatOf(activeAnchorCell(state, reads)))) ||
       (act.kind === 'jump' && act.to.kind === 'edgeOfData') ||
       (act.kind === 'pointAtCells' && act.isToEdgeOfData) ||
       (act.kind === 'takeFunctionListRow' && isColumnPick(state, null))) &&
@@ -233,6 +245,10 @@ export function stepKeyAct(
       return withNoEffects(selectTableOrAll(state, reads));
     case 'selectWhole':
       return withNoEffects(selectWholeLines(withoutOtherRanges(state), reads, act.what));
+    case 'selectActiveCellAlone':
+      return withNoEffects(moveActiveCellTo(withoutOtherRanges(state), reads, state.activeCell));
+    case 'scrollToActiveCell':
+      return withNoEffects(scrollToShowActiveCell(state, reads));
     case 'openCell': {
       let checkboxesToggled = toggleCheckboxesByKey(state, 'enter', reads);
       if (checkboxesToggled !== null) return checkboxesToggled;
@@ -400,6 +416,12 @@ export function stepKeyAct(
       return keyEvent.today === undefined
         ? withNoEffects(state)
         : enterTodayInCell(withoutOtherRanges(withCalendarShut(state)), reads, keyEvent.today);
+    case 'enterCurrentTime':
+      return keyEvent.today === undefined || keyEvent.currentTime === undefined
+        ? withNoEffects(state)
+        : enterTimeInCell(withoutOtherRanges(withCalendarShut(state)), reads, keyEvent.today, keyEvent.currentTime);
+    case 'drawOuterBorders':
+      return actOnEveryRange(state, (value) => drawBordersOnSelection(value, reads, 'outer'));
     case 'sumUp':
       return insertAutoSum(state, reads);
     case 'undoOrRedo':
@@ -491,12 +513,22 @@ export function stepKeyAct(
         : insertRowsOrColumns(calendarShut, reads, lineEdit);
     }
     case 'actOnGroups':
-      return actOnOutlineGroups(withCalendarShut(state), context, act.act, outlineAxisForAct(state, reads, act.act));
+      return actOnOutlineGroups(
+        withCalendarShut(state),
+        context,
+        act.act,
+        act.of ?? outlineAxisForAct(state, reads, act.act),
+      );
     case 'addSheet':
       return keyEvent.newSheetNameStem === undefined ? withNoEffects(state) : addSheetAfter(withCalendarShut(state), keyEvent.newSheetNameStem);
     case 'showSheetBeside': {
       if (state.mode.kind === 'editing') return withNoEffects(switchToNextSheetWhileEditing(state, reads, act.by, keyEvent.caretInEntry));
-      let filterButton = act.by === 1 ? filterButtonAtActiveCell(state, reads, state.activeCell) : null;
+      let popupOfCell = keyEvent.key === 'ArrowDown' ? popupForActiveCell(state, context) : null;
+      if (popupOfCell === 'dropdownList')
+        return withNoEffects(
+          state.dropdown === null ? openDropdownList(scrollToShowActiveCell(state, reads), reads) : state,
+        );
+      let filterButton = popupOfCell === 'filter' ? filterButtonAtActiveCell(state, reads, state.activeCell) : null;
       if (filterButton === null && state.peopleList !== null) return withNoEffects(state);
       if (filterButton === null) return withNoEffects(showSheetAtOffset(state, reads, act.by));
       if (filterButton.isOfFoundTable && ownFilterKeyNotDrawnYet(state) !== null) return withNoEffects(state);
@@ -625,12 +657,20 @@ export function stepKeyAct(
       });
   }
 }
-export const keyActInState = (
+/** What Alt and the down arrow open at the active cell: its filter list, or its dropdown list when the cell can be edited. */
+export function popupForActiveCell(
+  state: PageState,
+  { reads, refusalOfEveryEdit }: Pick<PageContext, 'reads' | 'refusalOfEveryEdit'>,
+): 'filter' | 'dropdownList' | null {
+  if (filterButtonAtActiveCell(state, reads, state.activeCell) !== null) return 'filter';
+  return refusalOfEveryEdit === null && dropdownAtActiveCell(state, reads) !== null ? 'dropdownList' : null;
+}
+export const keyActInState = function keyActInState(
   state: PageState,
   keyEvent: KeyPressed,
   { reads, refusalOfEveryEdit }: Pick<PageContext, 'reads' | 'refusalOfEveryEdit'>,
-): KeyAct | null =>
-  keyActOf(state.mode, keyEvent, popupOverEntry(state, reads), escapeInCellsDoes(state), {
+): KeyAct | null {
+  let act = keyActOf(state.mode, keyEvent, popupOverEntry(state, reads), escapeInCellsDoes(state), {
     sheetsToPointIn: sheetsToPointInFor(state, reads, refusalOfEveryEdit === null),
     pointedReference: state.pointedReference,
     viewOnlyBecause: refusalOfEveryEdit,
@@ -639,6 +679,14 @@ export const keyActInState = (
     isSteppedOutOfCells: state.isSteppedOutOfCells,
     doesKeyOpenLinkForm: refusalOfEveryEdit === null && canEditLinkAtActiveCell(state, reads),
   });
+  if (keyEvent.key !== 'Enter' || act?.kind !== 'move' || refusalOfEveryEdit !== null) return act;
+  let walk = walkWithinSelection(state, reads, act);
+  return walk !== null && !isSameCell(walk.at, state.activeCell)
+    ? act
+    : {
+        kind: 'openCell',
+      };
+};
 export const startEntryAtActiveCell = (state: PageState, reads: ReadsWithTextMeasurer): PageTransition =>
   withNoEffects(
     isEntryAmongPeople(state, reads)

@@ -300,6 +300,13 @@ impl Changes {
                 self.cells_of_lines(sheet_id, runs, false, after);
             }
             Op::SetSheetNames { names } => {
+                // The editable expressions on connected columns can name a table on any sheet.
+                if after.sheets.iter().any(|s| s.connected.table.is_some()
+                    && s.columns.lines().iter().any(|c| s.connected.columns.get(c).is_some_and(|col| col.formula().is_some())))
+                {
+                    self.everything();
+                    return;
+                }
                 for name in names {
                     self.layout(&name.sheet_id);
                     self.renamed.insert(name.sheet_id.clone());

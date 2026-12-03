@@ -13,6 +13,7 @@
 
 pub mod digest;
 pub mod file;
+pub(crate) mod formulas;
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -81,7 +82,7 @@ pub struct ConnectedTable {
     pub call: Call,
 }
 
-/// A column of a connected table: its name, and the field it shows.
+/// A connected table column has a display name and reads either a fetched field or a formula.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Column {
@@ -92,6 +93,10 @@ pub struct Column {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Source {
+    Formula {
+        #[serde(deserialize_with = "formulas::read")]
+        formula: crate::formula::StoredFormula,
+    },
     Field {
         field: String,
         /// How the field's texts are read (`null`: as they are).
@@ -101,13 +106,18 @@ pub enum Source {
 }
 
 impl Column {
-    pub fn field(&self) -> &str {
-        let Source::Field { field, .. } = &self.from;
-        field
+    pub fn field(&self) -> Option<&str> {
+        let Source::Field { field, .. } = &self.from else { return None };
+        Some(field)
+    }
+
+    pub fn formula(&self) -> Option<&crate::formula::StoredFormula> {
+        let Source::Formula { formula } = &self.from else { return None };
+        Some(formula)
     }
 
     pub fn reading(&self) -> Option<&ColumnReading> {
-        let Source::Field { reading, .. } = &self.from;
+        let Source::Field { reading, .. } = &self.from else { return None };
         reading.as_ref()
     }
 }
@@ -300,14 +310,7 @@ impl Workbook {
             let Some(snapshot) = &sheet.connected.snapshot else { continue };
             let held = match self.table_files.get(&snapshot.key()) {
                 None => false,
-                Some(Holding::Held(file)) => file.narrowed_to.as_ref().is_none_or(|fields| {
-                    sheet
-                        .columns
-                        .lines()
-                        .iter()
-                        .filter_map(|l| sheet.connected.columns.get(l))
-                        .all(|c| fields.iter().any(|f| f == c.field()))
-                }),
+                Some(Holding::Held(file)) => file.holds_fields_of(sheet),
                 Some(_) => true,
             };
             if !held && !ids.contains(&snapshot.snapshot_id) {
@@ -340,6 +343,11 @@ impl Workbook {
         self.sheets.iter().any(|s| s.connected.table.is_some())
     }
 
+    pub(crate) fn connected_table_named(&self, name: &str) -> Option<&Sheet> {
+        let lower = name.to_lowercase();
+        self.sheets.iter().find(|s| s.connected.table.is_some() && s.name.to_lowercase() == lower)
+    }
+
     /// The workbook as it is read: each connected table with its rows made (its heading and its records).
     pub fn with_tables(&self) -> Cow<'_, Workbook> {
         if !self.has_connected_tables() {
@@ -364,10 +372,11 @@ impl Workbook {
             // A sheet has no more than 1048576 rows, the heading's among them, and a row under the heading even when
             // the snapshot has no records.
             let count = count.clamp(2, 1 << 20) as u32;
-            let records = match (&snapshot, &held) {
-                (Some(s), Some(file)) => records_shown(s, file).min(count as usize - 1),
+            let held_records = match (&snapshot, &held) {
+                (Some(s), Some(file)) => records_within_budget(s, file),
                 _ => 0,
             };
+            let records = snapshot.as_ref().map_or(0, |s| held_records.min(s.row_count as usize).min(count as usize - 1));
             let sheet = &mut shown.sheets[index];
             sheet.rows = crate::ids::Axis::default();
             let _ = sheet.rows.insert_after(None, base, 0, count);
@@ -379,6 +388,8 @@ impl Workbook {
                 .iter()
                 .filter_map(|c| Some((*c, sheet.connected.columns.get(c)?.clone())))
                 .collect();
+            let first_field = sheet.columns.lines().iter().find(|&c| sheet.connected.columns.get(c).is_some_and(|col| col.field().is_some()))
+                .map(|c| shown.bases.text(*c));
             for (c, column) in &columns {
                 sheet.cells.insert((heading, *c), Cell::new(Input::Text { value: column.name.clone() }));
                 if let Some(pattern) = column.reading().and_then(|r| r.pattern(locale)) {
@@ -388,7 +399,13 @@ impl Workbook {
                     }
                 }
                 let Some(file) = &held else { continue };
-                let Some(field) = file.fields.iter().position(|f| f == column.field()) else { continue };
+                if let Some(formula) = column.formula() {
+                    if let Some(calculation) = formulas::calculation(formula, &sheet.id, first_field.as_deref(), held_records) {
+                        sheet.cells.insert((LineId { base, n: 1 }, *c), Cell::new(Input::Formula { formula: calculation }));
+                    }
+                    continue;
+                }
+                let Some(field) = file.fields.iter().position(|f| Some(f.as_str()) == column.field()) else { continue };
                 for row in 0..records {
                     let input = match file.value(field, row) {
                         FileValue::Null => continue,
@@ -436,6 +453,15 @@ impl Workbook {
     }
 }
 
+impl TableFile {
+    /// Whether the server sent all fields still used by this sheet. Formula columns need no field of their own.
+    pub(crate) fn holds_fields_of(&self, sheet: &Sheet) -> bool {
+        self.narrowed_to.as_ref().is_none_or(|fields| sheet.columns.lines().iter()
+            .filter_map(|id| sheet.connected.columns.get(id)?.field())
+            .all(|field| fields.iter().any(|f| f == field)))
+    }
+}
+
 /// How many of a file's records a snapshot shows: as many as the snapshot has, so long as they hold no more values
 /// (records by the file's fields) and no more bytes of text than the snapshot counted.
 pub fn records_shown(snapshot: &Snapshot, file: &TableFile) -> usize {
@@ -474,7 +500,7 @@ pub(crate) fn rows_contents(workbook: &Workbook, sheet: &Sheet) -> Json {
 pub fn column_name_text(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for c in name.chars() {
-        if matches!(c, '[' | ']' | '#' | '\'') {
+        if matches!(c, '[' | ']' | '#' | '@' | '\'') {
             out.push('\'');
         }
         out.push(c);

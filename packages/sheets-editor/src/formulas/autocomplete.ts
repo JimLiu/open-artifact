@@ -68,10 +68,10 @@ export function functionNamesOffered(typed: string): string[] {
   return others[0] === typed ? [typed, ...common, ...others.slice(1)] : [...common, ...others];
 }
 /** The list of a connected table's columns, while one is typed between the table's brackets (`Sales[Am`). */
-export function tableColumnListAt(text: string, caretAt: number, workbook: WorkbookReads): FunctionList | null {
+export function tableColumnListAt(text: string, caretAt: number, activeCell: CellId, workbook: WorkbookReads): FunctionList | null {
   let typed = tableColumnBeingTyped(text.slice(0, caretAt));
   if (typed === null || !TABLE_COLUMN_ENDS_PATTERN.test(text.slice(caretAt))) return null;
-  let columns = columnsOfTableTyped(typed, workbook);
+  let columns = columnsOfTableTyped(typed, activeCell, workbook);
   let [highlighted] = columns;
   if (highlighted === undefined) return null;
   let [typedFrom, typedTo, families] = [typed.start, caretAt, NO_FUNCTION_FAMILIES];
@@ -91,11 +91,11 @@ export function functionListAt(
   caretAt: number,
   list: FunctionList | null,
   isAllAskedFor: boolean,
-  activeCell: CellId | null,
+  { activeCell, sheetPointedIn }: Pick<PageState, 'activeCell' | 'sheetPointedIn'>,
   workbook: WorkbookReads,
 ): FunctionList | null {
   if (NAME_GOES_ON_PATTERN.test(text.slice(caretAt))) return null;
-  let tableColumnList = isAllAskedFor ? null : tableColumnListAt(text, caretAt, workbook);
+  let tableColumnList = isAllAskedFor ? null : tableColumnListAt(text, caretAt, activeCell, workbook);
   if (tableColumnList !== null) return keptListIfSame(tableColumnList, list);
   let textToCaret = text.slice(0, caretAt);
   if (isAllAskedFor && !expectsOperandAtEnd(textToCaret)) return null;
@@ -127,12 +127,15 @@ export function functionListAt(
   let isOffered = (name: string) =>
     (isCommonFunction(name) || !readsAsWords) && (!isBooleanLiteralName(name) || (name !== typedUpper && !hasBracketAhead));
   let names = isAllAskedFor ? FUNCTION_NAMES_BY_FAMILY.names : functionNamesOffered(typedUpper).filter(isOffered);
+  let isInConnectedTable = workbook.connectedTableIn(activeCell.sheetId) !== null;
   let columns: FunctionListColumn[] =
-    isAllAskedFor || enclosingCallAtEnd(textToCaret, workbook.decimalSign) === null
+    isAllAskedFor || (!isInConnectedTable && enclosingCallAtEnd(textToCaret, workbook.decimalSign) === null)
       ? []
       : [
-          ...(activeCell === null ? [] : headedColumnsMatchingWord(nameTyped.typed, activeCell, workbook)),
-          ...(hasBracketAhead || /^[[!]/.test(text.slice(caretAt)) ? [] : tableColumnsMatchingWord(nameTyped.typed, workbook)),
+          ...(sheetPointedIn === null ? headedColumnsMatchingWord(nameTyped.typed, activeCell, workbook) : []),
+          ...(hasBracketAhead || /^[[!]/.test(text.slice(caretAt))
+            ? []
+            : tableColumnsMatchingWord(nameTyped.typed, activeCell, workbook)),
         ];
   let exactName =
     typedUpper.length > 1 && isCommonFunction(typedUpper) ? names.find((name) => name === typedUpper) : undefined;
@@ -230,8 +233,7 @@ export function refreshFormulaHelp(before: PageState, state: PageState, isHelpOf
   let isTextChanged = before.mode.kind === 'editing' && before.mode.text !== text;
   let isAllAskedFor = help.allAskedForAt === text;
   let isListKeptShut = isMenuOpen || listShutAt === text || (help.list === null && !isTextChanged && !isAllAskedFor);
-  let activeCell = state.sheetPointedIn === null ? state.activeCell : null;
-  let freshList = isListKeptShut ? null : functionListAt(text, caretAt, help.list, isAllAskedFor, activeCell, workbook);
+  let freshList = isListKeptShut ? null : functionListAt(text, caretAt, help.list, isAllAskedFor, state, workbook);
   let list = hasWorkbookChanged && !isTextChanged ? keepFunctionListHighlight(help.list, freshList) : freshList;
   let allAskedForAt = isAllAskedFor && list !== null ? text : null;
   let isCaretAfterPick = help.caretAfterPick !== before.formulaHelp.caretAfterPick;

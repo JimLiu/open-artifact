@@ -249,16 +249,22 @@ export function explainCauseOfError(
       let references = input?.kind === 'formula' ? input.formula.references : [];
       let tableNotHeld = reads
         .listSheets()
-        .filter(({ sheetId }) => references.some((reference) => isTableReference(reference) && reference.sheetId === sheetId))
-        .find(({ sheetId }) => {
+        .filter(({ sheetId: sheetId }) => references.some((reference) => isTableReference(reference) && reference.sheetId === sheetId))
+        .find(({ sheetId: sheetId }) => {
           let { rows, snapshot }: Partial<ConnectedTableRead> = reads.connectedTableIn(sheetId) ?? {};
           return rows?.kind !== 'held' || rows.rowCount !== snapshot?.rowCount;
         });
-      return tableNotHeld === undefined
-        ? null
+      if (tableNotHeld === undefined) return null;
+      let { name: table, sheetId } = tableNotHeld;
+      return reads.connectedTableIn(sheetId)?.snapshot === null
+        ? {
+            cause: 'tableIsYetToBeLoaded',
+            table,
+            sheetId,
+          }
         : {
             cause: cause.kind,
-            table: tableNotHeld.name,
+            table,
           };
     }
     case 'noSuchFunction':
@@ -348,10 +354,16 @@ export function explainCauseOfError(
         name: cause.function,
       };
     case 'wordIsNotRead':
-      return { cause: cause.kind, name: cause.function, word: cause.word };
+      return {
+        cause: cause.kind,
+        name: cause.function,
+        word: cause.word,
+      };
     case 'pivotTotalsNothing':
     case 'pivotWithColumnsTotalsSeveral':
-      return { cause: cause.kind };
+      return {
+        cause: cause.kind,
+      };
     case 'noSuchColumnToSortBy':
       return {
         cause: cause.kind,
@@ -414,7 +426,12 @@ export function explainCellError(readsSeen: WorkbookReads, cell: CellId): ErrorE
   if (cached !== undefined) return cached;
   let tell: ErrorTell | null = null;
   let isTellStale = false;
-  if ('input' in shown && shown.input.kind === 'formula' && shown.formulaText !== undefined) {
+  if (
+    'input' in shown &&
+    shown.formulaText !== '=' &&
+    shown.input.kind === 'formula' &&
+    shown.formulaText !== undefined
+  ) {
     if (shown.spill?.kind === 'blocked') tell = explainBlockedSpill(reads, cell, shown.spill);
     else if (errorCode === '#ERROR!')
       tell = findFormulaFault(shown.formulaText, reads.listSheets(), cell.sheetId, reads.decimalSign, shown.input.formula.references);

@@ -13,9 +13,11 @@ import {
   oneLineRowHeight,
   fontPointsToPixels,
   nextLineHeight,
+  ROW_HEADER_WIDTH,
 } from './cell-metrics-values.ts';
-import { clampBetween } from './geometry.ts';
+import { clampBetween, clampRowHeight } from './geometry.ts';
 import { createLineSizes } from '../model/line-sizes.ts';
+import { toSheetPixels, fromSheetPixels, ceilSheetPixels } from '../view/device-pixels.ts';
 /** The side a cell's text is set against. */
 export type TextAlignment = Exclude<HorizontalAlignment, 'general'>;
 /** The room left clear around a cell's text, in pixels. */
@@ -75,7 +77,7 @@ export function cellTextInsets(
 }
 export function textLineMiddleY(rowHeight: number, fontSize: number, verticalAlign: VerticalAlignment, density: CellDensity, extraUnder: number): number {
   let { over, under } = cellTextInsets(rowHeight, fontSize, density, 'left', extraUnder);
-  let halfLine = firstLineHeight(fontSize) / 2;
+  let halfLine = toSheetPixels(firstLineHeight(fontSize)) / 2;
   let top = over + halfLine;
   let bottom = rowHeight - GRIDLINE_THICKNESS - under - halfLine;
   if (verticalAlign === 'center') return (top + bottom) / 2;
@@ -125,11 +127,22 @@ export function rowHeightRuns(rowCount: number, runs: readonly RowSizing[], dens
     largestFontSizeInPoints,
   } of runs) {
     addRuns(nextIndex, firstIndex, defaultHeight);
-    addRuns(firstIndex, firstIndex + count, heightInPixels ?? oneLineRowHeight(largestFontSizeInPoints, density));
+    addRuns(
+      firstIndex,
+      firstIndex + count,
+      heightAfterGrowingFont(heightInPixels, () => largestFontSizeInPoints, density),
+    );
     nextIndex = firstIndex + count;
   }
   addRuns(nextIndex, rowCount, defaultHeight);
   return sizeRuns;
+}
+export const MIN_HEADER_FONT_SIZE = 13;
+/** A smaller font for a row number too wide for the row headers, or `undefined` when it fits. */
+export function headerFontSizeThatFits(text: string): number | undefined {
+  let fitting = (ROW_HEADER_WIDTH - 2) / (AVERAGE_CHAR_WIDTH_EM.plain * text.length);
+  let size = Math.max(MIN_HEADER_FONT_SIZE, fitting);
+  return toSheetPixels(MIN_HEADER_FONT_SIZE) > size ? fromSheetPixels(size) : undefined;
 }
 export const COLUMN_HEADER_HEIGHT = 28;
 export const LIST_INDENT_PER_LEVEL = 1.8461538461538463;
@@ -140,7 +153,7 @@ export const listLineGaps = (count: number): number => (count - 1) * LIST_LINE_G
 export const listIndentOfLines = (lines: readonly { list: ListLine }[], fontSize: number): number =>
   lines.filter(({ list }) => list.kind !== 'none').length * LIST_INDENT_PER_LEVEL * fontPointsToPixels(fontSize);
 export const lineCountWithListGaps = (lineCount: number, listLineCount: number, fontSize: number): number =>
-  lineCount + listLineGaps(listLineCount) / nextLineHeight(fontSize);
+  lineCount + listLineGaps(listLineCount) / toSheetPixels(nextLineHeight(fontSize));
 export const cellPaddingBeside = (density: CellDensity): number => CELL_PADDING_BY_DENSITY[density].beside;
 export const cellPaddingBesideBox = (density: CellDensity): number => CELL_PADDING_BY_DENSITY[density].besideBox;
 export const cellMarkSpacing = (density: CellDensity): { after: number; intoWords: number } => ({
@@ -148,6 +161,17 @@ export const cellMarkSpacing = (density: CellDensity): { after: number; intoWord
   intoWords: CELL_PADDING_BY_DENSITY[density].markIntoWords,
 });
 export const compactOneLineRowHeight = (fontSize: number): number => oneLineRowHeight(fontSize, 'compact');
+export const heightAddedByNextFontStep = (fontSize: number): number =>
+  ceilSheetPixels(firstLineHeight(fontSize)) - firstLineHeight(fontSize);
+export const heightAfterGrowingFont = (height: number | null, fontSizeOf: () => number, density: CellDensity): number => {
+  if (height === null) return oneLineRowHeight(fontSizeOf(), density);
+  let ceiled = ceilSheetPixels(height);
+  return ceiled === height ? height : Math.min(ceiled, height + heightAddedByNextFontStep(fontSizeOf()));
+};
+export const heightAfterShrinkingFont = (height: number, fontSize: number): number =>
+  fromSheetPixels(height) === height
+    ? height
+    : clampRowHeight(Math.max(fromSheetPixels(height), height - heightAddedByNextFontStep(fontSize)));
 export const MAX_CHIP_BEYOND_LINE = 4;
 export const chipBeyondLine = ({ over }: Pick<TextInsets, 'over'>): number => clampBetween(2 * (over - 3), 0, MAX_CHIP_BEYOND_LINE);
 export const editorTextInsets = (rowHeight: number, fontSize: number, density: CellDensity, extraUnder: number = 0): TextInsets => ({
@@ -159,7 +183,7 @@ export const ZOOMED_EDITOR_MARGIN_ACROSS = 4;
 export const ZOOMED_EDITOR_EXTRA = 6;
 export const MIN_PHONE_EDITOR_FONT_PX = 17;
 export const phoneEditorScale = ({ isOnPhone, zoom }: Pick<PageState, 'isOnPhone' | 'zoom'>, fontSize: number): number =>
-  isOnPhone ? Math.max(1, MIN_PHONE_EDITOR_FONT_PX / (fontPointsToPixels(fontSize) * zoom)) : 1;
+  isOnPhone ? Math.max(1, MIN_PHONE_EDITOR_FONT_PX / (toSheetPixels(fontPointsToPixels(fontSize)) * zoom)) : 1;
 export const zoomedEditorMargin = (scale: number, axis: EditorAxis): number =>
   scale === 1 ? 0 : axis === 'along' ? ZOOMED_EDITOR_MARGIN : ZOOMED_EDITOR_MARGIN_ACROSS / scale;
 export const zoomedEditorOffset = (scale: number, axis: EditorAxis): number =>
@@ -181,7 +205,7 @@ export const TEXT_PADDING_BESIDE_TOTAL = 2 * CELL_PADDING_BY_DENSITY.comfortable
 export const textRoomInWidth = (width: number): number => Math.max(0, width - CELL_TEXT_PADDING_X);
 export const TEXT_ROOM_EXTRA = CELL_TEXT_PADDING_X - CELL_PADDING_BY_DENSITY.comfortable.beside - TEXT_OVERFLOW_GRIDLINE;
 export const textRoomPastPadding = (width: number): number => textRoomInWidth(width) + TEXT_ROOM_EXTRA;
-export const hasRoomForText = (width: number, fontSize: number): boolean => textRoomInWidth(width) >= fontPointsToPixels(fontSize);
+export const hasRoomForText = (width: number, fontSize: number): boolean => textRoomInWidth(width) >= toSheetPixels(fontPointsToPixels(fontSize));
 export const AVERAGE_CHAR_WIDTH_EM = {
   plain: 0.64,
   bold: 0.67,
@@ -190,7 +214,7 @@ export const charsThatFitWidth = (width: number, font: Pick<WholeCellFormat['fon
   Math.max(0, (width - CELL_TEXT_PADDING_X) / (AVERAGE_CHAR_WIDTH_EM[font.bold ? 'bold' : 'plain'] * fontPointsToPixels(font.size)));
 export const LIST_LINE_HEIGHT_RATIO = 1.4;
 export const listHeightForLines = (text: string, fontSize: number): number =>
-  CELL_TEXT_PADDING_X + text.length * LIST_LINE_HEIGHT_RATIO * fontPointsToPixels(fontSize);
+  CELL_TEXT_PADDING_X + text.length * LIST_LINE_HEIGHT_RATIO * toSheetPixels(fontPointsToPixels(fontSize));
 export const EMPTY_GRID_LAYOUT: GridLayout = {
   rowCount: 0,
   columnCount: 0,

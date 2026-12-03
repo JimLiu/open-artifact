@@ -13,6 +13,8 @@ import type { GridOfPage, WordsOfferedShown } from '../view/page-view.ts';
 import type { WordsOffered as WordsOfferedOfPage } from '../state/initial-state.ts';
 import type { SheetController } from '../state/controller.ts';
 import type { CellEntryTyped } from '../state/event-reducer.ts';
+import { IS_IOS_BROWSER } from '../grid/cell-drawing-values.ts';
+import { zeroSizedTouchPointer } from '../app/synthetic-grid-touch.ts';
 /** The grid's entry box the words offered are laid over. */
 export type GridOfWordsOffered = Pick<GridOfPage, 'body' | 'editorKeepsClear' | 'editorBox' | 'editorScale' | 'editorFormat'>;
 /** The words offered as they were last shown. */
@@ -145,12 +147,8 @@ export function WordsOffered({ grid, offered, isKeyDrawn, store }: WordsOfferedP
   return <span ref={wordsRef} aria-hidden className="sheet-words-offered" {...placeProps}><span className="invisible">{offered.typed}</span><RestOfWordsOffered rest={offered.rest} keyIs={!isKeyDrawn ? 'leftOut' : offered.isShown || wasShownBefore ? 'seen' : 'unseen'} /></span>;
 }
 export function trackWordsOfferedPresses(ownerDocument: Document, pressRef: React.RefObject<WordsOfferedPress | null>): () => void {
-  let onPointerDown = ({ target, isPrimary, pointerType, timeStamp }: PointerEvent) => {
-    pressRef.current = {
-      beganOnButton: isPrimary && isOnWordsOfferedButton(target),
-      cameDownAtMs: pointerType === 'mouse' ? null : timeStamp,
-      wasLetGoAtMs: null,
-    };
+  let onPointerDown = (value: PointerEvent) => {
+    pressRef.current = pressOnFormulaButton(value, isOnWordsOfferedButton(value.target));
   };
   let onPointerUp = ({ timeStamp }: PointerEvent) => {
     pressRef.current =
@@ -240,6 +238,19 @@ export function useCellEntryFieldEvents(store: Pick<SheetController, 'dispatch'>
     }),
     [store],
   );
+}
+/** A press that came down: on the button when it did, or, on iOS, when it is the zero-sized copy of a touch that may have been. */
+export function pressOnFormulaButton(
+  event: Pick<PointerEvent, 'isPrimary' | 'pointerType' | 'timeStamp' | 'width' | 'height'>,
+  isOnButton: boolean,
+  isIos: boolean = IS_IOS_BROWSER,
+): WordsOfferedPress {
+  let { isPrimary, pointerType, timeStamp } = event;
+  return {
+    beganOnButton: isPrimary && (isOnButton || (isIos && zeroSizedTouchPointer(event))),
+    cameDownAtMs: pointerType === 'mouse' ? null : timeStamp,
+    wasLetGoAtMs: null,
+  };
 }
 export const WORDS_OFFERED_SHOW_DELAY_MS = 300;
 export const doWordsOfferedFit = (

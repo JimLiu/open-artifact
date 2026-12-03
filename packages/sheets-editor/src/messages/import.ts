@@ -1,8 +1,9 @@
 import type { ParagraphList } from '@open-artifact/sheets-core';
 import type { TableImportedIntoSheetOffer } from '../state/initial-state.ts';
 import type { DuplicateRefusedNotice } from '../state/sheet-tabs.ts';
-import { translateMessage, MESSAGE_LOCALE } from '../i18n/messages.ts';
+import { translateMessage, localeForSheetFormatting } from '../i18n/messages.ts';
 import { refusalMessageKey } from '../model/refusals.ts';
+import { joinAsUnitList } from '../tables/sort-filter-labels.ts';
 
 /** A column of a sheet as import notes name it: its letters, and its heading when it has one. */
 export interface ImportColumnLabel {
@@ -219,9 +220,7 @@ export function dropdownOptionsAddedWords(optionLabels: readonly string[], colum
       },
       {
         moreCount,
-        labels: new Intl.ListFormat(MESSAGE_LOCALE, {
-          type: 'unit',
-        }).format(shownOptions),
+        labels: joinAsUnitList(shownOptions),
         columnName,
         sheetName,
       },
@@ -234,7 +233,7 @@ export function dropdownOptionsAddedWords(optionLabels: readonly string[], colum
     },
     {
       count: shownOptions.length,
-      labels: new Intl.ListFormat(MESSAGE_LOCALE).format(shownOptions),
+      labels: new Intl.ListFormat(localeForSheetFormatting('ListFormat')).format(shownOptions),
       columnName,
       sheetName,
     },
@@ -280,7 +279,7 @@ export function columnsClearedWords(columns: readonly ImportColumnLabel[], sheet
     },
     {
       count: columnNames.length,
-      names: new Intl.ListFormat(MESSAGE_LOCALE).format(columnNames),
+      names: new Intl.ListFormat(localeForSheetFormatting('ListFormat')).format(columnNames),
     },
   );
 }
@@ -306,7 +305,7 @@ export function formulasWrittenOverWords(count: number, columns: readonly Import
     },
     {
       count,
-      names: new Intl.ListFormat(MESSAGE_LOCALE).format(importColumnNames(columns)),
+      names: new Intl.ListFormat(localeForSheetFormatting('ListFormat')).format(importColumnNames(columns)),
     },
   );
 }
@@ -615,7 +614,7 @@ export const columnsNotImportedWords = (columnNames: readonly string[], sheetNam
     },
     {
       count: columnNames.length,
-      names: new Intl.ListFormat(MESSAGE_LOCALE).format(columnNames),
+      names: new Intl.ListFormat(localeForSheetFormatting('ListFormat')).format(columnNames),
       sheetName,
     },
   );
@@ -727,6 +726,27 @@ export const interactiveStoppedTitle = (): string =>
     defaultMessage: 'This interactive sheet was stopped',
     id: 'mg5IfZPrNF',
   });
+export const formulaBarCellAnnouncement = (address: string, text: string): string =>
+  text === ''
+    ? translateMessage(
+        {
+          defaultMessage: 'Formula bar shows {address}, empty',
+          id: '787xzbVr61',
+        },
+        {
+          address,
+        },
+      )
+    : translateMessage(
+        {
+          defaultMessage: 'Formula bar shows {address}, {text}',
+          id: 'fPPO8K6/NS',
+        },
+        {
+          address,
+          text,
+        },
+      );
 export const interactiveNotWritableText = (): string =>
   translateMessage({
     defaultMessage: 'This control can’t change its cell. Ask Agent to fix the interactive sheet.',
@@ -764,3 +784,4 @@ export const interactiveDoneText = ({ what }: { what: 'interactiveChangesUndone'
           defaultMessage: 'Saved as default',
           id: 't46TGIzzNq',
         });
+export const compareLabelsByCodePoint = (label: string, other: string): number => (label < other ? -1 : label > other ? 1 : 0);

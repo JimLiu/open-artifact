@@ -291,7 +291,46 @@ test('a connected table is a sheet of its own, with its call, its columns and no
   }
 });
 
-test('the newest format version is the one connected tables, named ranges and defaults are written in', () => {
-  // 48 connected tables, 50 hidden sheets, 51 named ranges, 52 protections, 54 defaults and limits.
-  assert.equal(NEWEST_FORMAT_VERSION, 55);
+test('a formula column of a connected table is written in format 56 and names the columns by their names', () => {
+  const { client, take, refuse } = openWorkbook();
+  try {
+    const call: CallOfAConnectedTable = {
+      title: 'Orders',
+      connector: 'crm',
+      tool: 'list',
+      argumentsAsJson: '{}',
+      followUp: null,
+      transform: { kind: 'code', source: 'return answer' },
+    };
+    const price = { name: 'Price', from: { kind: 'field' as const, field: 'price', reading: null } };
+    const added = take({ kind: 'addConnectedTable', afterSheet: null, name: 'Orders', call, columns: [price] });
+    const tableSheetId = added.queued.placeChanged?.sheetId;
+    assert.ok(tableSheetId);
+    const columnsOf = () =>
+      expectKind(client.request({ kind: 'readWorkbook' }), 'workbookContents').sheets.find((sheet) => sheet.sheetId === tableSheetId)?.connectedTable?.columns ?? [];
+    const priceColumn = columnsOf()[0]?.c;
+    assert.ok(priceColumn);
+
+    const formula = take({ kind: 'addFormulaColumnToConnectedTable', sheetId: tableSheetId, after: priceColumn, name: 'With tax', text: '[@Price]*1.2' });
+    assert.equal(formula.recorded.v, 56);
+    const [, withTax] = columnsOf();
+    assert.equal(withTax?.column.name, 'With tax');
+    assert.equal(withTax?.column.from.kind, 'formula');
+    assert.ok(withTax);
+
+    take({ kind: 'setFormulaOfColumnOfConnectedTable', sheetId: tableSheetId, c: withTax.c, text: '=[@Price]*2' });
+    assert.equal(refuse({ kind: 'setFormulaOfColumnOfConnectedTable', sheetId: tableSheetId, c: priceColumn, text: '=1' }), 'notAFormulaColumn');
+    assert.equal(
+      refuse({ kind: 'addFormulaColumnToConnectedTable', sheetId: tableSheetId, after: null, name: 'By address', text: '=A1' }),
+      'formulaOfColumnNamesCellsByAddress',
+    );
+  } finally {
+    client.free();
+  }
+});
+
+test('the newest format version is the one default named views are written in', () => {
+  // 48 connected tables, 50 hidden sheets, 51 named ranges, 52 protections, 54 defaults and limits,
+  // 56 formula columns of connected tables, 57 default named views.
+  assert.equal(NEWEST_FORMAT_VERSION, 57);
 });

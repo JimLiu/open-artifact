@@ -36,6 +36,10 @@ export const boundsAboveKeyboard = (viewport: ViewportWithKeyboard): TopToFoot =
       : viewport.height -
         Math.max(
           0,
-          Math.min(viewport.height - viewport.topOfBarAtFoot + 8, 120 * Math.max(1, viewport.rem / 16), viewport.height - viewport.topOfPage - 240),
+          Math.min(
+            viewport.height - viewport.topOfBarAtFoot + 8,
+            192 * Math.max(1, viewport.rem / 16),
+            viewport.height - viewport.topOfPage - 240,
+          ),
         ),
 });

@@ -72,26 +72,9 @@ fn selected_rows(
         rows.as_ref().is_none_or(|rows| rows.contains(&r))
             && columns.as_ref().is_none_or(|columns| columns.contains(&c))
     };
-    let mut cells: Vec<_> = sheet
-        .cells
-        .iter()
-        .filter_map(|(&at, cell)| {
-            let r = sheet.rows.position(at.0)?;
-            let c = sheet.columns.position(at.1)?;
-            selected(r, c).then_some(((r, c), at, cell))
-        })
-        .collect();
-    cells.sort_unstable_by_key(|&(position, _, _)| position);
     let locale = crate::locale::find(&workbook.locale).unwrap_or_else(crate::locale::en_us);
-    let cells = cells
-        .into_iter()
-        .map(|(_, at, cell)| workbook.cell_contents(index, at, cell, locale, true));
+    let (cells, spilled) = workbook.cells_for_transport(index, locale, selected, true);
     let blocks = send(cells, &mut 0, take);
-    let spilled: Vec<_> = workbook
-        .spilled_cells_where(index, locale, selected)
-        .into_iter()
-        .map(|(_, cell)| cell)
-        .collect();
     let mut result = json!({"kind": "rowsWithCellsPacked", "cells": blocks});
     if !spilled.is_empty() {
         result["spilledCells"] = Json::Array(spilled);

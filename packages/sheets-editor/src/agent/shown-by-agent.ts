@@ -10,11 +10,18 @@ import { cachedSelectedArea } from '../presence/selections.ts';
 import { isSidePaneShownAsPane } from '../state/queries.ts';
 import { scrollToPlacedView } from '../charts/placed-views.ts';
 import type { CellsChanged, PageState, PlaceShownByAgent, SheetShownForDone } from '../state/initial-state.ts';
-import type { SheetSummary, WorkbookReads } from '../model/workbook.ts';
+import type { NamedRangeRead, SheetSummary, WorkbookReads } from '../model/workbook.ts';
+/** A range the address box can go to. */
+export interface PlaceOfNamedRange {
+  sheetId: SheetId;
+  area: CellArea;
+}
 import type { ReadsWithTextMeasurer } from '../state/controller.ts';
 import type { PageContext, PageEvent, ShownByAgentAsk } from '../state/event-reducer.ts';
 import type { PageTransition } from '../state/transitions.ts';
 import type { PlaceOfLink } from '../shell/sheet-links.ts';
+import { addressOfLiveNamedRange } from '../state/named-ranges.ts';
+import { isModalOpen } from '../ui/find.ts';
 /** What the agent asked to show the viewer, as it reads in the agent's words. */
 export interface ShownByAgentWords {
   at?: unknown;
@@ -303,6 +310,41 @@ export function stepCellsLinkedTo(before: PageState, step: PageTransition, event
     },
   };
 }
+/** The named ranges the address box can go to: those on a sheet of cells that is not interactive or a connected table. */
+export function namedRangeDestinations(reads: WorkbookReads): NamedRangeRead[] {
+  let [namedRanges, sheets] = [reads.namedRanges(), reads.listSheets()];
+  let cached = namedRangeSheetCache.get(namedRanges);
+  if (cached?.sheets === sheets) return cached.named;
+  let sheetsToJumpTo = new Set(sheets.filter((sheet) => canJumpToNamedRange(reads, sheet)).map(({ sheetId }) => sheetId));
+  let named = namedRanges.filter(({ liveCells }) => liveCells !== null && sheetsToJumpTo.has(liveCells.sheetId));
+  namedRangeSheetCache.set(namedRanges, { sheets, named });
+  return named;
+}
+/** Where a name or address typed in the address box leads: a named range, or a range on a sheet (this one when none is named). */
+export function placeGivenByName(state: PageState, reads: WorkbookReads, typed: string): PlaceOfNamedRange | null {
+  let trimmed = typed.trim();
+  let wanted = normalizedRangeName(trimmed);
+  let isWanted = ({ namedRange }: NamedRangeRead) => normalizedRangeName(namedRange.name) === wanted;
+  if (reads.namedRanges().some(isWanted)) {
+    let match = namedRangeDestinations(reads).find(isWanted);
+    let area = match === undefined ? null : addressOfLiveNamedRange(reads, match);
+    let sheetId = match?.liveCells?.sheetId;
+    return area === null || sheetId === undefined ? null : { sheetId, area };
+  }
+  let { sheet: sheetName, range } = splitSheetOfReference(wanted);
+  let sheet = reads
+    .listSheets()
+    .find((summary) => (sheetName === null ? summary.sheetId === state.sheetId : normalizedRangeName(summary.name) === sheetName));
+  if (!canJumpToNamedRange(reads, sheet)) return null;
+  let parsed = parseShownArea(range, sheet);
+  let [area, ...more] = parsed === null ? [] : areasAsSeen(parsed, sheet.ownRowOrder);
+  return area === undefined || more.length > 0 ? null : { sheetId: sheet.sheetId, area };
+}
+export function visitNamedRange(state: PageState, reads: ReadsWithTextMeasurer, { sheetId, area }: PlaceOfNamedRange): PageState {
+  if (cannotLeaveForNamedRange(state, sheetId)) return state;
+  let shown = showSheet(state, reads, sheetId);
+  return shown.sheetId === sheetId ? goToCells(shown, reads, area) : state;
+}
 export const MAX_SHOWN_REFERENCES = 64;
 export const MAX_SHOWN_REFERENCE_LENGTH = 256;
 export const shownReferenceText = (reference: unknown): string | null => {
@@ -322,7 +364,16 @@ export const findSheetByIdNameOrNumber = (workbook: WorkbookReads, sheetKey: str
 };
 export const keepsFollowingAgent = (state: PageState, shown: Pick<ViewShownByAgent, 'goesWithEdits'>): boolean =>
   state.isFollowingAgent || (shown.goesWithEdits && state.isAgentWorking && state.followed === null && isViewFreeToFollow(state));
-export const MAX_LINKED_AREAS_AS_SEEN = 200;
+export const normalizedRangeName = (name: string): string => name.normalize('NFKC').toUpperCase();
+export const canJumpToNamedRange = (reads: Pick<WorkbookReads, 'connectedTableIn'>, sheet: SheetSummary | undefined): sheet is SheetSummary =>
+  sheet !== undefined && sheet.interactive === null && reads.connectedTableIn(sheet.sheetId) === null;
+const namedRangeSheetCache = new WeakMap<readonly NamedRangeRead[], { sheets: readonly SheetSummary[]; named: NamedRangeRead[] }>();
+export const cannotLeaveForNamedRange = (state: PageState, sheetId: SheetId): boolean =>
+  state.mode.kind !== 'navigating' ||
+  isModalOpen(state) ||
+  state.dragging !== null ||
+  (sheetId !== state.sheetId && state.sheetBeingRenamed !== null);
+export let MAX_LINKED_AREAS_AS_SEEN = 200;
 export const stateWithoutPanesAndCalculation = (state: PageState): PageState => ({
   ...state,
   sidePane: isSidePaneShownAsPane(state) ? null : state.sidePane,

@@ -17,6 +17,7 @@ import {
   VERSIONS_PAGE_SIZE,
   type VersionNameOutcome,
   type VersionWithChanges,
+  namedVersionsRequest,
 } from './requests.ts';
 import { versionKey } from './version-history.ts';
 import { cleanTextForAgent, isPromptDataTooLong } from '../agent/prompt-text.ts';
@@ -206,6 +207,19 @@ export function createVersionHistoryReader(deps: { newOpId: () => string; wait: 
     },
     asItWas,
     versions: (before) => askNode(() => versionsRequest(before ?? null), readVersions),
+    async namedVersions(before) {
+      if (workbookNode === null) return { kind: 'notRead', why: 'noAnswer' };
+      let { call, noteFailure } = workbookNode;
+      let reply = await call(namedVersionsRequest(before));
+      let read = readVersions(reply);
+      let failure = reply.kind === 'answered' ? failureOf(reply, read.kind === 'read') : null;
+      if (failure !== null)
+        noteFailure({
+          ...failure,
+          action: 'readHistory',
+        });
+      return read;
+    },
     async changesOf(before, limit) {
       if (workbookNode === null) return 'noAnswer';
       let { call, noteFailure } = workbookNode;
@@ -250,7 +264,7 @@ export function summaryAskOf(versions: readonly VersionToSummarize[]): { asked: 
     data: '',
   };
   let count = 0;
-  for (let version of versions) {
+  for (let version of versions.slice(0, MAX_SUMMARIES_PER_REQUEST)) {
     let next = {
       ...asked,
       data: `${asked.data}${versionTaggedForSummary(version)}
@@ -293,7 +307,7 @@ export function createVersionSummaries(deps: {
     for (let listener of listeners) listener();
   };
   let isAwaited = (version: VersionToSummarize): boolean => summaries.get(versionKey(version))?.kind === 'awaited';
-  let wantsSummary = (version: VersionOfWorkbook): boolean => version.name === undefined && !summaries.has(versionKey(version));
+  let wantsSummary = (version: VersionOfWorkbook): boolean => !summaries.has(versionKey(version));
   let takeAnswer = (answer: unknown, versions: readonly VersionToSummarize[]): void => {
     let written = versions.filter(isAwaited).flatMap((version): [string, VersionSummary][] => {
       let text = summaryOfVersion(answer, version.revision);
@@ -403,6 +417,8 @@ For each version write what a colleague would need to pick it out of the list: w
 - Name no person, and do not name the agent.
 - Write in the language of the sheet's own text.
 
+This is quick, routine work: once you have read the data, write the answer straight away, without thinking it over.
+
 Answer with one JSON object and nothing else: each version's id as a key, in the order given, and its summary as the value.`;
 export const versionTaggedForSummary = ({ revision, firstRevision, changes }: VersionToSummarize): string =>
   taggedJson('version', {
@@ -414,4 +430,5 @@ export const versionTaggedForSummary = ({ revision, firstRevision, changes }: Ve
   });
 export const hasActsToSummarize = ({ changes }: VersionToSummarize): boolean | null =>
   isNonNullObject(changes) && Array.isArray(changes.acts) ? changes.acts.length > 0 : null;
-export const MOST_SUMMARY_ASKS_IN_VAIN = 2;
+export let MAX_SUMMARIES_PER_REQUEST = 8;
+export let MOST_SUMMARY_ASKS_IN_VAIN = 2;

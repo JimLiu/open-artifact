@@ -1,5 +1,6 @@
 import type { FindView } from '../view/page-view.ts';
 import { translateMessage } from './messages.ts';
+import { recordColumnSpanWords } from '../tables/connected-table-messages.ts';
 export function findMatchCounterText({ count, isCapped, at }: Pick<FindView, 'count' | 'isCapped' | 'at'>): string {
   if (at === null && count > 0)
     return isCapped
@@ -35,7 +36,15 @@ export function findMatchCounterText({ count, isCapped, at }: Pick<FindView, 'co
         },
       );
 }
-export function findMatchHeardAs({ count, isCapped, at, cell, shown }: Pick<FindView, 'count' | 'isCapped' | 'at' | 'cell' | 'shown'>): string {
+export function findMatchHeardAs({
+  count,
+  isCapped,
+  at,
+  cell: cellAddress,
+  rowsOfTable,
+  shown,
+}: Pick<FindView, 'count' | 'isCapped' | 'at' | 'cell' | 'rowsOfTable' | 'shown'>): string {
+  let cell = recordColumnSpanWords(cellAddress, rowsOfTable);
   if (count === 0) return findBarMessages.noMatches();
   if (at === null)
     return isCapped

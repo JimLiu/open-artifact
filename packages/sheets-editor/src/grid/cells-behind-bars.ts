@@ -129,5 +129,35 @@ export function rowsWithCellsBehindBars(
     };
   });
 }
+/** The edges of a box over the grid, measured in the grid's body. */
+export interface BoxOverGrid {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+/** Marks the cells, and the row numbers left of the body, that boxes over the grid cover; rows left as they were keep their identity. */
+export function splitOccludedGridCells(rows: readonly DrawnRow[], boxes: readonly BoxOverGrid[], leftOfBody: number): DrawnRow[] {
+  let isCovered = (left: number, top: number, width: number, height: number) =>
+    boxes.some((box) => left < box.right && left + width > box.left && top < box.bottom && top + height > box.top);
+  return rows.map((row) => {
+    let cells = row.cells.map((cell) =>
+      !cell.isActive && !cell.isBehindBars && isCovered(cell.left, row.top + cell.top, cell.width, cell.height)
+        ? {
+            ...cell,
+            isBehindBars: true,
+          }
+        : cell,
+    );
+    let isNumberBehindBars = row.isNumberBehindBars || isCovered(-leftOfBody, row.top, leftOfBody, row.height);
+    if (isNumberBehindBars === row.isNumberBehindBars && cells.every((cell, index) => cell === row.cells[index])) return row;
+    return {
+      ...row,
+      cells,
+      isNumberBehindBars,
+      isBehindBars: isNumberBehindBars && cells.every(({ isBehindBars }) => isBehindBars),
+    };
+  });
+}
 export const BARS_CLEARANCE = 3;
 export const isCellMarkInMiddle = (cell: Pick<DrawnCell, 'checkbox' | 'text' | 'isPerson'>): boolean => cell.checkbox !== null || (cell.text.trim() === '' && !cell.isPerson);

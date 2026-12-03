@@ -507,6 +507,8 @@ describe(TYPE, { skip: skip() }, () => {
   /** `expression`, asked of the sheet page alone: the Shell around it has no cells, so a check that something is gone needs it. */
   const onGrid = expression => `(document.querySelector('[role=grid]') !== null && (${expression}))`;
   const cellWith = text => `[...document.querySelectorAll('[role=gridcell]')].find(cell => cell.textContent === ${JSON.stringify(text)})`;
+  /** A cell of a table's heading row, which stands as a column header while the selection is in that table. */
+  const headingWith = text => `[...document.querySelectorAll('[role=gridcell], [role=columnheader]')].find(cell => cell.textContent === ${JSON.stringify(text)})`;
   const tabNamed = name => `[...document.querySelectorAll('[role=tab]')].find(tab => tab.textContent.includes(${JSON.stringify(name)}))`;
   const menuItem = label => `[...document.querySelectorAll('[role^=menuitem]')].find(item => item.textContent.trim() === ${JSON.stringify(label)})`;
   const VIEWS_BUTTON = "[...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent.trim()).startsWith('Views'))";
@@ -629,7 +631,8 @@ describe(TYPE, { skip: skip() }, () => {
       await expectCount(9);
       await clickOnSheet(page, footButton('Reset'));
       await expectCount(8);
-      assert.ok(await page.waitFor(`${footButton('Reset')}?.disabled`, 8000), 'Reset stayed on with the defaults back');
+      // A reset is not offered for undo, so with the defaults back the bar has nothing left and goes too.
+      assert.ok(await page.waitFor(`${panelFrame} !== null && document.querySelector('[data-stands=footBar]') === null`, 8000), 'the bar stayed with the defaults back');
 
       // Enter on the panel's tab hands the keys to the panel, and Escape takes them back.
       await page.evaluate(inShellFrame(`${panelTab}.focus();`));
@@ -660,32 +663,40 @@ describe(TYPE, { skip: skip() }, () => {
     const showGuide = () => ctx.cli.json(['read', root, JSON.stringify({ kind: 'showGuide', guide: { stops } })]);
     assert.deepEqual(await showGuide(), { shown: false }, 'a walkthrough with no page open was shown');
     const page = await openSheet(book.frame.artifactUrl + stops[0].at);
-    const marked = "document.querySelectorAll('.sheet-cells-lit-by-link')";
     const tabOnShow = "document.querySelector('[role=tab][aria-selected=true]')?.textContent";
-    const guide = "document.querySelector('[data-guide-card]')";
-    const guideButton = label => `[...(${guide}?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
+    // A lit range is outlined, and the veil over the rest of the sheet has a hole for it.
+    const marked = "document.querySelectorAll('.sheet-cells-lit-by-link path')";
+    const holes = "document.querySelectorAll('.sheet-veil-round-cells-lit mask rect:not([fill=white])')";
+    // The walkthrough is a strip of controls; what the stop says is the description of its buttons.
+    const controls = "document.querySelector('.sheet-guide-controls')";
+    const words = `document.getElementById(${controls}?.querySelector('[aria-describedby]')?.getAttribute('aria-describedby') ?? '')?.textContent`;
+    const next = `[...(${controls}?.querySelectorAll('button') ?? [])].find(b => /^Next/.test(b.textContent.trim()))`;
     try {
-      assert.ok(await page.waitFor(`${tabOnShow}?.includes('Summary') && ${marked}.length === 2`, 15000), 'the link did not mark its two ranges on Summary');
+      assert.ok(await page.waitFor(`${tabOnShow}?.includes('Summary') && ${marked}.length > 0 && ${holes}.length === 2`, 15000), 'the link did not light its two ranges on Summary');
       assert.ok(await page.waitFor(`${formulaBar}?.value === 'Profit'`, 5000), 'the link did not select B10');
+      // The rest of the sheet is veiled, with a hole over each range the link names.
       assert.ok(await page.waitFor(`(() => {
+        const veil = document.querySelector('.sheet-veil-round-cells-lit')?.getBoundingClientRect();
         const r = ${cellWith('Profit')}?.getBoundingClientRect();
-        return r && [...${marked}].some(box => { const b = box.getBoundingClientRect(); return b.left <= r.x + 1 && b.right >= r.right - 1 && b.top <= r.y + 1 && b.bottom >= r.bottom - 1; });
-      })()`, 5000), 'no marked range covers B10');
+        if (!veil || !r) return false;
+        const [x, y] = [r.left + r.width / 2 - veil.left, r.top + r.height / 2 - veil.top];
+        return [...${holes}].some(hole => { const b = hole.getBBox(); return x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height; });
+      })()`, 5000), 'no lit range covers B10');
       // The keys go to the Shell until the person is in the sheet: a press on its own tab puts them there and leaves the
       // marks (a press on a cell would select it, and clear them).
       await clickOnSheet(page, tabNamed('Summary'));
-      assert.equal((await page.evaluateAll(onGrid(`${marked}.length`))).find(Number.isInteger), 2, 'a press on the tab on show cleared the marks');
+      assert.equal((await page.evaluateAll(onGrid(`${marked}.length > 0`))).includes(true), true, 'a press on the tab on show cleared the marks');
       await page.press('Escape');
       assert.ok(await page.waitFor(onGrid(`${marked}.length === 0`), 5000), 'Escape did not clear the marks');
 
       assert.deepEqual(await showGuide(), { shown: true });
-      assert.ok(await page.waitFor(`${guide}?.textContent.includes('The profit, worked out below.')`, 10000), 'the guide guide did not show its first stop');
-      // A stop that is not on screen yet offers to go to its cells first.
-      if ((await page.evaluateAll(`Boolean(${guideButton('Go to cells')})`)).includes(true)) await clickOnSheet(page, guideButton('Go to cells'));
-      await clickOnSheet(page, guideButton('Next'));
-      assert.ok(await page.waitFor(`${guide}?.textContent.includes('The assumptions go here.') && ${tabOnShow}?.includes('Sheet1')`, 10000), 'Next did not go to the stop on Sheet1');
-      await clickOnSheet(page, guideButton('Done'));
-      assert.ok(await page.waitFor(onGrid(`!${guide} && ${marked}.length === 0`), 5000), 'the guide guide or its marks stayed after Done');
+      assert.ok(await page.waitFor(`${words} === 'The profit, worked out below.'`, 10000), 'the walkthrough did not show its first stop');
+      await clickOnSheet(page, `${controls}?.querySelector('[aria-label="1 of 2. Go to cells"]')`);
+      assert.ok(await page.waitFor(`${marked}.length > 0`, 5000), 'Go to cells did not light the first stop');
+      await clickOnSheet(page, next);
+      assert.ok(await page.waitFor(`${words} === 'The assumptions go here.' && ${tabOnShow}?.includes('Sheet1')`, 10000), 'Next did not go to the stop on Sheet1');
+      await clickOnSheet(page, `${controls}?.querySelector('[aria-label="Close walkthrough"]')`);
+      assert.ok(await page.waitFor(onGrid(`!${controls} && ${marked}.length === 0`), 5000), 'closing the walkthrough did not clear the lit cells');
       assert.equal((await ctx.cli.json(['info', root, '--json'])).revision, book.revision, 'the link or the walkthrough edited the workbook');
       assert.deepEqual(page.problems, []);
     } finally {
@@ -893,13 +904,13 @@ describe(TYPE, { skip: skip() }, () => {
     ]);
     const regions = `[...document.querySelectorAll('[role=gridcell]')].map(cell => cell.textContent).filter(text => /^(Leeds|York|Bath)$/.test(text))`;
     const regionsAre = list => `JSON.stringify(${regions}) === ${JSON.stringify(JSON.stringify(list))}`;
-    const page = await openSheet(opened.url, cellWith('City'));
+    const page = await openSheet(opened.url, headingWith('City'));
     try {
       await pickView(page, 'Cities Z to A');
       assert.ok(await page.waitFor(regionsAre(['York', 'Leeds', 'Leeds', 'Bath']), 10000), 'the rows are not sorted by city');
       await pickView(page, 'Largest first');
       assert.ok(await page.waitFor(regionsAre(['Leeds', 'Bath', 'Leeds', 'York']), 10000), 'the rows are not sorted by amount');
-      await clickOnSheet(page, cellWith('City'));
+      await clickOnSheet(page, headingWith('City'));
       await page.press('z', commandKey);
       assert.ok(await page.waitFor(regionsAre(['York', 'Leeds', 'Leeds', 'Bath']), 10000), `undo did not bring back the sort by city: ${JSON.stringify((await page.evaluateAll(regions)).find(Array.isArray))}`);
       // An edit the undo sent by mistake reaches the log a moment later, so watch it for a while.
@@ -926,6 +937,9 @@ describe(TYPE, { skip: skip() }, () => {
     const { callDigest } = await ctx.cli.json(['read', root, JSON.stringify({ kind: 'readConnectedTable', sheet: 'Customers' })]);
     const bar = "document.querySelector('.sheet-connected-table-bar')";
     const barButton = label => `[...(${bar}?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
+    // Before any rows come, the table's own message under the bar offers Load data and says why a refresh failed.
+    const emptyTable = "document.querySelector('.sheet-no-records')";
+    const emptyTableButton = label => `[...(${emptyTable}?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
     /** The agent listening, until the page's request reaches it. */
     const listen = async () => {
       fs.rmSync(path.join(root, '_agent', 'waiting'), { force: true });
@@ -934,9 +948,9 @@ describe(TYPE, { skip: skip() }, () => {
       return waiter;
     };
     let waiter = await listen();
-    const page = await openSheet(`${opened.url}#${customers.linkFragment}`, `Boolean(${barButton('Load data')})`);
+    const page = await openSheet(`${opened.url}#${customers.linkFragment}`, `Boolean(${emptyTableButton('Load data')})`);
     try {
-      await clickOnSheet(page, barButton('Load data'));
+      await clickOnSheet(page, emptyTableButton('Load data'));
       // The first refresh of a call shows the call, and runs once the person says so.
       const run = "[...document.querySelectorAll('[role=dialog] button, [role=alertdialog] button')].find(b => b.textContent.trim() === 'Run')";
       await clickOnSheet(page, run);
@@ -946,8 +960,9 @@ describe(TYPE, { skip: skip() }, () => {
       const records = [{ id: 1, name: 'Ann' }, { id: 2, name: 'Bob' }, { id: 3, name: 'Ann' }];
       const sent = await ctx.cli.json(['refresh', root, JSON.stringify({ sheet: 'Customers', callDigest, records })]);
       assert.equal(sent.rowCount, 3);
-      assert.ok(await page.waitFor(`${cellWith('Bob')} && [...document.querySelectorAll('[role=gridcell]')].filter(cell => cell.textContent === 'Ann').length === 2`, 10000), 'the rows the agent sent are not on the page');
-      assert.ok(await page.waitFor(`${bar}?.textContent.includes('3 rows')`, 5000), 'the bar does not count the rows');
+      assert.ok(await page.waitFor(`${cellWith('Bob')} && [...document.querySelectorAll('.sheet-records [role=gridcell]')].filter(cell => cell.textContent === 'Ann').length === 2`, 10000), 'the rows the agent sent are not on the page');
+      // The count of rows stands at the foot of the page, by the zoom.
+      assert.ok(await page.waitFor(`document.querySelector('.sheet-count-of-records')?.textContent === '3 rows'`, 5000), 'the page does not count the rows');
 
       // A refresh that brings no rows: the agent says why, and the bar tells it.
       waiter = await listen();
@@ -976,6 +991,9 @@ describe(TYPE, { skip: skip() }, () => {
     const { callDigest } = await ctx.cli.json(['read', root, JSON.stringify({ kind: 'readConnectedTable', sheet: 'Orders' })]);
     const bar = "document.querySelector('.sheet-connected-table-bar')";
     const barButton = label => `[...(${bar}?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
+    // Before any rows come, the table's own message under the bar offers Load data and says why a refresh failed.
+    const emptyTable = "document.querySelector('.sheet-no-records')";
+    const emptyTableButton = label => `[...(${emptyTable}?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
     const run = "[...document.querySelectorAll('[role=dialog] button, [role=alertdialog] button')].find(b => b.textContent.trim() === 'Run')";
     const listen = async () => {
       fs.rmSync(path.join(root, '_agent', 'waiting'), { force: true });
@@ -985,24 +1003,25 @@ describe(TYPE, { skip: skip() }, () => {
     };
     const url = `${opened.url}#${orders.linkFragment}`;
     let waiter = await listen();
-    const first = await openSheet(url, `Boolean(${barButton('Load data')})`);
+    const first = await openSheet(url, `Boolean(${emptyTableButton('Load data')})`);
     let second = null;
     try {
-      await clickOnSheet(first, barButton('Load data'));
+      await clickOnSheet(first, emptyTableButton('Load data'));
       await clickOnSheet(first, run);
       assert.equal((await waiter.exited).code, 0, waiter.stdout());
       assert.ok(waiter.stdout().includes(callDigest), waiter.stdout());
       const asked = Date.now();
       // The agent took the request and ends its turn with no records and no `failed`. Another tab's press is turned away.
-      second = await openSheet(url, `Boolean(${barButton('Load data')})`);
-      await clickOnSheet(second, barButton('Load data'));
+      second = await openSheet(url, `Boolean(${emptyTableButton('Load data')})`);
+      await clickOnSheet(second, emptyTableButton('Load data'));
       if (await second.waitFor(run, 2000)) await clickOnSheet(second, run);
-      assert.ok(await second.waitFor(`${bar}?.textContent.includes('Couldn’t refresh right now')`, 10000), `a second press was not turned away: ${await second.evaluate(`${bar}?.textContent`)}`);
+      const tableWords = `(${bar}?.textContent ?? '') + (${emptyTable}?.textContent ?? '')`;
+      assert.ok(await second.waitFor(`${tableWords}.includes('Couldn’t refresh right now')`, 10000), `a second press was not turned away: ${await second.evaluate(tableWords)}`);
       // A minute on, the press asks the agent again. Before, the server held it back for 15 minutes.
       await new Promise(resolve => setTimeout(resolve, Math.max(0, asked + 61_000 - Date.now())));
       waiter = await listen();
-      const again = `${barButton('Load data')} ?? ${barButton('Try again')} ?? ${barButton('Refresh')}`;
-      assert.ok(await second.waitFor(`Boolean(${again})`, 5000), `no button to press again: ${await second.evaluate(`${bar}?.textContent`)}`);
+      const again = `${emptyTableButton('Load data')} ?? ${emptyTableButton('Try again')} ?? ${barButton('Try again')} ?? ${barButton('Refresh')}`;
+      assert.ok(await second.waitFor(`Boolean(${again})`, 5000), `no button to press again: ${await second.evaluate(tableWords)}`);
       await clickOnSheet(second, again);
       if (await second.waitFor(run, 2000)) await clickOnSheet(second, run);
       assert.equal((await waiter.exited).code, 0, waiter.stdout());

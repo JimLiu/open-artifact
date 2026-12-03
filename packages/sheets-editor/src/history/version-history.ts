@@ -14,7 +14,7 @@ import type {
   VersionsAwaited,
   WhatIsTakenBack,
 } from '../state/initial-state.ts';
-import type { ReadsWithTextMeasurer } from '../state/controller.ts';
+import type { BrowserSide, ReadsWithTextMeasurer } from '../state/controller.ts';
 import type {
   EditsThatTakeBackOutcome,
   PageEvent,
@@ -41,7 +41,8 @@ interface VersionsListed {
   hasOlder: boolean;
 }
 /** An author of a version as the pane shows it: a person's name is null while their profile is awaited. */
-export type ShownAuthor = { kind: 'agent' } | { kind: 'person'; userId: string; name: string | null; avatarUrl: string };
+/** Who made a version: the agent (with the name of the person it worked for, or '' when none), or a person. */
+export type ShownAuthor = { kind: 'agent'; nameOfPerson: string } | { kind: 'person'; userId: string; name: string | null; avatarUrl: string };
 /** A version as the pane lists it. */
 export interface ShownVersion {
   revision: number;
@@ -62,6 +63,11 @@ export interface ShownVersionLook {
 /** The version history as the pane shows it. */
 export interface ShownVersionHistory {
   versions: ShownVersion[] | null;
+  /** The named versions, newest first, from those listed and the older ones read. */
+  named: ShownVersion[];
+  areAllNamedShown: boolean;
+  /** Whether the version picked is the one in the named list. */
+  isPickAmongNamed: boolean;
   whyNotRead: HistoryWhy | null;
   hasOlder: boolean;
   awaited: VersionsAwaited['of'] | null;
@@ -158,6 +164,8 @@ export function toggleVersionHistory(state: PageState): PageTransition {
     {
       versions: null,
       hasOlder: false,
+      olderNamed: [],
+      areAllNamedShown: false,
       whyNotRead: null,
       awaited: null,
       readAtChangeCount: null,
@@ -166,6 +174,7 @@ export function toggleVersionHistory(state: PageState): PageTransition {
       looksInVainInARow: 0,
       look: null,
       picked: null,
+      wasPickedAmongNamed: false,
       isCaretForCells: false,
       pickedLast: null,
       nameTypedFor: null,
@@ -232,6 +241,7 @@ export function versionsAnswered(state: PageState, askId: number, answer: Versio
   let historyRead = {
     ...historyAnswered,
     whyNotRead: null,
+    olderNamed: answer.olderNamed ?? history.olderNamed,
     authorsLookedUp: new Set([...history.authorsLookedUp, ...userIdsToLookUp]),
     authorsAwaited: new Set([...history.authorsAwaited, ...userIdsToLookUp]),
   };
@@ -352,8 +362,12 @@ export function startTakingBack(state: PageState, workbook: ReadsWithTextMeasure
     effects: [...(committed?.effects ?? []), ...asked.effects],
   };
 }
-export function lookAtVersion(state: PageState, history: VersionHistoryInPane, revision: number): PageTransition {
-  let version = history.versions?.find((listed) => listed.revision === revision);
+export function lookAtVersion(
+  state: PageState,
+  history: VersionHistoryInPane,
+  { revision, isAmongNamed: wasPickedAmongNamed = false }: { revision: number; isAmongNamed?: boolean },
+): PageTransition {
+  let version = namedVersionAtRevision(history, revision);
   if (version === undefined || state.takingBack !== null) return withNoEffects(state);
   if (history.look?.awaited?.version.revision === revision) return withNoEffects(state);
   let askId = state.versionHistoryAskCount + 1;
@@ -367,6 +381,7 @@ export function lookAtVersion(state: PageState, history: VersionHistoryInPane, r
       },
     },
     picked: version.firstRevision,
+    wasPickedAmongNamed,
     isCaretForCells: false,
     pickedLast: null,
   };
@@ -583,8 +598,8 @@ export function versionHistoryActed(state: PageState, workbook: ReadsWithTextMea
   switch (action.kind) {
     case 'look': {
       let committed = commitEntryInPlaceIfEditing(state, workbook);
-      if (committed === null) return lookAtVersion(state, history, action.revision);
-      let looking = lookAtVersion(committed.state, history, action.revision);
+      if (committed === null) return lookAtVersion(state, history, action);
+      let looking = lookAtVersion(committed.state, history, action);
       return {
         state: looking.state,
         effects: [...committed.effects, ...looking.effects],
@@ -611,7 +626,7 @@ export function versionHistoryActed(state: PageState, workbook: ReadsWithTextMea
       };
     }
     case 'restore': {
-      let versionToRestore = history.versions?.find((version) => version.revision === action.revision);
+      let versionToRestore = namedVersionAtRevision( history, action.revision);
       if ((history.look?.shown ?? null) !== null) {
         let paneAfterLook = paneWithLookEnded(history, action, versionToRestore?.firstRevision ?? history.picked);
         return {
@@ -681,6 +696,13 @@ export function versionHistoryActed(state: PageState, workbook: ReadsWithTextMea
     }
     case 'showOlder':
       return history.hasOlder && history.awaited?.of !== 'older' ? askForVersions(state, history, 'older') : withNoEffects(state);
+    case 'toggleAllNamed':
+      return withNoEffects(
+        setVersionHistoryPane(state, {
+          ...history,
+          areAllNamedShown: !history.areAllNamedShown,
+        }),
+      );
     case 'tryAgain': {
       let askedOf = versionsAskedOf(history);
       return history.whyNotRead === null || history.awaited?.of === askedOf ? withNoEffects(state) : askForVersions(state, history, askedOf);
@@ -829,7 +851,10 @@ export function takeBackAnswered(state: PageState, workbook: ReadsWithTextMeasur
   }
 }
 export function authorShown(author: EditAuthor, profilesById: Map<string, ProfileOfPerson>, awaitedAuthors: Set<string>): ShownAuthor {
-  if (author.kind === 'agent') return author;
+  if (author.kind === 'agent') return {
+      kind: 'agent',
+      nameOfPerson: ( author.onBehalfOf === null ? undefined : profilesById.get(author.onBehalfOf))?.name ?? '',
+    };
   let { name = '', avatarUrl = '' }: Partial<ProfileOfPerson> = profilesById.get(author.userId) ?? {};
   return {
     ...author,
@@ -860,19 +885,25 @@ export function shownVersionHistory(state: PageState): ShownVersionHistory | nul
     lastShownVersionHistory.behindAtChangeCount === behindAtChangeCount
   )
     return lastShownVersionHistory.shown;
+  let shownVersion = (version: VersionOfWorkbook): ShownVersion => ({
+    revision: version.revision,
+    firstRevision: version.firstRevision,
+    atMs: version.atMs,
+    name: version.name ?? null,
+    authors: version.authors.map((author) => authorShown(author, profilesById, history.authorsAwaited)),
+    isCurrent: version === history.versions?.[0],
+    isBeingRestored: versionBeingRestored?.firstRevision === version.firstRevision,
+  });
+  let versions = history.versions?.map(shownVersion) ?? null;
+  let named = [...(versions ?? []), ...olderNamedVersionsBelow(history).map(shownVersion)].filter(
+    (version) => version.name !== null,
+  );
+  let isPicked = ({ firstRevision }: ShownVersion) => firstRevision === (history.picked ?? history.pickedLast);
   let shown: ShownVersionHistory = {
-    versions:
-      history.versions?.map(
-        (version, index) => ({
-          revision: version.revision,
-          firstRevision: version.firstRevision,
-          atMs: version.atMs,
-          name: version.name ?? null,
-          authors: version.authors.map((author) => authorShown(author, profilesById, history.authorsAwaited)),
-          isCurrent: index === 0,
-          isBeingRestored: versionBeingRestored?.firstRevision === version.firstRevision,
-        }),
-      ) ?? null,
+    versions,
+    named,
+    areAllNamedShown: history.areAllNamedShown,
+    isPickAmongNamed: named.some(isPicked) && (history.wasPickedAmongNamed || versions?.some(isPicked) !== true),
     whyNotRead: history.whyNotRead,
     hasOlder: history.hasOlder,
     awaited: history.awaited?.of ?? null,
@@ -893,6 +924,22 @@ export function shownVersionHistory(state: PageState): ShownVersionHistory | nul
     shown,
   };
   return shown;
+}
+/** The newest versions, with the named versions older than them when there are older ones. */
+export async function readOlderNamedVersions(
+  newest: Promise<VersionsReadOutcome>,
+  history: Pick<BrowserSide['versionHistory'], 'namedVersions'>,
+): Promise<VersionsReadOutcome> {
+  let read = await newest;
+  let oldestRead = read.kind === 'read' && read.hasOlder ? read.versions.at(-1) : undefined;
+  if (read.kind === 'notRead' || oldestRead === undefined) return read;
+  let named = await history.namedVersions(oldestRead);
+  return named.kind === 'read' ? { ...read, olderNamed: named.versions } : read;
+}
+/** The named versions read that are older than the oldest listed. */
+export function olderNamedVersionsBelow({ versions, olderNamed }: Pick<VersionHistoryInPane, 'versions' | 'olderNamed'>): VersionOfWorkbook[] {
+  let oldestListed = versions?.at(-1);
+  return oldestListed === undefined ? [] : olderNamed.filter(({ revision }) => revision < oldestListed.firstRevision);
 }
 export const MOST_VERSION_NAME_LENGTH = 100;
 export const MOST_VERSION_NAMES = 100;
@@ -918,9 +965,14 @@ export const authorsToLookUp = (
   { authorsLookedUp }: { authorsLookedUp: Set<string> },
   authors: EditAuthor[],
 ): string[] =>
-  [...new Set(authors.flatMap((author) => (author.kind === 'person' ? [author.userId] : [])))].filter(
-    (userId) => !authorsLookedUp.has(userId) && (profilesById.get(userId)?.name ?? '') === '',
-  );
+  [...new Set(authors.flatMap((author) => (author.kind === 'person' ?author.userId : (author.onBehalfOf ?? [])))),].filter(
+    (userId) => !authorsLookedUp.has(userId) && (profilesById.get(userId)?.name ?? '') === '');
+/** The version listed, or named and read below the list, that ends at a revision. */
+export const namedVersionAtRevision = (
+  history: Pick<VersionHistoryInPane, 'versions' | 'olderNamed'>,
+  revision: number,
+): VersionOfWorkbook | undefined =>
+  [...(history.versions ?? []), ...olderNamedVersionsBelow(history)].find((version) => version.revision === revision);
 export const paneWithLookEnded = (
   history: VersionHistoryInPane,
   { isFromBar, isByPointer }: { isFromBar?: true; isByPointer?: true },

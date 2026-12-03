@@ -34,8 +34,8 @@ export interface KeptOfLastPut {
   valuesOfCopiedCells: ValuesOfCopiedCells | null;
 }
 
-/** A row of a plain HTML table: a cell's text at each column a cell starts at (none where a span covers it). */
-export type HtmlTableRow = (string | undefined)[];
+/** A row of a plain HTML table: a cell's text at each column a cell starts at (none where a span covers it), in pieces split where a list item starts. */
+export type HtmlTableRow = (string[] | undefined)[];
 
 /** The page's side of the clipboard: what it puts there on a copy, and what it reads back on a paste. */
 export interface SheetClipboard {
@@ -61,13 +61,14 @@ export function readPlainHtmlTable(html: string): HtmlTableRow[] | null {
   const rows: HtmlTableRow[] = [];
   let lastRowOfColumns: number[] = [];
   let cellCount = 0;
+  let listItemCount = 0;
   let isOnlySpaceSoFar = true;
   let [tableWidth, rowOfWidth] = [0, 0];
   let isInTable = false;
   let isTableClosed = false;
   let columnIndex = 0;
   let textColumn: number | null = null;
-  let cellText = '';
+  let cellText = [''];
   for (let piece of readHtmlTags(html)) {
     if (piece.kind === 'unreadable') return null;
     if (piece.kind === 'styleSheet') continue;
@@ -78,13 +79,18 @@ export function readPlainHtmlTable(html: string): HtmlTableRow[] | null {
       const textBefore = decodeHtmlEntities(piece.writtenBefore);
       if (textBefore === null) return null;
       isOnlySpaceSoFar &&= !/\S/.test(textBefore);
-      cellText += textBefore + (tagName === 'img' ? (attributes.get('alt') ?? '') : '');
+      cellText[cellText.length - 1] += textBefore + (tagName === 'img' ? (attributes.get('alt') ?? '') : '');
+      if (tagName === 'li' && !isClosing && listItemCount < MAX_PASTED_HTML_NODES) {
+        cellText.push('');
+        listItemCount += 1;
+      }
     }
     let isTable = tagName === 'table';
     if (isTable && (isClosing ? !isInTable : isInTable || isTableClosed)) return null;
     if (!isTable && !(isInTable && HTML_TABLE_PART_TAGS.has(tagName))) continue;
     let lastRow = rows.at(-1);
-    if (textColumn !== null && lastRow !== undefined && (tagName !== 'caption' || /\S/.test(cellText))) lastRow[textColumn] = cellText;
+    if (textColumn !== null && lastRow !== undefined && (tagName !== 'caption' || !isEmptyTableFragment(cellText)))
+      lastRow[textColumn] = cellText;
     textColumn = null;
     if (isTable) {
       isInTable = !isClosing;
@@ -94,7 +100,7 @@ export function readPlainHtmlTable(html: string): HtmlTableRow[] | null {
       rows.push([]);
       cellCount += 1;
       columnIndex = 0;
-      if (tagName === 'caption') [textColumn, cellText, columnIndex] = [0, '', 1];
+      if (tagName === 'caption') [textColumn, cellText, columnIndex] = [0, [''], 1];
     } else if ((tagName === 'td' || tagName === 'th') && !isClosing) {
       const rowSpan = rowspanOf(attributes);
       let columnSpan = colspanOf(attributes);
@@ -102,7 +108,7 @@ export function readPlainHtmlTable(html: string): HtmlTableRow[] | null {
       let firstColumnOfCell = columnIndex;
       while ((lastRowOfColumns[columnIndex] ?? 0) >= rows.length) columnIndex += 1;
       textColumn = columnIndex;
-      cellText = '';
+      cellText = [''];
       columnIndex += columnSpan;
       if (rowOfWidth === 0) rowOfWidth = rows.length;
       if (rowOfWidth === rows.length) tableWidth = columnIndex;
@@ -114,25 +120,36 @@ export function readPlainHtmlTable(html: string): HtmlTableRow[] | null {
     if (cellCount > MAX_PASTED_HTML_TABLE_CELLS) return null;
   }
   let filledRows = rows.filter((row) => row.length > 0);
-  return isTableClosed && !(filledRows.length === 2 && !/\S/.test(filledRows[1]?.[0] ?? '')) ? filledRows : null;
+  return isTableClosed && !(filledRows.length === 2 && isEmptyTableFragment(filledRows[1]?.[0])) ? filledRows : null;
 }
-export function cellsOfPlainTextByHtmlTable(html: string, plainText: string): string[][] | null {
-  let htmlRows = /<table[\s>]/i.test(html) ? readPlainHtmlTable(html) : null;
-  if (htmlRows === null) return null;
+/** The plain text cut into the cells of the HTML table, when its words line up with them; a cell's list items may each start a line with a marker. */
+export function cellsOfPlainTextByHtmlTable(plainText: string, htmlRows: HtmlTableRow[], isEachListItemApart: boolean): string[][] | null {
   let wordPattern = /\S+/g;
   const rows: string[][] = [];
   for (let htmlRow of htmlRows) {
     const row: string[] = [];
     for (let htmlCell of htmlRow) {
-      let cellLetters = (htmlCell ?? '').replaceAll(/\s+/g, '').toUpperCase();
       let cellStart: number | null = null;
-      for (let index = 0; index < cellLetters.length; ) {
-        let match = wordPattern.exec(plainText);
-        let word = match?.[0].toUpperCase() ?? '';
-        if (match === null || !cellLetters.startsWith(word, index)) return null;
-        cellStart ??= match.index;
-        if (wordPattern.lastIndex - cellStart > MAX_PASTED_HTML_CELL_SPAN) return null;
-        index += word.length;
+      let pieces = isEachListItemApart ? (htmlCell ?? []) : [(htmlCell ?? []).join('')];
+      for (let [pieceIndex, piece] of pieces.entries()) {
+        if (pieceIndex > 0) {
+          let match = wordPattern.exec(plainText);
+          if (match === null) return null;
+          HTML_LIST_MARKER.lastIndex = match.index;
+          if (!HTML_LIST_MARKER.test(plainText)) return null;
+          cellStart ??= match.index;
+          wordPattern.lastIndex = HTML_LIST_MARKER.lastIndex;
+          if (wordPattern.lastIndex - cellStart > MAX_PASTED_HTML_CELL_SPAN) return null;
+        }
+        let cellLetters = piece.replaceAll(/\s+/g, '').toUpperCase();
+        for (let index = 0; index < cellLetters.length; ) {
+          let match = wordPattern.exec(plainText);
+          let word = match?.[0].toUpperCase() ?? '';
+          if (match === null || !cellLetters.startsWith(word, index)) return null;
+          cellStart ??= match.index;
+          if (wordPattern.lastIndex - cellStart > MAX_PASTED_HTML_CELL_SPAN) return null;
+          index += word.length;
+        }
       }
       row.push(cellStart === null ? '' : tidyPastedCellSpaces(plainText.slice(cellStart, wordPattern.lastIndex)));
     }
@@ -195,7 +212,9 @@ export function readPastedText(clipboardData: ClipboardDataToRead | null): Paste
   let html = clipboardData?.getData('text/html') ?? '';
   let plainText = clipboardData?.getData('text/plain') ?? '';
   let htmlTableRows =
-    html !== '' && !isPastedTextTooLarge(html) && !isPastedTextTooLarge(plainText) ? cellsOfPlainTextByHtmlTable(html, plainText) : null;
+    html !== '' && !isPastedTextTooLarge(html) && !isPastedTextTooLarge(plainText)
+      ? parsePastedTableAlignedWithText(html, plainText)
+      : null;
   return {
     text: htmlTableRows === null ? plainText : cellsToTsv(htmlTableRows),
     isPlainText: true,
@@ -342,12 +361,20 @@ export function createSheetClipboard(ownerDocument: Document | null = null, char
     },
   };
 }
+/** The cells of a pasted HTML table, cut from the plain text pasted with it, with each cell kept whole first and with its list items apart next. */
+export function parsePastedTableAlignedWithText(html: string, plainText: string): string[][] | null {
+  let htmlRows = /<table[\s>]/i.test(html) ? readPlainHtmlTable(html) : null;
+  if (htmlRows === null) return null;
+  return cellsOfPlainTextByHtmlTable(plainText, htmlRows, false) ?? cellsOfPlainTextByHtmlTable(plainText, htmlRows, true);
+}
 export const MAX_PASTED_HTML_TABLE_CELLS = 200000;
 export const MAX_PASTED_HTML_CELL_SPAN = 250000;
 export const HTML_TABLE_PART_TAGS = new Set('caption col colgroup tbody td tfoot th thead tr'.split(' '));
 export const isHtmlOfOfficeProgram = (tagName: string, attributes: HtmlAttributes): boolean =>
   programOfHtmlTag(tagName, attributes) !== null || (tagName === 'meta' && /^(?:progid|generator)$/i.test(attributes.get('name') ?? ''));
-export const tidyPastedCellSpaces = (text: string): string =>
+export const MAX_PASTED_HTML_NODES = 200000;
+export const isEmptyTableFragment = (pieces: string[] | undefined): boolean => !(pieces ?? []).some((piece) => /\S/.test(piece));
+export let tidyPastedCellSpaces = (text: string): string =>
   text.replaceAll(
     /\s+/g,
     (spaces) =>
@@ -356,6 +383,7 @@ export const tidyPastedCellSpaces = (text: string): string =>
 `
         : spaces.replaceAll(/[\t\u{a0}]/gu, ' '),
   );
+export const HTML_LIST_MARKER = /(?<=^ *)(?:[•◦▪]|\d+\.|\[[ x]\])(?= )/my;
 export const TYPED_WITH_NUMBER_FORMATS_MIME = 'application/x-sheets-typed-with-number-formats';
 export const SHEETS_CELLS_MIME = 'application/x-sheets-cells';
 export const LOCALE_OF_TEXTS_MIME = 'application/x-sheets-locale-of-texts';

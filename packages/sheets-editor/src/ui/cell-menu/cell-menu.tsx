@@ -40,7 +40,6 @@ import {
   labelMatchesWordsInOrder,
 } from '../search-menu/matching.ts';
 import { goToLabel } from '../go-to-commands.ts';
-import { SORT_DIRECTION_ICONS } from '../icons/sort-direction.tsx';
 import { MERGE_TOOL_ICONS } from '../search-menu/bar-commands.tsx';
 import {
   rowsFromFirstLabel,
@@ -122,6 +121,7 @@ import {
   ungroupLinesLabel,
   collapseGroupsLabel,
   showToLevelLabel,
+  hideLinesLabel,
 } from '../../messages/line-groups.ts';
 import { CHART_MESSAGES } from '../../charts/chart-words.ts';
 import { shortcutFor } from '../../keys/key-press.ts';
@@ -283,10 +283,10 @@ export const CHANGE_ICONS: Partial<Record<SheetChange, MenuCommand['icon']>> = {
   resizeColumns: 'ColumnWidth',
   deleteRows: 'TableRowDelete',
   deleteColumns: 'TableColumnDelete',
-  sortAscending: SORT_DIRECTION_ICONS.ascending,
-  sortDescending: SORT_DIRECTION_ICONS.descending,
-  sortRangeAscending: SORT_DIRECTION_ICONS.ascending,
-  sortRangeDescending: SORT_DIRECTION_ICONS.descending,
+  sortAscending: 'SortAscending',
+  sortDescending: 'SortDescending',
+  sortRangeAscending: 'SortAscending',
+  sortRangeDescending: 'SortDescending',
   groupRows: GROUP_ICON.icon,
   groupColumns: GROUP_ICON.icon,
   ungroupRows: UNGROUP_ICON.icon,
@@ -295,6 +295,8 @@ export const CHANGE_ICONS: Partial<Record<SheetChange, MenuCommand['icon']>> = {
   collapseColumns: null,
   expandRows: null,
   expandColumns: null,
+  hideRows: 'EyeSlash',
+  hideColumns: 'EyeSlash',
   ...MERGE_TOOL_ICONS,
   convertTexts: CONVERT_TEXTS_ICON.icon,
 };
@@ -935,7 +937,7 @@ export const CellContextMenu = React.memo(function ({
     let groupItem = (change: SheetChange, label: string, shortcut: string) =>
       changeItem(change, label, false, null, shortcut, !hasLevels);
     let groupLinesItem = groupItem(changes.group, groupLinesLabel(lines, selectedCount), 'alt+shift+right');
-    return <>{expandCount > 0 && changeItem(changes.expand, expandGroupsLabel(expandCount), false, null, 'alt+shift+down')}{!hasLevels
+    return <>{changeItem(changes.hide, hideLinesLabel(lines, selectedCount), false, null, shortcutFor(changes.hide))}{expandCount > 0 && changeItem(changes.expand, expandGroupsLabel(expandCount), false, null, 'alt+shift+down')}{!hasLevels
           ? groupLinesItem
           : (<ContextMenu.Submenu><ContextMenu.SubmenuTrigger icon={CHANGE_ICONS[changes.group]}>{lineGroupsLabel(lines)}</ContextMenu.SubmenuTrigger><ContextMenu.SubmenuPopup {...contextBarPartProps}>{groupLinesItem}{canUngroup && groupItem(changes.ungroup, ungroupLinesLabel(lines), 'alt+shift+left')}{collapseCount > 0 && groupItem(changes.collapse, collapseGroupsLabel(collapseCount), 'alt+shift+up')}<ContextMenu.Separator />{Array.from(
                       {
@@ -968,7 +970,9 @@ export const CellContextMenu = React.memo(function ({
             <ContextMenu.Item icon="FilterLines" onClick={onOwnFilterAsked}>{filterMessages.filter()}</ContextMenu.Item>
           : (<ContextMenu.Item icon="FilterLines" onClick={() => {
                 if (ownFilterOffers.filter.kind === 'remove') onOwnFilterRemoved(ownFilterOffers.filter.tableKey);
-              }}>{filterMessages.clearFilter()}</ContextMenu.Item>)}{ownFilterOffers.valueOfCell !== null &&
+              }}>{ownFilterOffers.filter.isOfSortAlone === true
+                  ? filterMessages.clearSort()
+                  : filterMessages.clearFilter()}</ContextMenu.Item>)}{ownFilterOffers.valueOfCell !== null &&
           <><ContextMenu.Item icon="FilterLines" onClick={() => onOwnFilterByCellChosen('only')}><bdi className="sheet-menu-value">{showOnlyValueLabel(ownFilterOffers.valueOfCell)}</bdi></ContextMenu.Item><ContextMenu.Item icon="FilterLines" onClick={() => onOwnFilterByCellChosen('allBut')}><bdi className="sheet-menu-value">{leaveOutValueLabel(ownFilterOffers.valueOfCell)}</bdi></ContextMenu.Item></>}</>);
   let formatAsTableItem =
     formatAsTableOffer !== null &&
@@ -1427,7 +1431,8 @@ export const CellContextMenu = React.memo(function ({
           if (outcome === 'asks') setAskedToConfirm(entered);
           if (outcome !== 'takes') return 'stay';
           setAskedToConfirm(null);
-          if ((takeCommand(enter.command, true), enter.command.keepsOpen !== true)) return 'shut';
+          takeCommand(enter.command, true);
+          if (enter.command.keepsOpen !== true) return 'shut';
           setRememberedCommand({
             id: enter.command.id,
             words: query,

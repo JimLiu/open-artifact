@@ -15,12 +15,17 @@ import { preventMouseDownDefault } from '../ui/dom-events.ts';
 import { swallowRestOfPress } from '../ui/press-swallow.ts';
 import type { SheetController } from '../state/controller.ts';
 import type { PagePoint } from '../comments/page-comments.ts';
+import type { SheetId } from '@open-artifact/sheets-core';
+import type { CellId } from '../model/workbook.ts';
+import type { PageEvent } from '../state/event-reducer.ts';
+import type { ChatWithAgent } from '../agent/chat-with-agent.ts';
 import type { SideOfExplainedCard } from '../grid/cards-place.ts';
 import type { ErrorExplanation } from '../messages/formula-errors.ts';
 import type { CellExplained } from '../state/explained-under-cell.ts';
 import type { AnchorOnPage } from '../chips/people-list-view.tsx';
 import type { PopupCollisionPadding } from '../shell/bottom-insets.ts';
 import type { trackCellsAddedToChat } from '../agent/added-to-message-notices.tsx';
+import { connectedTableMessages } from '../tables/connected-table-messages.ts';
 /** A point in the window's coordinates, as pointer events give it. */
 export interface PointInWindow {
   x: number;
@@ -30,6 +35,8 @@ export interface PointInWindow {
 export interface ErrorCellPointedAt {
   cell: Element;
   at: PagePoint;
+  /** The cell of a connected table's records under the mouse. */
+  cellOfTable?: CellId;
 }
 /** Follows the mouse over error cells and the error card, and tells the page when it rests on a cell. */
 export interface ErrorCardHover {
@@ -87,6 +94,8 @@ interface ErrorCardProps {
   mouse: ErrorCardHover;
   /** Returns whether the fix was asked. */
   onFixAsked: (cardOf: string, isFixedHere: boolean) => boolean;
+  /** Loads the table an error waits on; `null` while it cannot be loaded now. */
+  onLoadAsked: ((sheetId: SheetId) => void) | null;
   onPutAway: (cardOf: string) => void;
   /** Returns whether the cells took the wheel. */
   onWheelTurned: (event: WheelEvent) => boolean;
@@ -109,17 +118,15 @@ export function createErrorCardHover(store: Pick<SheetController, 'dispatch'>): 
     if (leaveTimer !== null) clearTimeout(leaveTimer);
     leaveTimer = null;
   };
-  let waitForRestOn = ({ cell, at }: ErrorCellPointedAt) => {
+  let waitForRestOn = (pointed: ErrorCellPointedAt) => {
+    let { cell, at } = pointed;
     restTimer = {
       timer: setTimeout(
         () => {
           restTimer = null;
           stopLeaveTimer();
           cellRestedOn = cell;
-          store.dispatch({
-            kind: 'pointerRested',
-            at,
-          });
+          store.dispatch(pointerRestedOnError(pointed));
         },
         Math.max(
           lastPressMs + FIX_PRESS_SETTLE_MS - performance.now(),
@@ -187,10 +194,7 @@ export function createErrorCardHover(store: Pick<SheetController, 'dispatch'>): 
       let stillOnError = wasRestingOnCell && pointed?.cell.hasAttribute('data-looks-like-error') === true ? pointed : null;
       cellRestedOn = stillOnError?.cell ?? null;
       if (wasRestingOnCell)
-        store.dispatch({
-          kind: 'pointerRested',
-          at: stillOnError?.at ?? null,
-        });
+        store.dispatch(pointerRestedOnError( stillOnError));
       if (stillOnError === null && pointed !== null) waitForRestOn(pointed);
       return false;
     },
@@ -300,6 +304,22 @@ export function nextErrorCardState(state: ErrorCardState, of: string | null, isB
       }
     : state;
 }
+/** Asks the agent about the error of a connected table's formula column on the card; returns whether it was asked. */
+export function askToFixConnectedColumn(
+  store: Pick<SheetController, 'getView' | 'isEventUnfinished'>,
+  chat: Pick<ChatWithAgent, 'openAboutFormulaColumn'>,
+  cardOf: string,
+): boolean {
+  let { errorExplained, hasUnsavedEdits, listedSheets } = store.getView();
+  let formulaColumnNumber = errorExplained?.cellKey === cardOf ? errorExplained.formulaColumnNumber : null;
+  if (errorExplained === null || formulaColumnNumber === null || hasUnsavedEdits || store.isEventUnfinished()) return false;
+  void chat.openAboutFormulaColumn(connectedTableMessages.errorInFormulaColumn(), {
+    formulaColumnNumber,
+    error: errorExplained.error.code,
+    sheetNumber: listedSheets.findIndex(({ isShown }) => isShown) + 1,
+  });
+  return true;
+}
 export const ERROR_CARD_REST_MS = 100;
 export const ERROR_CARD_REST_AFTER_CARD_MS = 300;
 export const ERROR_CARD_KEYBOARD_DELAY_MS = 300;
@@ -307,6 +327,11 @@ export const ERROR_CARD_LEAVE_MS = 300;
 export const FIX_PRESS_SETTLE_MS = 500;
 export const errorCellUnderMouse = ({ pointerType, buttons, target }: React.PointerEvent): Element | null =>
   pointerType === 'mouse' && buttons === 0 && target instanceof Element ? target.closest('[data-is-error]') : null;
+export const pointerRestedOnError = (pointed: ErrorCellPointedAt | null): PageEvent => ({
+  kind: 'pointerRested',
+  at: pointed?.at ?? null,
+  ...(pointed?.cellOfTable !== undefined && { cellOfTable: pointed.cellOfTable }),
+});
 export const askFixOfErrorCard = (
   store: SheetController,
   askComposer: ReturnType<typeof trackCellsAddedToChat>,
@@ -342,6 +367,7 @@ export const ErrorCard = React.memo(function ({
   canAttach,
   mouse,
   onFixAsked,
+  onLoadAsked,
   onPutAway,
   onWheelTurned,
 }: ErrorCardProps) {
@@ -351,7 +377,8 @@ export const ErrorCard = React.memo(function ({
   let isOpen = error !== null && isShownNow && !isHeldBack;
   let isTouchSmall = useTouchBelowSm();
   let isFixShown = (isFixOffered || isFixedHere) && error?.code !== '#TIMEOUT!';
-  let isFixInCard = !isTouchSmall && isFixShown;
+  let tableToLoad = onLoadAsked !== null && shownError?.tell?.cause === 'tableIsYetToBeLoaded' ? shownError.tell.sheetId : null;
+  let isFixInCard = !isTouchSmall && (isFixShown || tableToLoad !== null);
   let [cardState, setCardState] = React.useState(ERROR_CARD_START_STATE);
   let nextCardState = nextErrorCardState(cardState, isOpen ? cellKey : null, by === 'pointer', isFixInCard);
   if (nextCardState !== cardState) setCardState(nextCardState);
@@ -426,7 +453,7 @@ export const ErrorCard = React.memo(function ({
   let errorWords =
     shownError === null
       ? ''
-      : <span aria-hidden>{errorExplanationWords(shownError, canPersonEdit)}</span>;
+      : <span aria-hidden>{errorExplanationWords(shownError, canPersonEdit, isCardShown && tableToLoad !== null)}</span>;
   let placement: CardPlacement = {
     anchor,
     side: sideShown === 'right' ? 'right' : 'bottom',
@@ -450,6 +477,15 @@ export const ErrorCard = React.memo(function ({
               mouse.cardIsPutAway();
               if (cardOf !== null) onPutAway(cardOf);
             }}>{errorWords}{isCardShown &&
+                tableToLoad !== null &&
+                (<Button variant="secondary" size="sm" className="pointer-events-auto" tabIndex={-1} onMouseDown={preventMouseDownDefault} onClick={(input) => {
+                    if (cardOf === null) return;
+                    swallowRestOfPress(input);
+                    mouse.cardIsPutAway();
+                    onPutAway(cardOf);
+                    onLoadAsked?.(tableToLoad);
+                  }}>{connectedTableMessages.loadData()}</Button>)}{isCardShown &&
+                tableToLoad === null &&
                 (<Button variant="secondary" size="sm" icon={<AgentMark size={14} {...(!canFix && {
                       color: 'currentColor',
                     })} />} aria-disabled={!canFix} className={`pointer-events-auto ${canFix ? '' : 'opacity-disabled'}`} tabIndex={-1} onMouseDown={preventMouseDownDefault} onClick={(event) => {

@@ -219,7 +219,8 @@ impl<'a> Finder<'a> {
             Expr::Error(_) => Some(json!({"kind": "errorIsWritten"})),
             Expr::Reference(i) => {
                 let Some(place) = self.place(*i) else {
-                    return Some(json!({"kind": "cellsAreGone"}));
+                    let kind = if self.calculation.formulas[self.f].records_not_held[*i] { "recordsAreNotHere" } else { "cellsAreGone" };
+                    return Some(json!({"kind": kind}));
                 };
                 let (row, column) = self.cell_with_the_error(place)?;
                 Some(json!({"kind": "showsTheSameError", "cell": self.cell(place.sheet, row, column)}))

@@ -21,6 +21,7 @@
 //! The answer is an array, which spills, each value bringing what its formula brings. More than `MOST_VALUES` values
 //! made in all (MAP's arrays that are not ranges, and its answer) are #VALUE!.
 
+use std::hash::Hasher;
 use std::rc::Rc;
 
 use crate::brought::Brought;
@@ -121,6 +122,8 @@ pub(crate) struct Given<'e> {
     /// The answer's rows and columns.
     pub(crate) rows: usize,
     pub(crate) columns: usize,
+    /// The outer MAP of a connected column evaluates each record independently.
+    connected_records: bool,
 }
 
 /// The rows and columns of an operand.
@@ -223,7 +226,11 @@ impl Calculation {
         if made + rows * columns > MOST_VALUES {
             return Err(Refusal::TooManyValues);
         }
-        Ok(Given { names, formula: &lambda[lambda.len() - 1], arrays: worked, rows, columns })
+        let cell = &self.formulas[f];
+        let connected_records = cell.connected_column && matches!(
+            cell.parsed.as_ref(), Ok(Expr::Call { arguments: root, .. }) if std::ptr::eq(root.as_slice(), arguments)
+        );
+        Ok(Given { names, formula: &lambda[lambda.len() - 1], arrays: worked, rows, columns, connected_records })
     }
 
     /// What one of the arrays gives the LAMBDA for the answer's cell (row, column): a range's cell, row or column as
@@ -276,10 +283,18 @@ impl Calculation {
             let (operand, brought) = self.given_at(walk, array, r, c);
             self.scopes.push((name.clone(), operand, brought, None));
         }
+        // Volatile calls in a LAMBDA have a separate stream for each output position.
+        // Nesting another LAMBDA derives its key from this one.
+        let outer_key = self.formulas[f].random_key;
+        #[allow(deprecated)]
+        let mut hasher = std::hash::SipHasher::new_with_keys(r as u64, c as u64);
+        hasher.write(&outer_key.to_le_bytes());
+        self.formulas[f].random_key = hasher.finish();
         let operand = match given.formula {
             Expr::Missing => Operand::Value(Value::Blank),
             formula => self.lifting_eval(f, formula),
         };
+        self.formulas[f].random_key = outer_key;
         let brought = self.brought.take();
         self.scopes.truncate(depth);
         let value = match operand {
@@ -298,8 +313,19 @@ impl Calculation {
         let mut formats = Vec::with_capacity(rows * columns);
         for r in 0..rows {
             for c in 0..columns {
-                let (value, brought) = self.applied_at(f, walk, given, r, c)?;
-                values.push(value);
+                let result = self.applied_at(f, walk, given, r, c);
+                let (value, brought) = if given.connected_records {
+                    // A multi-cell result or an aborted subexpression is an error in just this record.
+                    if std::mem::take(&mut self.aborted) {
+                        (Value::Error(CellError::Value), None)
+                    } else {
+                        result.unwrap_or_else(|refusal| (Value::Error(refusal.error()), None))
+                    }
+                } else {
+                    result?
+                };
+                // A record with a blank result has a numeric zero in the projected column.
+                values.push(if given.connected_records && matches!(value, Value::Blank) { Value::Number(0.0) } else { value });
                 formats.push(brought);
             }
         }

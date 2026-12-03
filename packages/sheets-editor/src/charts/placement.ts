@@ -4,6 +4,7 @@ import type { SheetSummary, WorkbookReads } from '../model/workbook.ts';
 import type { LineSizes } from '../model/line-sizes.ts';
 import type { GridLayout } from '../grid/layout.ts';
 import type { CellArea } from '../selection/model.ts';
+import { toSheetPixels } from '../view/device-pixels.ts';
 
 /** A box of cells by its top row and left column, and how many rows and columns it takes. */
 export interface CellsBox {
@@ -73,9 +74,9 @@ export function roomForChartIn(
 ): RoomForChart | null {
   let sheet = workbook.listSheets().find((summary) => summary.sheetId === sheetId);
   if (sheet === undefined) return null;
-  let rowsUnder = (row: number, pixels: number) => rowEdges.indexAt(rowEdges.startOf(row) + pixels - 1) - row + 1,
-    { columnsUnder, isFree } = chartRoomOfSheet(workbook, sheet, rowsUnder, columnEdges),
-    { top: firstRow, left: firstColumn } = firstChartSpotOfSheet(sheet);
+  let rowsUnder = (row: number, pixels: number) => rowEdges.indexAt(rowEdges.startOf(row) + toSheetPixels( pixels) - 1) - row + 1;
+  let { columnsUnder, isFree } = chartRoomOfSheet(workbook, sheet, rowsUnder, columnEdges);
+  let { top: firstRow, left: firstColumn } = firstChartSpotOfSheet(sheet);
   return {
     firstRow,
     firstColumn,

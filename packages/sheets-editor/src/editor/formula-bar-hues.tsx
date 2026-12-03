@@ -3,6 +3,7 @@ import { referenceTintStyle } from '../grid/cell-drawing.tsx';
 import type { PaneRect } from '../grid/geometry.ts';
 import type { BracketPair } from '../state/initial-state.ts';
 import type { CaretSpan } from '../keys/key-acts.ts';
+import { unscaleComputedPixels } from '../view/device-pixels.ts';
 /** A reference in the formula typed, with its hue and where it is written in the text. */
 export interface HuedReference {
   hue: string;
@@ -98,7 +99,10 @@ export function FormulaBarReferenceHues({ text, references, brackets, box }: For
     let placeLayers = () => {
       let style = view.getComputedStyle(field);
       for (let layer of [fillLayer.parentElement, hueLayer.parentElement]) {
-        for (let property of MIRRORED_FIELD_STYLES) layer?.style.setProperty(property, style.getPropertyValue(property));
+        for (let property of MIRRORED_FIELD_STYLES)
+          layer?.style.setProperty(property, style.getPropertyValue(property));
+        for (let property of ['font-size', 'line-height'])
+          layer?.style.setProperty(property, unscaleComputedPixels(style.getPropertyValue(property)));
         let offsetParent = layer?.offsetParent;
         if (offsetParent === null || offsetParent === undefined) continue;
         let [fieldRect, parentRect] = [field.getBoundingClientRect(), offsetParent.getBoundingClientRect()];
@@ -177,7 +181,6 @@ export const MIRRORED_FIELD_STYLES = [
   'border-bottom-right-radius',
   'direction',
   'font-family',
-  'font-size',
   'font-weight',
   'font-style',
   'font-stretch',
@@ -189,7 +192,6 @@ export const MIRRORED_FIELD_STYLES = [
   'font-variant-numeric',
   'letter-spacing',
   'word-spacing',
-  'line-height',
   'tab-size',
   'text-indent',
   'text-rendering',

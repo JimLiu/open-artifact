@@ -10,6 +10,7 @@ import { LAST_DONE_SETTLE_MS } from '../ui/last-done-announcer.ts';
 import type { AskBesidePress, ChatWithAgent } from './chat-with-agent.ts';
 import type { SelectionForAgent } from '../state/initial-state.ts';
 import type { SheetController } from '../state/controller.ts';
+import { IS_ANDROID_SHEET_BROWSER } from './changes-by-agent-marks.tsx';
 /** Where the keyboard is: before a notice owed for keys kept off, at the cells (taking text or paused), in a menu, or elsewhere. */
 export type PlaceOfKeyboard = 'beforeNotice' | 'elsewhere' | 'pausedAtCells' | 'inCells' | 'inMenu';
 /** Cells a press put in the message to the agent, and which press it was. */
@@ -56,7 +57,7 @@ interface GridForVoiceOver {
 }
 interface HiddenFromVoiceOverOnIosProps {
   isHidden: boolean;
-  isOnIos?: boolean;
+  isOnIosOrAndroid?: boolean;
   children?: React.ReactNode;
 }
 export function trackCellsAddedToChat(chatWithAgent: Pick<ChatWithAgent, 'openAboutCells' | 'openWithWhatWasPressed'>): CellsAddedToChat {
@@ -229,18 +230,44 @@ export function AddedToMessageToast({
 /** On iOS, VoiceOver is kept off the grid while a list or the calendar under a cell has the caret's attention. */
 export function isGridHiddenFromVoiceOver(
   { isListOpen, calendar, hasEntryTheCaret, isWaitingBoxTiedToList, doesGridTakeKeys }: GridForVoiceOver,
-  isOnIos: boolean = IS_IOS_BROWSER,
+  isOnIos: boolean = USE_MOBILE_KEYBOARD_HIDE,
 ): boolean {
   if (!isOnIos || doesGridTakeKeys) return false;
   if (hasEntryTheCaret) return isListOpen || calendar !== 'shut';
   return isWaitingBoxTiedToList || calendar === 'hasTakenCaret';
 }
-export function HiddenFromVoiceOverOnIos({ isHidden, isOnIos = IS_IOS_BROWSER, children }: HiddenFromVoiceOverOnIosProps) {
+export function HiddenFromVoiceOverOnIos({ isHidden, isOnIosOrAndroid: isOnIos = USE_MOBILE_KEYBOARD_HIDE, children }: HiddenFromVoiceOverOnIosProps) {
   if (!isOnIos) return <>{children}</>;
-  return <div role="presentation" aria-hidden={isHidden || void 0}>{children}</div>;
+  return <div role="presentation" data-hidden-with-cells="" aria-hidden={isHidden || undefined}>{children}</div>;
 }
 export const newerPressOf = (newest: CellsAddedByPress | null, candidate: CellsAddedByPress, isOpened: boolean): CellsAddedByPress | null =>
   isOpened && candidate.press > (newest?.press ?? 0) ? candidate : newest;
 export const SETTLE_POLL_MS = 100;
 export const SETTLE_POLLS_NEEDED = Math.ceil(LAST_DONE_SETTLE_MS / SETTLE_POLL_MS);
 export const UNFOCUSED_DISMISS_MS = 6000;
+export const USE_MOBILE_KEYBOARD_HIDE = IS_IOS_BROWSER || IS_ANDROID_SHEET_BROWSER;
+/** A part of the page that stays readable while the keyboard is hidden from it; `null` is the hide-keyboard button. */
+export type KeyboardHidePart =
+  | 'grid'
+  | 'overCells'
+  | 'stripsOfGroups'
+  | 'formulaRow'
+  | 'barOfSheets'
+  | 'tools'
+  | 'waysIn'
+  | 'undoCard'
+  | 'guideControls';
+export const KEYBOARD_HIDE_TARGETS: [KeyboardHidePart | null, string][] = [
+  [null, '.sheet-hide-keyboard'],
+  ['grid', '.sheet-rows'],
+  ['overCells', '[data-hidden-with-cells]'],
+  ['stripsOfGroups', '.sheet-group-margin'],
+  ['formulaRow', '.sheet-formula-row'],
+  ['barOfSheets', '.sheet-bar'],
+  ['tools', '.sheet-card-of-tools'],
+  ['waysIn', '.sheet-ways-in'],
+  ['undoCard', '.sheet-done-by-agent'],
+  ['guideControls', '.sheet-guide-controls'],
+];
+export const keyboardHideTarget = (element: Element): KeyboardHidePart | null =>
+  KEYBOARD_HIDE_TARGETS.find(([, selector]) => element.closest(selector) !== null)?.[0] ?? null;

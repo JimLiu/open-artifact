@@ -4,7 +4,7 @@ import * as React from 'react';
 import { ROW_HEADER_WIDTH } from './cell-metrics-values.ts';
 import { cellPaddingBeside } from './cell-metrics.ts';
 import { OUTLINE_LANE_SIZE, OUTLINE_MARK_SIZE, type OutlineBracket, type OutlineGutter, type OutlineGutters, type OutlineMark } from './outline-groups.ts';
-import { lineGroupsLabel, showToLevelLabel, toggleGroupLabel } from '../messages/line-groups.ts';
+import { lineGroupsLabel, showToLevelLabel, toggleGroupAtLabel } from '../messages/line-groups.ts';
 import { zoomedStyle } from './zoom.ts';
 import { preventMouseDownDefault } from '../ui/dom-events.ts';
 import type { CellDensity } from './cell-metrics-values.ts';
@@ -104,7 +104,7 @@ export const GroupMargin = React.memo(function ({
                         [of === 'rows' ? 'height' : 'width']: groupBracketEnd(line) - groupBracketStart(line),
                       }} />),
               )}{groups.map((group: OutlineMark) => {
-                let label = toggleGroupLabel(
+                let label = toggleGroupAtLabel(
                   {
                     of,
                     ...group,

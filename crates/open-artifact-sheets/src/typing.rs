@@ -117,8 +117,8 @@ enum EnterEdit {
 /// The most bytes of UTF-8 a text may have (a `'` first aside), a formula may have, and the most references a
 /// formula may have.
 pub(crate) const LONGEST_TEXT: usize = 32767;
-const LONGEST_FORMULA: usize = 8192;
-const MOST_REFERENCES: usize = 256;
+pub(crate) const LONGEST_FORMULA: usize = 8192;
+pub(crate) const MOST_REFERENCES: usize = 256;
 
 /// What one cell is given: its new input (`None` empties it) and the pattern it takes, if its own changes.
 struct Change {
@@ -447,6 +447,9 @@ pub fn proposed(workbook: &Workbook, sheet_id: &str, cell: &CellAt, text: &str) 
     let s = workbook.sheet_index(sheet_id).ok_or(Refusal::UnknownSheet)?;
     let sheet = &workbook.sheets[s];
     let (place, covered) = cell_of(workbook, sheet, &cell.r, &cell.c)?;
+    if sheet.connected.table.is_some() {
+        return Err(Refusal::SheetIsAConnectedTable);
+    }
     if text.is_empty() {
         return Ok(None);
     }

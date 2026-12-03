@@ -228,6 +228,7 @@ export function readsWithUnansweredEntries<Reads extends WorkbookReads>(
     },
   };
 }
+export const FORMULA_REFERENCE_HUES: readonly string[] = ['violet', 'green', 'magenta', 'aqua', 'orange'];
 export const EDITS_BY_PAGE = new WeakSet<Edit>();
 export const isEditByPage = (edit: Edit): boolean =>
   (edit.kind === 'declareCellTable' && edit.isAskedFor !== true) || EDITS_BY_PAGE.has(edit);

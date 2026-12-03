@@ -8,8 +8,7 @@ import type { CaretAtEnd } from '../state/initial-state.ts';
 import type { PaneRect } from './geometry.ts';
 import { DEFAULT_LINES_TO_ADD, parseLineCount } from './lines-at-end.ts';
 import type { AddColumnsControlBox } from './lines-at-end.ts';
-import { MESSAGE_LOCALE } from '../i18n/messages.ts';
-import { rowsFieldTextParts, enterNumberUpToHint } from '../i18n/grid-action-labels.ts';
+import { rowsFieldTextParts, enterNumberUpToHint, formatIndexForInput } from '../i18n/grid-action-labels.ts';
 import { sheetMessages } from '../i18n/sheet-messages.ts';
 import { LiveAnnouncer } from '../ui/live-announcer.tsx';
 import { MENU_CARETS } from '../ui/menu-trigger.tsx';
@@ -83,12 +82,12 @@ export function AtEndOfSheet({
     }}>{children}</div>;
 }
 export function AddRowsAtFoot({ most, onAdd }: AddRowsAtFootProps) {
-  let defaultCountTyped = Math.min(DEFAULT_LINES_TO_ADD, most).toLocaleString(MESSAGE_LOCALE);
+  let defaultCountTyped = formatIndexForInput( Math.min(DEFAULT_LINES_TO_ADD, most));
   let [countTyped, setCountTyped] = React.useState(defaultCountTyped);
   let hintId = React.useId();
   let isSelectedOnFocusRef = React.useRef(false);
   let count = parseLineCount(countTyped);
-  if (count !== null && count > most) setCountTyped(most.toLocaleString(MESSAGE_LOCALE));
+  if (count !== null && count > most) setCountTyped(formatIndexForInput(most));
   let isCountInvalid = countTyped.trim() !== '' && count === null;
   let addRows = () => {
     if (count !== null) onAdd('rows', count);
@@ -103,7 +102,7 @@ export function AddRowsAtFoot({ most, onAdd }: AddRowsAtFootProps) {
         }} onMouseUp={(event) => {
           if (isSelectedOnFocusRef.current) event.preventDefault();
           isSelectedOnFocusRef.current = false;
-        }} onBlur={() => setCountTyped(count?.toLocaleString(MESSAGE_LOCALE) ?? defaultCountTyped)} onKeyDown={({ key, keyCode, repeat, nativeEvent }) => {
+        }} onBlur={() => setCountTyped(count === null ? defaultCountTyped : formatIndexForInput(count))} onKeyDown={({ key, keyCode, repeat, nativeEvent }) => {
           let isComposing = nativeEvent.isComposing || keyCode === 229;
           if (key === 'Enter' && !repeat && !isComposing) addRows();
         }} /><span id={hintId}>{isCountInvalid ? enterNumberUpToHint(most) : countHint}</span><LiveAnnouncer words={isCountInvalid && enterNumberUpToHint(most)} /></>;

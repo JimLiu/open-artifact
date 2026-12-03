@@ -205,6 +205,23 @@ describe('SheetStore', () => {
     assert.deepEqual(merged.rows.map((r) => [r.firstRevision, r.revision, r.name ?? null]), [[1, 3, null]]);
   });
 
+  it('lists the named versions older than a page of the history, named or not past it', () => {
+    const { root, store } = budget();
+    const { v } = idsOf(root);
+    store.send({ kind: 'setVersionName', revision: 2, name: 'Initial sheet' }, owner);
+    store.send({ opId: 'later', v, base: 2, ops: setCell(root, 1, 1, 1300) }, owner);
+    const page = store.read({ kind: 'versions', limit: 1 }, owner);
+    assert.ok(page.kind === 'versions');
+    const [current] = page.rows;
+    assert.ok(current !== undefined);
+    const named = store.read({ kind: 'namedVersions', before: current.firstRevision, beforeSeq: current.firstSeq }, owner);
+    assert.ok(named.kind === 'namedVersions');
+    assert.deepEqual(named.rows.map((r) => [r.revision, r.name ?? null]), [[2, 'Initial sheet']]);
+    const none = store.read({ kind: 'namedVersions', before: 2, beforeSeq: 2 }, owner);
+    assert.ok(none.kind === 'namedVersions');
+    assert.deepEqual(none.rows, []);
+  });
+
   it('refuses version names it cannot keep', () => {
     const { store } = budget();
     const refusal = (request: Parameters<SheetStore['send']>[0], viewer = owner) => {

@@ -1,5 +1,6 @@
 import { MAX_ROW_HEIGHT } from '../model/line-sizes.ts';
 import { DEFAULT_CELL_FORMAT } from '../model/cell-format.ts';
+import { ceilSheetPixels } from '../view/device-pixels.ts';
 /** How closely the grid sets its rows. */
 export type CellDensity = 'compact' | 'comfortable';
 export const ROW_HEADER_WIDTH = 48;
@@ -45,7 +46,10 @@ export const CELL_PADDING_BY_DENSITY: Record<CellDensity, CellPadding> = {
 };
 export const GRIDLINE_THICKNESS = 1;
 export const rowHeightForLines = (lineCount: number, fontSize: number, { over, under }: Pick<CellPadding, 'over' | 'under'>): number =>
-  Math.min(MAX_ROW_HEIGHT, over + firstLineHeight(fontSize) + (lineCount - 1) * nextLineHeight(fontSize) + under + GRIDLINE_THICKNESS);
+  Math.min(
+    MAX_ROW_HEIGHT,
+    over + ceilSheetPixels(firstLineHeight(fontSize) + (lineCount - 1) * nextLineHeight(fontSize)) + under + GRIDLINE_THICKNESS,
+  );
 export const rowHeightForLinesAtDensity = (lineCount: number, fontSize: number, density: CellDensity): number =>
   rowHeightForLines(lineCount, fontSize, CELL_PADDING_BY_DENSITY[density]);
 export const oneLineRowHeight = (fontSize: number, density: CellDensity): number => rowHeightForLinesAtDensity(1, fontSize, density);

@@ -24,11 +24,13 @@ export function agentRequestOf(payload: unknown): AgentRequest | null {
           ? 'About this chart.'
           : typeof rest.ruleNumber === 'number'
             ? 'About this conditional formatting rule.'
-            : typeof rest.whyNotRefreshed === 'string'
-              ? 'About why this connected table did not refresh.'
-              : typeof rest.range === 'string'
-                ? 'About these cells.'
-                : '');
+            : typeof rest.formulaColumnNumber === 'number'
+              ? 'About the error in this formula column.'
+              : typeof rest.whyNotRefreshed === 'string'
+                ? 'About why this connected table did not refresh.'
+                : typeof rest.range === 'string'
+                  ? 'About these cells.'
+                  : '');
   if (text === '') return null;
   let context: Record<string, unknown> = { ...rest };
   let contextText = JSON.stringify(context);

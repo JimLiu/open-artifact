@@ -105,6 +105,7 @@ export function errorOriginOf(workbook: WorkbookReads, cellId: CellId): CellId |
 }
 export function fixableErrorAt(state: PageState, workbook: ReadsWithTextMeasurer, cellId: CellId): FixableError | 'yetToBeKnown' | null {
   if (workbook.calculationTookTooLong) return null;
+  if (workbook.connectedTableIn(cellId.sheetId) !== null) return null;
   let origin = errorOriginOf(workbook, cellId);
   if (origin === 'yetToBeKnown') return origin;
   if (origin === null || origin.sheetId !== cellId.sheetId) return null;

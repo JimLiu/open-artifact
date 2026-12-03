@@ -26,6 +26,7 @@ import type { PageTransition } from '../state/transitions.ts';
 import type { CellArea } from '../selection/model.ts';
 import type { LayoutView } from '../grid/layout.ts';
 import type { OwnFilter } from './own-filters.ts';
+import { errorCodeOfCell, showsRealError } from '../formulas/error-tells.ts';
 /** The sorts of a whole sheet by a column. */
 export type SheetSortChange = Extract<SheetChange, 'sortAscending' | 'sortDescending'>;
 /** The sorts of the selected range by a column. */
@@ -79,7 +80,11 @@ export interface RecordColumn {
   alignment: HorizontalAlignment;
   isFiltered: boolean;
   sorted: SortDirection | null;
+  /** Whether a formula fills the column, rather than the source of the table. */
+  isFilledByFormula: boolean;
 }
+/** How a cell of a record shows its error: marked, or held without a mark. */
+export type RecordErrorShown = 'marked' | 'unmarked' | null;
 /** A connected table as its records view shows it: line 0 is the names, a record's line is its index plus one. */
 export interface RecordsOfTable {
   sheetId: SheetId;
@@ -91,6 +96,8 @@ export interface RecordsOfTable {
   areOnTheirWay: boolean;
   areAllFilteredOut: boolean;
   textsOf(record: number): string[];
+  /** For each cell of a record: no error, an error shown as one, or an error the sheet does not mark. */
+  errorsOf(record: number): RecordErrorShown[];
   lineOf(cell: CellId): number | null;
   cellAt(line: number, columnIndex: number): CellId | null;
   linesOf(rows: { topRowIndex: number; rowCount: number }): { first: number; end: number };
@@ -447,11 +454,14 @@ export function recordsOfConnectedTable(view: ViewOfRecords, reads: ReadsWithTex
   let rowCount = connectedTable.rows.kind === 'held' ? connectedTable.rows.rowCount : 0;
   let lines = collapseLineSizes(createLineSizes(rowCount + 1, [], 1), rowsHiddenByOwnFilters(view, reads, sheetId));
   let cellIdAt = (line: number, columnIndex: number): CellId | null => reads.cellIdAt(sheetId, lines.indexAt(line), columnIndex);
+  let stored = reads.asStored() ?? reads;
   let cellOfRecord = (record: number, columnIndex: number) => {
     let cellId = cellIdAt(record + 1, columnIndex);
-    return cellId === null ? null : reads.cellOnShowIn(cellId);
+    let value = cellId === null ? null : reads.cellOnShowIn(cellId);
+    if (value !== null || connectedTable.columns[columnIndex]?.column.from.kind !== 'formula') return value;
+    let firstRecordCell = stored.cellIdAt(sheetId, 1, columnIndex);
+    return firstRecordCell === null ? null : reads.cellOnShowIn(firstRecordCell);
   };
-  let stored = reads.asStored() ?? reads;
   let sampleCells = (columnIndex: number) =>
     Array.from(
       {
@@ -470,7 +480,11 @@ export function recordsOfConnectedTable(view: ViewOfRecords, reads: ReadsWithTex
     Math.min(
       RECORDS_VIEW_COLUMN_WIDTHS.widest,
       Math.max(
-        name.length * RECORDS_VIEW_COLUMN_WIDTHS.ofCharacter + RECORDS_VIEW_COLUMN_WIDTHS.besideName,
+        name.length * RECORDS_VIEW_COLUMN_WIDTHS.ofCharacter +
+          RECORDS_VIEW_COLUMN_WIDTHS.besideName +
+          (connectedTable.columns[columnIndex]?.column.from.kind === 'formula'
+            ? RECORDS_VIEW_COLUMN_WIDTHS.ofMarkOfFormula
+            : 0),
         ...sampleCells(columnIndex).map(
           (cell) => cellShownText(cell, reads.decimalSign).length * RECORDS_VIEW_COLUMN_WIDTHS.ofCharacter + RECORDS_VIEW_COLUMN_WIDTHS.besideText,
         ),
@@ -485,6 +499,7 @@ export function recordsOfConnectedTable(view: ViewOfRecords, reads: ReadsWithTex
       columnId,
       name: column.name,
       reference: connectedTable.references.find((reference) => reference.c === columnId)?.text ?? '',
+      isFilledByFormula: column.from.kind === 'formula',
       widthInPixels: isUnsized(columnIndex) ? fittedWidth(column.name, columnIndex) : columnEdges.sizeOf(columnIndex),
       isFitted: isUnsized(columnIndex),
       alignment: column.horizontalAlignment ?? (holdsNumbers(columnIndex) ? 'right' : 'left'),
@@ -495,7 +510,16 @@ export function recordsOfConnectedTable(view: ViewOfRecords, reads: ReadsWithTex
     canBeFiltered: rowCount > 0,
     areOnTheirWay: connectedTable.snapshot !== null && connectedTable.rows.kind === 'notHeld',
     areAllFilteredOut: rowCount > 0 && lines.totalSize === 1,
-    textsOf: (record) => connectedTable.columns.map((input, columnIndex) => cellShownText(cellOfRecord(record, columnIndex), reads.decimalSign)),
+    textsOf: (record) =>
+      connectedTable.columns.map((input, columnIndex) =>
+        cellShownText(cellOfRecord(record, columnIndex), reads.decimalSign),
+      ),
+    errorsOf: (record) =>
+      connectedTable.columns.map((input, columnIndex) => {
+        let cellId = cellOfRecord(record, columnIndex);
+        if (errorCodeOfCell(cellId) === null) return null;
+        return showsRealError(cellId) ? 'marked' : 'unmarked';
+      }),
     lineOf(cell) {
       let position = cell.sheetId === sheetId ? reads.positionOfCell(cell) : null;
       return position === null || lines.sizeOf(position.rowIndex) === 0 ? null : lines.startOf(position.rowIndex);
@@ -529,6 +553,7 @@ export const RECORDS_VIEW_COLUMN_WIDTHS = {
   ofCharacter: 8,
   besideText: 28,
   besideName: 72,
+  ofMarkOfFormula: 28,
   widest: 320,
 };
 export const recordsViewCache = new WeakMap<WorkbookReads, RecordsViewCached>();

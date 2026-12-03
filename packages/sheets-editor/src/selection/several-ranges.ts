@@ -457,6 +457,8 @@ export const ONE_RANGE_ACT_BY_COMMAND = {
   collapseColumns: null,
   expandRows: null,
   expandColumns: null,
+hideRows: null,
+  hideColumns: null,
 } satisfies Record<string, OneRangeAct | null>;
 /** A command that some act of it can take only one range. */
 export type CommandOfOneRange = keyof typeof ONE_RANGE_ACT_BY_COMMAND;

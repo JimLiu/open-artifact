@@ -314,7 +314,7 @@ pub(super) fn duplicate(
         if workbook.sheets.iter().filter(|s| s.connected.table.is_some()).count() >= MOST_CONNECTED_TABLES_COPIED {
             return Err(Refused::Because("tooManyConnectedTables"));
         }
-        return Ok(connected_copy(s, table, &new_id, copy_name, sheet_id, &columns));
+        return Ok(connected_copy(s, table, &new_id, copy_name, sheet_id, &columns, bases));
     }
 
     let mut ops = vec![
@@ -683,6 +683,7 @@ fn connected_copy(
     copy_name: String,
     sheet_id: &str,
     columns: &Lines,
+    bases: &Bases,
 ) -> Made {
     use crate::workbook::connected::{ColumnToSet, ConnectedTableToSet, SnapshotToSet};
     let mut ops = vec![
@@ -706,7 +707,28 @@ fn connected_copy(
         .columns
         .lines()
         .iter()
-        .filter_map(|c| Some(ColumnToSet { c: columns.line(*c), column: Some(s.connected.columns.get(c)?.clone()) }))
+        .filter_map(|c| {
+            let mut column = s.connected.columns.get(c)?.clone();
+            if let crate::workbook::connected::Source::Formula { formula } = &mut column.from {
+                for reference in &mut formula.references {
+                    match reference {
+                        Reference::TableColumn { sheet_id: id, c, .. } if id == sheet_id => {
+                            *id = new_id.to_owned();
+                            *c = columns.id(bases, c);
+                        }
+                        Reference::TablePart { sheet_id: id, columns: span, .. } if id == sheet_id => {
+                            *id = new_id.to_owned();
+                            if let Some(span) = span {
+                                span.left = columns.id(bases, &span.left);
+                                span.right = columns.id(bases, &span.right);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Some(ColumnToSet { c: columns.line(*c), column: Some(column) })
+        })
         .collect();
     if !copied.is_empty() {
         ops.push(Op::SetColumnsOfConnectedTable { sheet_id: new_id.to_owned(), columns: copied });

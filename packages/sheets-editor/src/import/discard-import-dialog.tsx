@@ -22,6 +22,6 @@ export function DiscardImportDialog({
         [INITIAL_FOCUS_IS_SAFE_ATTRIBUTE]: '',
       }} initialFocus={keepButtonRef} finalFocus={whatHasCaretAfter} onKeyDown={(event) => {
         if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
-      }}><AlertDialog.Header showClose={false} className="mb-1">{importReviewMessages.discardAsked()}</AlertDialog.Header><AlertDialog.Description>{importReviewMessages.whatDiscardCosts()}</AlertDialog.Description><AlertDialog.Footer align="end"><AlertDialog.Close render={<Button ref={keepButtonRef} data-initial-focus variant="secondary">{importReviewMessages.keepEditing()}</Button>} /><Button variant="danger" onClick={onDropped}>{importReviewMessages.discard()}</Button></AlertDialog.Footer></AlertDialog.Popup></AlertDialog.Root>;
+      }}><AlertDialog.Header showClose={false}>{importReviewMessages.discardAsked()}</AlertDialog.Header><AlertDialog.Description>{importReviewMessages.whatDiscardCosts()}</AlertDialog.Description><AlertDialog.Footer align="end"><AlertDialog.Close render={<Button ref={keepButtonRef} data-initial-focus variant="secondary">{importReviewMessages.keepEditing()}</Button>} /><Button variant="danger" onClick={onDropped}>{importReviewMessages.discard()}</Button></AlertDialog.Footer></AlertDialog.Popup></AlertDialog.Root>;
 }
 export const INITIAL_FOCUS_IS_SAFE_ATTRIBUTE = 'data-initial-focus-is-safe';

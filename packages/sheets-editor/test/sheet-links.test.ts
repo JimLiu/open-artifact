@@ -51,7 +51,7 @@ describe('a walkthrough', () => {
     const storage = mapStorage();
     const guide = createGuideFromStream(() => storage);
     const heard: [number, boolean][] = [];
-    guide.start((stops, isRestored) => heard.push([stops.length, isRestored]));
+    guide.start((request, isRestored) => heard.push([request.stops.length, isRestored]));
     guide.heardOnStream({ phase: 'guide', guide: { stops: [{ at: 'sheet-s1~A1', say: 'Look' }] } });
     assert.deepEqual(heard, [[1, false]]);
     assert.ok(storage.getItem(GUIDE_STORAGE_KEY) !== null);

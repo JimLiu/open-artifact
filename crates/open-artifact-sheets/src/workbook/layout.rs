@@ -18,7 +18,7 @@ use super::{Sheet, Workbook};
 use crate::ids::{Axis, Bases, IdRun, LineId};
 
 /// A cell by its row and column ids.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CellIds {
     pub r: String,
@@ -26,7 +26,7 @@ pub struct CellIds {
 }
 
 /// A range by its corners, as written (they need not be in order).
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RangeIds {
     pub top_left: CellIds,
@@ -453,13 +453,9 @@ pub fn merged_boxes(bases: &Bases, sheet: &Sheet) -> Vec<(usize, usize, usize, u
 
 /// The merged ranges read back, each with where it is now (top, bottom, left, right).
 fn read_back<'a>(bases: &Bases, sheet: &'a Sheet) -> Vec<((usize, usize, usize, usize), &'a RangeIds)> {
-    fn text(range: &RangeIds) -> (&str, &str, &str, &str) {
-        let (a, b) = (&range.top_left, &range.bottom_right);
-        (&a.r, &a.c, &b.r, &b.c)
-    }
     let mut live: Vec<((usize, usize, usize, usize), &RangeIds)> =
         sheet.merged_ranges.iter().filter_map(|range| Some((sheet.live_box(bases, range)?, range))).collect();
-    live.sort_by(|((t, _, l, _), x), ((t2, _, l2, _), y)| (t, l).cmp(&(t2, l2)).then_with(|| text(x).cmp(&text(y))));
+    live.sort_by(|((t, _, l, _), x), ((t2, _, l2, _), y)| (t, l, x).cmp(&(t2, l2, y)));
     let mut kept: Vec<((usize, usize, usize, usize), &RangeIds)> = Vec::new();
     for ((t, b, l, r), range) in live {
         // A range left with one cell merges nothing: it is not read back, and does not hide one it overlaps.

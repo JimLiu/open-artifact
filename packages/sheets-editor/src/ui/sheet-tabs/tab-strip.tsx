@@ -7,7 +7,8 @@ import { Button } from '../../kit/button.tsx';
 import { OverflowTooltip, Tooltip } from '../../kit/tooltip.tsx';
 import * as React from 'react';
 import type { SheetId } from '@open-artifact/sheets-core';
-import type { ListedSheet, ViewOnlyBecause } from '../../view/page-view.ts';
+import type { ListedSheet, PageView, ViewOnlyBecause } from '../../view/page-view.ts';
+import type { WordsOfLoad } from '../../shell/load-announcer.ts';
 import type { SheetController } from '../../state/controller.ts';
 import type { TooltipSide } from '../../kit/tooltip.tsx';
 import type { CaretTarget } from '../../tables/own-filter-bar-view.tsx';
@@ -26,6 +27,12 @@ import { isRepeatedEnterOrSpace } from '../repeated-key-guards.ts';
 import { MENU_CARETS } from '../menu-trigger.tsx';
 import { isSyntheticEscapeClose } from '../../app/page-guards.ts';
 import { menuTakesInitialCaret } from '../menu-initial-focus.ts';
+import { offerKeyboardWhenReady } from '../keyboard-handoff.ts';
+import { isModalOpen } from '../find.ts';
+import { translateMessage } from '../../i18n/messages.ts';
+import { ANNOUNCEMENT_HOLD_MS } from '../../agent/agent-said-announcer.tsx';
+import { LAST_DONE_SETTLE_MS } from '../last-done-announcer.ts';
+import { LiveAnnouncer } from '../live-announcer.tsx';
 /** The keys and modifiers a key press is told apart by. */
 export type KeyWithModifiers = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>;
 /** A scroll of the tabs that may still be under way: where it went from and to, and when. */
@@ -125,12 +132,21 @@ export function sheetTabTooltipOffset(tab: HTMLElement | null, side: TooltipSide
   if (tab === null || overflowTooltip === null || !hasFaces || side !== 'top') return SHEET_TAB_TOOLTIP_GAP;
   return overflowTooltip.getBoundingClientRect().top - tab.getBoundingClientRect().top + 24 + SHEET_TAB_TOOLTIP_GAP;
 }
-export function refocusChosenSheetTab(scroller: HTMLElement, focusedBefore: Element | null) {
+/** Puts the caret back on the chosen tab after the tabs changed under it; a sheet just added waits until the keyboard may be handed to it. */
+export function refocusChosenSheetTab(scroller: HTMLElement, focusedBefore: Element | null, isSheetNew = false) {
   let ownerDocument = scroller.ownerDocument;
-  ownerDocument.defaultView?.queueMicrotask(() => {
+  let onGivenUp = () => {
     if (ownerDocument.hasFocus() && ownerDocument.activeElement === focusedBefore)
       findChosenSheetTab(scroller)?.focus({
         preventScroll: true,
+      });
+  };
+  ownerDocument.defaultView?.queueMicrotask(() => {
+    let chosenTab = isSheetNew ? findChosenSheetTab(scroller) : null;
+    if (chosenTab === null) onGivenUp();
+    else
+      offerKeyboardWhenReady(chosenTab, onGivenUp, {
+        onGivenUp,
       });
   });
 }
@@ -198,7 +214,10 @@ export function SheetTabStrip({
   let canEdit = viewOnlyBecause === null;
   let lastScrollKeyRef = React.useRef('');
   let lastShownSheetIdRef = React.useRef(shownSheetId);
+  let listedSheetsBeforeRef = React.useRef(listedSheets);
   React.useLayoutEffect(() => {
+    let isShownSheetNew = !listedSheetsBeforeRef.current.some(({ sheetId }) => sheetId === shownSheetId);
+    listedSheetsBeforeRef.current = listedSheets;
     let shownIndex = listedSheets.findIndex(({ isShown }) => isShown);
     let scrollKey = `${shownSheetId} ${shownIndex} ${listedSheets.length} ${shownName}`;
     if (lastScrollKeyRef.current === scrollKey) return;
@@ -211,7 +230,7 @@ export function SheetTabStrip({
     let focused = scroller?.ownerDocument.activeElement ?? null;
     if (scroller === null || focused !== previousTab || focused === chosenTab) return;
     let defaultView = scroller.ownerDocument.defaultView;
-    if (scroller.ownerDocument.hasFocus()) refocusChosenSheetTab(scroller, focused);
+    if (scroller.ownerDocument.hasFocus()) refocusChosenSheetTab(scroller, focused, isShownSheetNew);
     else if (defaultView !== null && focused instanceof defaultView.HTMLElement) focused.blur();
   });
   let openTabPlaceRef = React.useRef({
@@ -514,6 +533,59 @@ export function SheetTabStrip({
                   index: shownMenuAmong.indexOf(shownMenuSheet),
                   count: shownMenuAmong.length,
                 }} viewOnlyBecause={viewOnlyBecause} dispatch={dispatch} />)}</Menu.Popup></Menu.Root></Tabs.Root>;
+}
+/** What a reader hears of the cell the caret is on when a sheet opens, `null` while something else holds the caret. */
+export function openedSheetCellWords(view: PageView): string | null {
+  let shownSheet = view.listedSheets.find(({ isShown }) => isShown);
+  let isOnCells =
+    view.mode.kind === 'navigating' &&
+    view.find === null &&
+    view.interactive === null &&
+    view.recordsOfTable === null &&
+    !isModalOpen(view);
+  if (shownSheet === undefined || !isOnCells || view.nameBoxText === '') return null;
+  return translateMessage(
+    {
+      defaultMessage: 'You’re at {cell} on “{sheet}”. Use the arrow keys to move between cells.',
+      id: 'vYCMYqkXRw',
+    },
+    {
+      cell: view.nameBoxText,
+      sheet: shownSheet.name,
+    },
+  );
+}
+export interface OpenedSheetAnnouncerProps {
+  /** Whether the opened sheet is yet to be told of. */
+  isUnsaid: boolean;
+  /** Whether other words are said first, so these wait for them to be heard. */
+  areOtherWordsFirst: boolean;
+  store: Pick<SheetController, 'getView'>;
+  wordsOfLoad: Pick<WordsOfLoad, 'areWordsToCome' | 'onChanged'>;
+}
+/** Tells a reader where the caret is once the sheet has opened and the words of its load have been said. */
+export function OpenedSheetAnnouncer({ isUnsaid, areOtherWordsFirst, store, wordsOfLoad }: OpenedSheetAnnouncerProps) {
+  let areWordsOfLoadToCome = React.useSyncExternalStore(
+    React.useCallback((onChange: () => void) => wordsOfLoad.onChanged(onChange), [wordsOfLoad]),
+    () => wordsOfLoad.areWordsToCome(),
+    () => false,
+  );
+  let isDue = isUnsaid && !areWordsOfLoadToCome;
+  let [words, setWords] = React.useState<string | null>(null);
+  let waitBeforeSaying = React.useEffectEvent(() => (areOtherWordsFirst ? ANNOUNCEMENT_HOLD_MS : LAST_DONE_SETTLE_MS));
+  React.useEffect(() => {
+    if (!isDue) return;
+    let waitMs = waitBeforeSaying();
+    let timers = [
+      setTimeout(() => setWords(openedSheetCellWords(store.getView())), waitMs),
+      setTimeout(() => setWords(null), waitMs + ANNOUNCEMENT_HOLD_MS),
+    ];
+    return () => {
+      timers.forEach(clearTimeout);
+      setWords(null);
+    };
+  }, [isDue, store]);
+  return <LiveAnnouncer words={words} />;
 }
 export const isTabStripArrowKey = ({ key, shiftKey, ctrlKey, altKey, metaKey }: KeyWithModifiers) =>
   (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'Home' || key === 'End') && !(shiftKey || ctrlKey || altKey || metaKey);

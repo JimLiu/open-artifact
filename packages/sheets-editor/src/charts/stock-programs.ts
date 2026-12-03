@@ -1,6 +1,6 @@
 import type { StockKind } from '@open-artifact/sheets-core/stock-charts';
 import type { ChartCell, ChartRow } from '../chart-frame/messages.ts';
-import { MESSAGE_LOCALE } from '../i18n/messages.ts';
+import { MESSAGE_LOCALE, localeForSheetFormatting } from '../i18n/messages.ts';
 
 export { STOCK_CHART_PROGRAMS, STOCK_KINDS, type StockKind } from '@open-artifact/sheets-core/stock-charts';
 
@@ -48,10 +48,13 @@ export function isMadeOfPeriodWords(text: string): boolean {
 }
 /** Every kind of stock chart, in the order the menus list them. */
 export const STOCK_CHART_KINDS: readonly StockKind[] = ['bar', 'horizontalBar', 'stackedBar', 'stackedBar100', 'line', 'area', 'scatter', 'pie'];
-export const DATE_WORD_LOCALES: readonly (string | undefined)[] = [MESSAGE_LOCALE, undefined];
+/** The locales whose month and weekday words a time label may use: English, the page's, and the browser's. */
+export const DATE_WORD_LOCALES = (): (string | undefined)[] => [
+  ...new Set([MESSAGE_LOCALE, localeForSheetFormatting('DateTimeFormat'), undefined]),
+];
 export const normalizeDateWord = (word: string): string => word.toLowerCase().replace(/\.$/, '');
 export const dateWordsOf = (options: Intl.DateTimeFormatOptions, count: number, dateAt: (index: number) => number): string[] =>
-  DATE_WORD_LOCALES.flatMap((locale) => {
+  DATE_WORD_LOCALES().flatMap((locale) => {
     let format = new Intl.DateTimeFormat(locale, options);
     return Array.from({ length: count }, (_, index) => normalizeDateWord(format.format(dateAt(index))));
   });

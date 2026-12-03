@@ -64,3 +64,13 @@ export function ChangeByAgentOutline(props: ChangeByAgentOutlineProps) {
 }
 export const SHEEN_PERIOD_MS = 2000;
 export const sheenDelayMs = (): number => -(performance.now() % SHEEN_PERIOD_MS);
+/** Whether the page runs in an Android browser, Firefox aside. */
+export const isAndroidSheetBrowser = (
+  { userAgent, platform, maxTouchPoints }: Pick<Navigator, 'userAgent' | 'platform' | 'maxTouchPoints'>,
+  isFirefox: boolean,
+): boolean =>
+  !isFirefox && (/Android/.test(userAgent) || (/^Linux (arm|aarch)/.test(platform) && maxTouchPoints > 0 && !/CrOS/.test(userAgent)));
+export const IS_ANDROID_SHEET_BROWSER = isAndroidSheetBrowser(
+  navigator,
+  typeof CSS !== 'undefined' && CSS.supports('-moz-appearance', 'none'),
+);

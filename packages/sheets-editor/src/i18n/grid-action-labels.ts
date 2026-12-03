@@ -3,7 +3,7 @@ import { likelyHasKeyboard } from '../kit/platform.ts';
 import type { SortDirection } from '@open-artifact/sheets-core';
 import type { LinesAxisName } from '../grid/geometry.ts';
 import type { WordSetApart } from './messages.ts';
-import { translateMessage, joinMessageParts } from './messages.ts';
+import { translateMessage, joinMessageParts, usesBaseMessageLocale, localeForSheetFormatting } from './messages.ts';
 import { columnLetters } from '../model/a1-references.ts';
 /** What every cell of a sort column holds, when they all hold the same kind of value. */
 export type SortedValuesKind = 'numbers' | 'dates' | 'times' | 'text' | 'options';
@@ -675,3 +675,5 @@ export const keepFixesLabel = (count: number): string =>
       count,
     },
   );
+export const formatIndexForInput = (index: number): string =>
+  usesBaseMessageLocale() ? index.toLocaleString(localeForSheetFormatting('NumberFormat')) : String(index);

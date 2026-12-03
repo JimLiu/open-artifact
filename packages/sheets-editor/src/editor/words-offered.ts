@@ -17,6 +17,7 @@ export function isCellPlainForWordsOffer(state: PageState, reads: ReadsWithTextM
   let position = reads.positionOfCell(cellRef);
   if (position === null || entryLooksOf(state.mode) !== undefined) return false;
   let { sheetId } = cellRef;
+  if (reads.connectedTableIn(sheetId) !== null) return false;
   let formats = sheetId === state.sheetId ? conditionalFormatsGivenNow(state, reads) : reads.formatsGivenIn(sheetId);
   let look = drawnFormatsOf(reads, sheetId, formats).lookOf(cellRef, position);
   let paints = isHeaderGrayHidden(state, reads, cellRef, position, look) ? NO_CELL_COLORS : look.paints;

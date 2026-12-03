@@ -9,6 +9,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { Button } from '../kit/button.tsx';
 import { Menu } from '../kit/menu.tsx';
 import { Popover } from '../kit/popover.tsx';
+import { LocaleContext } from '../kit/theme.tsx';
 import { Tooltip, TooltipGroup } from '../kit/tooltip.tsx';
 import { CHART_FRAME_PORT_MESSAGE } from '../charts/frame-messages.ts';
 import { MAX_INTERACTIVE_WRITES } from '../charts/interactive-frame-talk.ts';
@@ -92,7 +93,7 @@ interface RunningInteractive {
 
 async function runInteractive(
   artifact: string,
-  given: { inputs: ChartInputs; canWrite: boolean },
+  given: { inputs: ChartInputs; canWrite: boolean; locale?: string },
   container: HTMLElement,
   tell: (message: InteractiveToPage) => void,
   fail: (fault: Fault) => void,
@@ -150,6 +151,7 @@ async function runInteractive(
   function draw(): void {
     root?.render(
       <FailsOnThrow onThrown={(error) => fail(faultOf(error))}>
+        <LocaleContext.Provider value={given.locale}>
         <TooltipGroup delay={0}>
           <ToldContext.Provider value={{ inputs: inputsWithWritesAwaited(inputs, awaited), controls, size: size() }}>
             <div className="interactive-root">
@@ -158,6 +160,7 @@ async function runInteractive(
             <Shown />
           </ToldContext.Provider>
         </TooltipGroup>
+        </LocaleContext.Provider>
       </FailsOnThrow>,
     );
   }

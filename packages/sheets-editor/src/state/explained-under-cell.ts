@@ -1,6 +1,6 @@
 import type { CellId, WorkbookReads } from '../model/workbook.ts';
 import type { PagePoint } from '../comments/page-comments.ts';
-import type { PageState } from './initial-state.ts';
+import type { ErrorExplained, PageState } from './initial-state.ts';
 import type { LinkCardAsked } from './event-reducer.ts';
 import { readCellLink } from '../links/cell-links.ts';
 import { cellWithFormulaShown } from '../grid/formulas-shown.ts';
@@ -19,10 +19,11 @@ import { shownCellText } from '../format/shown-text.ts';
 import { stepBackIntoCells } from './escape.ts';
 import { isIdleOrTapping } from './transitions.ts';
 import { linkAddressesOfCell } from '../links/text-links.ts';
-import { errorCodeOfCell } from '../formulas/error-tells.ts';
+import { errorCodeOfCell, explainCellError } from '../formulas/error-tells.ts';
 import { isModalOpen } from '../ui/find.ts';
 import { cardBeingShown } from './list-cards.ts';
 import type { ReadsWithTextMeasurer } from './controller.ts';
+import { firstEditableFormulaCell, isConnectedFormulaCell } from '../editor/connected-formula-edit.ts';
 export function cellLinkShown({ areFormulasShown }: Pick<PageState, 'areFormulasShown'>, reads: WorkbookReads, cellId: CellId) {
   let [cell, format] = [reads.cellOf(cellId), reads.formatOf(cellId)];
   return readCellLink(areFormulasShown ? cellWithFormulaShown(cell, format) : cell, format);
@@ -35,7 +36,7 @@ export function linkPlacementKey(state: PageState, reads: ReadsWithTextMeasurer,
   return JSON.stringify([across, down, text, reads.formatOf(cellId)]);
 }
 export function cellExplained(state: PageState, reads: WorkbookReads): CellExplained | null {
-  if (isExplainingBlocked(state) || reads.connectedTableIn(state.sheetId) !== null) return null;
+  if (isExplainingBlocked(state)) return null;
   let {
     pointedAt,
     isHiddenForSelection,
@@ -76,8 +77,9 @@ export function explainCellUnderPointer(
   point: PagePoint | null,
   hit: LinkPointedAt | null,
   isByPress: boolean = false,
+  cellOfTable?: CellId | null,
 ): PageState {
-  let cellUnderPointer = point === null ? null : cellUnderPoint(state, reads, point);
+  let cellUnderPointer = cellOfTable ?? (point === null ? null : cellUnderPoint(state, reads, point));
   let cellId = hit === null ? cellUnderPointer : reads.cellIdAt(state.sheetId, hit.inCell.rowIndex, hit.inCell.columnIndex);
   let { hiddenUnderPointer } = state.explainedUnderCell;
   let isHiddenUnderPointer = cellId !== null && hiddenUnderPointer !== null && isSameCell(hiddenUnderPointer, cellId);
@@ -258,7 +260,7 @@ export function updateExplainedUnderCell(
     hiddenUnderPointer,
     markedLink,
   } = state.explainedUnderCell;
-  let cellPointedAt = pointedAt === null ? null : pointedAt.link === null ? cellUnderPoint(state, reads, pointedAt.point) : pointedAt.cellId;
+  let cellPointedAt = pointedAt === null ? null : pointedAt.link === null && reads.connectedTableIn(pointedAt.cellId.sheetId) === null ? cellUnderPoint(state, reads, pointedAt.point) : pointedAt.cellId;
   let isSelectionMoved =
     state.sheetId !== stateBefore.sheetId ||
     !isSameCell(state.activeCell, stateBefore.activeCell) ||
@@ -272,7 +274,7 @@ export function updateExplainedUnderCell(
       linkPlacementKey(state, reads, pointedAt.cellId) !== pointedAt.wordsPlacedBy);
   let isResizing = state.dragging?.kind === 'resizing';
   let isBusy = !isIdleOrTapping(state) || isResizing;
-  let isPointedAtGone = pointedAt !== null && (isBusy || !isStillPointedAt || isSelectionMoved || isLinkMoved);
+  let isPointedAtGone = pointedAt !== null && (isBusy || !isStillPointedAt || state.sheetId !== stateBefore.sheetId || isSelectionMoved || isLinkMoved);
   let anchorCell: CellId = activeAnchorCell(state, reads);
   let isHidingOver = isSelectionMoved || (state.dragging !== null && stateBefore.dragging === null);
   let isDragged = state.dragging !== null || stateBefore.dragging !== null;
@@ -310,6 +312,11 @@ export function updateExplainedUnderCell(
     },
   };
 }
+/** The error a cell's card explains: of the formula behind it when it is in a formula column, where entering it again is no cure. */
+export function errorOfCellForExplanation(reads: WorkbookReads, cell: CellId): ErrorExplained | null {
+  let explained = explainCellError(reads, firstEditableFormulaCell(reads, cell));
+  return explained?.tell?.cause === 'readIfEnteredAgain' && isConnectedFormulaCell(reads, cell) ? { ...explained, tell: null } : explained;
+}
 export const NOTHING_EXPLAINED_UNDER_CELL: ExplainedUnderCell = {
   pointedAt: null,
   isHiddenForSelection: false,
@@ -319,11 +326,14 @@ export const NOTHING_EXPLAINED_UNDER_CELL: ExplainedUnderCell = {
   areKeysNewOnCard: false,
 };
 export const linkAddressesAt = (state: Pick<PageState, 'areFormulasShown'>, reads: WorkbookReads, cellId: CellId) =>
-  linkAddressesOfCell(reads, cellId, cellLinkShown(state, reads, cellId)?.url ?? null);
+  reads.connectedTableIn(cellId.sheetId) === null
+    ?
+  linkAddressesOfCell(reads, cellId, cellLinkShown(state, reads, cellId)?.url ?? null)
+    : [];
 export const hasLinksInTextOnly = (state: Pick<PageState, 'areFormulasShown'>, reads: WorkbookReads, cellId: CellId): boolean =>
   cellLinkShown(state, reads, cellId) === null && linkAddressesAt(state, reads, cellId).length > 0;
 export const hasCellSomethingToExplain = (state: Pick<PageState, 'areFormulasShown'>, reads: WorkbookReads, cellId: CellId): boolean =>
-  errorCodeOfCell(reads.cellOnShowIn(cellId)) !== null || linkAddressesAt(state, reads, cellId).length > 0;
+  errorCodeOfCell(reads.cellOnShowIn(firstEditableFormulaCell(reads,cellId))) !== null || linkAddressesAt(state, reads, cellId).length > 0;
 export const isExplainingBlocked = (state: PageState): boolean =>
   state.mode.kind === 'editing' ||
   state.menu !== null ||

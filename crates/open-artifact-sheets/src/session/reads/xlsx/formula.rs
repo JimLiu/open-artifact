@@ -40,6 +40,7 @@ const NEWER: &[&str] = &[
     "VAR.S", "VSTACK", "XLOOKUP", "XMATCH", "XOR",
     // The newer functions.
     "BYCOL", "BYROW", "LAMBDA", "MAP", "NUMBERVALUE", "SEQUENCE", "TEXTSPLIT",
+    "AGGREGATE", "ISFORMULA", "RANK.AVG",
 ];
 
 /// Functions Excel has only in its worksheet namespace.
@@ -48,23 +49,21 @@ const NEWER_IN_SHEETS: &[&str] = &["FILTER", "SORT"];
 /// Functions Excel does not have: a formula that calls one is written as its value.
 const NOT_IN_EXCEL: &[&str] = &["HYPERLINK", "REGEXEXTRACT", "REGEXMATCH", "REGEXREPLACE", "SORTN", "SPLIT"];
 
-/// Arguments Excel takes only as references, by function and argument name.
-const ONLY_REFERENCES: &[(&str, &[&str])] = &[
-    ("AVERAGEIF", &["condition range", "average range"]),
-    ("AVERAGEIFS", &["average range", "condition range"]),
-    ("COLUMN", &["cell"]),
-    ("COUNTBLANK", &["range"]),
-    ("COUNTIF", &["condition range"]),
-    ("COUNTIFS", &["condition range"]),
-    ("MAXIFS", &["max range", "condition range"]),
-    ("MINIFS", &["min range", "condition range"]),
-    ("RANK", &["range"]),
-    ("RANK.EQ", &["range"]),
-    ("ROW", &["cell"]),
-    ("SUBTOTAL", &["range"]),
-    ("SUMIF", &["condition range", "sum range"]),
-    ("SUMIFS", &["sum range", "condition range"]),
-];
+/// The arguments of supported functions that Excel takes only as references, counting from zero.
+fn takes_reference(name: &str, position: usize) -> bool {
+    match name {
+        "ROW" | "COLUMN" | "COUNTBLANK" | "ISFORMULA" => true,
+        "COUNTIF" => position == 0,
+        "COUNTIFS" => position % 2 == 0,
+        "RANK" | "RANK.AVG" | "RANK.EQ" => position == 1,
+        "SUBTOTAL" => position > 0,
+        "AGGREGATE" => position > 3,
+        "AVERAGEIFS" | "MINIFS" | "MAXIFS" | "SUMIFS" => position == 0 || position % 2 == 1,
+        "AVERAGEIF" | "SUMIF" | "DAVERAGE" | "DCOUNT" | "DCOUNTA" | "DGET" | "DMAX" | "DMIN"
+        | "DPRODUCT" | "DSTDEV" | "DSTDEVP" | "DSUM" | "DVAR" | "DVARP" => position != 1,
+        _ => false,
+    }
+}
 
 /// Functions whose answer may stand where Excel takes a reference.
 const ANSWER_REFERENCES: &[&str] = &["CHOOSE", "IF", "INDEX", "XLOOKUP"];
@@ -231,11 +230,24 @@ struct Writer<'a> {
     sheet: usize,
     formula: &'a StoredFormula,
     names: &'a [String],
-    /// The names LET gives values to where the writer is.
-    scopes: Vec<std::rc::Rc<str>>,
+    /// Each LET or LAMBDA parameter in scope and whether its argument can be an Excel reference.
+    scopes: Vec<(std::rc::Rc<str>, bool)>,
 }
 
 impl Writer<'_> {
+    fn binding(&self, name: &str) -> Option<bool> {
+        self.scopes.iter().rev().find(|(n, _)| n.as_ref() == name).map(|(_, is_ref)| *is_ref)
+    }
+
+    fn gives_a_reference(&self, expr: &Expr) -> bool {
+        match expr {
+            Expr::Reference(_) => true,
+            Expr::Name(name) => self.binding(name).unwrap_or(false),
+            Expr::Call { function: Some(f), .. } => ANSWER_REFERENCES.contains(&f.name()),
+            _ => false,
+        }
+    }
+
     fn expr(&mut self, expr: &Expr) -> Option<Text> {
         Some(match expr {
             Expr::Number(n) => Text::primary(format!("{n}")),
@@ -243,7 +255,7 @@ impl Writer<'_> {
             Expr::Boolean(b) => Text::primary(if *b { "TRUE" } else { "FALSE" }.to_owned()),
             Expr::Error(e) => Text::primary(error_text(*e)?.to_owned()),
             Expr::Reference(i) => Text::primary(self.reference(*i)),
-            Expr::Name(name) => Text::primary(if self.scopes.contains(name) {
+            Expr::Name(name) => Text::primary(if self.binding(name).is_some() {
                 lambda::parameter(name)
             } else {
                 CellError::Name.text().to_owned()
@@ -296,21 +308,14 @@ impl Writer<'_> {
         if let Some(error) = let_fault(f, arguments) {
             return Some(Text::primary(error.text().to_owned()));
         }
-        let slots = functions::match_arguments(f.description(), arguments.len())?;
+        functions::match_arguments(f.description(), arguments.len())?;
         // ARRAYFORMULA is what an array formula is in Excel: its argument is written alone (and the formula as an
         // array, `calls_an_array`).
         if name == "ARRAYFORMULA" {
             return self.expr(&arguments[0]);
         }
-        if let Some((_, only)) = ONLY_REFERENCES.iter().find(|(n, _)| *n == name) {
-            let gives_a_reference = |a: &Expr| match a {
-                Expr::Reference(_) => true,
-                Expr::Call { function: Some(g), .. } => ANSWER_REFERENCES.contains(&g.name()),
-                _ => false,
-            };
-            if arguments.iter().zip(&slots).any(|(a, slot)| only.contains(&slot.name) && !gives_a_reference(a)) {
-                return None;
-            }
+        if arguments.iter().enumerate().any(|(i, arg)| takes_reference(name, i) && !self.gives_a_reference(arg)) {
+            return None;
         }
         let mut written: Vec<String> = Vec::with_capacity(arguments.len() + 1);
         match name {
@@ -329,7 +334,7 @@ impl Writer<'_> {
                     };
                     written.push(lambda::parameter(n));
                     written.push(value.text);
-                    self.scopes.push(n.clone());
+                    self.scopes.push((n.clone(), self.gives_a_reference(&arguments[2 * i + 1])));
                 }
                 let last = self.expr(&arguments[arguments.len() - 1]);
                 self.scopes.truncate(depth);
@@ -446,9 +451,9 @@ impl Writer<'_> {
                 let right = format!("{}{LAST_COLUMN}", dollar(at.left.1));
                 write!(out, "{}{}:{right}{}", column(at.left), row(at.top), row(at.bottom))
             }
-            // A connected table's cells, as a range.
+            // The table and column IDs denote fixed cells wherever the formula is copied in Excel.
             Reference::TableColumn { .. } | Reference::TablePart { .. } => {
-                write!(out, "{}{}:{}{}", column(at.left), row(at.top), column(at.right), row(at.bottom))
+                write!(out, "${}${}:${}${}", column_letters(at.left.0), at.top.0 + 1, column_letters(at.right.0), at.bottom.0 + 1)
             }
             Reference::NamedRange { .. } => unreachable!("written as its name above"),
         };

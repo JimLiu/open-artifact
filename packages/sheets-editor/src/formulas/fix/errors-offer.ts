@@ -39,6 +39,11 @@ export function errorColumnIdsOfRow(row: CellsOfRow): ColumnId[] {
   return columnIds;
 }
 export function errorCellsAround(reads: WorkbookReads, sheetId: SheetId): ErrorCellsAround | null {
+  if (reads.connectedTableIn(sheetId) !== null)
+    return {
+      count: 0,
+      around: null,
+    };
   let count = 0;
   for (let rowCells of reads.cellsHeldByRow(sheetId).values()) count += errorColumnIdsOfRow(rowCells).length;
   if (count > MAX_ERROR_CELLS) return null;
@@ -257,7 +262,7 @@ export function errorsOfferShown(state: PageState, reads: WorkbookReads): Errors
 export function readErrorsAtOpening(state: PageState, reads: WorkbookReads): PageState {
   let isToBeRead = state.errorsFoundAtOpening === 'toBeRead';
   if (isToBeRead ? !areErrorsAtOpeningDue(state) : state.errorsAtOpening === null) return state;
-  let errors = errorsAtOpeningOf(reads, state.sheetId);
+  let errors = reads.connectedTableIn(state.sheetId) !== null ? null : errorsAtOpeningOf(reads, state.sheetId);
   if (!isToBeRead)
     return {
       ...state,

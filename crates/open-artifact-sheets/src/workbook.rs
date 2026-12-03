@@ -241,7 +241,7 @@ impl Workbook {
     /// sheet's name when they are on another sheet.
     pub fn formula_text(&self, sheet: usize, formula: &StoredFormula) -> String {
         // A named range whose name a LET or a LAMBDA gives a value to there is written as its cells, every end fixed.
-        let shadowed = crate::typing::formula::names::shadowed(self, formula);
+        let shadowed = crate::typing::formula::names::shadowed(self, formula, None);
         let mut out = String::new();
         for (i, piece) in formula.text_between_references.iter().enumerate() {
             out.push_str(piece);
@@ -451,21 +451,16 @@ impl Workbook {
     /// The workbook as `readWorkbook` answers it, to be written out: its cells are written as they are, not made into
     /// JSON first.
     pub fn contents_written(&self) -> Contents {
+        self.contents_for_transport(false)
+    }
+
+    pub(crate) fn contents_for_transport(&self, packed: bool) -> Contents {
         use serde_json::{json, Map, Value};
         let bases = &self.bases;
         let locale = crate::locale::find(&self.locale).unwrap_or_else(crate::locale::en_us);
         let mut sheets = Vec::with_capacity(self.sheets.len());
         for (index, sheet) in self.sheets.iter().enumerate() {
-            let mut cells: Vec<(usize, usize, &LineId, &LineId, &Cell)> = sheet
-                .cells
-                .iter()
-                .filter_map(|((r, c), cell)| Some((sheet.rows.position(*r)?, sheet.columns.position(*c)?, r, c, cell)))
-                .collect();
-            cells.sort_by_key(|(r, c, ..)| (*r, *c));
-            let contents = |(_, _, r, c, cell): (usize, usize, &LineId, &LineId, &Cell)| {
-                self.cell_contents(index, (*r, *c), cell, locale, true)
-            };
-            let cells: Vec<CellContents> = cells.into_iter().map(contents).collect();
+            let (cells, spilled) = self.cells_for_transport(index, locale, |_, _| true, packed);
             let mut out = Map::new();
             let mut put = |key: &str, v: Value| {
                 out.insert(key.to_owned(), v);
@@ -515,10 +510,7 @@ impl Workbook {
             list("conditionalFormats", objects::conditional_formats_contents(bases, sheet));
             list("placements", objects::placements_contents(bases, sheet));
             list("cellTables", objects::cell_tables_contents(bases, sheet));
-            list(
-                "namedViews",
-                sheet.named_views.values().map(|(id, view)| json!({"namedViewId": id, "namedView": view})).collect(),
-            );
+            list("namedViews", sheet.named_views_contents(bases));
             list("protections", protections::contents(bases, sheet));
             drop(list);
             // A connected table comes after everything else the sheet has.
@@ -526,7 +518,6 @@ impl Workbook {
                 put("connectedTable", table);
             }
             let head = std::mem::take(&mut out);
-            let spilled: Vec<Value> = self.spilled_cells(index, locale).into_iter().map(|(_, cell)| cell).collect();
             if !spilled.is_empty() {
                 out.insert("spilledCells".into(), Value::Array(spilled));
             }
@@ -577,29 +568,20 @@ impl Workbook {
         outcome: bool,
     ) -> CellContents {
         let sheet = &self.sheets[index];
-        let mut contents = CellContents {
-            r: self.bases.text(r),
-            c: self.bases.text(c),
-            input: cell.input.clone(),
-            formula_text: None,
-            number_is_edited_as: None,
-            text_is_edited_after_the_mark: false,
-            value: None,
-            numbers_of_list_lines: None,
-            shown: None,
-            number_format_brought: None,
-            links_to: None,
-            spill: None,
-            draws_random_numbers: false,
-            dropdown_option: None,
-        };
+        let mut contents = CellContents::new(self.bases.text(r), self.bases.text(c), cell.input.clone());
         let outcome = self.outcome(&sheet.id, r, c).filter(|_| outcome);
         match &cell.input {
             Input::Formula { formula } => {
-                let text = self.formula_text(index, formula);
-                contents.formula_text = Some(match crate::locale::find(&self.locale) {
-                    Some(locale) => crate::formula_text::in_locale(&text, locale),
-                    None => text,
+                contents.formula_text = Some(match sheet.connected.columns.get(&c).and_then(connected::Column::formula)
+                    .filter(|_| sheet.connected.table.is_some() && sheet.rows.line(1) == Some(r)) {
+                    Some(source) => connected::formulas::text(self, index, source),
+                    None => {
+                        let text = self.formula_text(index, formula);
+                        match crate::locale::find(&self.locale) {
+                            Some(locale) => crate::formula_text::in_locale(&text, locale),
+                            None => text,
+                        }
+                    }
                 });
                 if let Some(outcome) = outcome {
                     contents.value = Some(ValueContents::of(&outcome.value));
@@ -682,6 +664,27 @@ impl Workbook {
         crate::shown::shown(&value, Some(pattern), ROOM_OF_A_SHOWN_NUMBER, locale).ok()
     }
 
+    /// Connected records are ordinary cell values in packed reads. Other spills retain their origin in the JSON.
+    pub(crate) fn cells_for_transport(
+        &self, index: usize, locale: &crate::locale::Locale, selected: impl Fn(usize, usize) -> bool, packed: bool,
+    ) -> (Vec<CellContents>, Vec<serde_json::Value>) {
+        let sheet = &self.sheets[index];
+        let mut cells: Vec<_> = sheet.cells.iter().filter_map(|(&at, cell)| {
+            let position = (sheet.rows.position(at.0)?, sheet.columns.position(at.1)?);
+            selected(position.0, position.1).then(|| (position, self.cell_contents(index, at, cell, locale, true)))
+        }).collect();
+        let mut spilled = Vec::new();
+        for (position, record) in self.spilled_values(index, locale, selected) {
+            if packed && sheet.connected.table.is_some() {
+                cells.push((position, record.into_record_cell()));
+            } else {
+                spilled.push(serde_json::json!(record));
+            }
+        }
+        cells.sort_unstable_by_key(|(at, _)| *at);
+        (cells.into_iter().map(|(_, cell)| cell).collect(), spilled)
+    }
+
     /// The empty cells the arrays of a sheet fill, by their places (row, column) in order: the formula each comes
     /// from and what it comes to, shown in the cell's own number format, else in the one its number brings.
     pub fn spilled_cells(&self, index: usize, locale: &crate::locale::Locale) -> Vec<((usize, usize), serde_json::Value)> {
@@ -694,6 +697,12 @@ impl Workbook {
         locale: &crate::locale::Locale,
         selected: impl Fn(usize, usize) -> bool,
     ) -> Vec<((usize, usize), serde_json::Value)> {
+        self.spilled_values(index, locale, selected).into_iter().map(|(at, cell)| (at, serde_json::json!(cell))).collect()
+    }
+
+    fn spilled_values(
+        &self, index: usize, locale: &crate::locale::Locale, selected: impl Fn(usize, usize) -> bool,
+    ) -> Vec<((usize, usize), SpilledCell)> {
         let sheet = &self.sheets[index];
         let mut out = Vec::new();
         for ((id, r, c), outcome) in &self.outcomes {
@@ -702,7 +711,7 @@ impl Workbook {
                 continue;
             };
             let (Some(top), Some(left)) = (sheet.rows.position(*r), sheet.columns.position(*c)) else { continue };
-            let from = serde_json::json!({"r": self.bases.text(*r), "c": self.bases.text(*c)});
+            let from = PlaceContents { r: self.bases.text(*r), c: self.bases.text(*c) };
             for ((i, j), value) in array.entries().filter(|(position, _)| *position != (0, 0)) {
                 let (row, column) = (top + i, left + j);
                 if !selected(row, column) {
@@ -712,9 +721,10 @@ impl Workbook {
                 if sheet.cells.contains_key(&(rl, cl)) {
                     continue;
                 }
-                let mut cell = serde_json::json!({
-                    "r": self.bases.text(rl), "c": self.bases.text(cl), "from": from, "value": ValueContents::of(value),
-                });
+                let mut cell = SpilledCell {
+                    r: self.bases.text(rl), c: self.bases.text(cl), from: from.clone(), value: ValueContents::of(value),
+                    shown: None, number_format_brought: None,
+                };
                 let room = crate::number_format::Room::AsText;
                 let own = sheet.formats.get(formats::Leaf::NumberFormat, (rl, cl));
                 if let Some(pattern) = own.and_then(|f| f.get("pattern")?.as_str()) {
@@ -726,16 +736,16 @@ impl Workbook {
                         _ => false,
                     };
                     if let Some(shown) = shows.then(|| crate::shown::shown(value, Some(pattern), room, locale).ok()).flatten() {
-                        cell["shown"] = serde_json::json!(shown);
+                        cell.shown = Some(shown);
                     }
                 } else if let (Value::Number(_), Some(brought)) =
                     (value, formats.as_ref().and_then(|f| f.get(array.columns(), (i, j))))
                 {
                     if let Ok(shown) = crate::shown::shown(value, Some(&brought.pattern), room, locale) {
-                        cell["shown"] = serde_json::json!(shown);
+                        cell.shown = Some(shown);
                     }
                     let brought = BroughtContents { kind: brought.kind.name(), pattern: brought.pattern.to_string() };
-                    cell["numberFormatBrought"] = serde_json::json!(brought);
+                    cell.number_format_brought = Some(brought);
                 }
                 out.push(((row, column), cell));
             }
@@ -876,6 +886,61 @@ pub struct CellContents {
     pub draws_random_numbers: bool,
 }
 
+impl CellContents {
+    fn new(r: String, c: String, input: Input) -> Self {
+        Self {
+            r,
+            c,
+            input,
+            formula_text: None,
+            number_is_edited_as: None,
+            text_is_edited_after_the_mark: false,
+            value: None,
+            numbers_of_list_lines: None,
+            shown: None,
+            number_format_brought: None,
+            links_to: None,
+            spill: None,
+            draws_random_numbers: false,
+            dropdown_option: None,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SpilledCell {
+    r: String,
+    c: String,
+    from: PlaceContents,
+    value: ValueContents,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shown: Option<crate::shown::ShownValue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    number_format_brought: Option<BroughtContents>,
+}
+
+impl SpilledCell {
+    fn into_record_cell(self) -> CellContents {
+        // Packed errors use a formula cell whose editable text is just an equals sign.
+        let mut cell = match self.value {
+            ValueContents::Number(value) => CellContents::new(self.r, self.c, Input::Number { value }),
+            ValueContents::Text(value) => CellContents::new(self.r, self.c, Input::Text { value }),
+            ValueContents::Boolean(value) => CellContents::new(self.r, self.c, Input::Boolean { value }),
+            ValueContents::Error(error) => {
+                let formula = StoredFormula { text_between_references: vec!["=".into()], references: Vec::new() };
+                let mut cell = CellContents::new(self.r, self.c, Input::Formula { formula });
+                cell.formula_text = Some("=".into());
+                cell.value = Some(ValueContents::Error(error));
+                cell
+            }
+        };
+        cell.shown = self.shown;
+        cell.number_format_brought = self.number_format_brought;
+        cell
+    }
+}
+
 /// A number format brought, as the page reads it.
 #[derive(Serialize)]
 pub struct BroughtContents {
@@ -905,7 +970,7 @@ impl ValueContents {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct PlaceContents {
     pub r: String,
     pub c: String,

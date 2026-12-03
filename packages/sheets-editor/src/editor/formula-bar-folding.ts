@@ -24,6 +24,9 @@ export interface FoldingWidths {
 export interface FormulaBarToFold {
   field: React.RefObject<HTMLElement | null>;
   text: string;
+  /** What stands before the field on its first line, taking from its width while it shows. */
+  boxAtStart: React.RefObject<HTMLElement | null>;
+  isBoxAtStart: boolean;
   toolsAtEnd: React.RefObject<HTMLElement | null>;
   areToolsAtEnd: boolean;
   isCardAsWideAsStrip: boolean;
@@ -91,6 +94,8 @@ export function measureFoldedLines(field: HTMLElement, text: string, widths: Fol
 export function useFormulaBarLines({
   field,
   text,
+  boxAtStart,
+  isBoxAtStart,
   toolsAtEnd,
   areToolsAtEnd,
   isCardAsWideAsStrip,
@@ -102,7 +107,8 @@ export function useFormulaBarLines({
     let view = strip?.ownerDocument.defaultView ?? null;
     if (strip === null || view === null) return;
     let stripWidth = () => strip.getBoundingClientRect().width;
-    let widthAtRest = () => stripWidth() - (toolsAtEnd.current?.getBoundingClientRect().width ?? 0);
+    let widthOf = (box: React.RefObject<HTMLElement | null>) => box.current?.getBoundingClientRect().width ?? 0;
+    let widthAtRest = () => stripWidth() - widthOf(boxAtStart) - widthOf(toolsAtEnd);
     let measure = () => {
       if (field.current === null) return;
       let measured = measureFoldedLines(field.current, text, {
@@ -126,6 +132,7 @@ export function useFormulaBarLines({
       lastWidthAtRest = widthAtRest();
     });
     resizeObserver.observe(strip);
+    if (isBoxAtStart && boxAtStart.current !== null) resizeObserver.observe(boxAtStart.current);
     if (areToolsAtEnd && toolsAtEnd.current !== null) resizeObserver.observe(toolsAtEnd.current);
     let mutationObserver = new view.MutationObserver(measure);
     mutationObserver.observe(strip, {
@@ -138,7 +145,7 @@ export function useFormulaBarLines({
       mutationObserver.disconnect();
       documentFonts.removeEventListener('loadingdone', measure);
     };
-  }, [field, text, toolsAtEnd, areToolsAtEnd, isCardAsWideAsStrip]);
+  }, [field, text, boxAtStart, isBoxAtStart, toolsAtEnd, areToolsAtEnd, isCardAsWideAsStrip]);
   return formulaBarLinesOf(text, lines, isOnlyRead);
 }
 export const NO_FOLDED_LINES: FoldedLines = {

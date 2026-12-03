@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { translateMessage, MESSAGE_LOCALE } from '../i18n/messages.ts';
+import { translateMessage, localeForSheetFormatting } from '../i18n/messages.ts';
 import { createInitialPageState } from '../state/initial-state.ts';
 import { clampScrollOfView, layoutOfView } from '../grid/layout.ts';
 import { scrollToShowCell } from '../grid/geometry.ts';
@@ -141,7 +141,7 @@ export function importQuestionHeading(about: ImportColumnQuestion['about'], exam
       id: '6MIRbUR0Ka',
     },
     {
-      names: new Intl.ListFormat(MESSAGE_LOCALE).format(names.map(quotedName)),
+      names: new Intl.ListFormat(localeForSheetFormatting('ListFormat')).format(names.map(quotedName)),
     },
   );
 }

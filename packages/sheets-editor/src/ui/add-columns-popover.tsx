@@ -2,9 +2,13 @@ import { Combobox } from '../kit/combobox.tsx';
 import { Popover } from '../kit/popover.tsx';
 import * as React from 'react';
 import { roomForMoreLines, parseLineCount } from '../grid/lines-at-end.ts';
-import { MESSAGE_LOCALE } from '../i18n/messages.ts';
 import { sheetMessages } from '../i18n/sheet-messages.ts';
-import { enterNumberUpToHint, upToAtATimeHint, addColumnsLabel } from '../i18n/grid-action-labels.ts';
+import {
+  enterNumberUpToHint,
+  upToAtATimeHint,
+  addColumnsLabel,
+  formatIndexForInput,
+} from '../i18n/grid-action-labels.ts';
 import { LiveAnnouncer } from './live-announcer.tsx';
 import { isTrustedEscapeClose } from '../app/page-guards.ts';
 import { popupPropsUnderHeader } from '../shell/bottom-insets.ts';
@@ -27,14 +31,14 @@ export function AddColumnsList({ columnCount, onCountChosen }: AddColumnsListPro
       : [typedCount, ...presets.filter((preset) => preset !== typedCount)].slice(0, Math.max(1, presets.length));
   let shownCounts = isPresetHighlighted ? [] : counts;
   return <div className={'flex w-[232px] flex-col p-[var(--ui-menu-gutter,0.25rem)] [[data-presentation=sheet]_&]:w-full'}><Combobox.Root<number> inline open filter={null} items={shownCounts} autoHighlight={typedCount !== null} inputValue={typed} onInputValueChange={(text) => {
-          setTyped((parseLineCount(text) ?? 0) > maxColumns ? maxColumns.toLocaleString(MESSAGE_LOCALE) : text);
+          setTyped((parseLineCount(text) ?? 0) > maxColumns ? formatIndexForInput( maxColumns) : text);
         }} onItemHighlighted={(count, { reason }) =>
           setIsPresetHighlighted(count !== undefined && typedCount === null && reason === 'none')} onValueChange={(count, details) => {
           details.cancel();
           if (count !== null) onCountChosen(count);
         }}><Combobox.PopupSearch placeholder={sheetMessages.columnsToAdd()} aria-label={sheetMessages.columnsToAdd()} inputMode="numeric" aria-describedby={captionId} aria-invalid={isTypedInvalid} /><Combobox.List aria-label={sheetMessages.addMoreColumns()}><Combobox.Group><Combobox.GroupLabel id={captionId}>{isTypedInvalid ? enterNumberUpToHint(maxColumns) : upToAtATimeHint(maxColumns)}</Combobox.GroupLabel>{shownCounts.map(
                   (count) =>
-                    <Combobox.Item key={count} value={count}>{addColumnsLabel(count)}</Combobox.Item>,
+                    <Combobox.Item key={count} value={count} className="sheet-row-lit-without-focus">{addColumnsLabel(count)}</Combobox.Item>,
                 )}</Combobox.Group></Combobox.List></Combobox.Root><LiveAnnouncer words={isTypedInvalid && enterNumberUpToHint(maxColumns)} /></div>;
 }
 export interface AddColumnsPopoverProps {

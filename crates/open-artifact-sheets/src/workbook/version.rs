@@ -11,11 +11,11 @@ use crate::formula::Reference;
 /// The first version, and the oldest still read.
 pub const OLDEST: u32 = 17;
 /// The newest version.
-pub const NEWEST: u32 = 55;
+pub const NEWEST: u32 = 57;
 
 /// Whether the module reads a released version.
 pub fn is_known(v: u32) -> bool {
-    matches!(v, 17 | 20..=30 | 32..=34 | 36..=39 | 42..=55)
+    matches!(v, 17 | 20..=30 | 32..=34 | 36..=39 | 42..=57)
 }
 
 /// The version an edit of these operations is written in.
@@ -97,7 +97,11 @@ fn of_op(op: &Op) -> u32 {
         Op::SetLocale { .. } => 32,
         Op::SetCellTables { .. } => 36,
         Op::ReorderRows { .. } => 42,
+        Op::SetNamedViews { named_views, .. }
+            if named_views.iter().any(|entry| entry.named_view.as_ref().is_some_and(|view| view.is_default)) => 57,
         Op::SetNamedViews { .. } => 45,
+        Op::SetColumnsOfConnectedTable { columns, .. }
+            if columns.iter().filter_map(|c| c.column.as_ref()).any(|c| c.formula().is_some()) => 56,
         Op::SetConnectedTables { .. } | Op::SetColumnsOfConnectedTable { .. } | Op::SetSnapshots { .. } => 48,
         Op::SetNamedRanges { .. } => 51,
         Op::SetProtections { .. } => 52,

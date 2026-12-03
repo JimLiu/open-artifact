@@ -6,6 +6,7 @@ import { nextLineHeight } from './cell-metrics-values.ts';
 import { NO_LIST } from '../editor/text-looks.ts';
 import { listAttributesOf } from '../ui/cell-list-attributes.ts';
 import { listLineGaps } from './cell-metrics.ts';
+import { toSheetPixels } from '../view/device-pixels.ts';
 /** A text whose wrapped lines are counted in the page, with its bold or italic parts and the levels of its list lines. */
 export interface TextToMeasureInPage extends Omit<TextToMeasure, 'parts' | 'levelsInLists'> {
   parts?: readonly WrappedTextPart[];
@@ -129,14 +130,13 @@ export function createDomTextMeasurer(counterElement: HTMLElement, maxCachedLine
       element.style.width = `${wrappedText.widthInPixels}px`;
       return element;
     });
-    measureInBox(
-      elements,
-      () =>
-        texts.forEach((wrappedText, index) => {
-          let height = (elements[index]?.getBoundingClientRect().height ?? 0) - listLineGaps(wrappedText.levelsInLists?.length ?? 1);
-          let lineCount = Math.round(height / nextLineHeight(wrappedText.font.size));
-          lineCounts.set(wrappedTextMeasureKey(wrappedText), Math.max(1, lineCount));
-        }),
+    measureInBox(elements, () =>
+      texts.forEach((wrappedText, index) => {
+        let height =
+          (elements[index]?.getBoundingClientRect().height ?? 0) - listLineGaps(wrappedText.levelsInLists?.length ?? 1);
+        let lineCount = Math.round(height / toSheetPixels(nextLineHeight(wrappedText.font.size)));
+        lineCounts.set(wrappedTextMeasureKey(wrappedText), Math.max(1, lineCount));
+      }),
     );
   }
   return {

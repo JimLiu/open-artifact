@@ -5,7 +5,7 @@ import { Spinner } from '../kit/spinner.tsx';
 import { ContentsBox } from '../ui/contents-box.tsx';
 import { WordsWithColumnNames } from '../ui/card-rows.tsx';
 import { preventMouseDownDefault } from '../ui/dom-events.ts';
-import { sheetMessages } from '../i18n/sheet-messages.ts';
+import { ConnectedTableRefreshTime, ConnectedTableActionButtons } from '../export/google-sheets-send-notice.tsx';
 import type { MessagePart } from '../i18n/messages.ts';
 import type { StyleWithVariables } from '../grid/cell-drawing.tsx';
 import { connectedTableMessages } from './connected-table-messages.ts';
@@ -28,41 +28,60 @@ export interface ConnectedTableBarProps {
 }
 
 export const ConnectedTableBar = React.memo(function ({ ref, ...props }: ConnectedTableBarProps) {
-  let { bar, onRefresh, onAgentAsked } = props,
-    { connector, stands } = bar,
-    labelId = React.useId();
+  let { bar } = props;
+  let { connector, stands } = bar;
+  let tellsOfIssue = bar.isAmiss && !bar.hasNoRecords;
+  let isStandingShown = bar.isLoading || !bar.hasNoRecords;
+  let labelId = React.useId();
   return (
-    <fieldset ref={ref} aria-labelledby={labelId} className={`sheet-own-filter-bar sheet-connected-table-bar ${props.className}`} style={props.style}>
+    <fieldset
+      ref={ref}
+      aria-labelledby={labelId}
+      className={`sheet-own-filter-bar sheet-connected-table-bar ${props.className}`}
+      style={props.style}
+    >
       <ContentsBox onMouseDown={preventMouseDownDefault} onKeyDown={props.onKeyDown}>
-        <div className="sheet-own-filter-parts">
-          <span aria-hidden className="sheet-own-filter-glyph">
-            {bar.isLoading ? <Spinner size="sm" inheritColor /> : <Icon name={bar.isAmiss ? 'Warning' : 'Database'} customSize={14} />}
+        <div className="sheet-connected-table-parts">
+          <span
+            aria-hidden
+            className="sheet-connected-table-sign"
+            data-tells-of={tellsOfIssue ? (stands.kind === 'refused' ? 'refusal' : 'rowsAmiss') : undefined}
+          >
+            {bar.isLoading && !bar.hasNoRecords ? (
+              <Spinner size="sm" inheritColor />
+            ) : (
+              <Icon name={tellsOfIssue ? 'Warning' : 'Database'} customSize={14} />
+            )}
           </span>
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-sm gap-y-xs">
-            <bdi id={labelId} className="min-w-0 truncate font-semibold">
+            <bdi id={labelId} className={tellsOfIssue ? 'sr-only' : 'min-w-0 truncate font-medium'}>
               {connector ?? connectedTableMessages.connectedTable()}
             </bdi>
-            <span className="min-w-0 flex-1 basis-40 overflow-hidden wrap-anywhere text-secondary">
-              <WordsWithColumnNames words={props.howItStandsInWords} />
+            <span
+              className={`min-w-0 flex-1 overflow-hidden wrap-anywhere ${tellsOfIssue ? 'basis-40 text-primary' : 'basis-20 text-secondary'}`}
+            >
+              {stands.kind === 'current' && !tellsOfIssue ? (
+                <ConnectedTableRefreshTime fetchedAtMs={stands.fetchedAtMs} inFull={props.howItStandsInWords} />
+              ) : (
+                isStandingShown && <WordsWithColumnNames words={props.howItStandsInWords} />
+              )}
             </span>
             <span className="ms-auto flex flex-wrap items-center justify-end gap-x-sm gap-y-xs">
-              {stands.kind === 'refused' && (
-                <Button variant="ghost" size="xs" iconOnly icon={<Icon name="X" size="sm" />} aria-label={connectedTableMessages.dismiss()} onClick={props.onRefusalSentAway} />
-              )}
-              {bar.wayOut === 'askAgent' && onAgentAsked !== null && (
-                <Button variant="secondary" size="xs" className="text-accent" disabled={props.hasUnsavedEdits} onClick={onAgentAsked}>
-                  {sheetMessages.askAgentToFix()}
-                </Button>
-              )}
-              {onRefresh !== null && (
-                <Button variant="secondary" size="xs" className="text-accent" disabled={bar.isRefreshUnderWay} onClick={onRefresh}>
-                  {bar.hasBeenFetched ? connectedTableMessages.refresh() : connectedTableMessages.loadData()}
-                </Button>
-              )}
+              {!bar.hasNoRecords && <ConnectedTableActionButtons {...props} size="xs" />}
               {connector !== null && (
-                <Button variant="ghost" size="xs" className="text-accent" aria-expanded={bar.isPaneOpen} onClick={props.onSourceToggled}>
+                <Button variant="ghost" size="xs" aria-expanded={bar.isPaneOpen} onClick={props.onSourceToggled}>
                   {connectedTableMessages.source()}
                 </Button>
+              )}
+              {stands.kind === 'refused' && isStandingShown && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  iconOnly
+                  icon={<Icon name="X" size="sm" />}
+                  aria-label={connectedTableMessages.dismiss()}
+                  onClick={props.onRefusalSentAway}
+                />
               )}
             </span>
           </div>

@@ -68,6 +68,7 @@ import type { ImportTextOnRow } from './csv-file.tsx';
 import type { ColumnsAskedAgain } from './settings-pane.tsx';
 import type { ImportColumnQuestion, ImportSettingsToCheck } from './settings-to-check.ts';
 import type { LinesAndColumnsUnfolded } from './import-picture.tsx';
+import { createTabKeyFocusTracker } from '../ui/sheet-tabs/tab-strip.tsx';
 /** A tab of the review when it is shown in tabs. */
 export type ImportReviewTab = 'settings' | 'preview';
 /** How a row of the settings came to be pointed at. */
@@ -402,6 +403,10 @@ export function ImportReviewInDialog({
   let isTurnSettled = useTrueAfterDelay(!isRead, SETTINGS_TURN_DELAY_MS);
   let [tabChosen, setTabChosen] = React.useState<ImportReviewTab | null>(null);
   let tab = tabChosen ?? 'settings';
+  let [tabKeyFocus] = React.useState(createTabKeyFocusTracker);
+  let chooseTabOnKeyFocus = (focusTab: ImportReviewTab) => () => {
+    if (tabKeyFocus.hasKeyBroughtFocus()) setTabChosen(focusTab);
+  };
   let [shownWordOfAgent, setShownWordOfAgent] = React.useState(wordOfAgent);
   if (shownWordOfAgent !== wordOfAgent) {
     setShownWordOfAgent(wordOfAgent);
@@ -607,7 +612,7 @@ export function ImportReviewInDialog({
     (<>{isRead &&
           <div className="flex min-h-6 items-center ps-px text-footnote">{agentAtWork}</div>}<div className="flex flex-col gap-sm">{wishToAgent}</div></>);
   return <TooltipGroup>{isInTabs &&
-        <Tabs.Root value={tab} onValueChange={(chosen: ImportReviewTab) => setTabChosen(chosen)} onFocus={() => setTabChosen((chosen) => chosen ?? tab)} className="shrink-0 pb-md"><Tabs.List flush aria-label={importReviewMessages.settingsOrPreview()}><Tabs.Tab value="settings" id={`${tabsId}-settings`} aria-controls={`${tabsId}-panel-settings`}>{importReviewMessages.settingsTab()}</Tabs.Tab><Tabs.Tab value="preview" id={`${tabsId}-preview`} aria-controls={`${tabsId}-panel-preview`}>{importReviewMessages.previewTab()}</Tabs.Tab></Tabs.List></Tabs.Root>}<div role="presentation" className="sheet-import-in-dialog -mx-[var(--ui-pad-xl)]" data-is-in-tabs={isInTabs || undefined}><div ref={previewRef} {...tabPanelPropsOf('preview')} className={PICTURE_BOX_CLASS}>{proposal}{picture !== null &&
+        <Tabs.Root value={tab} onValueChange={(chosen: ImportReviewTab) => setTabChosen(chosen)} onFocus={() => setTabChosen((chosen) => chosen ?? tab)} className="shrink-0 pb-md"><Tabs.List flush aria-label={importReviewMessages.settingsOrPreview()} activateOnFocus={false} onKeyDownCapture={tabKeyFocus.keyPressed}><Tabs.Tab value="settings" id={`${tabsId}-settings`} aria-controls={`${tabsId}-panel-settings`} onFocus={chooseTabOnKeyFocus('settings')}>{importReviewMessages.settingsTab()}</Tabs.Tab><Tabs.Tab value="preview" id={`${tabsId}-preview`} aria-controls={`${tabsId}-panel-preview`} onFocus={chooseTabOnKeyFocus('preview')}>{importReviewMessages.previewTab()}</Tabs.Tab></Tabs.List></Tabs.Root>}<div role="presentation" className="sheet-import-in-dialog -mx-[var(--ui-pad-xl)]" data-is-in-tabs={isInTabs || undefined}><div ref={previewRef} {...tabPanelPropsOf('preview')} className={PICTURE_BOX_CLASS}>{proposal}{picture !== null &&
                 <ImportHeadingsRow open={open} picture={picture} place={PICTURE_ORIGIN} zoom={zoom} columnsRevealed={columnsRevealed} columnsUnfolded={columnsUnfolded} onKindsWanted={onKindsWanted} onChangedByHand={changeByHand} onColumnWanted={onColumnWanted} />}{picture !== null &&
                 !hasLinesUnfolded &&
                 <ImportRowNumbers open={open} picture={picture} lastRow={lastRow} place={PICTURE_ORIGIN} zoom={zoom} onChangedByHand={isOff ? null : (change: ImportChangeByHand) => (isPlanDrawn ? changeByHand(change) : undefined)} onRowWanted={onRowWanted} />}{shimmer}</div><div {...tabPanelPropsOf('settings')} className={IMPORT_PANE_CLASS} data-is-read={isRead || undefined} data-comes-in-turn={(hasBeenRead && !isRead && !isTurnSettled) || undefined}><SidePane ref={paneRef} title={importDialogLabels.importTitle()} takesNoTyping={false} width={SIDE_PANE_DEFAULT_WIDTH} onWidthChange={() => {

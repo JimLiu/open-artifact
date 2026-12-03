@@ -4,6 +4,7 @@ import type { FilterTerm } from './filter-model.ts';
 import { isSameJsonValue } from '../model/same-json.ts';
 import type { LimitsOfNamedViews, WorkbookReads } from '../model/workbook.ts';
 import type { FilterTable, OwnFilter } from './own-filters.ts';
+import { sheetLanguageTag } from '../i18n/messages.ts';
 /** The filter and the sort a named view asks for. */
 export type NamedViewSettings = Pick<NamedView, 'filter' | 'sortBy'>;
 /** A named view of a table, with its id. */
@@ -60,8 +61,8 @@ export function namedViewsOfOwnFilter(
           columns.some((tableColumn) => tableColumn.c === columnId),
         )
       );
-    },
-    namedViews: NamedViewOfTable[] = reads
+    };
+  let namedViews: NamedViewOfTable[] = reads
       .namedViewsIn(sheetId)
       .filter(({ namedView }) => belongsHere(namedView))
       .map(({ namedViewId, namedView: settings }) =>
@@ -72,14 +73,12 @@ export function namedViewsOfOwnFilter(
           settings,
         ),
       );
-  return (
     namedViews.sort((namedView, other) =>
-      namedView.name.localeCompare(other.name, undefined, {
+      namedView.name.localeCompare(other.name, sheetLanguageTag(), {
         numeric: true,
       }),
-    ),
-    namedViews
   );
+  return namedViews;
 }
 export function namedViewOnTable(
   { filter, sortBy }: NamedViewSettings,

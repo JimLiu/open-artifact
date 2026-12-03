@@ -320,7 +320,10 @@ test('a workbook whose cells are clipped by name loads', () => {
       { kind: 'setCellFormats', sheetId, formats: [{ rows: [{ base: `row_${base}`, first: 0, count: 1 }], columns: [{ base: `col_${base}`, first: 0, count: 1 }], format: { alignment: { wrap: 'clip' } } }] },
     ];
     client.request({ kind: 'receiveServerRevision', revision: 1 });
-    const loaded = client.request({ kind: 'receiveLoadPage', v: NEWEST_FORMAT_VERSION, revision: 1, from: 0, ops, next: null });
+    const written = client.request({ kind: 'linesOfLoad', ops });
+    assert.equal(written.kind, 'linesOfLoad', JSON.stringify(written));
+    const lines = written.kind === 'linesOfLoad' ? written.lines : '';
+    const loaded = client.request({ kind: 'receiveLinesOfLoad', v: NEWEST_FORMAT_VERSION, revision: 1, from: 0, lines, next: null });
     assert.equal(loaded.kind === 'syncState' && loaded.isLoaded, true, JSON.stringify(loaded));
   } finally {
     client.free();
@@ -496,6 +499,44 @@ test('a pivot table goes on a new sheet, reads back as its specification, and ch
   }
 });
 
+test('a table opens in one default named view at most, written in format 57', () => {
+  const book = new Workbook();
+  try {
+    book.type([[0, 0, 'Name'], [0, 1, 'Score'], [1, 0, 'a'], [1, 1, '3'], [2, 0, 'b'], [2, 1, '1']]);
+    book.edit({
+      kind: 'declareCellTable',
+      sheetId: book.sheetId,
+      cellTable: { headerRows: { firstRow: book.row(0), lastRow: book.row(0) }, firstColumn: book.column(0), lastColumn: book.column(1), footerRows: null },
+    });
+    const cellTableId = sheetsOf(book.client)[0]?.cellTables?.[0]?.cellTableId;
+    assert.ok(cellTableId);
+    const view = (name: string) => ({ name, cellTableId, filter: null, sortBy: [{ c: book.column(1), direction: 'descending' as const }] });
+    const plain = book.edit({ kind: 'saveNamedView', sheetId: book.sheetId, namedViewId: null, namedView: view('By score') });
+    assert.equal(plain[0]?.v, 45);
+    const first = sheetsOf(book.client)[0]?.namedViews?.[0];
+    assert.ok(first);
+    assert.equal(first.namedView.isDefault, undefined);
+
+    const asDefault = book.edit({ kind: 'saveNamedView', sheetId: book.sheetId, namedViewId: null, namedView: view('Top'), asDefault: true });
+    assert.equal(asDefault[0]?.v, 57);
+    const top = sheetsOf(book.client)[0]?.namedViews?.find((entry) => entry.namedView.name === 'Top');
+    assert.equal(top?.namedView.isDefault, true);
+
+    // Another made the default takes it from the first; saving it again keeps it.
+    book.edit({ kind: 'setDefaultNamedView', sheetId: book.sheetId, cellTableId, namedViewId: first.namedViewId });
+    const defaults = () => (sheetsOf(book.client)[0]?.namedViews ?? []).filter((entry) => entry.namedView.isDefault === true).map((entry) => entry.namedViewId);
+    assert.deepEqual(defaults(), [first.namedViewId]);
+    book.edit({ kind: 'saveNamedView', sheetId: book.sheetId, namedViewId: first.namedViewId, namedView: view('Highest first') });
+    assert.deepEqual(defaults(), [first.namedViewId]);
+
+    book.edit({ kind: 'setDefaultNamedView', sheetId: book.sheetId, cellTableId, namedViewId: null });
+    assert.deepEqual(defaults(), []);
+    assert.equal(book.refusal({ kind: 'setDefaultNamedView', sheetId: book.sheetId, cellTableId: 'tbl_zzzzzzzzzz.0', namedViewId: null }), 'unknownCellTable');
+  } finally {
+    book.free();
+  }
+});
+
 test('columns moved among the cells of a table take their named views along', () => {
   const book = new Workbook();
   try {
@@ -569,7 +610,9 @@ test('a sheet that shows an interactive view takes its writes, keeps their defau
     ];
     client.request({ kind: 'answerBeforeCalculating' });
     client.request({ kind: 'receiveServerRevision', revision: 1 });
-    const loaded = client.request({ kind: 'receiveLoadPage', from: 0, revision: 1, v: NEWEST_FORMAT_VERSION, ops, next: null });
+    const linesOf = client.request({ kind: 'linesOfLoad', ops });
+    const lines = linesOf.kind === 'linesOfLoad' ? linesOf.lines : '';
+    const loaded = client.request({ kind: 'receiveLinesOfLoad', from: 0, revision: 1, v: NEWEST_FORMAT_VERSION, lines, next: null });
     assert.equal(loaded.kind, 'syncState', JSON.stringify(loaded));
     const sheets = sheetsOf(client);
     assert.equal(sheets[1]?.interactive, viewId);

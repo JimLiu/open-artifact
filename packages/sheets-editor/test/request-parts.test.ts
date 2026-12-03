@@ -34,6 +34,13 @@ test('a chart, a rule, a blank sheet', () => {
   assert.deepEqual(blank.selectionSnapshot, { kind: 'sheet', label: 'Sheet 3', count: 1 });
 });
 
+test('the error in a formula column of a connected table', () => {
+  const asked = agentRequestOf({ label: 'Connected table', formulaColumnNumber: 3, sheetNumber: 2 })!;
+  assert.equal(asked.text, 'About the error in this formula column.');
+  assert.equal(asked.userText, undefined);
+  assert.deepEqual(asked.context, { formulaColumnNumber: 3, sheetNumber: 2 });
+});
+
 test('a connected table that did not refresh: why, as context, with the sheet as the snapshot', () => {
   const refresh = agentRequestOf({ label: 'Connected table', whyNotRefreshed: 'answerTooLarge', sheetNumber: 2 })!;
   assert.equal(refresh.text, 'About why this connected table did not refresh.');

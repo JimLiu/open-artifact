@@ -39,6 +39,11 @@ export interface CalendarTapContext {
   reads: ReadsWithTextMeasurer;
   canEdit: boolean;
 }
+/** What entering a value from the calendar says it did, entered or not. */
+export interface CalendarValueDone {
+  ifEntered: 'todayEntered' | 'currentTimeEntered';
+  ifNot: 'noDateEntered' | 'noTimeEntered';
+}
 export function isCalendarFormat(
   { numberFormat, cellControl }: Pick<WholeCellFormat, 'numberFormat' | 'cellControl'>,
   reads: WorkbookReads,
@@ -124,33 +129,10 @@ export function pickDayInCalendar(state: PageState, reads: WorkbookReads, day: s
   });
 }
 export function enterTodayInCell(state: PageState, reads: WorkbookReads, today: string): PageTransition {
-  let cell = activeAnchorCell(state, reads);
-  let { kind: cellControl } = reads.formatOf(cell).cellControl;
-  let controlOfCell = cellControl === 'checkbox' && !isShownCheckboxCell(reads, cell) ? 'none' : cellControl;
-  if (controlOfCell !== 'none') {
-    let cellArea = mergedAreaOrCellOf(reads, cell);
-    if (cellArea === null) return withNoEffects(state);
-    return withNoEffects({
-      ...state,
-      lastDone: {
-        what: 'noDateEntered',
-        cellHas: controlOfCell,
-        cell: areaToA1AsStored(cellArea, ownRowOrderOfSheet(reads, cell.sheetId)),
-      },
-    });
-  }
-  return queueEdit(
-    state,
-    enterEntryEdit(cell, {
-      kind: 'day',
-      day: today,
-    }),
-    {
-      ...IF_QUEUED_DEFAULTS,
-      select: selectionAtCell(cell),
-      done: 'todayEntered',
-    },
-  );
+  return enterCalendarValue(state, reads, (cell) => enterEntryEdit(cell, { kind: 'day', day: today }), {
+    ifEntered: 'todayEntered',
+    ifNot: 'noDateEntered',
+  });
 }
 export function pickTimeInCalendar(state: PageState, reads: WorkbookReads, { time, today, thenCalendar }: TimeChosenInCalendar): PageTransition {
   let cell = activeAnchorCell(state, reads);
@@ -220,6 +202,49 @@ export function keepCalendarInStep(stateBefore: PageState, stateAfter: PageState
           time,
         },
       };
+}
+export function enterCalendarValue(
+  state: PageState,
+  reads: WorkbookReads,
+  editOf: (cell: CellId) => EnterEdit,
+  done: CalendarValueDone,
+): PageTransition {
+  let cell = activeAnchorCell(state, reads);
+  let { kind: cellControl } = reads.formatOf(cell).cellControl;
+  let cellHas = cellControl === 'checkbox' && !isShownCheckboxCell(reads, cell) ? 'none' : cellControl;
+  if (cellHas !== 'none') {
+    let cellArea = mergedAreaOrCellOf(reads, cell);
+    if (cellArea === null) return withNoEffects(state);
+    return withNoEffects({
+      ...state,
+      lastDone: {
+        what: done.ifNot,
+        cellHas,
+        cell: areaToA1AsStored(cellArea, ownRowOrderOfSheet(reads, cell.sheetId)),
+      },
+    });
+  }
+  return queueEdit(state, editOf(cell), {
+    ...IF_QUEUED_DEFAULTS,
+    select: selectionAtCell(cell),
+    done: done.ifEntered,
+  });
+}
+export function enterTimeInCell(state: PageState, reads: WorkbookReads, today: string, time: TimeOfDay): PageTransition {
+  let timeShown = shownTimeFor(reads, time, reads.patternOfATimeOfDay);
+  if (timeShown === null) return withNoEffects(state);
+  return enterCalendarValue(
+    state,
+    reads,
+    (cell) =>
+      reads.formatOf(cell).numberFormat.kind === 'dateAndTime'
+        ? dayAndTimeEntry(cell, today, time, reads.decimalSign)
+        : enterTextEdit(cell, timeShown),
+    {
+      ifEntered: 'currentTimeEntered',
+      ifNot: 'noTimeEntered',
+    },
+  );
 }
 export const EARLIEST_ISO_DAY = '0001-01-01';
 export const LATEST_ISO_DAY = '9999-12-31';

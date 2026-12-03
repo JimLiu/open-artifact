@@ -1,21 +1,34 @@
 import * as React from 'react';
-import { Button } from '../kit/button.tsx';
-import { Icon } from '../kit/icon.tsx';
-import { Menu } from '../kit/menu.tsx';
-import { ResizeHandle } from '../kit/resize-handle.tsx';
-import { ContentsBox } from '../ui/contents-box.tsx';
-import { useLatestCallback } from '../ui/latest-callback.ts';
-import { SORT_DIRECTION_ICONS } from '../ui/icons/sort-direction.tsx';
+import {
+  RECORDS_DEFAULT_COLUMN_WIDTH,
+  doesKeyStepBackIntoCellsButF6,
+  isFilteredOrSortedRecord,
+} from '../formulas/fix/errors-notice.tsx';
+import { Skeleton } from '../kit/skeleton.tsx';
+import { PlaceholderPattern } from '../placeholder/pattern.tsx';
 import { clampColumnWidth } from '../grid/geometry.ts';
-import { MAX_COLUMN_WIDTH } from '../model/line-sizes.ts';
+import { useLatestCallback } from '../ui/latest-callback.ts';
 import { isSameCell } from '../selection/model.ts';
-import { filterByColumnLabel } from './filter-messages.ts';
-import { resizeColumnsLabel } from '../i18n/grid-action-labels.ts';
-import { sheetMessages } from '../i18n/sheet-messages.ts';
+import { ShimmerText } from '../kit/shimmer-text.tsx';
 import { connectedTableMessages } from './connected-table-messages.ts';
+import { Icon } from '../kit/icon.tsx';
+import { errorCellUnderMouse } from '../formulas/error-card.tsx';
+import { ContentsBox } from '../ui/contents-box.tsx';
+import { Menu } from '../kit/menu.tsx';
+import { Button } from '../kit/button.tsx';
+import { MENU_CARETS } from '../ui/menu-trigger.tsx';
+import { deleteColumnsLabel, resizeColumnsLabel } from '../i18n/grid-action-labels.ts';
+import { filterByColumnLabel } from './filter-messages.ts';
+import { ResizeHandle } from '../kit/resize-handle.tsx';
+import { MAX_COLUMN_WIDTH } from '../model/line-sizes.ts';
+import { referenceTintStyle } from '../grid/cell-drawing.tsx';
 import type { ColumnId, SheetId } from '@open-artifact/sheets-core';
 import type { CellId } from '../model/workbook.ts';
+import type { PaneRect } from '../grid/geometry.ts';
 import type { RecordColumn, RecordsOfTable } from './sort.ts';
+import type { MarkedInRecords } from './connected-table-view.ts';
+import type { ErrorCardHover } from '../formulas/error-card.tsx';
+import type { StyleWithVariables } from '../grid/cell-drawing.tsx';
 
 /** A cell of the records: its line (0 is the names) and its column. */
 export interface CellOfRecords {
@@ -61,10 +74,32 @@ export interface DraggingOverRecords {
 export type SizingEnd = 'size' | 'drop';
 /** Which column a records cell is in use with: the last one, or one between. */
 export type ColumnInUse = 'last' | 'too';
+/** What pressed a record. */
+export type RecordPressedBy = 'mouse' | 'fingerOrPen';
+/** How a cell of the records was picked: by a press, or by a key that scrolls once the pick is done. */
+export type RecordPickedBy = RecordPressedBy | { key: { oncePicked: () => void } };
+/** What a column's menu does to a column filled by a formula. */
+export type FormulaColumnAct = 'editFormula' | 'rename' | 'delete';
+/** A reference of the entry drawn on the records. */
+export type ReferenceInRecords = MarkedInRecords['references'][number];
+/** How the text of a measured cell sits in it. */
+export interface TextOfCellMeasured {
+  clearBeforeText: number;
+  fontSizeInPixels: number;
+}
+/** Where a cell of the records stands, from the grid's corner and unzoomed, as the page measured it. */
+export interface CellOfTableMeasured extends TextOfCellMeasured {
+  cellId: CellId;
+  /** `null` when the cell is out of sight. */
+  box: PaneRect | null;
+  /** The part of the records the cell shows in. */
+  showsIn: PaneRect;
+}
 export interface RecordsTableProps {
   records: RecordsOfTable;
   found: FoundInRecords | null;
   selected: SelectedInRecords | null;
+  marked: MarkedInRecords;
   isLoading: boolean;
   zoom: number;
   scrollerRef: React.RefObject<HTMLTableElement | null>;
@@ -73,17 +108,31 @@ export interface RecordsTableProps {
   columnInUse: ColumnId | null;
   inUseFrom?: ColumnId | null;
   isViewOnly: boolean;
-  onCellPicked: (cell: CellId, isExtended: boolean, scrollAfter?: () => void) => void;
+  /** Whether the entry of the active cell is open in the records. */
+  isOwnEntryOpen: boolean;
+  /** The text being typed in a cell the records do not show, or null. */
+  textOfEntryOutOfView: string | null;
+  isTextOfEntryPointed: boolean;
+  mouseAroundErrors: ErrorCardHover;
+  errorOfActiveRecordInWords: string | null;
+  onCellPicked: (cell: CellId, isExtended: boolean, pickedBy: RecordPickedBy) => void;
+  onCellMeasured: (cellId: CellId, box: DOMRect | null, showsIn: DOMRect, text: TextOfCellMeasured) => void;
   isEventUnfinished: () => boolean;
   onKeyForCells: (event: React.KeyboardEvent<HTMLTableElement>, scrollAfter: () => void) => void;
   onKeyDown: (event: React.KeyboardEvent) => void;
   wasKeyPressedLast: () => boolean;
+  hasTabOrF6BroughtFocusFrom: (relatedTarget: EventTarget | null) => boolean;
   onNamePressed: (columnId: ColumnId, button: HTMLButtonElement, shiftKey: boolean) => void;
   onCopyChosen: (column: RecordColumn, what: 'column' | 'reference') => void;
   onColumnSized: (sheetId: SheetId, columnId: ColumnId, width: number, whenRefused: () => void) => void;
+  onFormulaColumnAsked: () => void;
+  onFormulaColumnActedOn: (columnId: ColumnId, act: FormulaColumnAct) => void;
 }
 
-export function recordsInnerBox(table: HTMLElement, headHeight: number): { left: number; right: number; top: number; bottom: number } {
+export function recordsInnerBox(
+  table: HTMLElement,
+  headHeight: number,
+): { left: number; right: number; top: number; bottom: number } {
   let box = table.getBoundingClientRect(),
     [left, top] = [box.left + table.clientLeft, box.top + table.clientTop];
   return {
@@ -93,203 +142,342 @@ export function recordsInnerBox(table: HTMLElement, headHeight: number): { left:
     bottom: top + table.clientHeight,
   };
 }
+export function RecordsLoadingPlaceholder({ zoom }: { zoom: number }) {
+  let style: StyleWithVariables = {
+    top: RECORD_HEIGHT_PX * zoom,
+    '--sheet-placeholder-row-height': `${RECORD_HEIGHT_PX * zoom}px`,
+    '--sheet-placeholder-column-width': `${RECORDS_DEFAULT_COLUMN_WIDTH * zoom}px`,
+  };
+  return (
+    <div aria-hidden className="sheet-records-on-their-way sheet-placeholder-grid" style={style}>
+      <div className="sheet-placeholder-cells">
+        <Skeleton decorative className="size-full rounded-none" />
+        <PlaceholderPattern />
+      </div>
+    </div>
+  );
+}
 export const RECORD_HEIGHT_PX = 32;
 export const RECORDS_OVERSCAN = 12;
 export const MIN_RECORD_COLUMN_WIDTH = 48;
 export const RECORDS_EDGE_SCROLL_SPEED = 0.4;
-export const clampLeastValueMost = (least: number, value: number, most: number): number => Math.max(least, Math.min(value, most));
+export const clampLeastValueMost = (least: number, value: number, most: number): number =>
+  Math.max(least, Math.min(value, most));
 export const headerCellsOf = (table: HTMLElement): HTMLTableCellElement[] => [...table.querySelectorAll('th')];
 export const recordColumnWidth = (width: number): number => Math.max(MIN_RECORD_COLUMN_WIDTH, clampColumnWidth(width));
 export const RecordsTable = React.memo(function (props: RecordsTableProps) {
-  let { records, found, selected, isLoading, zoom, scrollerRef, isPointedIn, columnInUse } = props,
-    [isFocusByKey, setIsFocusByKey] = React.useState(false),
-    { recordCount } = records,
-    [recordsBefore, setRecordsBefore] = React.useState(records);
+  let { records, found, selected, marked, isLoading, zoom, scrollerRef, isPointedIn, columnInUse } = props;
+  let [isFocusByKey, setIsFocusByKey] = React.useState(false);
+  let [isComeToByTabOrF6, setIsComeToByTabOrF6] = React.useState(false);
+  let { recordCount } = records;
+  let [recordsBefore, setRecordsBefore] = React.useState(records);
   if (!records.areOnTheirWay && recordsBefore !== records) setRecordsBefore(records);
-  let recordCountShown = (records.areOnTheirWay ? recordsBefore : records).recordCount,
-    columns = !records.areOnTheirWay
-      ? records.columns
-      : records.columns.map((column) => {
-          let columnBefore = recordsBefore.columns.find(({ columnId }) => columnId === column.columnId) ?? column,
-            { widthInPixels } = column.isFitted ? columnBefore : column;
-          return {
-            ...column,
-            widthInPixels,
-            alignment: columnBefore.alignment,
-          };
-        }),
-    [lastInUseIndex = -1, firstInUseIndex = -1] = [columnInUse, props.inUseFrom ?? columnInUse].map((columnId) =>
-      columns.findIndex(({ columnId: each }) => each === columnId),
-    ),
-    inUseOfColumn = (index: number): ColumnInUse | undefined => {
-      if (index === lastInUseIndex) return 'last';
-      return (index - firstInUseIndex) * (index - lastInUseIndex) <= 0 && firstInUseIndex >= 0 && lastInUseIndex >= 0 ? 'too' : void 0;
-    },
-    [scrolled, setScrolled] = React.useState({
-      top: 0,
-      height: 0,
-    });
+  let recordsShown = records.areOnTheirWay ? recordsBefore : records;
+  let recordCountShown = recordsShown.recordCount;
+  let isEmpty = recordCountShown === 0 && !recordsShown.areAllFilteredOut;
+  let columns = !records.areOnTheirWay
+    ? records.columns
+    : records.columns.map((column) => {
+        let columnBefore = recordsBefore.columns.find(({ columnId }) => columnId === column.columnId) ?? column;
+        let { widthInPixels } = column.isFitted ? columnBefore : column;
+        return {
+          ...column,
+          widthInPixels,
+          alignment: columnBefore.alignment,
+        };
+      });
+  let [lastInUseIndex = -1, firstInUseIndex = -1] = [columnInUse, props.inUseFrom ?? columnInUse].map((columnId) =>
+    columns.findIndex(({ columnId: each }) => each === columnId),
+  );
+  let inUseOfColumn = (index: number): ColumnInUse | undefined => {
+    if (index === lastInUseIndex) return 'last';
+    return (index - firstInUseIndex) * (index - lastInUseIndex) <= 0 && firstInUseIndex >= 0 && lastInUseIndex >= 0
+      ? 'too'
+      : undefined;
+  };
+  let [scrolled, setScrolled] = React.useState({
+    top: 0,
+    height: 0,
+  });
   React.useLayoutEffect(() => {
     let scroller = scrollerRef.current;
     if (scroller === null) return;
-    let measure = () =>
-        setScrolled({
-          top: scroller.scrollTop,
-          height: scroller.clientHeight,
-        }),
-      observer = new ResizeObserver(measure);
-    return (
-      observer.observe(scroller),
-      scroller.addEventListener('scroll', measure, { passive: true }),
-      () => {
-        (observer.disconnect(), scroller.removeEventListener('scroll', measure));
-      }
-    );
-  }, [scrollerRef]),
-    React.useLayoutEffect(() => {
-      if (columnInUse === null) return;
-      scrollerRef.current?.querySelector('[data-is-in-use="last"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }, [scrollerRef, columnInUse]);
-  let rowHeight = RECORD_HEIGHT_PX * zoom,
-    { line: goneToLine = null, columnId: goneToColumnId = null } = found?.goneTo ?? {},
-    foundOf = (line: number, columnId: ColumnId | undefined): 'now' | 'too' | undefined =>
-      columnId === void 0 || found?.columnsByLine.get(line)?.has(columnId) !== true
-        ? void 0
-        : line === goneToLine && columnId === goneToColumnId
-          ? 'now'
-          : 'too',
-    firstLineDrawn = Math.max(0, Math.floor(scrolled.top / rowHeight) - RECORDS_OVERSCAN),
-    endLineDrawn = Math.min(recordCount, Math.ceil((scrolled.top + scrolled.height) / rowHeight) + RECORDS_OVERSCAN),
-    [widthsSet, setWidthsSet] = React.useState(new Map<ColumnId, number>()),
-    widthOf = (column: RecordColumn): number => recordColumnWidth(widthsSet.get(column.columnId) ?? column.widthInPixels),
-    sizingRef = React.useRef<SizingOfColumn | null>(null),
-    setWidths = () => {
-      let widths = columns.map(
-        (column) =>
-          `max(${(sizingRef.current?.columnId === column.columnId ? sizingRef.current.width : widthOf(column)) * zoom}px, 2 * var(--ui-gap-sm))`,
-      );
-      scrollerRef.current?.style.setProperty('--sheet-records-widths', widths.join(' '));
+    let measureScrolled = () =>
+      setScrolled({
+        top: scroller.scrollTop,
+        height: scroller.clientHeight,
+      });
+    let observer = new ResizeObserver(measureScrolled);
+    observer.observe(scroller);
+    scroller.addEventListener('scroll', measureScrolled, { passive: true });
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener('scroll', measureScrolled);
     };
+  }, [scrollerRef]);
+  React.useLayoutEffect(() => {
+    if (columnInUse === null) return;
+    scrollerRef.current?.querySelector('[data-is-in-use="last"]')?.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest',
+    });
+  }, [scrollerRef, columnInUse]);
+  let rowHeight = RECORD_HEIGHT_PX * zoom;
+  let { line: goneToLine = null, columnId: goneToColumnId = null } = found?.goneTo ?? {};
+  let foundOf = (line: number, columnId: ColumnId | undefined): 'now' | 'too' | undefined =>
+    columnId === undefined || found?.columnsByLine.get(line)?.has(columnId) !== true
+      ? undefined
+      : line === goneToLine && columnId === goneToColumnId
+        ? 'now'
+        : 'too';
+  let firstLineDrawn = Math.max(0, Math.floor(scrolled.top / rowHeight) - RECORDS_OVERSCAN);
+  let endLineDrawn = Math.min(recordCount, Math.ceil((scrolled.top + scrolled.height) / rowHeight) + RECORDS_OVERSCAN);
+  let [widthsSet, setWidthsSet] = React.useState(new Map<ColumnId, number>());
+  let [widthsWhileNamed, setWidthsWhileNamed] = React.useState(new Map<ColumnId, number>());
+  let columnStartingNaming = columns.find(
+    ({ columnId }) => marked.columnsBeingNamed.includes(columnId) && !widthsWhileNamed.has(columnId),
+  );
+  if (columnStartingNaming !== undefined)
+    setWidthsWhileNamed(new Map(widthsWhileNamed).set(columnStartingNaming.columnId, columnStartingNaming.widthInPixels));
+  let widthOf = (column: RecordColumn): number =>
+    isEmpty && column.isFitted
+      ? RECORDS_DEFAULT_COLUMN_WIDTH
+      : recordColumnWidth(
+          widthsSet.get(column.columnId) ??
+            Math.max(column.widthInPixels, (column.isFitted ? widthsWhileNamed.get(column.columnId) : null) ?? 0),
+        );
+  let sizingRef = React.useRef<SizingOfColumn | null>(null);
+  let setWidths = () => {
+    let widths = columns.map(
+      (column) =>
+        `max(${(sizingRef.current?.columnId === column.columnId ? sizingRef.current.width : widthOf(column)) * zoom}px, 2 * var(--ui-gap-sm))`,
+    );
+    scrollerRef.current?.style.setProperty('--sheet-records-widths', widths.join(' '));
+  };
   React.useLayoutEffect(setWidths);
   let scrollToCell = (cell: CellOfRecords, rowsHow: RowsScrolledHow, alsoColumn: boolean) => {
-      let scroller = scrollerRef.current;
-      if (scroller === null) return;
-      let top = cell.line * rowHeight,
-        [highest, lowest] = [top - rowHeight, top + rowHeight - scroller.clientHeight],
-        nearest = Math.min(highest, Math.max(lowest, scroller.scrollTop));
-      if (rowsHow === 'nearest') scroller.scrollTop = nearest;
-      else if (rowsHow === 'middle' && nearest !== scroller.scrollTop) scroller.scrollTop = top - scroller.clientHeight / 2;
-      let columnIndex = columns.findIndex(({ columnId }) => columnId === cell.columnId);
-      if (alsoColumn)
-        headerCellsOf(scroller)[columnIndex]?.scrollIntoView({
-          block: 'nearest',
-          inline: 'nearest',
-        });
-    },
-    goToFound = useLatestCallback(() => {
-      let goneTo = found?.goneTo ?? null;
-      if (goneTo !== null) scrollToCell(goneTo, goneTo.line > 0 ? 'middle' : null, true);
-    }),
-    timesGoneToCell = found?.timesGoneToCell;
+    let scroller = scrollerRef.current;
+    if (scroller === null) return;
+    let top = cell.line * rowHeight;
+    let [highest, lowest] = [top - rowHeight, top + rowHeight - scroller.clientHeight];
+    let nearest = Math.min(highest, Math.max(lowest, scroller.scrollTop));
+    if (rowsHow === 'nearest') scroller.scrollTop = nearest;
+    else if (rowsHow === 'middle' && nearest !== scroller.scrollTop) scroller.scrollTop = top - scroller.clientHeight / 2;
+    let columnIndex = columns.findIndex(({ columnId }) => columnId === cell.columnId);
+    if (alsoColumn) headerCellsOf(scroller)[columnIndex]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+  let goToFound = useLatestCallback(() => {
+    let goneTo = found?.goneTo ?? null;
+    if (goneTo !== null) scrollToCell(goneTo, goneTo.line > 0 ? 'middle' : null, true);
+  });
+  let timesGoneToCell = found?.timesGoneToCell;
   React.useLayoutEffect(() => {
-    if (timesGoneToCell !== void 0) goToFound();
+    if (timesGoneToCell !== undefined) goToFound();
   }, [goToFound, timesGoneToCell]);
-  let [toScrollToSelection, setToScrollToSelection] = React.useState<ScrollToSelection | null>(null),
-    scrollToSelection = useLatestCallback((how: ScrollToSelection) => {
-      if (selected === null) return;
-      let { lines, corner, columnCount } = selected,
-        isAllLines = lines.first === 0 && lines.end > recordCount,
-        scrollsRows = how.rows || (corner.line > 0 && !isAllLines);
-      scrollToCell(corner, scrollsRows ? 'nearest' : null, how.columns || columnCount < columns.length);
-    });
+  let scrollToActive = useLatestCallback(() => {
+    let active = selected?.active ?? null;
+    if (active !== null) scrollToCell(active, active.line > 0 ? 'nearest' : null, true);
+  });
+  let { isOwnEntryOpen } = props;
+  let wasOwnEntryOpenRef = React.useRef(false);
+  let isActiveInFormulaColumn = columns.some(
+    (column) => column.isFilledByFormula && column.columnId === selected?.active?.columnId,
+  );
+  React.useLayoutEffect(() => {
+    if (isOwnEntryOpen !== wasOwnEntryOpenRef.current && isActiveInFormulaColumn) scrollToActive();
+    wasOwnEntryOpenRef.current = isOwnEntryOpen;
+  }, [scrollToActive, isOwnEntryOpen, isActiveInFormulaColumn]);
+  let { textOfEntryOutOfView, isTextOfEntryPointed } = props;
+  let textOfEntryBeforeRef = React.useRef(textOfEntryOutOfView);
+  React.useLayoutEffect(() => {
+    let textBefore = textOfEntryBeforeRef.current;
+    textOfEntryBeforeRef.current = textOfEntryOutOfView;
+    if (textBefore !== null && textOfEntryOutOfView !== null && !isTextOfEntryPointed) scrollToActive();
+  }, [scrollToActive, textOfEntryOutOfView, isTextOfEntryPointed]);
+  let measure = useLatestCallback(() => {
+    let [toMeasure, table] = [marked.toMeasure, scrollerRef.current];
+    if (toMeasure === null || table === null) return;
+    let headerCell = headerCellsOf(table)[columns.findIndex((column) => column.columnId === toMeasure.columnId)];
+    if (headerCell === undefined) return;
+    let box = recordsInnerBox(table, toMeasure.line === 0 ? 0 : rowHeight);
+    let { left, right, width } = headerCell.getBoundingClientRect();
+    let { paddingLeft, fontSize } = getComputedStyle(headerCell);
+    let top = box.top + (toMeasure.line === 0 ? 0 : (toMeasure.line - 1) * rowHeight - table.scrollTop);
+    let isInView = right > box.left && left < box.right && top + rowHeight > box.top && top < box.bottom;
+    props.onCellMeasured(
+      toMeasure.cellId,
+      isInView ? new DOMRect(left, top, width, rowHeight) : null,
+      new DOMRect(box.left, box.top, box.right - box.left, box.bottom - box.top),
+      {
+        clearBeforeText: Number.parseFloat(paddingLeft),
+        fontSizeInPixels: Number.parseFloat(fontSize),
+      },
+    );
+  });
+  React.useLayoutEffect(measure);
+  React.useLayoutEffect(() => {
+    let scroller = scrollerRef.current;
+    scroller?.addEventListener('scroll', measure, { passive: true });
+    return () => scroller?.removeEventListener('scroll', measure);
+  }, [scrollerRef, measure]);
+  let [toScrollToSelection, setToScrollToSelection] = React.useState<ScrollToSelection | null>(null);
+  let scrollToSelection = useLatestCallback((how: ScrollToSelection) => {
+    if (selected === null) return;
+    let { lines, corner, columnCount } = selected;
+    let isWholeColumns = lines.first === 0 && lines.end > recordCount;
+    let scrollsRows = how.rows || (corner.line > 0 && !isWholeColumns);
+    scrollToCell(corner, scrollsRows ? 'nearest' : null, how.columns || columnCount < columns.length);
+  });
   React.useLayoutEffect(() => {
     if (toScrollToSelection !== null) scrollToSelection(toScrollToSelection);
   }, [scrollToSelection, toScrollToSelection]);
   let onKeyDown = (event: React.KeyboardEvent<HTMLTableElement>) => {
-      if (event.target !== event.currentTarget || event.defaultPrevented || isPointedIn) return;
-      let { key, shiftKey } = event,
-        isCommand = event.ctrlKey || event.metaKey,
-        isHomeOrEnd = key === 'Home' || key === 'End',
-        isUpOrDown = /(?:Up|Down)$/u.test(key),
-        scrollAfter = () =>
-          setToScrollToSelection({
-            rows: isUpOrDown || (isHomeOrEnd && isCommand),
-            columns: !isUpOrDown,
-          }),
-        pageStep = ({ PageDown: 1, PageUp: -1 } as Partial<Record<string, number>>)[key];
-      if (pageStep === void 0 || isCommand || event.altKey) return props.onKeyForCells(event, scrollAfter);
-      if ((event.preventDefault(), selected === null)) return;
-      let from = (shiftKey ? null : selected.active) ?? selected.corner,
-        lines = pageStep * Math.max(1, Math.floor(scrolled.height / rowHeight) - 1),
-        cell = records.cellAt(
-          clampLeastValueMost(0, from.line + lines, recordCount),
-          columns.findIndex(({ columnId }) => columnId === from.columnId),
-        );
-      return cell === null ? void 0 : props.onCellPicked(cell, shiftKey, scrollAfter);
-    },
-    draggingRef = React.useRef<DraggingOverRecords | null>(null),
-    pickAtPoint = useLatestCallback((point: { x: number; y: number }, isExtended: boolean) => {
-      let table = scrollerRef.current;
-      if (table === null || recordCount === 0) return;
-      let box = recordsInnerBox(table, rowHeight),
-        [x, y] = [clampLeastValueMost(box.left, point.x, box.right), clampLeastValueMost(box.top, point.y, box.bottom - 1)],
-        line = Math.floor((y - box.top + table.scrollTop) / rowHeight) + 1,
-        distanceTo = (headerCell: HTMLTableCellElement) => {
-          let { left, right } = headerCell.getBoundingClientRect();
-          return Math.abs(x - clampLeastValueMost(left, x, right));
-        },
-        distances = headerCellsOf(table).map(distanceTo),
-        cell = records.cellAt(Math.min(recordCount, line), distances.indexOf(Math.min(...distances))),
-        over = draggingRef.current?.over ?? null;
-      if (cell === null || (over !== null && isSameCell(over, cell))) return;
-      if (draggingRef.current !== null) draggingRef.current.over = cell;
-      props.onCellPicked(cell, isExtended);
-    }),
-    stopDragging = useLatestCallback(() => {
-      if (draggingRef.current !== null) cancelAnimationFrame(draggingRef.current.frame);
-      draggingRef.current = null;
-    });
+    if (event.target !== event.currentTarget || event.defaultPrevented || isPointedIn) return;
+    let { key, shiftKey } = event;
+    if (doesKeyStepBackIntoCellsButF6(key)) setIsComeToByTabOrF6(false);
+    let isCommand = event.ctrlKey || event.metaKey;
+    let isHomeOrEnd = key === 'Home' || key === 'End';
+    let isUpOrDown = /(?:Up|Down)$/u.test(key);
+    let scrollAfter = () =>
+      setToScrollToSelection({
+        rows: isUpOrDown || (isHomeOrEnd && isCommand),
+        columns: !isUpOrDown,
+      });
+    let pageStep = ({ PageDown: 1, PageUp: -1 } as Partial<Record<string, number>>)[key];
+    if (pageStep === undefined || isCommand || event.altKey) return props.onKeyForCells(event, scrollAfter);
+    event.preventDefault();
+    if (selected === null) return;
+    let from = (shiftKey ? null : selected.active) ?? selected.corner;
+    let lines = pageStep * Math.max(1, Math.floor(scrolled.height / rowHeight) - 1);
+    let cell = records.cellAt(
+      clampLeastValueMost(0, from.line + lines, recordCount),
+      columns.findIndex(({ columnId }) => columnId === from.columnId),
+    );
+    if (cell !== null) props.onCellPicked(cell, shiftKey, { key: { oncePicked: scrollAfter } });
+  };
+  let draggingRef = React.useRef<DraggingOverRecords | null>(null);
+  let isPressByMouseRef = React.useRef(false);
+  let pickAtPoint = useLatestCallback((point: { x: number; y: number }, isExtended: boolean) => {
+    let table = scrollerRef.current;
+    if (table === null || recordCount === 0) return;
+    let box = recordsInnerBox(table, rowHeight);
+    let [x, y] = [clampLeastValueMost(box.left, point.x, box.right), clampLeastValueMost(box.top, point.y, box.bottom - 1)];
+    let line = Math.floor((y - box.top + table.scrollTop) / rowHeight) + 1;
+    let distanceTo = (headerCell: HTMLTableCellElement) => {
+      let { left, right } = headerCell.getBoundingClientRect();
+      return Math.abs(x - clampLeastValueMost(left, x, right));
+    };
+    let distances = headerCellsOf(table).map(distanceTo);
+    let cell = records.cellAt(Math.min(recordCount, line), distances.indexOf(Math.min(...distances)));
+    let overBefore = draggingRef.current?.over ?? null;
+    if (cell === null || (overBefore !== null && isSameCell(overBefore, cell))) return;
+    if (draggingRef.current !== null) draggingRef.current.over = cell;
+    props.onCellPicked(cell, isExtended, isPressByMouseRef.current ? 'mouse' : 'fingerOrPen');
+  });
+  let stopDragging = useLatestCallback(() => {
+    if (draggingRef.current !== null) cancelAnimationFrame(draggingRef.current.frame);
+    draggingRef.current = null;
+  });
   React.useLayoutEffect(() => stopDragging, [stopDragging]);
   let scrollAtEdge = useLatestCallback((next: () => void) => {
-      let [dragging, table] = [draggingRef.current, scrollerRef.current];
-      if (dragging === null || table === null) return;
-      dragging.frame = requestAnimationFrame(next);
-      let box = recordsInnerBox(table, rowHeight),
-        byX = dragging.at.x - clampLeastValueMost(box.left, dragging.at.x, box.right),
-        byY = dragging.at.y - clampLeastValueMost(box.top, dragging.at.y, box.bottom);
-      if ((byX === 0 && byY === 0) || props.isEventUnfinished()) return;
-      (table.scrollBy(byX * RECORDS_EDGE_SCROLL_SPEED, byY * RECORDS_EDGE_SCROLL_SPEED), pickAtPoint(dragging.at, true));
-    }),
-    keepScrollingAtEdge = (): void => scrollAtEdge(keepScrollingAtEdge),
-    isOnRecord = ({ target }: { target: EventTarget }): boolean => !isPointedIn && target instanceof Element && target.closest('.sheet-record') !== null,
-    isSelected = (line: number, columnIndex: number): boolean =>
-      selected !== null &&
-      line >= selected.lines.first &&
-      line < selected.lines.end &&
-      columnIndex >= selected.leftColumnIndex &&
-      columnIndex < selected.leftColumnIndex + selected.columnCount,
-    activeId = React.useId(),
-    isActive = (line: number, columnId: ColumnId | undefined): boolean => selected?.active?.line === line && selected.active.columnId === columnId,
-    activeLine = selected?.active?.line,
-    isActiveDrawn = activeLine === 0 || (activeLine !== void 0 && activeLine > firstLineDrawn && activeLine <= endLineDrawn),
-    endSizing = (column: RecordColumn, how: SizingEnd) => {
-      let width = sizingRef.current?.columnId === column.columnId ? sizingRef.current.width : null;
-      if (width === null) return;
-      if (((sizingRef.current = null), how === 'drop' || width === widthOf(column))) return setWidths();
-      (setWidthsSet((widths) => new Map(widths).set(column.columnId, width)),
-        props.onColumnSized(records.sheetId, column.columnId, width, () =>
-          setWidthsSet((widths) => new Map([...widths].filter(([columnId, each]) => columnId !== column.columnId || each !== width))),
-        ));
-    },
-    endSizingAndFocus = (column: RecordColumn, how: SizingEnd) => {
-      (endSizing(column, how), scrollerRef.current?.focus({ preventScroll: true }));
-    },
-    namesId = React.useId();
+    let [dragging, table] = [draggingRef.current, scrollerRef.current];
+    if (dragging === null || table === null) return;
+    dragging.frame = requestAnimationFrame(next);
+    let box = recordsInnerBox(table, rowHeight);
+    let byX = dragging.at.x - clampLeastValueMost(box.left, dragging.at.x, box.right);
+    let byY = dragging.at.y - clampLeastValueMost(box.top, dragging.at.y, box.bottom);
+    if ((byX === 0 && byY === 0) || props.isEventUnfinished()) return;
+    table.scrollBy(byX * RECORDS_EDGE_SCROLL_SPEED, byY * RECORDS_EDGE_SCROLL_SPEED);
+    pickAtPoint(dragging.at, true);
+  });
+  let keepScrollingAtEdge = (): void => scrollAtEdge(keepScrollingAtEdge);
+  let isOnRecord = ({ target }: { target: EventTarget }): boolean =>
+    (!isPointedIn || isOwnEntryOpen) && target instanceof Element && target.closest('.sheet-record') !== null;
+  let isSelected = (line: number, columnIndex: number): boolean =>
+    selected !== null &&
+    line >= selected.lines.first &&
+    line < selected.lines.end &&
+    columnIndex >= selected.leftColumnIndex &&
+    columnIndex < selected.leftColumnIndex + selected.columnCount;
+  let cellIdPrefix = React.useId();
+  let idOfCell = (line: number, columnId: ColumnId | undefined): string => `${cellIdPrefix}${line}-${columnId}`;
+  let isActive = (line: number, columnId: ColumnId | undefined): boolean =>
+    selected?.active?.line === line && selected.active.columnId === columnId;
+  let activeLine = selected?.active?.line;
+  let isActiveDrawn =
+    activeLine === 0 || (activeLine !== undefined && activeLine > firstLineDrawn && activeLine <= endLineDrawn);
+  let endSizing = (column: RecordColumn, how: SizingEnd) => {
+    let width = sizingRef.current?.columnId === column.columnId ? sizingRef.current.width : null;
+    if (width === null) return;
+    sizingRef.current = null;
+    if (how === 'drop' || width === widthOf(column)) return setWidths();
+    setWidthsSet((widths) => new Map(widths).set(column.columnId, width));
+    props.onColumnSized(records.sheetId, column.columnId, width, () =>
+      setWidthsSet(
+        (widths) => new Map([...widths].filter(([columnId, each]) => columnId !== column.columnId || each !== width)),
+      ),
+    );
+  };
+  let endSizingAndFocus = (column: RecordColumn, how: SizingEnd) => {
+    endSizing(column, how);
+    scrollerRef.current?.focus({ preventScroll: true });
+  };
+  let namesId = React.useId();
+  let isFocusLeftToActRef = React.useRef(false);
+  let actOnFormulaColumn = ({ columnId }: RecordColumn, act: FormulaColumnAct) => {
+    isFocusLeftToActRef.current = act !== 'delete';
+    props.onFormulaColumnActedOn(columnId, act);
+  };
+  let [columnWithMenuOpen, setColumnWithMenuOpen] = React.useState<ColumnId | null>(null);
+  let focusAfterMenu = (columnId: ColumnId): false | HTMLTableElement | null => {
+    let isFocusGoingElsewhere = isFocusLeftToActRef.current || (columnWithMenuOpen ?? columnId) !== columnId;
+    isFocusLeftToActRef.current = false;
+    return !isFocusGoingElsewhere && scrollerRef.current;
+  };
+  let nameOfColumn = ({ columnId, name, isFilledByFormula }: RecordColumn) => (
+    <>
+      <bdi id={`${namesId}${columnId}`}>
+        {marked.columnsBeingNamed.includes(columnId) ? <ShimmerText variant="secondary">{name}</ShimmerText> : name}
+      </bdi>
+      {isFilledByFormula && (
+        <span aria-hidden title={connectedTableMessages.formulaColumn()} data-is-mark-of-formula>
+          <Icon name="Function" size="xs" />
+        </span>
+      )}
+    </>
+  );
+  let tableStyle: StyleWithVariables = {
+    fontSize: `calc(var(--ui-font-size-body) * ${zoom})`,
+    '--sheet-zoom-of-records': String(zoom),
+  };
+  let referenceAt = (line: number, columnId: ColumnId | undefined): ReferenceInRecords | undefined => {
+    let ofColumn = marked.references.filter((reference) => reference.columnId === columnId);
+    return (
+      ofColumn.find((reference) => reference.line === null) ??
+      ofColumn.find((reference) => line === 0 || reference.line === line)
+    );
+  };
+  let tellErrorUnderMouse = (event: React.PointerEvent<HTMLTableElement>) => {
+    if (event.pointerType !== 'mouse') return;
+    let [errorCell, mouseAt] = [errorCellUnderMouse(event), { x: event.clientX, y: event.clientY }];
+    let record = Number(errorCell?.parentElement?.getAttribute('aria-rowindex')) - 1;
+    let cellOfTable = errorCell instanceof HTMLTableCellElement ? records.cellAt(record, errorCell.cellIndex) : null;
+    props.mouseAroundErrors.tell(
+      errorCell === null || cellOfTable === null ? null : { cell: errorCell, at: mouseAt, cellOfTable },
+      mouseAt,
+    );
+  };
+  let wasPressOnRecordRef = React.useRef(false);
+  let errorWordsId = React.useId();
+  let canAddColumn = !isPointedIn && !props.isViewOnly && recordCount > 0;
   return (
     <ContentsBox
-      onFocus={() => setIsFocusByKey(props.wasKeyPressedLast())}
+      onFocus={({ relatedTarget }) => {
+        setIsFocusByKey(props.wasKeyPressedLast());
+        setIsComeToByTabOrF6(props.hasTabOrF6BroughtFocusFrom(relatedTarget));
+      }}
       onKeyDown={props.onKeyDown}
-      onMouseDown={isPointedIn ? (event) => event.preventDefault() : void 0}
+      onMouseDown={isPointedIn ? (event) => event.preventDefault() : undefined}
     >
       <table
         ref={scrollerRef}
@@ -299,18 +487,37 @@ export const RecordsTable = React.memo(function (props: RecordsTableProps) {
         aria-rowcount={recordCount + 1}
         aria-readonly
         aria-multiselectable
-        aria-activedescendant={isActiveDrawn ? activeId : void 0}
+        aria-activedescendant={
+          isActiveDrawn && activeLine !== undefined ? idOfCell(activeLine, selected?.active?.columnId) : undefined
+        }
         onKeyDown={onKeyDown}
         onPointerDown={(event) => {
-          if ((stopDragging(), !isOnRecord(event) || event.pointerType === 'touch' || event.button !== 0)) return;
-          event.currentTarget.setPointerCapture(event.pointerId);
+          stopDragging();
+          setIsComeToByTabOrF6(false);
+          isPressByMouseRef.current = event.pointerType === 'mouse';
+          wasPressOnRecordRef.current = isOnRecord(event) && !isPointedIn;
+          if (isPressByMouseRef.current) props.mouseAroundErrors.mouseIsPressed();
+          if (!isOnRecord(event) || event.pointerType === 'touch' || event.button !== 0) return;
           let at = { x: event.clientX, y: event.clientY };
-          ((draggingRef.current = { at, frame: 0, over: null }), pickAtPoint(at, event.shiftKey), keepScrollingAtEdge());
+          if (isPointedIn) return pickAtPoint(at, false);
+          event.currentTarget.setPointerCapture(event.pointerId);
+          draggingRef.current = { at, frame: 0, over: null };
+          pickAtPoint(at, event.shiftKey);
+          keepScrollingAtEdge();
         }}
         onPointerMove={(event) => {
           if (event.buttons === 0) stopDragging();
-          if (draggingRef.current === null) return;
-          ((draggingRef.current.at = { x: event.clientX, y: event.clientY }), pickAtPoint(draggingRef.current.at, true));
+          if (draggingRef.current === null) return tellErrorUnderMouse(event);
+          draggingRef.current.at = { x: event.clientX, y: event.clientY };
+          return pickAtPoint(draggingRef.current.at, true);
+        }}
+        onPointerLeave={({ pointerType }) => {
+          if (pointerType === 'mouse') props.mouseAroundErrors.tell(null);
+        }}
+        onDoubleClick={() => {
+          let activeColumn = columns.find((column) => column.columnId === selected?.active?.columnId);
+          if (wasPressOnRecordRef.current && !isPointedIn && !props.isViewOnly && activeColumn?.isFilledByFormula === true)
+            props.onFormulaColumnActedOn(activeColumn.columnId, 'editFormula');
         }}
         onLostPointerCapture={stopDragging}
         onContextMenu={stopDragging}
@@ -320,74 +527,136 @@ export const RecordsTable = React.memo(function (props: RecordsTableProps) {
         aria-roledescription={connectedTableMessages.connectedTable()}
         className="sheet-records"
         data-uncommentable=""
-        style={{
-          fontSize: `calc(var(--ui-font-size-body) * ${zoom})`,
-        }}
-        data-are-loading={isLoading || void 0}
-        data-is-focus-by-key={isFocusByKey}
-        data-is-under-find-bar={found?.isBarUp === true || void 0}
+        style={tableStyle}
+        data-are-loading={isLoading || undefined}
+        data-is-ringed={isComeToByTabOrF6 || (isFocusByKey && !isActiveDrawn) || undefined}
+        data-is-own-entry-open={isOwnEntryOpen || undefined}
+        data-is-empty={isEmpty || undefined}
+        data-is-focus-by-key={isFocusByKey || undefined}
+        data-is-under-find-bar={found?.isBarUp === true || undefined}
       >
         <thead>
-          <tr aria-rowindex={1} className="sheet-records-names" style={{ height: rowHeight }}>
+          <tr
+            aria-rowindex={1}
+            className="sheet-records-names"
+            style={{ height: rowHeight }}
+            data-can-be-filtered={records.canBeFiltered || undefined}
+            data-has-filter-on={columns.some(isFilteredOrSortedRecord) || undefined}
+          >
             {columns.map((column, columnIndex) => (
               <th
                 key={column.columnId}
                 scope="col"
-                id={isActive(0, column.columnId) ? activeId : void 0}
+                role="columnheader"
+                id={idOfCell(0, column.columnId)}
                 aria-selected={isSelected(0, columnIndex)}
-                data-is-active={isActive(0, column.columnId) || void 0}
+                data-is-active={isActive(0, column.columnId) || undefined}
                 aria-label={column.name}
+                aria-description={column.isFilledByFormula ? connectedTableMessages.formulaColumn() : undefined}
                 data-alignment={column.alignment}
-                aria-sort={column.sorted ?? void 0}
+                aria-sort={column.sorted ?? undefined}
                 data-is-in-use={inUseOfColumn(columnIndex)}
                 data-found={foundOf(0, column.columnId)}
+                data-has-menu-open={columnWithMenuOpen === column.columnId || undefined}
+                {...recordReferenceAttributes(referenceAt(0, column.columnId))}
+                onDoubleClick={({ target, currentTarget }) => {
+                  let title = currentTarget.querySelector('.sheet-records-title');
+                  let isOnTitle = target instanceof Node && title?.contains(target) === true;
+                  if (!(target === currentTarget || isOnTitle) || isPointedIn) return;
+                  if (!column.isFilledByFormula || props.isViewOnly) return;
+                  setColumnWithMenuOpen(null);
+                  props.onFormulaColumnActedOn(column.columnId, 'rename');
+                }}
+                onClick={({ target, currentTarget, shiftKey }) => {
+                  let cell = records.cellAt(0, columnIndex);
+                  if (target === currentTarget && !isPointedIn && cell !== null) props.onCellPicked(cell, shiftKey, 'mouse');
+                }}
+                onContextMenu={(event) => {
+                  if (isPointedIn) return;
+                  event.preventDefault();
+                  setColumnWithMenuOpen(column.columnId);
+                }}
               >
                 {!isPointedIn && (
-                  <Menu.Root modal={false}>
+                  <Menu.Root
+                    modal={false}
+                    open={columnWithMenuOpen === column.columnId}
+                    onOpenChange={(isOpen) =>
+                      setColumnWithMenuOpen((open) => (isOpen ? column.columnId : open === column.columnId ? null : open))
+                    }
+                  >
                     <Menu.Trigger
                       render={
-                        <Button variant="ghost" size="xxs" iconOnly icon="DotsHorizontal" className="sheet-records-more" aria-label={sheetMessages.moreActions()} />
+                        <Button variant="ghost" size="xs" className="sheet-records-title">
+                          {nameOfColumn(column)}
+                          {MENU_CARETS.headingOfColumn}
+                        </Button>
                       }
                     />
-                    <Menu.Popup align="start" finalFocus={scrollerRef}>
-                      <Menu.Item onClick={() => props.onCopyChosen(column, 'column')}>{connectedTableMessages.copyColumn()}</Menu.Item>
-                      <Menu.Item onClick={() => props.onCopyChosen(column, 'reference')}>{connectedTableMessages.copyNameForFormulas()}</Menu.Item>
+                    <Menu.Popup
+                      align={column.alignment === 'right' ? 'end' : 'start'}
+                      finalFocus={() => focusAfterMenu(column.columnId)}
+                    >
+                      {column.isFilledByFormula && !props.isViewOnly && (
+                        <>
+                          <Menu.Item disabled={recordCount === 0} onClick={() => actOnFormulaColumn(column, 'editFormula')}>
+                            {connectedTableMessages.editFormula()}
+                          </Menu.Item>
+                          <Menu.Item onClick={() => actOnFormulaColumn(column, 'rename')}>
+                            {connectedTableMessages.renameColumn()}
+                          </Menu.Item>
+                        </>
+                      )}
+                      <Menu.Item onClick={() => props.onCopyChosen(column, 'column')}>
+                        {connectedTableMessages.copyColumn()}
+                      </Menu.Item>
+                      <Menu.Item onClick={() => props.onCopyChosen(column, 'reference')}>
+                        {connectedTableMessages.copyNameForFormulas()}
+                      </Menu.Item>
+                      {column.isFilledByFormula && !props.isViewOnly && columns.length > 1 && (
+                        <Menu.Item variant="danger" onClick={() => actOnFormulaColumn(column, 'delete')}>
+                          {deleteColumnsLabel(1)}
+                        </Menu.Item>
+                      )}
                     </Menu.Popup>
                   </Menu.Root>
                 )}
-                <button
-                  type="button"
-                  disabled={!isPointedIn && !records.canBeFiltered}
-                  className="sheet-records-name outline-none focus-visible:shadow-focus"
-                  aria-label={isPointedIn ? void 0 : filterByColumnLabel({ kind: 'named', name: column.name }, column.isFiltered)}
-                  aria-haspopup={isPointedIn ? void 0 : 'dialog'}
-                  aria-expanded={isPointedIn ? void 0 : columnInUse === column.columnId}
-                  onClick={({ currentTarget, shiftKey }) => props.onNamePressed(column.columnId, currentTarget, shiftKey)}
-                >
-                  <bdi id={`${namesId}${column.columnId}`}>{column.name}</bdi>
-                  {!isPointedIn && column.sorted !== null && (
-                    <span aria-hidden data-is-on>
-                      {SORT_DIRECTION_ICONS[column.sorted]}
-                    </span>
-                  )}
-                  {!isPointedIn && (column.sorted === null || column.isFiltered) && (
-                    <span aria-hidden data-is-on={column.isFiltered || void 0}>
-                      <Icon name="FilterLines" size="xs" />
-                    </span>
-                  )}
-                </button>
-                {!isPointedIn && !props.isViewOnly && (
+                {isPointedIn && (
+                  <button
+                    type="button"
+                    className="sheet-records-name outline-none focus-visible:shadow-focus"
+                    onClick={({ currentTarget, shiftKey }) => props.onNamePressed(column.columnId, currentTarget, shiftKey)}
+                  >
+                    {nameOfColumn(column)}
+                  </button>
+                )}
+                {!isPointedIn && records.canBeFiltered && (
+                  <Button
+                    variant="ghost"
+                    size="xxs"
+                    iconOnly
+                    icon={<Icon name="FilterLines" size="xs" />}
+                    className="sheet-own-filter-button"
+                    aria-label={filterByColumnLabel({ kind: 'named', name: column.name }, column.isFiltered)}
+                    aria-haspopup="dialog"
+                    aria-expanded={columnInUse === column.columnId}
+                    data-is-on={isFilteredOrSortedRecord(column) || undefined}
+                    data-is-of-found-table
+                    onClick={({ currentTarget, shiftKey }) => props.onNamePressed(column.columnId, currentTarget, shiftKey)}
+                  />
+                )}
+                {!isPointedIn && !props.isViewOnly && !isEmpty && (
                   <ResizeHandle
                     side="inline-end"
-                    className="sheet-records-edge end-px"
+                    className="sheet-records-edge"
                     aria-label={resizeColumnsLabel(1)}
                     aria-describedby={`${namesId}${column.columnId}`}
                     aria-valuenow={widthOf(column)}
                     aria-valuemin={MIN_RECORD_COLUMN_WIDTH}
                     aria-valuemax={MAX_COLUMN_WIDTH}
                     onResizeStart={() => {
-                      let { columnId } = column,
-                        width = sizingRef.current?.columnId === columnId ? sizingRef.current.width : widthOf(column);
+                      let { columnId } = column;
+                      let width = sizingRef.current?.columnId === columnId ? sizingRef.current.width : widthOf(column);
                       sizingRef.current = {
                         columnId,
                         atPress: width,
@@ -397,24 +666,22 @@ export const RecordsTable = React.memo(function (props: RecordsTableProps) {
                     }}
                     onMouseDown={({ button, currentTarget }) => {
                       if (button !== 0 || sizingRef.current === null) return;
-                      ((sizingRef.current.isByMouse = true), currentTarget.focus({ preventScroll: true }));
+                      sizingRef.current.isByMouse = true;
+                      currentTarget.focus({ preventScroll: true });
                     }}
                     onResize={(by) => {
                       let [sizing, table] = [sizingRef.current, scrollerRef.current];
                       if (sizing === null || table === null) return;
                       let isRightToLeft = getComputedStyle(table).direction === 'rtl';
-                      ((sizing.width = recordColumnWidth(sizing.atPress + (isRightToLeft ? -by : by) / zoom)), setWidths());
+                      sizing.width = recordColumnWidth(sizing.atPress + (isRightToLeft ? -by : by) / zoom);
+                      setWidths();
                     }}
                     onResizeEnd={(isSized) => {
                       if (sizingRef.current?.isByMouse === true) endSizingAndFocus(column, isSized ? 'size' : 'drop');
                     }}
                     onKeyDown={({ currentTarget }) => {
                       if (sizingRef.current?.isByMouse === true) endSizingAndFocus(column, 'drop');
-                      else
-                        currentTarget.scrollIntoView({
-                          block: 'nearest',
-                          inline: 'nearest',
-                        });
+                      else currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
                     }}
                     onKeyUp={() => {
                       if (sizingRef.current?.isByMouse === false) endSizing(column, 'size');
@@ -424,25 +691,56 @@ export const RecordsTable = React.memo(function (props: RecordsTableProps) {
                 )}
               </th>
             ))}
+            {canAddColumn && (
+              <td className="sheet-records-add">
+                <Button
+                  variant="ghost"
+                  size="xxs"
+                  iconOnly
+                  icon="Add"
+                  aria-label={connectedTableMessages.addFormulaColumn()}
+                  onClick={props.onFormulaColumnAsked}
+                />
+              </td>
+            )}
           </tr>
         </thead>
         <tbody style={{ height: recordCountShown * rowHeight }}>
-          {Array.from({ length: Math.max(0, endLineDrawn - firstLineDrawn) }, (_, index) => firstLineDrawn + index).map((line) => (
-            <tr key={line} aria-rowindex={line + 2} className="sheet-record" style={{ height: rowHeight, top: line * rowHeight }}>
-              {records.textsOf(line).map((text, columnIndex) => (
-                <td
-                  key={columns[columnIndex]?.columnId}
-                  id={isActive(line + 1, columns[columnIndex]?.columnId) ? activeId : void 0}
-                  aria-selected={isSelected(line + 1, columnIndex)}
-                  data-is-active={isActive(line + 1, columns[columnIndex]?.columnId) || void 0}
-                  data-alignment={columns[columnIndex]?.alignment}
-                  data-found={foundOf(line + 1, columns[columnIndex]?.columnId)}
+          {Array.from({ length: Math.max(0, endLineDrawn - firstLineDrawn) }, (_, index) => firstLineDrawn + index).map(
+            (line) => {
+              let errors = records.errorsOf(line);
+              return (
+                <tr
+                  key={line}
+                  aria-rowindex={line + 2}
+                  className="sheet-record"
+                  style={{ height: rowHeight, top: line * rowHeight }}
                 >
-                  <bdi>{text}</bdi>
-                </td>
-              ))}
-            </tr>
-          ))}
+                  {records.textsOf(line).map((text, columnIndex) => {
+                    let columnId = columns[columnIndex]?.columnId;
+                    return (
+                      <td
+                        key={columnId}
+                        role="gridcell"
+                        id={idOfCell(line + 1, columnId)}
+                        aria-selected={isSelected(line + 1, columnIndex)}
+                        data-is-active={isActive(line + 1, columnId) || undefined}
+                        data-alignment={columns[columnIndex]?.alignment}
+                        data-found={foundOf(line + 1, columnId)}
+                        className="sheet-record-cell"
+                        data-is-error={errors[columnIndex] !== null || undefined}
+                        data-looks-like-error={errors[columnIndex] === 'marked' || undefined}
+                        aria-describedby={isActive(line + 1, columnId) ? errorWordsId : undefined}
+                        {...recordReferenceAttributes(referenceAt(line + 1, columnId))}
+                      >
+                        <bdi>{text}</bdi>
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            },
+          )}
           {records.areAllFilteredOut && (
             <tr className="sheet-records-none">
               <td>{connectedTableMessages.noRowsMatch()}</td>
@@ -450,6 +748,19 @@ export const RecordsTable = React.memo(function (props: RecordsTableProps) {
           )}
         </tbody>
       </table>
+      {isEmpty && isLoading && <RecordsLoadingPlaceholder zoom={zoom} />}
+      <span id={errorWordsId} hidden>
+        {props.errorOfActiveRecordInWords}
+      </span>
     </ContentsBox>
   );
 });
+export const recordReferenceAttributes = (
+  reference: ReferenceInRecords | undefined,
+): { 'data-is-referred-to'?: 'withItsColumn' | 'alone'; style?: StyleWithVariables } =>
+  reference === undefined
+    ? {}
+    : {
+        'data-is-referred-to': reference.line === null ? 'withItsColumn' : 'alone',
+        style: referenceTintStyle(reference.hue),
+      };

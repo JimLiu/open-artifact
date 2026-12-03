@@ -3,13 +3,16 @@ import { splitSeenAndUnseen } from '../clipboard/paste-that-waits.ts';
 import type { PieceOfPastedText } from '../clipboard/paste-that-waits.ts';
 import { escapeClipboardCellText } from '../clipboard/text-escaping.ts';
 import { isNonNullObject } from '../utils/objects.ts';
-import { sqlCodePieces } from './sql-code.ts';
+import { sqlCodePieces, sqlSafeForCopy } from './sql-code.ts';
 import type { PieceOfCode } from './sql-code.ts';
 import { isTableRefreshAsked } from './connected-table-refresh.ts';
 import type { CallToConfirm } from './connected-table-refresh.ts';
 import type { ConnectedTableRefusalWhy } from './connected-table-host.ts';
-import type { PageState } from '../state/initial-state.ts';
-import type { CallOfAConnectedTable, ConnectedTableRead, WorkbookReads } from '../model/workbook.ts';
+import type { PageState, ReferenceInEntry } from '../state/initial-state.ts';
+import type { CallOfAConnectedTable, CellId, ConnectedTableRead, WorkbookReads } from '../model/workbook.ts';
+import type { ColumnId } from '@open-artifact/sheets-core';
+import type { RecordsOfTable } from './sort.ts';
+import type { RecordRowSpan } from './connected-table-messages.ts';
 
 /** How a connected table stands, as its bar says it. */
 export type ConnectedTableStands =
@@ -28,6 +31,8 @@ export interface ConnectedTableBarShown {
   isLoading: boolean;
   isAmiss: boolean;
   hasBeenFetched: boolean;
+  /** Whether the table was fetched with no records in it. */
+  hasNoRecords: boolean;
   isRefreshUnderWay: boolean;
   isPaneOpen: boolean;
   wayOut: WayOutOfRefusal | null;
@@ -90,21 +95,23 @@ export function connectedTableStands(
 export function connectedTableBarOf(state: PageState, reads: WorkbookReads): ConnectedTableBarShown | null {
   let table = reads.connectedTableIn(state.sheetId);
   if (table === null) return null;
-  let stands = connectedTableStands(state, table),
-    isLoading = stands.kind === 'refreshing' || stands.kind === 'loadingRows',
-    bar: ConnectedTableBarShown = {
-      connector: table.call === null ? null : cleanTextForAgent(table.call.connector),
-      stands,
-      isLoading,
-      isAmiss: stands.kind === 'current' ? stands.isCutOff : !isLoading && stands.kind !== 'notFetched',
-      hasBeenFetched: table.snapshot !== null,
-      isRefreshUnderWay: isTableRefreshAsked(state),
-      isPaneOpen: state.sidePane?.kind === 'sourceOfTable',
-      wayOut: stands.kind === 'refused' ? (WAY_OUT_OF_REFUSAL[stands.why] ?? null) : null,
-    },
-    asText = JSON.stringify(bar);
-  if (connectedTableBarShown?.asText !== asText) connectedTableBarShown = { asText, shown: bar };
-  return connectedTableBarShown.shown;
+  let stands = connectedTableStands(state, table);
+  let isLoading = stands.kind === 'refreshing' || stands.kind === 'loadingRows';
+  let bar: ConnectedTableBarShown = {
+    connector: table.call === null ? null : cleanTextForAgent(table.call.connector),
+    stands,
+    isLoading,
+    isAmiss: stands.kind === 'current' ? stands.isCutOff : !isLoading && stands.kind !== 'notFetched',
+    hasBeenFetched: table.snapshot !== null,
+    hasNoRecords: connectedTableHasNoRows(table),
+    isRefreshUnderWay: isTableRefreshAsked(state),
+    isPaneOpen: state.sidePane?.kind === 'sourceOfTable',
+    wayOut: stands.kind === 'refused' ? (WAY_OUT_OF_REFUSAL[stands.why] ?? null) : null,
+  };
+  // The same bar object while nothing in it changes, so the bar is not drawn again.
+  let asText = JSON.stringify(bar);
+  if (lastConnectedTableView?.asText !== asText) lastConnectedTableView = { asText, shown: bar };
+  return lastConnectedTableView.shown;
 }
 export function parseJsonOrNothing(text: string): unknown {
   try {
@@ -162,9 +169,14 @@ export const WAY_OUT_OF_REFUSAL: Partial<Record<ConnectedTableRefusalWhy, WayOut
 };
 export const MAX_TOOL_SAID_LENGTH = 601;
 export let connectedTableBarShown: { asText: string; shown: ConnectedTableBarShown } | null = null;
+/** Whether a connected table has no rows: none held, or none in the snapshot while they are not held yet. */
+export const connectedTableHasNoRows = ({ rows, snapshot }: Pick<ConnectedTableRead, 'rows' | 'snapshot'>): boolean =>
+  rows.kind === 'notHeld' ? (snapshot?.rowCount ?? 0) === 0 : rows.kind !== 'held' || rows.rowCount === 0;
+let lastConnectedTableView: { asText: string; shown: ConnectedTableBarShown } | null = null;
+let markedInRecordsShown: { asText: string; marked: MarkedInRecords } | null = null;
 export const codeToShow = (text: string, written: PieceOfCode[] | null = null): CodeShown => ({
   written: written ?? splitSeenAndUnseen(text),
-  toCopy: escapeClipboardCellText(text),
+  toCopy: written === null ? escapeClipboardCellText(text) : sqlSafeForCopy(text),
 });
 export const MAX_ARGUMENT_NAME_LENGTH = 60;
 export const callToShow = (call: CallOfAConnectedTable, argumentsOf: (argumentsAsJson: string) => ArgumentShown[]): CallShown => ({
@@ -178,3 +190,56 @@ export const callToShow = (call: CallOfAConnectedTable, argumentsOf: (argumentsA
 });
 export const CALLS_SHOWN = new WeakMap<CallOfAConnectedTable, CallShown>();
 export const CALLS_TO_CONFIRM_SHOWN = new WeakMap<CallToConfirm, CallToConfirmShown>();
+/** What the records view marks: the columns the entry refers to, the columns being named, and the cell whose line is measured. */
+export interface MarkedInRecords {
+  references: { columnId: ColumnId; line: number | null; hue: ReferenceInEntry['hue'] }[];
+  columnsBeingNamed: ColumnId[];
+  toMeasure: { cellId: CellId; line: number; columnId: ColumnId } | null;
+}
+/** The marks of the records view, kept the same object while they stay the same. */
+export function markedInRecordsOf(state: PageState, records: RecordsOfTable, explainedCellId: CellId | null): MarkedInRecords {
+  let activeLine = records.lineOf(state.activeCell);
+  let cellId = state.mode.kind === 'editing' ? state.activeCell : explainedCellId;
+  let line = cellId === null ? null : records.lineOf(cellId);
+  let marked: MarkedInRecords = {
+    references: state.referencesInEntry.flatMap(({ sheetId, ofTable, hue }) =>
+      sheetId !== records.sheetId || ofTable === undefined
+        ? []
+        : [
+            {
+              columnId: ofTable.columnId,
+              line: ofTable.isOfThisRecord ? (activeLine ?? 0) : null,
+              hue,
+            },
+          ],
+    ),
+    columnsBeingNamed: state.columnsBeingNamed.map(({ c }) => c),
+    toMeasure:
+      cellId === null || line === null
+        ? null
+        : {
+            cellId,
+            line,
+            columnId: cellId.columnId,
+          },
+  };
+  let asText = JSON.stringify(marked);
+  if (markedInRecordsShown?.asText !== asText)
+    markedInRecordsShown = {
+      asText,
+      marked,
+    };
+  return markedInRecordsShown.marked;
+}
+/** The records the rows on show hold, numbered from 1; null when no record is on show or every one is. */
+export function recordsShownInViewport(records: RecordsOfTable, rows: { topRowIndex: number; rowCount: number }): RecordRowSpan | null {
+  let { first, end } = records.linesOf(rows);
+  let last = Math.min(end, records.recordCount + 1);
+  let isAllOnShow = first === 0 && last > records.recordCount;
+  return last <= first || isAllOnShow
+    ? null
+    : {
+        first: first + 1,
+        last,
+      };
+}

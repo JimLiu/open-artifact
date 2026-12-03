@@ -2,12 +2,13 @@
 
 use hashbrown::HashSet;
 use serde::{Deserialize, Serialize};
-use serde_json::Value as Json;
+use serde_json::{json, Value as Json};
 
 use super::super::layout::id_key;
 use super::super::load::{Lines, Op, Refusal};
 use crate::session::reads::tables::filter::Filter;
-use crate::workbook::Workbook;
+use crate::ids::Bases;
+use crate::workbook::{Sheet, Workbook};
 
 pub(crate) const MOST_VIEWS: usize = 20;
 const MOST_NAME_CHARACTERS: usize = 100;
@@ -23,6 +24,17 @@ pub struct NamedView {
     #[serde(deserialize_with = "super::super::layout::written::maybe_null")]
     pub filter: Option<Json>,
     pub sort_by: Vec<SortBy>,
+    #[serde(default, deserialize_with = "read_is_default", skip_serializing_if = "std::ops::Not::not")]
+    pub is_default: bool,
+}
+
+// This flag first appeared in format 57. On the wire, false is written by leaving it out.
+fn read_is_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    if bool::deserialize(d)? {
+        Ok(true)
+    } else {
+        Err(serde::de::Error::custom("`isDefault` is true or is left out"))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -146,6 +158,24 @@ pub struct NamedViewToSet {
     pub named_view_id: String,
     #[serde(deserialize_with = "super::super::layout::written::maybe_null")]
     pub named_view: Option<NamedView>,
+}
+
+impl Sheet {
+    pub(crate) fn shows_table_of_view(&self, bases: &Bases, id: &str) -> bool {
+        self.cell_tables.get(id).is_some_and(|(_, t)| super::shown_cell_table(bases, self, t).is_some())
+    }
+
+    pub(crate) fn named_views_contents(&self, bases: &Bases) -> Vec<Json> {
+        // Concurrent edits can leave several defaults. In the layout only the first by ID opens each visible table.
+        let mut opened = HashSet::new();
+        self.named_views.values().map(|(id, view)| {
+            let mut entry = json!({"namedViewId": id, "namedView": view});
+            if view.is_default && self.shows_table_of_view(bases, &view.cell_table_id) && opened.insert(&view.cell_table_id) {
+                entry["opensItsTable"] = json!(true);
+            }
+            entry
+        }).collect()
+    }
 }
 
 impl Workbook {

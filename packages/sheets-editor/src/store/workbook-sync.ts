@@ -11,7 +11,7 @@ import type {
   ReadXlsxFileRequest,
   AnswerBeforeCalculatingRequest,
   CalculateRequest,
-  ReceiveLoadPageRequest,
+  ReceiveLinesOfLoadRequest,
   ReceiveSendOutcomeRequest,
   ReceiveServerRevisionRequest,
   ReceiveStreamedEditRequest,
@@ -56,6 +56,7 @@ import type { PlaceAreaChanged } from '../state/event-reducer.ts';
 import type { WorkbookStore } from './workbook-node.ts';
 import type { WhyRefused } from './requests.ts';
 import type { ClockReading, Person } from './frames.ts';
+import { wholeAreaToA1AsStored } from '../model/a1-references.ts';
 
 /** An edit the workbook sends to the server to be saved; `isLastSend` when a refusal for now is not to be tried again. */
 export interface EditToSave {
@@ -125,6 +126,12 @@ export type TakeBackOutcome = Refused | NothingToChangeAnswer | { kind: 'builtOn
 export interface EditsDropped {
   isPartKept: boolean;
   why: WhyRefused;
+  where?: WhereEditsWereDropped;
+}
+/** Where dropped edits were, as ranges of one sheet; named only when the workbook has several sheets. */
+export interface WhereEditsWereDropped {
+  sheetName: string | null;
+  ranges: string[];
 }
 
 /** A load that brought the workbook past the revision it held, and the reads before and after it. */
@@ -209,7 +216,7 @@ type SyncStateRequest =
   | AnswerBeforeCalculatingRequest
   | CalculateRequest
   | ReceiveServerRevisionRequest
-  | ReceiveLoadPageRequest
+  | ReceiveLinesOfLoadRequest
   | ReceiveStreamedEditRequest
   | ReceiveSendOutcomeRequest
   | ReceivePersonRequest
@@ -293,6 +300,10 @@ export async function openSyncedWorkbook(host: SyncedWorkbookOptions): Promise<S
       reportSavingChanged();
     },
     letOthersRun,
+    linesOf(ops) {
+      let written = callCore(() => core.answer({ kind: 'linesOfLoad', ops }));
+      return written.kind === 'linesOfLoad' ? written.lines : '';
+    },
   });
   let firstLoadWaitedMs = 0;
   let isStopped = false;
@@ -530,6 +541,24 @@ export async function openSyncedWorkbook(host: SyncedWorkbookOptions): Promise<S
       workOutFormulas('one');
     });
   }
+  /** Where each edit sent alone changed cells, by its op id, until the server confirms or drops it. */
+  let placesOfEditsSent = new Map<string, PlaceChanged>();
+  function whereEditsWereDropped(opIds: readonly string[]): WhereEditsWereDropped | null {
+    let places = opIds.map((opId) => resolvePlaceArea(placesOfEditsSent.get(opId) ?? null, reads));
+    let sheets = places.length === 0 ? [] : reads.listSheets();
+    let sheet = sheets.find(({ sheetId }) => sheetId === places[0]?.sheetId);
+    if (sheet === undefined || reads.connectedTableIn(sheet.sheetId) !== null) return null;
+    let rangeOfEach = places.map((place) => {
+      let area = place?.sheetId === sheet.sheetId ? place.area : null;
+      return area !== null && area.rowCount > 0 && area.columnCount > 0 ? wholeAreaToA1AsStored(area, sheet.ownRowOrder) : null;
+    });
+    let ranges = [...new Set(rangeOfEach)].filter((range): range is string => range !== null);
+    if (rangeOfEach.includes(null) || ranges.length > MAX_RANGES_IN_SYNC_NOTICE) return null;
+    return {
+      sheetName: sheets.length > 1 ? sheet.name : null,
+      ranges,
+    };
+  }
   function applySyncState(syncState: SyncStateAsRead, why: WhyRefused = null, load: { revisionBefore: number | null } | null = null) {
     let hasChanges = syncState.changes.kind !== 'nothing';
     let wasUnfinished = areFormulasLeft;
@@ -539,10 +568,13 @@ export async function openSyncedWorkbook(host: SyncedWorkbookOptions): Promise<S
     let readsBefore = reads;
     let isChanged = (hasChanges || !areFormulasLeft) && readPendingChanges();
     let readsAfter = reads;
+    let where = whereEditsWereDropped(syncState.droppedOpIds);
+    for (let opId of [...syncState.droppedOpIds, ...syncState.confirmedOpIds]) placesOfEditsSent.delete(opId);
     if (syncState.droppedOpIds.length > 0 && syncState.droppedEditsWereNoSteps !== true)
       callSyncListeners(droppedListeners, {
         isPartKept: syncState.isAStepCutShort === true,
         why,
+        ...(where !== null && { where }),
       });
     takeNextStep();
     if (isLoaded) resolveLoaded?.(true);
@@ -687,7 +719,7 @@ export async function openSyncedWorkbook(host: SyncedWorkbookOptions): Promise<S
     let revisionBefore = isLoaded && page.next === null ? revisionHeld() : null;
     applyRequest(
       {
-        kind: 'receiveLoadPage',
+        kind: 'receiveLinesOfLoad',
         from,
         ...page,
       },
@@ -805,6 +837,13 @@ export async function openSyncedWorkbook(host: SyncedWorkbookOptions): Promise<S
       ...restOfAct,
     }).length;
     let note = sentAsSeveralEditsNote(answer.syncState, unconfirmedBefore, editCount);
+    if (
+      answer.placeChanged !== null &&
+      editCount === 1 &&
+      note.isSentAsSeveralEdits === undefined &&
+      EDITS_WITH_AFFECTED_RANGES.has(edit.kind)
+    )
+      placesOfEditsSent.set(request.opId, answer.placeChanged);
     applySyncState(answer.syncState);
     return {
       kind: 'editQueued',
@@ -1072,6 +1111,24 @@ export const noChangesYet = (): PendingChanges => ({
   views: new Set<string>(),
   isTimeZoneChanged: false,
 });
+/** Edits whose cells a notice can name if the server drops them. */
+export const EDITS_WITH_AFFECTED_RANGES: ReadonlySet<Edit['kind']> = new Set<Edit['kind']>([
+  'enter',
+  'enterInCells',
+  'enterTextWithLooksInCells',
+  'addUserToCell',
+  'removeUserFromCell',
+  'pasteTexts',
+  'pasteRowsOfTexts',
+  'pasteCopiedCells',
+  'pasteValuesOfCopiedCells',
+  'pasteCellsOfAnotherProgram',
+  'fillCells',
+  'clearCells',
+  'formatCells',
+  'setBorders',
+]);
+export const MAX_RANGES_IN_SYNC_NOTICE = 3;
 export const sentAsSeveralEditsNote = (
   { unconfirmedCount, confirmedOpIds, droppedOpIds }: Pick<SyncState, 'unconfirmedCount' | 'confirmedOpIds' | 'droppedOpIds'>,
   unconfirmedBefore: number,

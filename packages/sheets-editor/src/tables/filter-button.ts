@@ -7,8 +7,8 @@ import { cellShownText } from '../clipboard/text-escaping.ts';
 import { hasOtherRanges } from '../selection/several-ranges.ts';
 import type { PageState } from '../state/initial-state.ts';
 import type { CellId, WorkbookReads } from '../model/workbook.ts';
-/** What the filter button does: turn a filter on, or take the one drawn away. */
-export type FilterButtonAct = { kind: 'turnOn' } | { kind: 'remove'; tableKey: string };
+/** What the filter button does: turn a filter on, or take the one drawn away (only a sort, when the table has no filter). */
+export type FilterButtonAct = { kind: 'turnOn' } | { kind: 'remove'; tableKey: string; isOfSortAlone?: true };
 /** What the filter buttons offer for the active cell: the filter act, and the cell's text to filter by. */
 export interface FilterButtonOffer {
   filter: FilterButtonAct;
@@ -45,6 +45,7 @@ export function filterButtonOffer(state: PageState, reads: WorkbookReads): Filte
         : {
             kind: 'remove',
             tableKey: ownFilter.key,
+            ...(ownFilter.filter === null && ownFilter.sort !== null ? { isOfSortAlone: true } : {}),
           },
     valueOfCell: !isValueOffered ? null : isBlank ? '' : cellShownText(reads.cellOnShowIn(cell), reads.decimalSign),
   };

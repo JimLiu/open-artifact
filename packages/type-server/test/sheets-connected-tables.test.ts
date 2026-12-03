@@ -150,6 +150,23 @@ describe('connected tables in the store', () => {
     assert.deepEqual((read.columns as { name: string }[]).map((c) => c.name), ['Id', 'Email', 'Name', 'Is active']);
   });
 
+  it('adds a formula column, reads it with its formula, and changes the formula by the column name', () => {
+    const { store } = withTable();
+    store.agentUpdate({
+      kind: 'applyEdits',
+      base: 2,
+      edits: [{ kind: 'addFormulaColumnToConnectedTable', sheet: 'Customers', after: 'Id', name: 'Twice', formula: '=[@Id]*2' }],
+    });
+    const columnNamed = (name: string) =>
+      (store.agentRead({ kind: 'readConnectedTable', sheet: 'Customers' }).columns as { name: string; formula?: string; field?: string }[]).find((c) => c.name === name);
+    assert.deepEqual(columnNamed('Twice'), { name: 'Twice', formula: '=[@Id]*2', reference: 'Customers[Twice]' });
+    store.agentUpdate({ kind: 'applyEdits', base: 3, edits: [{ kind: 'setFormulaOfColumnOfConnectedTable', sheet: 'Customers', column: 'twice', formula: '=[@Id]*3' }] });
+    assert.equal(columnNamed('Twice')?.formula, '=[@Id]*3');
+    const update = (edit: Json) => () => store.agentUpdate({ kind: 'applyEdits', base: 4, edits: [edit] });
+    assert.equal(refusalOf(update({ kind: 'setFormulaOfColumnOfConnectedTable', sheet: 'Customers', column: 'Id', formula: '=1' })), 'notAFormulaColumn');
+    assert.equal(refusalOf(update({ kind: 'addFormulaColumnToConnectedTable', sheet: 'Customers', name: 'Cell', formula: '=Sheet1!A1' })), 'formulaOfColumnNamesCellsByAddress');
+  });
+
   it('refuses a call or a column that is not well formed, and a table edit on a sheet that is none', () => {
     const { store } = withTable();
     const update = (edit: Json) => () => store.agentUpdate({ kind: 'applyEdits', base: 2, edits: [edit] });
@@ -182,7 +199,10 @@ describe('connected tables in the store', () => {
     const page = engineOf(sheetsEngine()).session();
     try {
       const before = store.read({ kind: 'loadAtRevision', revision: 2 }, owner) as unknown as { revision: number; v: number; ops: Json[] };
-      assert.equal(page.answer({ kind: 'receiveLoadPage', from: 0, revision: before.revision, v: before.v, ops: before.ops, next: null }).kind, 'syncState');
+      const written = page.answer({ kind: 'linesOfLoad', ops: before.ops });
+      assert.equal(written.kind, 'linesOfLoad');
+      const loaded = page.answer({ kind: 'receiveLinesOfLoad', from: 0, revision: before.revision, v: before.v, lines: written.lines, next: null }) as { isLoaded?: boolean };
+      assert.equal(loaded.isLoaded, true);
       const heard = page.answer({ kind: 'receiveStreamedEdit', revision: edit.revision, applied: { node: 'page', v: edit.v, base: edit.base, ops: edit.ops } }) as { fault?: string; confirmedRevision: number };
       assert.equal(heard.fault, undefined);
       assert.equal(heard.confirmedRevision, 3);

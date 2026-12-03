@@ -753,6 +753,18 @@ export interface CellReadByAnInput {
   default?: number | string | boolean | null;
   /** With `default`: whether the cell holds another value. */
   isChanged?: boolean;
+  /** How the cell looks, in an input of 2 to 1000 cells: its own bold and colors, and the page marks the headings of tables in it. */
+  look?: LookOfACellRead;
+}
+/** How a cell an input reads looks. */
+export interface LookOfACellRead {
+  isBold?: true;
+  fillColor?: Color;
+  fontColor?: Color;
+  /** A cell in the heading rows of a table. */
+  isHeading?: true;
+  /** In the input's first row, the name of the table column the cell is in. */
+  heading?: string;
 }
 
 export interface InputRead {
@@ -1233,7 +1245,8 @@ export interface ConnectedTableAnswer {
   freshness: 'notFetched' | 'current' | 'stale';
   callDigest: string;
   rows: RowsOfAConnectedTable;
-  references: { c: ColumnId; text: string }[];
+  /** How a formula names each column; a formula column also has its formula as the page shows it. */
+  references: { c: ColumnId; text: string; formulaText?: string }[];
 }
 
 export interface ReadSnapshotsNotHeldRequest {

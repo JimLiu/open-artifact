@@ -30,9 +30,9 @@ export type EntryListKey = 'lineBreak' | 'tab' | 'shiftTab' | 'backspace';
 /** A number format set by a key. */
 export type NumberFormatOfKey = 'number' | 'time' | 'date' | 'currency' | 'percent' | 'scientific';
 /** A horizontal alignment set by a key. */
-export type AlignmentOfKey = 'left' | 'center';
+export type AlignmentOfKey = 'left' | 'center' | 'right';
 /** What a key does to the groups of rows or columns at the selection. */
-export type OutlineGroupAct = 'group' | 'ungroup' | 'expand' | 'collapse';
+export type OutlineGroupAct = 'group' | 'ungroup' | 'expand' | 'collapse' | 'hide';
 /** Where a key steps among the people of a cell: to the one before or after, to the first, or back to the caret. */
 export type FieldStep = 'before' | 'after' | 'first' | 'caret';
 /** A kind of list started in a cell by a key. */
@@ -70,7 +70,7 @@ export type KeyAct =
       by: KeyStep;
     }
   | { kind: 'jump'; to: Jump; isExtending: boolean }
-  | { kind: 'actOnGroups'; act: OutlineGroupAct }
+  | { kind: 'actOnGroups'; act: OutlineGroupAct; of?: 'rows' | 'columns' }
   | { kind: 'insertOrDeleteLines'; what: keyof typeof LINE_EDITS_OF_COMMAND }
   | { kind: 'formatCells'; choice: FormatChoiceOfKey }
   | { kind: 'undoOrRedo'; direction: 'undo' | 'redo' }
@@ -112,7 +112,11 @@ export type KeyAct =
         | 'askForMenu'
         | 'letGo'
         | 'stepOutOfCells'
-        | 'clearCells';
+        | 'clearCells'
+        | 'drawOuterBorders'
+        | 'enterCurrentTime'
+        | 'scrollToActiveCell'
+        | 'selectActiveCellAlone';
     };
 /** A key act on the formula in the entry. */
 export type FormulaKeyAct = Extract<KeyAct, { kind: 'pointAtCells' | 'switchArrows' | 'writeInEntry' }>;
@@ -223,7 +227,15 @@ export function keyActOf(
   let formulaAct = viewOnlyBecause === null ? formulaKeyActOf(mode, keyEvent, pointedReference) : null;
   let isPopupNoteOrNone = popup === null || popup === 'formulaNote';
   let lineBreakActOf = (allowsInList = false): KeyAct | null => {
-    if (!(mode.kind === 'editing' && entryTakesLineBreaks && doesPopupLetLineBreak(popup, allowsInList) && viewOnlyBecause === null)) return null;
+    if (
+      !(
+        mode.kind === 'editing' &&
+        entryTakesLineBreaks &&
+        doesPopupLetLineBreak(popup, allowsInList) &&
+        viewOnlyBecause === null
+      )
+    )
+      return null;
     return doesEntryListTakeKey(mode, 'lineBreak', entryAtCaretOf(mode, keyEvent))
       ? {
           kind: 'actOnLists',
@@ -244,14 +256,43 @@ export function keyActOf(
     let step: KeyStep = keyEvent.key === 'ArrowDown' ? 1 : -1;
     let sheetThatWay = step === 1 ? sheetsToPointIn.after : sheetsToPointIn.before;
     let canSwitchSheet =
-      (sheetThatWay !== null || keyEvent.isRepeat) && canSwitchSheetWhileEditing(mode, keyEvent.caretInEntry, sheetThatWay === 'entrysOwn', true);
+      (sheetThatWay !== null || keyEvent.isRepeat) &&
+      canSwitchSheetWhileEditing(mode, keyEvent.caretInEntry, sheetThatWay === 'entrysOwn', true);
     if (keyEvent.isModifierHeld || (mode.kind === 'editing' && !canSwitchSheet)) return null;
+    if (isDropdownList && mode.kind === 'navigating' && step === -1)
+      return {
+        kind: 'shutList',
+      };
     return {
       kind: 'showSheetBeside',
       by: step,
     };
   }
-  let groupAct = keyEvent.isAltHeld && keyEvent.isShiftHeld && !keyEvent.isModifierHeld ? OUTLINE_GROUP_SHORTCUTS[keyEvent.key] : undefined;
+  let isFormulaOfAgentUp = keyEvent.key === 'ArrowLeft' || keyEvent.key === 'ArrowRight';
+  if (
+    keyEvent.isAltHeld &&
+    !keyEvent.isShiftHeld &&
+    !keyEvent.isModifierHeld &&
+    isFormulaOfAgentUp &&
+    mode.kind === 'navigating' &&
+    popup === null
+  )
+    return {
+      kind: 'showSheetBeside',
+      by: keyEvent.key === 'ArrowRight' ? 1 : -1,
+    };
+  let fontMark = fontMarkOfShortcut(keyEvent);
+  if (fontMark !== undefined)
+    return {
+      kind: 'formatCells',
+      choice: {
+        toggle: fontMark,
+      },
+    };
+  let groupAct =
+    keyEvent.isAltHeld && keyEvent.isShiftHeld && !keyEvent.isModifierHeld
+      ? OUTLINE_GROUP_SHORTCUTS[keyEvent.key]
+      : undefined;
   if (groupAct !== undefined)
     return mode.kind === 'navigating' && popup === null
       ? {
@@ -284,14 +325,6 @@ export function keyActOf(
     };
   if (keyEvent.isModifierHeld) {
     let lowerKey = keyEvent.key.toLowerCase();
-    let fontMark = fontMarkOfShortcut(keyEvent);
-    if (fontMark !== undefined)
-      return {
-        kind: 'formatCells',
-        choice: {
-          toggle: fontMark,
-        },
-      };
     let isShiftWithoutAlt = keyEvent.isShiftHeld && !keyEvent.isAltHeld;
     let numberFormatChoice = isShiftWithoutAlt ? NUMBER_FORMAT_SHORTCUTS[keyEvent.key] : undefined;
     if (numberFormatChoice !== undefined)
@@ -309,7 +342,7 @@ export function keyActOf(
           horizontalAlignment: alignment,
         },
       };
-    let listKind = listKindOfShortcut(keyEvent);
+    let listKind = mode.kind === 'editing' ? listKindOfShortcut(keyEvent) : undefined;
     if (listKind !== undefined)
       return {
         kind: 'formatCells',
@@ -397,13 +430,18 @@ export function keyActOf(
       );
     }
     if (mode.kind !== 'navigating') return null;
-    if (isPeopleList && (lowerKey === 'a' || keyEvent.key === ' '))
+    let isSelectAllKey = lowerKey === 'a' || (isShiftWithoutAlt && keyEvent.key === '8');
+    if (isPeopleList && (isSelectAllKey || keyEvent.key === ' '))
       return {
         kind: 'stayInField',
       };
-    if (lowerKey === 'a')
+    if (isSelectAllKey)
       return {
         kind: 'selectTableOrAll',
+      };
+    if (isShiftWithoutAlt && keyEvent.key === '7')
+      return {
+        kind: 'drawOuterBorders',
       };
     if ((keyEvent.key === '`' || keyEvent.key === '~') && !keyEvent.isAltHeld)
       return {
@@ -433,6 +471,14 @@ export function keyActOf(
     if (keyEvent.key === ';' && !keyEvent.isAltHeld)
       return {
         kind: 'enterToday',
+      };
+    if (keyEvent.key === ':' && !keyEvent.isAltHeld)
+      return {
+        kind: 'enterCurrentTime',
+      };
+    if (keyEvent.key === 'Backspace' && isNoShiftNoAlt && popup === null)
+      return {
+        kind: 'scrollToActiveCell',
       };
     if (keyEvent.key !== ' ') return null;
     return keyEvent.isShiftHeld
@@ -620,8 +666,8 @@ export function keyActOf(
       return {
         kind: 'waitForFormula',
       };
-    let isFormulaOfAgentUp = popup === 'formulaArriving' || popup === 'formulaProposed' || popup === 'formulaToDiscard';
-    if (isFormulaOfAgentUp && isUpOrDown && !keyEvent.isShiftHeld)
+    let isFormulaOffered = popup === 'formulaArriving' || popup === 'formulaProposed' || popup === 'formulaToDiscard';
+    if (isFormulaOffered && isUpOrDown && !keyEvent.isShiftHeld)
       return {
         kind: 'moveInFormulaOffer',
         by: step,
@@ -630,7 +676,7 @@ export function keyActOf(
       return {
         kind: 'goBackToWords',
       };
-    if (isFormulaOfAgentUp && keyEvent.key === 'Escape')
+    if (isFormulaOffered && keyEvent.key === 'Escape')
       return {
         kind: 'goBackToWords',
       };
@@ -699,7 +745,8 @@ export function keyActOf(
         }
       : null;
   }
-  if (keyEvent.key === 'Enter')
+  let canSwitchSheet = hasCellsToFill && !keyEvent.isAltHeld;
+  if (keyEvent.key === 'Enter' && !canSwitchSheet)
     return {
       kind: 'openCell',
     };
@@ -732,6 +779,10 @@ export function keyActOf(
   if (keyEvent.key === 'Escape')
     return {
       kind: escapeDoes === 'letsGo' ? 'letGo' : 'stepOutOfCells',
+    };
+  if (keyEvent.key === 'Backspace' && keyEvent.isShiftHeld)
+    return {
+      kind: 'selectActiveCellAlone',
     };
   if (keyEvent.key === 'Delete' || keyEvent.key === 'Backspace')
     return {
@@ -781,6 +832,7 @@ export const NUMBER_FORMAT_SHORTCUTS: Partial<Record<string, NumberFormatOfKey>>
 export const ALIGNMENT_SHORTCUTS: Partial<Record<string, AlignmentOfKey>> = {
   l: 'left',
   e: 'center',
+  r: 'right',
 };
 export const OUTLINE_GROUP_SHORTCUTS: Partial<Record<string, OutlineGroupAct>> = {
   ArrowRight: 'group',
@@ -796,6 +848,16 @@ export const COMMAND_KEY_ACTS: Record<AltCommandAct, KeyAct> = {
   deleteRowsOrColumns: {
     kind: 'insertOrDeleteLines',
     what: 'delete',
+  },
+  hideRows: {
+    kind: 'actOnGroups',
+    act: 'hide',
+    of: 'rows',
+  },
+  hideColumns: {
+    kind: 'actOnGroups',
+    act: 'hide',
+    of: 'columns',
   },
   clearFormatting: {
     kind: 'formatCells',

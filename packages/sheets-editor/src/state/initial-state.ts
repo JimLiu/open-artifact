@@ -73,7 +73,10 @@ import type { NamedRangeDeletedUndoOffer, NamedRangeSavedDone, NamedRangesInPane
 import type { ProtectionDoneOnPage, ProtectionOpened } from './protection.ts';
 import type { DefaultsDone } from '../messages/defaults-and-limits.ts';
 import type { DefaultAndLimitsShown } from '../ui/defaults-and-limits-dialog.tsx';
-import type { OwnSortChoice } from '../tables/own-filters.ts';
+import type { OwnSortChoice, OwnSortTakenBack } from '../tables/own-filters.ts';
+import type { ColumnToAdd } from '../tables/formula-column-preview.ts';
+import type { ColumnBeingNamed } from '../editor/formula-column-addition.ts';
+import type { CellOfTableMeasured } from '../tables/records-view.tsx';
 import type { PivotTableDone, PivotTableOfPane } from '../tables/pivot-tables.ts';
 import type { NamedViewDeletedOffer, NamedViewDone } from '../tables/named-view-actions.ts';
 import type { OwnViewShownAsApplied } from '../tables/filter-messages.ts';
@@ -93,7 +96,7 @@ import type {
   RowsAsked,
   WhyVersionNotShown,
 } from './event-reducer.ts';
-import type { Place, PlaceInInteractive, SittingInInteractive } from './places.ts';
+import type { CellBehindToSay, Place, PlaceInInteractive, SittingInInteractive } from './places.ts';
 import type { PivotTableOutOfDate } from './pivot-tables-out-of-date.ts';
 import type { CallToConfirm, RefreshOfTable } from '../tables/connected-table-refresh.ts';
 import type { RulesOnTheirWay } from '../format/conditional/pane-state.ts';
@@ -137,7 +140,7 @@ import { DEFAULT_CELL_DENSITY } from '../grid/cell-metrics-values.ts';
 import { restoredPlace } from './places.ts';
 import { NO_BOXES_AT_FOOT } from '../grid/geometry.ts';
 import { NO_OWN_COLLAPSING, NO_ROWS_OUT_OF_VIEW_BY_FILTERS } from '../grid/line-runs.ts';
-import { NO_OWN_ROW_ORDERS, NO_OWN_FILTERS } from '../tables/own-filters.ts';
+import { NO_OWN_FILTERS, EMPTY_OWN_ROW_ORDERS, NO_OWN_SORTS_TAKEN_BACK } from '../tables/own-filters.ts';
 import type { HeldOwnFilterSnapshot as HeldOwnFilterSnapshotOfTable, OwnFilter as OwnFilterOfTable, WhyRowsNotNow } from '../tables/own-filters.ts';
 import { numberFormatExamples, CELL_FORMAT_CHOICES } from '../format/number-format-choices.ts';
 import { NO_FIGURES_OF_SELECTION, updateFiguresOfSelection } from './figures-of-selection.ts';
@@ -860,6 +863,10 @@ export interface LookAtVersion {
 export interface VersionHistoryInPane {
   versions: VersionOfWorkbook[] | null;
   hasOlder: boolean;
+  /** The named versions older than those listed, read with the newest so the named list is whole. */
+  olderNamed: VersionOfWorkbook[];
+  /** Whether the named list shows all, not just the first few. */
+  areAllNamedShown: boolean;
   whyNotRead: HistoryWhy | null;
   awaited: VersionsAwaited | null;
   readAtChangeCount: number | null;
@@ -869,6 +876,8 @@ export interface VersionHistoryInPane {
   look: LookAtVersion | null;
   /** The first revision of the version picked in the list. */
   picked: number | null;
+  /** Whether the version was picked in the named list, not the list of all. */
+  wasPickedAmongNamed: boolean;
   isCaretForCells: boolean;
   /** The version picked before the look at it ended, to put the caret back on. */
   pickedLast: number | null;
@@ -1279,6 +1288,8 @@ export interface EntriesNotKeptNotice {
 export interface FileNotImportedNotice {
   kind: 'fileNotImported';
   why: FileToImportNotRead['why'] | 'empty';
+  /** The file's name ends as a sheet's does, though what it holds is no text. */
+  isTableByName?: boolean;
 }
 /** A link to the sheet was not copied, and why. */
 export interface LinkNotCopiedNotice {
@@ -1781,6 +1792,7 @@ export interface DoneToCells {
     | 'formattingCleared'
     | 'formulaAdded'
     | 'todayEntered'
+    | 'currentTimeEntered'
     | 'dropdownSet'
     | 'checked'
     | 'unchecked'
@@ -1831,7 +1843,7 @@ export interface LinesFrozenDone {
 }
 /** Lines grouped, ungrouped, collapsed or expanded, between their labels. */
 export interface GroupDone extends LabelEnds {
-  what: 'grouped' | 'ungrouped' | 'collapsed' | 'expanded';
+  what: 'grouped' | 'ungrouped' | 'collapsed' | 'expanded' | 'hidden';
   of: 'rows' | 'columns';
 }
 /** Several groups collapsed or expanded. */
@@ -1881,9 +1893,9 @@ export interface ArrowsGivenToDone {
   what: 'arrowsGivenTo';
   to: 'text' | 'cells' | 'cellsElsewhere';
 }
-/** No date entered, for the cell holds a control. */
+/** No date or time entered, for the cell holds a control. */
 export interface NoDateEnteredDone {
-  what: 'noDateEntered';
+  what: 'noDateEntered' | 'noTimeEntered';
   cellHas: 'checkbox' | 'dropdown';
   cell: string;
 }
@@ -2068,7 +2080,20 @@ export type LastDone =
   | PivotTableDone
   | NamedRangeSavedDone
   | DefaultsDone
-  | ProtectionDoneOnPage;
+  | ProtectionDoneOnPage
+  | OptionPickedDone
+  | ColumnNamedByAgentDone;
+/** An option of a dropdown picked in a cell away from the selection. */
+export interface OptionPickedDone {
+  what: 'optionPicked';
+  label: string;
+  cells: string;
+}
+/** A formula column renamed to the name the agent suggested. */
+export interface ColumnNamedByAgentDone {
+  what: 'columnNamedByAgent';
+  name: string;
+}
 /** The cells a link to the workbook points at: asked for until the grid can show them, then lit. */
 export type CellsLinkedTo = { kind: 'asked'; place: PlaceOfLink } | { kind: 'lit'; place: PlaceOfLink; cells: CellsChanged[] };
 export interface CutJustMoved {
@@ -2092,6 +2117,8 @@ export interface ReferenceInEntry {
   /** Where the reference is written in the entry; absent for one the agent named in words. */
   writtenAt?: CaretSpan;
   isNamedInWords?: true;
+  /** For a table column written by name: the column, and whether only this record's cell is meant. */
+  ofTable?: { columnId: ColumnId; isOfThisRecord: boolean };
 }
 export interface MarksOfImportToCome {
   sheetId: SheetId;
@@ -2182,6 +2209,8 @@ export interface PageState extends CellSelection {
   scrolledForNewChart: ScrolledForNewChart | null;
   gridWidth: number;
   gridHeight: number;
+  /** Whether the grid has been laid out with a height yet. */
+  hasGridHadHeight: boolean;
   pageWidth: number;
   scrolledForLessRoom: ScrollsForLessRoom | null;
   heightUnderWhatFloats: number;
@@ -2254,6 +2283,11 @@ export interface PageState extends CellSelection {
   pivotTablesOutOfDate: PivotTableOutOfDate[];
   refreshOfTable: RefreshOfTable | null;
   refreshAskCount: number;
+  columnToAdd: ColumnToAdd | null;
+  columnsBeingNamed: ColumnBeingNamed[];
+  namesOfColumnsAskCount: number;
+  /** The cell of a table under the pointer, measured to tell whether its text is cut off. */
+  cellOfTableMeasured: CellOfTableMeasured | null;
   timesCalendarAsked: number;
   waysIn: WaysIn;
   areWaysInOutOfSight: boolean;
@@ -2304,6 +2338,8 @@ export interface PageState extends CellSelection {
   formatAsTableChosenLast: FormatAsTableChosenLast | null;
   /** The own sort of a table chosen last, to undo it while the sheet stays in view. */
   ownSortChosenLast: OwnSortChoice | null;
+  /** Own sorts undone, to redo while the sheet stays in view. */
+  ownSortsTakenBack: readonly OwnSortTakenBack[];
   chartBeingMade: ChartBeingMade | null;
   areStepsToUndoLost: boolean;
   saving: SavingState;
@@ -2339,6 +2375,8 @@ export interface PageState extends CellSelection {
   hasPersonTakenViewBack: boolean;
   writtenInTurnOfAgent: CellsWrittenInTurn[];
   waitForNextEditOfAgent: Wait | null;
+  /** Cells the agent wrote outside a turn, kept a while to say where. */
+  writtenWithNoTurn: { cells: CellsChanged[]; wait: Wait } | null;
   changedSinceRest: CellsChanged[];
   heldAsSheetOpened: CellsChanged[];
   changedOffShowSinceRest: CellsChanged[] | null;
@@ -2350,6 +2388,7 @@ export interface PageState extends CellSelection {
   shownByAgent: ShownByAgent | null;
   cellsLinkedTo: CellsLinkedTo | null;
   placeInInteractive: PlaceInInteractive | null;
+  cellBehindToSay: CellBehindToSay | null;
   changesAskedFor: number;
   turnOfAgent: TurnOfAgent;
   doneByAgent: DoneByAgent | null;
@@ -2388,6 +2427,7 @@ export function createInitialPageState(
     scrolledForNewChart: null,
     gridWidth: 0,
     gridHeight: 0,
+    hasGridHadHeight: false,
     pageWidth: 0,
     scrolledForLessRoom: savedPlace?.scrolledForLessRoom ?? null,
     heightUnderWhatFloats: 0,
@@ -2401,7 +2441,7 @@ export function createInitialPageState(
     placesLeft: [],
     ownCollapsing: NO_OWN_COLLAPSING,
     rowsOutOfViewByOwnFilters: NO_ROWS_OUT_OF_VIEW_BY_FILTERS,
-    ownRowOrders: NO_OWN_ROW_ORDERS,
+    ownRowOrders: EMPTY_OWN_ROW_ORDERS,
     isOwnRowOrderAwaited: false,
     ownFilters: NO_OWN_FILTERS,
     ownFilterList: null,
@@ -2482,6 +2522,10 @@ export function createInitialPageState(
     pivotTablesOutOfDate: [],
     refreshOfTable: null,
     refreshAskCount: 0,
+    columnToAdd: null,
+    columnsBeingNamed: [],
+    namesOfColumnsAskCount: 0,
+    cellOfTableMeasured: null,
     timesCalendarAsked: 0,
     waysIn: waysInAtOpening(reads, canImportFiles),
     areWaysInOutOfSight: false,
@@ -2531,6 +2575,7 @@ export function createInitialPageState(
     sittingInInteractive: null,
     formatAsTableChosenLast: null,
     ownSortChosenLast: null,
+    ownSortsTakenBack: NO_OWN_SORTS_TAKEN_BACK,
     chartBeingMade: null,
     areStepsToUndoLost,
     saving: 'allSaved',
@@ -2565,6 +2610,7 @@ export function createInitialPageState(
     hasPersonTakenViewBack: false,
     writtenInTurnOfAgent: [],
     waitForNextEditOfAgent: null,
+    writtenWithNoTurn: null,
     changedSinceRest: [],
     heldAsSheetOpened: [],
     changedOffShowSinceRest: [],
@@ -2576,6 +2622,7 @@ export function createInitialPageState(
     shownByAgent: null,
     cellsLinkedTo: null,
     placeInInteractive: null,
+    cellBehindToSay: null,
     changesAskedFor: 0,
     turnOfAgent: 'nothingSaid',
     doneByAgent: null,

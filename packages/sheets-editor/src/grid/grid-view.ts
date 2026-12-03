@@ -96,7 +96,13 @@ import {
 } from './view-boxes.ts';
 import { shownLineAtOrAfter, isLineShown } from '../model/line-sizes.ts';
 import { cellWithFormulaShown } from './formulas-shown.ts';
-import { cellsOfFixes, fixPillOfActiveCell, fixPillShown, fixAreasToDraw } from '../formulas/fix/fixes-on-cells.ts';
+import {
+  cellsOfFixes,
+  fixPillOfActiveCell,
+  fixPillShown,
+  fixAreasToDraw,
+  areFixesWaiting,
+} from '../formulas/fix/fixes-on-cells.ts';
 import { cellKeyText, cellExplained, isExplainingBlocked } from '../state/explained-under-cell.ts';
 import { cellValueOf, usersOfCell, listLinesOfCell, NO_LIST_LINES } from '../model/cell-values.ts';
 import { readCellLink } from '../links/cell-links.ts';
@@ -150,7 +156,7 @@ import { areaOfFilteredTable } from '../tables/finding.ts';
 import { dropdownEditorOfPane } from '../state/queries.ts';
 import { spillOutlineOfEntry, endOfWrappedTextIfCut, isCellEntryBlank, entryHintRoomOf, GRID_PIXEL_SLACK } from './entry-hints.ts';
 import { areaToA1AsStored } from '../formulas/from-words/where.ts';
-import { selectedChartInputAreas, placedViewsToDraw } from '../charts/placed-views.ts';
+import { placedViewsToDraw, chartInputAreasWithHue } from '../charts/placed-views.ts';
 import { stuckHeadersOfView, stuckHeadersBottom, isRowUnderStuckHeader } from './sticky-headers.ts';
 import { startOfAreaToChart } from '../selection/table-select.ts';
 import { FLAG_HEIGHT, placeSelectionFlag, AGENT_FLAG_WIDTH, layOutSelectionFlags } from '../presence/flags.ts';
@@ -225,6 +231,7 @@ import type {
   ReferenceMark,
   TableOutlineDrawn,
 } from './grid-drawing.tsx';
+import { tableHeadingsAtActiveCell, isCellInActiveTable, tableHeadersForReader } from './headings-for-readers.ts';
 /** The grid as the page draws it: its rows, cells, boxes, marks and controls. */
 export type GridView = ReturnType<typeof gridViewOf>;
 /** A fix on a cell: the formula offered, or what is shown while the agent works on it. */
@@ -333,6 +340,7 @@ export function gridViewOf(
   let isFilterHeaderArea = makeIsFilterHeaderArea(state, readsNow, layout);
   let outlinedTables = tablesToOutline(state, readsNow);
   let isInTableHeader = makeIsInTableHeader(outlinedTables);
+  let isHeading = tableHeadingsAtActiveCell(state, readsNow, layout);
   let headerGroundOf = (area: CellArea) => (isFilterHeaderArea(area) ? 'header' : isInTableHeader(area) ? 'foundHeader' : 'sheet');
   let looks = looksWithoutHeaderGray(drawnFormatsMoved, readsNow, (area: CellArea) => headerGroundOf(area) !== 'sheet');
   let isInTable = makeIsInTable(state, readsNow, outlinedTables);
@@ -358,6 +366,12 @@ export function gridViewOf(
   let cellAsShown = (cell: CellContents | null, format: Pick<WholeCellFormat, 'cellControl'>) => (state.areFormulasShown ? cellWithFormulaShown(cell, format) : cell);
   let fixCells: FixOnCell[] = state.fixesOnCells.stage?.sheetId === sheetId ? cellsOfFixes(state) : [];
   let fixByCellKey = new Map<string, FixOnCell>(fixCells.map((fix: FixOnCell): [string, FixOnCell] => [cellKeyText(fix.cellId), fix]));
+  let { stage: fixesStage } = state.fixesOnCells;
+  let values = new Set(
+    fixesStage?.sheetId === sheetId && (fixesStage.awaited.size > 0 || areFixesWaiting(state))
+      ? fixesStage.asked.map(cellKeyText)
+      : [],
+  );
   let activeCellFixPill = fixPillOfActiveCell(state, readsNow);
   let keyOfFixWithKeys = activeCellFixPill === null ? null : cellKeyText(activeCellFixPill.cellId);
   let fixPill = fixPillShown(state, readsNow);
@@ -823,8 +837,9 @@ export function gridViewOf(
           };
         }
       }
-      let isHeading = isFilterHeaderArea(area) || isInTableHeader(area);
-      let moveForColumnButton = isHeading && !isOverflowing ? (columnButtonRoomOfHeaderText(rowIndex, columnIndex)?.move ?? 0) : 0;
+      let isHeadingOfTable = isFilterHeaderArea(area) || isInTableHeader(area);
+      let moveForColumnButton =
+        isHeadingOfTable && !isOverflowing ? (columnButtonRoomOfHeaderText(rowIndex, columnIndex)?.move ?? 0) : 0;
       let indentToCenter =
         alignment === 'center'
           ? indentToCenterIn(
@@ -853,6 +868,8 @@ export function gridViewOf(
         height: cellBox.height,
         hiddenByBorderAtFoot: footBorderHidden,
         isBehindBars: false,
+        coveredAtLeft: 0,
+        coveredAtTop: 0,
         mergedFromRowNumber: mergedArea === undefined ? null : position.rowIndex + 1,
         mergedRowCount: mergedArea?.rowCount ?? null,
         mergedColumnCount: mergedArea?.columnCount ?? null,
@@ -923,8 +940,9 @@ export function gridViewOf(
           isInSpan(rowIndex, columnsMoving.area.topRowIndex, columnsMoving.area.rowCount) &&
           isInSpan(columnIndex, columnsMoving.landsAt, columnsMoving.count),
         cornersOfTable: cornersOfTable(area),
-        isHeadingOfTable: isHeading,
-        hasColorOfHeading: isHeading && !hasFontFormatting(format) && !isCellMarkedForAttention(cellId, area),
+        isHeadingOfTable,
+        headsItsColumn: isCellInActiveTable(area, isHeading),
+        hasColorOfHeading: isHeadingOfTable && !hasFontFormatting(format) && !isCellMarkedForAttention(cellId, area),
         indentToCenter,
         linesInTextBox: isOverflowing
           ? columnIndexesOfPane
@@ -987,6 +1005,7 @@ export function gridViewOf(
         isFormulaOfFix: fixFormula !== null,
         shownForFixThatWaits: shownWhileItWaits,
         areKeysForFix: keyOfFixWithKeys === cellKeyText(cellId),
+        isFixAskedFor: values.has(cellKeyText(cellId)),
         markOfImport: null,
         markOfImportDelayMs: 0,
       });
@@ -1002,6 +1021,7 @@ export function gridViewOf(
       key: rowId,
       headerText: String(rowNumberAsStored(rowIndex, ownRowOrder)),
       rowNumber: rowIndex + 1,
+      rowNumberWritten: rowNumberAsStored(rowIndex, ownRowOrder),
       top,
       height,
       outOfViewAbove: shownTop - top,
@@ -1009,6 +1029,7 @@ export function gridViewOf(
       isActive: isRowSelected(rowIndex),
       isFrozen: pane.areFrozen,
       isNumberBehindBars: false,
+      numberCoveredAtTop: 0,
       isBehindBars: false,
       cells: columnPaneSpans.flatMap((columnPane) => cellsOfRow(rowIndex, rowId, pane, columnPane)),
     };
@@ -1240,7 +1261,7 @@ export function gridViewOf(
   }
   for (let { area: inputArea, hue: inputHue } of state.referencesInEntry.length > 0
     ? []
-    : selectedChartInputAreas(state, readsNow)) {
+    : chartInputAreasWithHue(state, readsNow)) {
     let [inputKey, inputBox] = [areaToA1AsStored(inputArea, null), drawnBoxOfSpans(spansOfArea(inputArea))];
     if (inputBox !== null && !referenceMarks.has(inputKey))
       referenceMarks.set(inputKey, {
@@ -1646,7 +1667,6 @@ export function gridViewOf(
     right: roomForSummary.width,
     bottom: roomForSummary.height,
   };
-  let { stage: fixesStage } = state.fixesOnCells;
   let fixCellsAsked = fixesStage?.isOfSelection === true ? fixesStage.asked : null;
   let isFixBoxAt = (left: number, top: number) =>
     fixAreas.some(({ box }) => left === box.left && top >= box.top && top < box.top + box.height);
@@ -1780,6 +1800,7 @@ export function gridViewOf(
     columnCount: layout.columnCount,
     ownRowOrder,
     columnHeaders,
+    headingsForReaders: tableHeadersForReader(isHeading, columnHeaders, ownRowOrder),
     columnEdgeGrips: (areGripsShown ? columnHeaders : []).flatMap(({ key, columnNumber }) => {
       let grip = columnResizeGrip(columnNumber - 1, state, layout);
       if (grip === null) return [];
@@ -1894,6 +1915,7 @@ export function gridViewOf(
     filteredTablesDrawn: drawnOwnFiltersOfSheet(state, sheetId),
     outlineOfFilterNotDrawnYet: outlineOfFilterNotDrawnYet(state, readsNow),
     foundTableOutlines: foundTableOutlines(state, readsNow, outlinedTables),
+    areTablesRead: state.tablesRead.has(sheetId),
     seamsOfOwnFilters: ownFilterSeamPositions(state, layout, rowsHiddenByOwnFilters(state, readsNow, sheetId)),
     seams: {
       rows: hiddenLineSeamPositions(state, layout, 'rows'),
@@ -1978,6 +2000,7 @@ export function gridViewOf(
             reads: readsNow,
           }),
     areCellsHeld: state.dragging?.kind === 'movingCells',
+    areCellsHeldByHandle: state.dragging?.kind === 'movingCells' && state.dragging.heldBy === 'handle',
     landingOfCellsBox: landingAreaOfCells === null ? null : drawnBoxOfSpans(spansOfArea(landingAreaOfCells)),
     isDragToldOfWhileStill: state.dragging !== null && POINTER_DRAG_KINDS.has(state.dragging.kind),
     isFillHandleOnlyTouched: state.dragging?.kind === 'filling' && state.dragging.tap !== null,
@@ -1990,7 +2013,7 @@ export function gridViewOf(
     editorFoldsAt,
     editorScale,
     expandedEntryCard: expandedLayout?.card ?? null,
-    expandButtonStandsIn: isExpandOfferedInEntry && editorBox !== null ? 'entry' : isExpandOfferedAtCell ? 'cell' : null,
+    expandButtonStandsIn: isExpanded && editorBox !== null ? 'entry' : isExpandOfferedAtCell ? 'cell' : null,
     isExpandButtonAfterPress: isExpandOfferedAtCell && state.offersAtSelection.areCellsSelectedByPointer,
     editorFlagStands: null,
     clearBodyHeight: clearPageSize.height,
@@ -2058,10 +2081,11 @@ export function gridViewOf(
     boxesReachedByEditor,
     marksOfFixes,
     pillOfFix:
-      fixPill === null || fixPillBox === null
+      fixPill === null || fixPillArea === null || fixPillBox === null
         ? null
         : {
             key: cellKeyText(fixPill.cellId),
+            cell: areaToA1AsStored(fixPillArea, ownRowOrderOfSheet(readsNow, fixPill.cellId.sheetId)),
             box: fixPillBox,
             side: isFixPillOnLeft ? 'left' : 'right',
             shown: fixPill.shown,
@@ -2452,6 +2476,7 @@ export const keptHeaderCellOf = (
   isInTable: true,
   cornersOfTable: null,
   isHeadingOfTable: isOfFoundTable || cell.hasTintOfFilterHeader,
+  headsItsColumn: false,
   hasColorOfHeading:
     (isOfFoundTable || cell.hasTintOfFilterHeader) &&
     !hasFontFormatting(cell.format) &&

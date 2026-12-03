@@ -464,11 +464,9 @@ export function slideTimingOf(element: Element): SlideTiming {
 }
 export function readSlideTiming(element: Element): SlideTiming {
   let style = (element.ownerDocument.defaultView ?? window).getComputedStyle(element);
-  let duration = style.getPropertyValue('--ui-dur-base').trim();
   let easing = style.getPropertyValue('--ui-ease-out').trim();
-  let durationMs = Number.parseFloat(duration) * (duration.endsWith('ms') ? 1 : 1000);
   return {
-    duration: Number.isNaN(durationMs) ? 200 : durationMs,
+    duration: readCssDurationPx(style, '--ui-dur-base', 200),
     easing: easing === '' ? 'ease-out' : easing,
   };
 }
@@ -780,6 +778,12 @@ export function useLinesSlide<Grid extends GridToSlide>({
     }, [element, win, endSlide]),
     [asBefore, setElement]
   );
+}
+/** A duration custom property in milliseconds, written in `ms` or `s`; the fallback when it is not a number. */
+export function readCssDurationPx(style: Pick<CSSStyleDeclaration, 'getPropertyValue'>, property: string, fallback: number): number {
+  let written = style.getPropertyValue(property).trim();
+  let milliseconds = Number.parseFloat(written) * (written.endsWith('ms') ? 1 : 1000);
+  return Number.isNaN(milliseconds) ? fallback : milliseconds;
 }
 export const LINES_SLIDE_ANIMATION_ID = 'lines-slide';
 export const linesDrawnOf = (grid: GridToSlide, axis: LinesAxisName): LineDrawn[] =>

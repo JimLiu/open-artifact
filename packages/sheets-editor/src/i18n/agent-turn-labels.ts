@@ -1,4 +1,4 @@
-import { translateMessage, MESSAGE_LOCALE } from './messages.ts';
+import { translateMessage, localeForSheetFormatting } from './messages.ts';
 import { undoAgentChangesLabel } from './change-labels.ts';
 import { truncateGraphemes, SHEET_NAME_IN_NOTICE_MAX_CHARACTERS } from './grid-action-labels.ts';
 import { columnLetters } from '../model/a1-references.ts';
@@ -85,7 +85,7 @@ export function agentTurnSaidText(said: AgentTurnSaid): string {
   );
 }
 export function agentWroteSomewhereText({ places, otherSheet }: Pick<WrittenOfTurn, 'places' | 'otherSheet'>): string {
-  let placesListed = new Intl.ListFormat(MESSAGE_LOCALE).format(places);
+  let placesListed = new Intl.ListFormat(localeForSheetFormatting('ListFormat')).format(places);
   return otherSheet === null
     ? translateMessage(
         {
@@ -129,11 +129,11 @@ export function agentUpdatedPlacesText({ cells }: ChangesByAgent): string | null
       },
       {
         cellCount: count,
-        sheets: new Intl.ListFormat(MESSAGE_LOCALE).format(sheetNames),
+        sheets: new Intl.ListFormat(localeForSheetFormatting('ListFormat')).format(sheetNames),
       },
     );
   if (cells.places.length === 0) return null;
-  let places = new Intl.ListFormat(MESSAGE_LOCALE).format(cells.places);
+  let places = new Intl.ListFormat(localeForSheetFormatting('ListFormat')).format(cells.places);
   return otherSheet === null
     ? translateMessage(
         {

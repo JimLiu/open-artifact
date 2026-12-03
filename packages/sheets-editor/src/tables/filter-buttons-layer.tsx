@@ -82,6 +82,7 @@ export interface OutlineClipPaths {
 /** A table's outline as drawn, with when it comes if it is a found table's. */
 export type OutlineToDraw = TableOutline & Partial<Pick<FoundTableOutline, 'comesLater'>>;
 export interface FilterTableOutlineProps {
+  tableKey: string;
   comesLater: OutlineHeldBack | null;
   revisionsDrawn: readonly RevisionTime[];
   isOfFoundTable: boolean | undefined;
@@ -309,6 +310,7 @@ export function outlineClipPaths({
   };
 }
 export function FilterTableOutline({
+  tableKey,
   comesLater,
   revisionsDrawn,
   isOfFoundTable,
@@ -322,7 +324,7 @@ export function FilterTableOutline({
     () => (comesLater === null ? null : delayOfLaterOutline(revisionsDrawn, comesLater, performance.now())),
   );
   let comesInPlaceProps = useComesInPlaceProps(comesInPlace);
-  return <div aria-hidden className="sheet-own-filter-outline" data-is-of-found-table={isOfFoundTable} data-comes-later={animationDelayMs !== null || undefined} {...comesInPlaceProps} data-is-over-frozen={isOverFrozen} data-is-over-headers={isOverHeaders} data-sides-cut={sidesCut} style={animationDelayMs === null
+  return <div aria-hidden className="sheet-own-filter-outline" data-is-of-found-table={isOfFoundTable} data-of-table={isOfFoundTable === true ? tableKey : undefined} data-comes-later={animationDelayMs !== null || undefined} {...comesInPlaceProps} data-is-over-frozen={isOverFrozen} data-is-over-headers={isOverHeaders} data-sides-cut={sidesCut} style={animationDelayMs === null
         ? style
         : {
             ...style,
@@ -576,6 +578,7 @@ export const FilterTableOutlines = React.memo(function ({
         clipPath: restClip,
       };
       let outlineProps = {
+        tableKey,
         comesLater: outline.comesLater ?? null,
         revisionsDrawn: revisionTimes,
         isOfFoundTable: areOfFoundTables,

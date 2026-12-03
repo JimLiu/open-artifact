@@ -265,6 +265,9 @@ pub fn answer(workbook: &Workbook, request: &Json) -> String {
         (workbook.sheets.iter().any(|s| protections::is_written(&workbook.bases, s)), "editorsOfProtections"),
         // A sheet that shows an interactive is written as its cells, without it.
         (workbook.sheets.iter().any(|s| s.interactive.is_some()), "interactives"),
+        (workbook.sheets.iter().any(|sheet| {
+            sheet.connected.table.is_some() && sheet.connected.snapshot.is_some() && workbook.holding(sheet).is_none()
+        }), "rowsOfConnectedTables"),
         // Default values are told as prompts, which Excel does not put in the cells.
         (default_values, "defaultValues"),
     ]

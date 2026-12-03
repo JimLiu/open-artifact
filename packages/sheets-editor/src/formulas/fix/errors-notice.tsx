@@ -39,6 +39,7 @@ import type { WhereFixesShow } from '../../i18n/formula-fix-labels.ts';
 import type { OfferListRow, PointerPoint, PressGuardStand } from '../from-words/offer-list.tsx';
 import type { FixesBarStage } from './fixes-on-cells.ts';
 import type { PressForFixesTracker } from './press-for-fixes.ts';
+import { likelyHasKeyboard } from '../../kit/platform.ts';
 /** What of the store asks the agent, in the chat, to fix the errors of the selection. */
 export type StoreToAskFixes = Pick<SheetController, 'getView' | 'dispatch' | 'isEventUnfinished' | 'errorCountInSelection' | 'errorsToTellOfSelection'>;
 /** The stage the notice of errors shows: fixes offered, asked for, or waiting to be kept. */
@@ -150,7 +151,8 @@ export async function askAgentToFixOfferedErrors(
     );
   return wasAsked;
 }
-export function focusPlaceForFixes(focusState: FixesFocusState): WhereFixesShow {
+export function focusPlaceForFixes(focusState: FixesFocusState, hasKeyboard: boolean = likelyHasKeyboard()): WhereFixesShow {
+  if (!hasKeyboard) return 'nowhere';
   if (shouldFocusFixChoices(focusState)) return 'inRows';
   return focusState.wouldFetchKeyboard ? 'outsideFrame' : 'elsewhere';
 }
@@ -207,6 +209,9 @@ export function FixChoices({
   return <div role="listbox" aria-label={sheetMessages.fixErrors()} data-size={listRowSize()}><OfferRow row={firstRow} id={keepRowId} placeInList={1} rowsInList={isAsked ? 1 : 2} isHighlighted={rowWithFocus === 1} isEveryClickHeard isListNew={false}>{stage === 'asked' &&
           <OfferWand kind="asked" />}</OfferRow><RowsThatFold isFolded={isAsked} doesEase><OfferRow row={secondRow} id={endRowId} placeInList={2} isHighlighted={rowWithFocus === 2} isEveryClickHeard isListNew={false} /></RowsThatFold></div>;
 }
+export const RECORDS_DEFAULT_COLUMN_WIDTH = 120;
+export const isFilteredOrSortedRecord = ({ isFiltered, sorted }: { isFiltered: boolean; sorted: unknown }): boolean =>
+  isFiltered || sorted !== null;
 export const errorsKnownOfStorage = () => localStorage;
 export const nextErrorsOfferAnnounceStage = (announceStage: ErrorsAnnounceStage, isOffered: boolean, isShown: boolean): ErrorsAnnounceStage => {
   if (!isOffered) return 'notYet';
@@ -286,6 +291,8 @@ interface ErrorsOfferNoticeProps {
   onWheelTurned: (event: WheelEvent) => boolean;
   onKeyPressed: (event: React.KeyboardEvent) => void;
   onGoneWithFocus: () => void;
+  /** Follows the popup's place while it shows; gives back how to stop. */
+  watchPopup: (popup: HTMLElement) => () => void;
 }
 export const ErrorsOfferNotice = React.memo(function ({
   count,
@@ -307,6 +314,7 @@ export const ErrorsOfferNotice = React.memo(function ({
   onWheelTurned,
   onKeyPressed,
   onGoneWithFocus,
+  watchPopup,
 }: ErrorsOfferNoticeProps) {
   let lastCount: number | null = useLastNonNull(count);
   let [lastSettledStage, setLastSettledStage] = React.useState<'offered' | null>(null);
@@ -496,6 +504,10 @@ export const ErrorsOfferNotice = React.memo(function ({
     },
     [onWheelTurned],
   );
+  React.useLayoutEffect(() => {
+    let popup = popupRef.current;
+    return areFixesUnderWay && isPopupMounted && popup !== null ? watchPopup(popup) : undefined;
+  }, [areFixesUnderWay, isPopupMounted, watchPopup]);
   let popover = <Popover.Root open={isShown} onOpenChange={cancelEscapeDismissal}><LiveAnnouncer words={areFixesUnderWay
           ? fixesAnnouncement?.stage === stage &&
             (stage === 'asked'

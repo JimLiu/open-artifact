@@ -10,6 +10,7 @@ import { findFormulaReferences, referencesWithNamedRangesExpanded, sheetNameForF
 import type { TableColumnTyped } from './function-help.ts';
 import { areaToA1AsStored } from './from-words/where.ts';
 import type { WorkbookReads } from '../model/workbook.ts';
+import { thisRowColumnReference } from '../editor/connected-formula-edit.ts';
 /** A column with a heading in row 1, and where it is. */
 export interface ColumnWithHeading {
   columnId: ColumnId;
@@ -172,6 +173,8 @@ export function headedColumnsMatchingWord(typed: string, cellId: CellId, readsSe
   let reads = readsAsStored(readsSeen);
   let position = reads.positionOfCell(cellId);
   if (position === null || isTrueFalseOrReference(typed, reads)) return [];
+  if (reads.connectedTableIn(cellId.sheetId) !== null)
+    return tableColumnOffersForSheet(reads, cellId, (heading) => hasWordStartingWith(heading, typed.toLowerCase()));
   let { inRow1, headed, top: headingTop, end } = headedColumnsOfSheet(reads, cellId.sheetId);
   let ownArea: CellArea = reads.spillOver(cellId)?.area ??
     reads.mergedAreaAt(cellId.sheetId, position) ?? {
@@ -216,26 +219,59 @@ export function headedColumnsMatchingWord(typed: string, cellId: CellId, readsSe
     });
 }
 /** Connected tables, and their columns, a word typed in a formula may mean: by a word of the table's name or the column's heading. */
-export function tableColumnsMatchingWord(typed: string, reads: WorkbookReads): TableColumnOffered[] {
+export function tableColumnsMatchingWord(typed: string, cellId: CellId, reads: WorkbookReads): TableColumnOffered[] {
   let typedLower = typed.toLowerCase();
   return typed.length < 2 || isTrueFalseOrReference(typed, reads)
     ? []
     : [
-        ...sheetsWithConnectedTable(reads, (name) => hasWordStartingWith(name, typedLower)).map((sheet) => tableColumnOffer(sheet, '#Data', sheet.name)),
-        ...connectedTableColumnsMatching(reads, (table, heading) => hasWordStartingWith(table, typedLower) || hasWordStartingWith(heading, typedLower)),
+        ...sheetsWithConnectedTable(reads, (name) => hasWordStartingWith(name, typedLower))
+          .filter(({ sheetId }) => sheetId !== cellId.sheetId)
+          .map((sheet) => tableColumnOffer(sheet, '#Data', sheet.name)),
+        ...listConnectedColumnHeadings(
+          reads,
+          cellId,
+          (table, heading) => hasWordStartingWith(table, typedLower) || hasWordStartingWith(heading, typedLower),
+        ),
       ];
 }
 /** The columns (and parts, after `#`) of the connected table being typed between its brackets. */
-export function columnsOfTableTyped({ table, typed, mayBeAWord }: TableColumnTyped, reads: WorkbookReads): TableColumnOffered[] {
-  let [tableLower, typedLower] = [table.toLowerCase(), typed.toLowerCase()];
-  let columnsWhere = (isHeadingMatching: (heading: string) => boolean) =>
-    connectedTableColumnsMatching(reads, (name, heading) => name === tableLower && isHeadingMatching(heading));
-  let specialItems = TABLE_SPECIAL_ITEMS.filter((item) => mayBeAWord && item.toLowerCase().startsWith(typedLower));
+export function columnsOfTableTyped(
+  { table, typed, mayBeAWord, isOfThisRecord }: TableColumnTyped,
+  cellId: CellId,
+  reads: WorkbookReads,
+): HeadedColumn[] {
+  let ownTableLower = lowerNameOfSheet(reads, cellId);
+  let [tableLower, typedLower] = [table === '' ? ownTableLower : table.toLowerCase(), typed.toLowerCase()];
+  if (isOfThisRecord && tableLower !== ownTableLower) return [];
+  let columnsWhere = (isHeadingMatching: (heading: string) => boolean): HeadedColumn[] =>
+    isOfThisRecord
+      ? tableColumnOffersForSheet(reads, cellId, isHeadingMatching)
+      : listConnectedColumnHeadings(reads, cellId, (name, heading) => name === tableLower && isHeadingMatching(heading));
+  let specialItems = TABLE_SPECIAL_ITEMS.filter(
+    (item) => mayBeAWord && item.toLowerCase().startsWith(typedLower) && (tableLower !== ownTableLower || item === '#Headers'),
+  );
   return [
-    ...sheetsWithConnectedTable(reads, (name) => name === tableLower).flatMap((sheet) => specialItems.map((item) => tableColumnOffer(sheet, item, item))),
+    ...sheetsWithConnectedTable(reads, (name) => name === tableLower).flatMap((sheet) =>
+      specialItems.map((item) => tableColumnOffer(sheet, item, item)),
+    ),
     ...columnsWhere((heading) => heading.startsWith(typedLower)),
     ...columnsWhere((heading) => !heading.startsWith(typedLower) && hasWordStartingWith(heading, typedLower)),
   ];
+}
+/** The columns of the connected table the cell is in, offered as references to their cell in the same record (`[@Heading]`). */
+export function tableColumnOffersForSheet(
+  reads: WorkbookReads,
+  cellId: CellId,
+  isHeadingMatching: (heading: string) => boolean,
+): HeadedColumn[] {
+  let ownTableLower = lowerNameOfSheet(reads, cellId);
+  return listConnectedColumnHeadings(reads, cellId, (name, heading) => name === ownTableLower && isHeadingMatching(heading)).map(
+    ({ table, columnId, heading, cells }) => ({
+      columnId: `${columnId}@`,
+      heading,
+      cells: thisRowColumnReference(table, cells),
+    }),
+  );
 }
 export const NO_HEADED_COLUMNS: HeadedColumnsOfSheet = {
   inRow1: [],
@@ -252,23 +288,32 @@ export const addressWordsCache = new WeakMap<SheetRead, Set<string>>();
 export const TRUE_OR_FALSE_PATTERN = /^(?:true|false)$/i;
 export const isTrueFalseOrReference = (typed: string, reads: Pick<WorkbookReads, 'decimalSign'>): boolean =>
   TRUE_OR_FALSE_PATTERN.test(typed) || findFormulaReferences(typed, reads.decimalSign).references.length > 0;
-export const connectedTableColumnsMatching = (reads: WorkbookReads, isMatching: (table: string, heading: string) => boolean): TableColumnOffered[] =>
-  reads.listSheets().flatMap(({ sheetId, name, isHidden }) => {
+/** The columns of connected tables whose (lower-cased) table name and heading match, leaving out the column the cell is in. */
+export const listConnectedColumnHeadings = (
+  reads: WorkbookReads,
+  cellId: Pick<CellId, 'sheetId' | 'columnId'>,
+  isMatching: (table: string, heading: string) => boolean,
+): TableColumnOffered[] =>
+  reads.listSheets().flatMap(({ sheetId, name: table, isHidden }) => {
     let connectedTable = isHidden ? null : reads.connectedTableIn(sheetId);
     return (connectedTable?.columns ?? []).flatMap(({ c: columnId, column }): TableColumnOffered[] => {
       let cells = connectedTable?.references.find((reference) => reference.c === columnId)?.text;
-      return cells !== undefined && isMatching(name.toLowerCase(), column.name.toLowerCase())
+      let isOwnColumn = sheetId === cellId.sheetId && columnId === cellId.columnId;
+      return cells !== undefined && !isOwnColumn && isMatching(table.toLowerCase(), column.name.toLowerCase())
         ? [
             {
               columnId,
               heading: column.name,
               cells,
-              table: name,
+              table,
             },
           ]
         : [];
     });
   });
+/** The lower-cased name of the sheet the cell is in. */
+export const lowerNameOfSheet = (reads: WorkbookReads, { sheetId }: Pick<CellId, 'sheetId'>): string | undefined =>
+  reads.listSheets().find((sheet) => sheet.sheetId === sheetId)?.name.toLowerCase();
 export const hasWordStartingWith = (text: string, start: string): boolean =>
   text.split(NON_WORD_CHARACTERS_PATTERN).some((word) => word.startsWith(start));
 export const tableColumnOffer = ({ sheetId, name }: Pick<SheetSummary, 'sheetId' | 'name'>, item: string, heading: string): TableColumnOffered => ({

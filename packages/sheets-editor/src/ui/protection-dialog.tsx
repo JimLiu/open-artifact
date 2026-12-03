@@ -23,6 +23,7 @@ import type { DialogPopupProps } from '../kit/dialog.tsx';
 import type { ComboboxOption } from '../kit/combobox.tsx';
 import type { ProtectionPlace } from '../messages/protection.ts';
 import type { BrowserSide } from '../state/controller.ts';
+import { SearchMatchesAnnouncer } from './search-announcer.tsx';
 
 /** A protection as the dialog lists it; one not yet made has no id. */
 export interface ProtectionListed {
@@ -125,6 +126,7 @@ export function ProtectionForm({ shown, picked, changed, onChanged, names, peopl
     changeEditors([...editors, firstFound]);
   };
   let areOpenRanges = shown.areOpenRanges(open);
+  let [timesEntered, setTimesEntered] = React.useState(0);
   let remove =
     mayBeChanged && protectionId !== null
       ? () =>
@@ -161,7 +163,9 @@ export function ProtectionForm({ shown, picked, changed, onChanged, names, peopl
                 onChanged({
                   ...changed,
                   open: event.target.value,
-                })} error={areOpenRanges ? undefined : customSortMessages.cellsNotFound()} />}</>)
+                })} onKeyDown={({ key, nativeEvent, keyCode }) => {
+                        if (key === 'Enter' && !nativeEvent.isComposing && keyCode !== 229) setTimesEntered(timesEntered + 1);
+                      }} error={areOpenRanges ? undefined : customSortMessages.cellsNotFound()} />}<SearchMatchesAnnouncer typed={open} words={!areOpenRanges && customSortMessages.cellsNotFound()} timesEntered={timesEntered} /></>)
         : <p className="text-body text-secondary">{protectionRefusalText('protectionNotTheirs')}</p>}{listUnder}</div><Dialog.Footer align="end">{remove !== null && listUnder === null &&
         <Button variant="ghost" flush className="me-auto" onClick={remove}>{protectionMessages.remove()}</Button>}<Dialog.Close render={<Button variant="secondary">{sheetMessages.cancel()}</Button>} />{mayBeChanged &&
         <Button type="submit" variant="primary" disabled={!areOpenRanges}>{protectionId === null ? protectionMessages.protect() : protectionMessages.save()}</Button>}</Dialog.Footer></Form>;

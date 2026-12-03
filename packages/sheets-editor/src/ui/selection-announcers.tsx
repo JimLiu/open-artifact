@@ -3,6 +3,7 @@ import type { SelectedRangeView } from '../view/page-view.ts';
 import * as React from 'react';
 import { cellsSelectedText, severalRangesSelectedText, pointedCellText } from '../i18n/status-labels.ts';
 import { LiveAnnouncer } from './live-announcer.tsx';
+import { recordColumnSpanWords } from '../tables/connected-table-messages.ts';
 /** Words for the cells, said once they have stayed the same for a moment. */
 export function useDelayedAnnouncement(cells: string | null, wordsOf: (cells: string) => string) {
   const [words, setWords] = React.useState<string | null>(null);
@@ -20,7 +21,8 @@ export function SelectedRangeAnnouncer({ selectedRange }: SelectedRangeAnnouncer
   const summaryOf = () => selectedRange?.summary ?? null;
   const words = useDelayedAnnouncement(selectedRange?.cells ?? null, (cells) => {
     const several = selectedRange?.ofSeveral;
-    return several === undefined ? cellsSelectedText(selectedRange?.columnsOfTable ?? cells, summaryOf(), selectedRange?.outOfSight) : severalRangesSelectedText(several, summaryOf());
+    return several === undefined ? cellsSelectedText(
+          recordColumnSpanWords(selectedRange?.columnsOfTable ?? cells, selectedRange?.rowsOfTable), summaryOf(), selectedRange?.outOfSight,) : severalRangesSelectedText(several, summaryOf());
   });
   return <LiveAnnouncer words={words} />;
 }

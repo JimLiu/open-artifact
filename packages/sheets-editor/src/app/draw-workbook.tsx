@@ -74,6 +74,7 @@ export interface WorkbookShell
       | 'agentForImport'
       | 'agentForConditionalFormats'
       | 'agentForRowsAskedFor'
+      | 'agentForNamesOfColumns'
       | 'agentForFormulas'
       | 'agentForFixes'
       | 'agentForCommands'
@@ -239,6 +240,7 @@ export function mountSheetsApp(
     agentForImport: shell.agentForImport,
     agentForConditionalFormats: shell.agentForConditionalFormats,
     agentForRowsAskedFor: shell.agentForRowsAskedFor,
+    agentForNamesOfColumns: shell.agentForNamesOfColumns,
     agentForFormulas: shell.agentForFormulas,
     agentForFixes: shell.agentForFixes,
     agentForCommands: shell.agentForCommands,

@@ -37,6 +37,7 @@ import type { OptionMovedInDropdown, OptionsNamedInDropdown } from './dropdowns.
 import type { AnchorOnPage, ListboxIds } from './people-list-view.tsx';
 import type { DropdownListView } from '../view/page-view.ts';
 import type { CellId } from '../model/workbook.ts';
+import { USE_MOBILE_KEYBOARD_HIDE } from '../agent/added-to-message-notices.tsx';
 /** The list of a dropdown as drawn: the one open, or an empty one while the list shuts. */
 export interface DropdownListShown extends Omit<DropdownListView, 'ofCell'> {
   ofCell: CellId | null;
@@ -219,7 +220,7 @@ export function dropdownListSpokenWords(
     : dropdownListRowWords(highlighted);
 }
 // On iOS VoiceOver reads the highlighted row itself, so the first row is highlighted from the start.
-export function dropdownListIdsForVoiceOver(list: DropdownListView, isOnIos = IS_IOS_BROWSER): ListboxIds | null {
+export function dropdownListIdsForVoiceOver(list: DropdownListView, isOnIos = USE_MOBILE_KEYBOARD_HIDE): ListboxIds | null {
   let firstRowId = isOnIos ? firstDropdownListRowId(list) : null;
   let listIds = withHighlightedRowIdOr(dropdownListIds(list), firstRowId);
   return listIds.highlightedRowId === null ? null : listIds;

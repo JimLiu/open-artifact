@@ -208,12 +208,12 @@ export function PivotTypedField(props: PivotTypedFieldProps) {
   );
 }
 export function PivotField(props: PivotFieldProps) {
-  let { pane, field, column, taken, onRemoved, onAct, children } = props,
-    [columnLabel, sectionLabel] = [pivotColumnLabelOf(pane, column), pivotSectionLabel(field.among)],
-    columnsToPick = pane.columnsOfTable.filter(({ columnId }) => columnId === column || !taken.includes(columnId));
+  let { pane, field, column, taken, onRemoved, onAct, children } = props;
+  let [columnLabel, sectionLabel] = [pivotColumnLabelOf(pane, column), pivotSectionLabel(field.among)];
+  let columnsToPick = pane.columnsOfTable.filter(({ columnId }) => columnId === column || !taken.includes(columnId));
   return (
     <li className="flex flex-col gap-1 py-1.5 first:pt-0">
-      <PaneRow
+      <PaneRow keepsKeys
         trailing={
           onRemoved !== null && (
             <Button
@@ -266,7 +266,7 @@ export function PivotField(props: PivotFieldProps) {
           />
         </div>
       </PaneRow>
-      <PaneRow trailing={null}>
+      <PaneRow keepsKeys trailing={null}>
         <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-1.5">{children}</div>
       </PaneRow>
     </li>
@@ -661,7 +661,7 @@ export const PivotTablePane = React.memo(function ({
                 </p>
               </PaneRow>
               {pane.isOutOfDate && (
-                <PaneRow>
+                <PaneRow keepsKeys>
                   <p className="min-w-0 flex-1 text-footnote leading-snug text-primary">{pivotTableMessages.outOfDate()}</p>
                   <Button
                     variant="secondary"

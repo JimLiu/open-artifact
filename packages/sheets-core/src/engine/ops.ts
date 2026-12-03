@@ -568,6 +568,8 @@ export interface NamedView {
   cellTableId: string;
   filter: Filter | null;
   sortBy: { c: ColumnId; direction: SortDirection }[];
+  /** The view the table opens in (from format 57); one to a table at most. Left out when it is not. */
+  isDefault?: true;
 }
 
 /** `null` removes the named view. */
@@ -618,10 +620,13 @@ export interface ConnectedTable {
   call: CallOfAConnectedTable;
 }
 
-/** A column of a connected table: its name, and the field it shows (its texts read as they are when `reading` is `null`). */
+/**
+ * A column of a connected table: its name, and the field it shows (its texts read as they are when `reading` is
+ * `null`) or, from format 56, a formula worked out for each record.
+ */
 export interface ColumnOfAConnectedTable {
   name: string;
-  from: { kind: 'field'; field: string; reading: ColumnReading | null };
+  from: { kind: 'field'; field: string; reading: ColumnReading | null } | { kind: 'formula'; formula: StoredFormula };
   /** How the column's records line up; without it, a column lines up by what it holds. */
   horizontalAlignment?: HorizontalAlignment;
 }
@@ -763,7 +768,7 @@ export type OpOf<K extends OpKind> = Extract<Op, { kind: K }>;
 /** The oldest version of the operations' format the engine reads. */
 export const OLDEST_FORMAT_VERSION = 17;
 /** The newest version of the operations' format the engine writes. */
-export const NEWEST_FORMAT_VERSION = 55;
+export const NEWEST_FORMAT_VERSION = 57;
 
 /**
  * An edit as recorded for the server: the version of the format its operations

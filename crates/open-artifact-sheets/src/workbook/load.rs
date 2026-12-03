@@ -215,6 +215,7 @@ pub struct CellToSet {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Refusal {
+    SheetIsAConnectedTable,
     UnreadableRequest,
     UnknownSheet,
     UnknownRow,

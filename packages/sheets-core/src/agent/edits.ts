@@ -18,6 +18,8 @@ import { checkKeys, pickSheet, runsBetween, type SheetView, sheetsOf, type Workb
 export const MAX_EDITS = 64;
 const MAX_RANGES = 1000;
 const MAX_RULES = 500;
+/** The format version an undeleted sheet is logged in: the first that writes the operation. */
+const UNDELETE_SHEET_FORMAT_VERSION = 17;
 
 
 /** What an applyEdits is made in: the workbook as the edits so far leave it, and the queue of engine edits. */
@@ -27,9 +29,9 @@ export interface EditContext {
   queue(edit: EngineMessage): EngineMessage;
   /**
    * Applies engine operations as they are (what no edit of the engine makes: bringing back a sheet, charts), logged
-   * in format version `version` (the oldest the engine takes when left out).
+   * in format version `version`.
    */
-  apply(ops: EngineMessage[], version?: number): void;
+  apply(ops: EngineMessage[], version: number): void;
   /** A read of the session the edits are made in (its rules in ids). */
   answer(request: EngineMessage): EngineMessage;
   utility(request: EngineMessage): EngineMessage;
@@ -492,7 +494,7 @@ function restoreSheet(edit: EngineMessage, sheets: SheetView[], context: EditCon
   if (sheets.some((s) => s.name.toLowerCase() === name.toLowerCase())) {
     throw new AgentError('sheetNameTaken', `A sheet is named "${name}" now: bring it back under another name, {"kind": "restoreSheet", "sheet": "${found.name}", "name": "${found.name} (old)"}.`);
   }
-  context.apply([{ kind: 'undeleteSheet', sheetId: found.sheetId }]);
+  context.apply([{ kind: 'undeleteSheet', sheetId: found.sheetId }], UNDELETE_SHEET_FORMAT_VERSION);
   const back = sheetsOf(context.read()).find((s) => s.sheetId === found.sheetId);
   if (back && back.name !== name) context.queue({ kind: 'renameSheet', sheetId: found.sheetId, name });
 }

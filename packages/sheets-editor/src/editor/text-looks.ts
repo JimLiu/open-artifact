@@ -452,11 +452,14 @@ export const FONT_MARK_SHORTCUTS: Record<FontMark, FontMarkShortcut> = {
     isWithShift: true,
   },
 };
-export const fontMarkOfShortcut = (keyPress: KeyPress): FontMark | undefined =>
-  FONT_MARKS.find((mark) => {
+export const fontMarkOfShortcut = function fontMarkOfShortcut(keyPress: KeyPress): FontMark | undefined {
+  if (keyPress.key === 'Digit5' && keyPress.isAltHeld && keyPress.isShiftHeld && !keyPress.isModifierHeld)
+    return 'strikethrough';
+  return FONT_MARKS.find((mark) => {
     let { letter, isWithShift } = FONT_MARK_SHORTCUTS[mark];
     return keyPress.isModifierHeld && !keyPress.isAltHeld && letter === keyPress.key.toLowerCase() && isWithShift === keyPress.isShiftHeld;
   });
+};
 export const fontMarksOfFormat = (format: FormatWithFontMarks): Record<FontMark, boolean> => ({
   bold: isFontMarkOn('bold', format),
   italic: isFontMarkOn('italic', format),

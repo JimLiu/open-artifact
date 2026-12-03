@@ -13,6 +13,7 @@ import type { SheetController } from '../../state/controller.ts';
 import type { GridPoint } from '../../grid/geometry.ts';
 import type { AnswerHold } from '../../state/initial-state.ts';
 import type { HowActBegan } from '../../format/answer-holds.ts';
+import { FIX_PILL_ID } from '../../grid/cell-drawing.tsx';
 /** A piece of a formula after which a long formula may break onto the next line. */
 export interface FormulaBreakPart {
   startsAt: number;
@@ -34,6 +35,8 @@ export interface FixPointer {
 }
 /** What the pill shows, kept while it closes. */
 interface FixPillContent {
+  /** The cell's address, `null` when it is not to be named. */
+  cell: string | null;
   shown: string;
   formulaIfCut: string | null;
   cellHeight: number;
@@ -116,15 +119,17 @@ export function useWhenKeyCame(key: string | null): React.RefObject<KeyCame> {
 }
 interface FixPillShownViewProps {
   shown: string;
+  isHidden: boolean;
 }
-export function FixPillShownView({ shown }: FixPillShownViewProps) {
+export function FixPillShownView({ shown, isHidden }: FixPillShownViewProps) {
   let isQuoted = shown.length > 1 && shown.startsWith(QUOTE_CHARACTER) && shown.endsWith(QUOTE_CHARACTER);
-  return <span className="text-body me-auto flex max-w-48 min-w-0 pe-1 tabular-nums">{isQuoted &&
+  return <span aria-hidden={isHidden || undefined} className="text-body me-auto flex max-w-48 min-w-0 pe-1 tabular-nums">{isQuoted &&
         <span className="flex-none">{QUOTE_CHARACTER}</span>}<bdi className={isQuoted ? 'overflow-hidden text-ellipsis whitespace-pre' : 'truncate'}>{isQuoted ? shown.slice(1, -1) : shown}</bdi>{isQuoted &&
         <span className="flex-none">{QUOTE_CHARACTER}</span>}</span>;
 }
 interface FixPillViewProps {
   cellKey: string | null;
+  cell: string | null;
   shown: string | null;
   formulaIfCut: string | null;
   cellHeight: number;
@@ -135,9 +140,15 @@ interface FixPillViewProps {
   onActHeld: () => void;
   onActedOn: (act: FixPillAct, how: HowActBegan) => void;
   onPointed: (isOnPill: boolean) => void;
+  /** With a keyboard the pill is left to the cell's own words; without one it is read and named for its cell. */
+  isKeyboardLikely: boolean;
+  onGoneWithFocus: () => void;
+  /** Follows the pill's place while it shows; gives back how to stop. */
+  watchPopup: (popup: HTMLElement) => () => void;
 }
 export function FixPillView({
   cellKey,
+  cell,
   shown,
   formulaIfCut,
   cellHeight,
@@ -148,22 +159,26 @@ export function FixPillView({
   onActHeld,
   onActedOn,
   onPointed,
+  isKeyboardLikely,
+  onGoneWithFocus,
+  watchPopup,
 }: FixPillViewProps) {
   let pillContent = React.useMemo(
     (): FixPillContent | null =>
       shown === null
         ? null
         : {
+            cell,
             shown,
             formulaIfCut,
             cellHeight,
           },
-    [shown, formulaIfCut, cellHeight],
+    [cell, shown, formulaIfCut, cellHeight],
   );
   const contentShown: FixPillContent | null = useLastNonNull(pillContent);
   let sideShown: 'left' | 'right' | null = useLastNonNull(side);
   const isFormulaShown = contentShown !== null && contentShown.formulaIfCut !== null;
-  let keySeenAtPressRef = React.useRef<string | null>(null);
+  let keySeenAtPressRef = React.useRef<string | null | undefined>(undefined);
   let heldAct = useActHoldAtAnswer({
     hold,
     tellOfActHeld: onActHeld,
@@ -172,23 +187,55 @@ export function FixPillView({
   let actOn =
     (outcome: FixPillAct) =>
     (clickEvent: React.MouseEvent<HTMLButtonElement>) => {
-      if (!heldAct.isActRefused()) swallowRestOfPress(clickEvent, isInOpenFixPill);
+      if (!heldAct.isActRefused()) swallowRestOfPress(clickEvent, isOpenFixPillTarget);
       onActedOn(outcome, heldAct.howActBegan());
     };
+  let popupRef = React.useRef<HTMLDivElement | null>(null);
+  let attachPopup = React.useCallback(
+    (popup: HTMLDivElement | null) => {
+      popupRef.current = popup;
+      if (popup === null) return;
+      let stopWatching = watchPopup(popup);
+      return () => {
+        popupRef.current = null;
+        stopWatching();
+      };
+    },
+    [watchPopup],
+  );
+  React.useLayoutEffect(() => {
+    let popup = popupRef.current;
+    if (!isKeyboardLikely && cellKey === null && popup?.contains(popup.ownerDocument.activeElement) === true) onGoneWithFocus();
+  }, [isKeyboardLikely, cellKey, onGoneWithFocus]);
+  let cellNamed = isKeyboardLikely ? null : (contentShown?.cell ?? null);
   return withListTabStops(
-    <Popover.Root open={cellKey !== null} onOpenChange={cancelEscapeDismissal}><Popover.Popup {...popupPropsUnderHeader()} anchor={anchor} side={sideShown ?? 'right'} align={isFormulaShown ? 'end' : 'center'} alignOffset={isFormulaShown ? (contentShown.cellHeight - FIX_PILL_ROW_HEIGHT) / 2 : 0} sideOffset={FIX_PILL_SIDE_OFFSET} padding="none" initialFocus={false} finalFocus={false} keepFocus aria-hidden data-pill-of-fix className="flex flex-col before:absolute before:inset-y-0 before:-left-1 before:w-1 data-[side=left]:before:-right-1 data-[side=left]:before:left-auto" onMouseDown={preventMouseDownDefault} onPointerEnter={() => onPointed(true)} onPointerLeave={() => onPointed(false)} onPointerDownCapture={(pointerEvent) => {
+    <Popover.Root open={cellKey !== null} onOpenChange={cancelEscapeDismissal}><Popover.Popup {...popupPropsUnderHeader()} ref={attachPopup} anchor={anchor} side={sideShown ?? 'right'} align={isFormulaShown ? 'end' : 'center'} alignOffset={isFormulaShown ? (contentShown.cellHeight - FIX_PILL_ROW_HEIGHT) / 2 : 0} sideOffset={FIX_PILL_SIDE_OFFSET} padding="none" initialFocus={false} finalFocus={false} keepFocus {...fixPillA11yAttrs(isKeyboardLikely)} data-pill-of-fix className="flex flex-col before:absolute before:inset-y-0 before:-left-1 before:w-1 data-[side=left]:before:-right-1 data-[side=left]:before:left-auto" onMouseDown={preventMouseDownDefault} onPointerEnter={() => onPointed(true)} onPointerLeave={() => onPointed(false)} onPointerDownCapture={(pointerEvent) => {
           heldAct.handlers.onPointerDownCapture(pointerEvent);
-          keySeenAtPressRef.current = keySeenLongEnough(came.current, performance.now());
-        }} onPointerUpCapture={heldAct.handlers.onPointerUpCapture} onPointerCancelCapture={heldAct.handlers.onPointerCancelCapture} onClickCapture={(clickEvent) => {
+          keySeenAtPressRef.current = unexpiredFixKey(came.current, performance.now());
+        }} onPointerUpCapture={heldAct.handlers.onPointerUpCapture} onPointerCancelCapture={() => {
+          heldAct.handlers.onPointerCancelCapture();
+          keySeenAtPressRef.current = undefined;
+        }} onClickCapture={(clickEvent) => {
           heldAct.handlers.onClickCapture();
-          if (!isSameNonNullKey(keySeenAtPressRef.current, cellKey)) clickEvent.stopPropagation();
-          keySeenAtPressRef.current = null;
+          let press: FixPillPress = {
+            detail: clickEvent.detail,
+            pressedOn: keySeenAtPressRef.current,
+            atMs: performance.now(),
+          };
+          if (
+            !didPressCurrentFix(press, {
+              came: came.current,
+              keyNow: cellKey,
+              isKeyboardLikely,
+            })
+          )
+            clickEvent.stopPropagation();
+          keySeenAtPressRef.current = undefined;
         }}>{contentShown !== null &&
             contentShown.formulaIfCut !== null &&
-            (<div tabIndex={-1} className="text-body min-h-0 overflow-y-auto px-2 pt-2 font-mono wrap-anywhere">{formulaBreakParts(contentShown.formulaIfCut).map(
-                ({ startsAt, text: partText }) =>
-                  <React.Fragment key={startsAt}>{partText}<wbr /></React.Fragment>,
-              )}</div>)}<div className="flex h-7 flex-none items-center justify-end gap-0.5 ps-2 pe-0.5 whitespace-nowrap"><FixPillShown shown={contentShown?.shown ?? ''} /><Button variant="ghost" size="xs" iconOnly icon="Check" tabIndex={-1} aria-label={sheetMessages.keepThisFix()} onClick={actOn('kept')} /><Button variant="ghost" size="xs" iconOnly icon="X" tabIndex={-1} aria-label={sheetMessages.discardThisFix()} onClick={actOn('discarded')} /></div></Popover.Popup></Popover.Root>,
+            (<div aria-hidden={!isKeyboardLikely || undefined} tabIndex={-1} className="text-body min-h-0 overflow-y-auto px-2 pt-2 font-mono wrap-anywhere">{formulaBreakParts(contentShown.formulaIfCut).map(({ startsAt, text }) =>
+                <React.Fragment key={startsAt}>{text}<wbr /></React.Fragment>,
+              )}</div>)}<div className="flex h-7 flex-none items-center justify-end gap-0.5 ps-2 pe-0.5 whitespace-nowrap"><FixPillShown shown={contentShown?.shown ?? ''} isHidden={!isKeyboardLikely} /><Button variant="ghost" size="xs" iconOnly icon="Check" tabIndex={-1} aria-label={cellNamed === null ? sheetMessages.keepThisFix() : sheetMessages.keepFixIn(cellNamed)} onClick={actOn('kept')} /><Button variant="ghost" size="xs" iconOnly icon="X" tabIndex={-1} aria-label={cellNamed === null ? sheetMessages.discardThisFix() : sheetMessages.discardFixIn(cellNamed)} onClick={actOn('discarded')} /></div></Popover.Popup></Popover.Root>,
   );
 }
 export const FIX_PILL_SIDE_OFFSET = 4;
@@ -204,10 +251,6 @@ export const nextKeyCame = (came: KeyCame, key: string | null, nowMs: number): K
   key,
   atMs: came.key === key ? came.atMs : nowMs,
 });
-export const keySeenLongEnough = (came: KeyCame, nowMs: number): string | null => (isWithinPressGuard(came.atMs, nowMs) ? null : came.key);
-export const isInOpenFixPill = (target: EventTarget | null): boolean =>
-  target instanceof Element && target.closest('[data-pill-of-fix][data-open]') !== null;
-export const isSameNonNullKey = (keySeen: string | null, cellKey: string | null): boolean => keySeen !== null && keySeen === cellKey;
 export const fixFieldsOfKeyPress = (
   key: string,
   pillState: { cameForKeys: KeyCame; hold: AnswerHold | null },
@@ -215,7 +258,7 @@ export const fixFieldsOfKeyPress = (
   isReadLate: boolean,
 ) => ({
   ...((key === 'Enter' || key === 'Escape') && {
-    pillOfFixSeen: keySeenLongEnough(pillState.cameForKeys, nowMs),
+    pillOfFixSeen: unexpiredFixKey(pillState.cameForKeys, nowMs),
     ...(isBeforeAnswerSeen(pillState.hold, nowMs) && {
       hasBegunBeforeAnswerWasSeen: true as const,
     }),
@@ -225,5 +268,39 @@ export const fixFieldsOfKeyPress = (
   }),
 });
 export const QUOTE_CHARACTER = '"';
+/** The key of the pill that came last, unless it came too lately to be the one meant. */
+export const unexpiredFixKey = (came: KeyCame, nowMs: number): string | null =>
+  isWithinPressGuard(came.atMs, nowMs) ? null : came.key;
+export const isOpenFixPillTarget = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest('[data-pill-of-fix][data-open]') !== null;
+export const sameFixKey = (keySeen: string | null, keyNow: string | null): boolean => keySeen !== null && keySeen === keyNow;
+/** A click on the pill: `pressedOn` is the pill's key when the pointer went down, `undefined` when no pointer went down on it. */
+export interface FixPillPress {
+  detail: number;
+  pressedOn: string | null | undefined;
+  atMs: number;
+}
+/** Whether a click on the pill acts on the fix it shows now (a click from the keyboard or a reader, with no press, counts the pill that came). */
+export const didPressCurrentFix = (
+  press: FixPillPress,
+  pill: { came: KeyCame; keyNow: string | null; isKeyboardLikely: boolean },
+): boolean =>
+  sameFixKey(
+    press.detail === 0 && press.pressedOn === undefined && !pill.isKeyboardLikely
+      ? unexpiredFixKey(pill.came, press.atMs)
+      : (press.pressedOn ?? null),
+    pill.keyNow,
+  );
+export const fixPillA11yAttrs = (
+  isKeyboardLikely: boolean,
+): { 'aria-hidden': true } | { role: 'presentation'; id: string } =>
+  isKeyboardLikely
+    ? {
+        'aria-hidden': true,
+      }
+    : {
+        role: 'presentation',
+        id: FIX_PILL_ID,
+      };
 export const FixPillShown = React.memo(FixPillShownView);
 export const FixPill = React.memo(FixPillView);

@@ -20,6 +20,7 @@ import { drawnBoxOfSpans } from './view-boxes.ts';
 import { shownLineAtOrBefore, shownLineAtOrAfter } from '../model/line-sizes.ts';
 import type { ReadsWithTextMeasurer } from '../state/controller.ts';
 import type { PageState } from '../state/initial-state.ts';
+import { ceilSheetPixels } from '../view/device-pixels.ts';
 /** A person as a chip in a cell shows them: their id, name and picture. */
 export interface ChipPerson {
   userId: string;
@@ -199,7 +200,7 @@ export function errorsOfferCornerPlace(
   return freePlaceFrom(boxesInError, left, lowestTop, 'up') ?? freePlaceFrom(cardBoxes, left, lowestTop, 'up');
 }
 export function selectionSummaryPlace(box: PaneRect, pageSize: SizeOnPage): SelectionSummaryPlace {
-  let height = SELECTION_SUMMARY_HEIGHT;
+  let height = ceilSheetPixels( SELECTION_SUMMARY_HEIGHT);
   let right = Math.min(box.left + box.width, pageSize.width);
   let topBelow = box.top + box.height + SELECTION_SUMMARY_GAP;
   let topAbove = box.top - SELECTION_SUMMARY_GAP - height;

@@ -8,8 +8,9 @@ import * as React from 'react';
 import * as ReactDOM from 'react-dom';
 import { jsxs } from 'react/jsx-runtime';
 import { ExcelFileIcon } from '../import/file-sources.tsx';
-import { translateMessage, MESSAGE_LOCALE } from '../i18n/messages.ts';
+import { translateMessage } from '../i18n/messages.ts';
 import type { XlsxFileSaved } from '../state/initial-state.ts';
+import { joinAsUnitList } from '../tables/sort-filter-labels.ts';
 /** Where a saved xlsx file went: downloaded, or copied into another program. */
 type XlsxFileWent = XlsxFileSaved['went'];
 /** A way the saved file differs from the workbook: its icon, a sentence that says it, and a short name for it. */
@@ -466,9 +467,7 @@ export const exportReadyMessages = {
           id: '5+CuFP6955',
         }),
   namesOfDifferences: (names: readonly string[]) =>
-    new Intl.ListFormat(MESSAGE_LOCALE, {
-      type: 'unit',
-    }).format(names),
+    joinAsUnitList(names),
   differencesSaid: (went: XlsxFileWent, differenceNames: readonly string[]) =>
     translateMessage(
       {

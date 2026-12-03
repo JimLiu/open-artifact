@@ -4,6 +4,9 @@ import { doesKeyStepBackIntoCells } from './escape.ts';
 import { LiveAnnouncer } from '../ui/live-announcer.tsx';
 import { cellsInSightText } from '../i18n/notice-labels.ts';
 import { DEFAULT_ROW_HEIGHT } from '../grid/cell-metrics-values.ts';
+import { useGridTapStops } from '../ui/grid-tap-stops.ts';
+import type { GridOfTapStops } from '../ui/grid-tap-stops.ts';
+import type { PaneRect } from '../grid/geometry.ts';
 export function useStepBackIntoCells({ store, gridRef, isSteppedOut }: StepBackIntoCellsProps): void {
   React.useLayoutEffect(() => {
     let grid = gridRef.current;
@@ -29,9 +32,12 @@ export function useStepBackIntoCells({ store, gridRef, isSteppedOut }: StepBackI
   }, [store, gridRef, isSteppedOut]);
 }
 export function ReadersScroller(props: ReadersScrollerProps) {
-  let { store, isOn } = props;
+  let { store, form } = props;
   let { scroll, pagesTurnedForReader: pagesTurned } = props.grid;
   let scrollerRef = React.useRef<HTMLDivElement>(null);
+  let acrossRef = React.useRef<HTMLDivElement>(null);
+  let isAtRest = React.useCallback(() => scrollerRef.current?.hasAttribute(READER_NO_ROOM_ATTRIBUTE) === false, []);
+  let updateTapStops = useGridTapStops(scrollerRef, form === 'oneForEachWay' ? props.grid : null, isAtRest);
   let restingPlace = React.useRef({
     top: 0,
     left: 0,
@@ -42,45 +48,44 @@ export function ReadersScroller(props: ReadersScrollerProps) {
   let [top, left] = [readerScrollPlaceOf(scroll.rows), readerScrollPlaceOf(scroll.columns)];
   let [roomDown, roomAcross] = [readerScrollRoomOf(scroll.rows), readerScrollRoomOf(scroll.columns)];
   let waitToSettle = React.useCallback(() => {
-    if (scrollerRef.current?.hasAttribute(READERS_SCROLLER_NO_ROOM_ATTR) === false)
-      scrollerRef.current.setAttribute(READERS_SCROLLER_NO_ROOM_ATTR, '');
+    for (let element of [scrollerRef.current, acrossRef.current])
+      if (element?.hasAttribute(READER_NO_ROOM_ATTRIBUTE) === false) element.setAttribute(READER_NO_ROOM_ATTRIBUTE, '');
     clearTimeout(settleTimer.current);
     settleTimer.current = setTimeout(() => settle.current(), READER_SCROLL_SETTLE_MS);
   }, []);
   React.useLayoutEffect(() => {
     let scroller = scrollerRef.current;
     if (scroller === null) return;
+    let scrollerAcross = acrossRef.current ?? scroller;
     settle.current = () => {
       clearTimeout(settleTimer.current);
-      scroller.removeAttribute(READERS_SCROLLER_NO_ROOM_ATTR);
-      scroller.scrollTo({
+      scroller.removeAttribute(READER_NO_ROOM_ATTRIBUTE);
+      scrollerAcross.removeAttribute(READER_NO_ROOM_ATTRIBUTE);
+      scrollReaderElements(scroller, scrollerAcross, {
         top: Math.min(top, roomDown),
         left: Math.min(left, roomAcross),
-        behavior: 'instant',
       });
+      if (scrollerAcross !== scroller) scrollerAcross.style.marginTop = `${scroller.scrollTop}px`;
       restingPlace.current = {
         top: scroller.scrollTop,
-        left: scroller.scrollLeft,
+        left: scrollerAcross.scrollLeft,
         pagesTurned,
       };
+      updateTapStops.current();
     };
     if (restingPlace.current.pagesTurned === pagesTurned) waitToSettle();
     else settle.current();
-  }, [top, left, pagesTurned, roomDown, roomAcross, waitToSettle]);
+  }, [top, left, pagesTurned, roomDown, roomAcross, waitToSettle, updateTapStops]);
   React.useEffect(() => {
     let scroller = scrollerRef.current;
     if (scroller === null) return;
+    let scrollerAcross = acrossRef.current ?? scroller;
     let onScroll = () => {
-      if (scroller.hasAttribute(READERS_SCROLLER_NO_ROOM_ATTR)) return;
-      let { rows, columns } = store.getView().grid.scroll;
-      let deltaY = readerScrollTurn(scroller.scrollTop - restingPlace.current.top, rows, READER_SCROLL_STEP.rows);
-      let deltaX = readerScrollTurn(scroller.scrollLeft - restingPlace.current.left, columns, READER_SCROLL_STEP.columns);
+      if (scroller.hasAttribute(READER_NO_ROOM_ATTRIBUTE)) return;
+      let { scroll: grid } = store.getView().grid;
+      let { deltaX, deltaY } = readerScrollDeltas(scroller, scrollerAcross, restingPlace.current, grid);
       if (deltaX === 0 && deltaY === 0) return;
-      scroller.scrollTo({
-        top: restingPlace.current.top,
-        left: restingPlace.current.left,
-        behavior: 'instant',
-      });
+      scrollReaderElements(scroller, scrollerAcross, restingPlace.current);
       store.dispatch({
         kind: 'wheelTurned',
         deltaX,
@@ -91,15 +96,32 @@ export function ReadersScroller(props: ReadersScrollerProps) {
     scroller.addEventListener('scroll', onScroll, {
       passive: true,
     });
+    scrollerAcross.addEventListener('scroll', onScroll, {
+      passive: true,
+    });
     for (let kind of READER_TOUCH_EVENTS) document.addEventListener(kind, waitToSettle, READER_TOUCH_LISTENER_OPTIONS);
     return () => {
       scroller.removeEventListener('scroll', onScroll);
-      for (let kind of READER_TOUCH_EVENTS) document.removeEventListener(kind, waitToSettle, READER_TOUCH_LISTENER_OPTIONS);
+      scrollerAcross.removeEventListener('scroll', onScroll);
+      for (let kind of READER_TOUCH_EVENTS)
+        document.removeEventListener(kind, waitToSettle, READER_TOUCH_LISTENER_OPTIONS);
     };
   }, [store, waitToSettle]);
   React.useEffect(() => () => clearTimeout(settleTimer.current), []);
-  if (!isOn)
+  if (form === 'off')
     return <>{props.children}</>;
+  if (form === 'oneForEachWay')
+    return <div ref={scrollerRef} className="sheet-readers-scroller" data-scrolls="rows" aria-owns={READER_SCROLLER_CLASS} onFocus={({ target }) => {
+        if (target.matches('.sheet-readers-scroller')) props.onFocusedItself();
+      }}><div aria-hidden style={{
+            height: `calc(100% + ${roomDown}px)`,
+            width: 1,
+          }} /><div ref={acrossRef} className="sheet-readers-scroller" data-scrolls="columns" style={{
+            height: props.grid.body.top,
+          }}><div aria-hidden style={{
+                width: `calc(100% + ${roomAcross}px)`,
+                height: 1,
+              }} /><div id={READER_SCROLLER_CLASS} role="group">{props.children}</div></div></div>;
   return <div ref={scrollerRef} role="presentation" className="sheet-readers-scroller"><div aria-hidden style={{
           width: `calc(100% + ${roomAcross}px)`,
           height: `calc(100% + ${roomDown}px)`,
@@ -173,11 +195,20 @@ export function ReaderPageAnnouncer({ grid, store }: { grid: GridForReader; stor
   );
   return <LiveAnnouncer words={toSay.inSight !== null && cellsInSightText(toSay.inSight.rows, toSay.inSight.columns)} timesSaid={toSay.timesSaid} />;
 }
+/** Scrolls the reader's scrollers to a place: the one scroller both ways, or the down one and the across one each their way. */
+export function scrollReaderElements(scroller: Element, scrollerAcross: Element, { top, left }: ReaderPlace): void {
+  if (scrollerAcross === scroller) {
+    scroller.scrollTo({ top, left, behavior: 'instant' });
+    return;
+  }
+  scroller.scrollTo({ top, behavior: 'instant' });
+  scrollerAcross.scrollTo({ left, behavior: 'instant' });
+}
 export const READER_SCROLL_STEP = {
   rows: DEFAULT_ROW_HEIGHT,
   columns: 60,
 };
-export const MOST_READER_SCROLL_ROOM = 8e6;
+export const MOST_READER_SCROLL_ROOM = 4000000;
 export const LEAST_READER_SCROLL_MOVE = 2;
 export const READER_SCROLL_SETTLE_MS = 200;
 export const readerScrollRoomOf = ({ most }: Pick<ReaderScrollAxis, 'most'>): number => Math.max(0, Math.min(most, MOST_READER_SCROLL_ROOM));
@@ -187,12 +218,23 @@ export const readerScrollPlaceOf = (axis: Pick<ReaderScrollAxis, 'by' | 'most'>)
 };
 export const readerScrollTurn = (moved: number, { room }: Pick<ReaderScrollAxis, 'room'>, step: number): number =>
   Math.abs(moved) < LEAST_READER_SCROLL_MOVE ? 0 : Math.sign(moved) * Math.max(room / 2, room - step, DEFAULT_ROW_HEIGHT);
-export const READERS_SCROLLER_NO_ROOM_ATTR = 'data-has-no-room';
 export const READER_TOUCH_EVENTS = ['touchstart', 'touchmove', 'touchend', 'touchcancel'];
 export const READER_TOUCH_LISTENER_OPTIONS: AddEventListenerOptions = {
   passive: true,
   capture: true,
 };
+/** How far a reader's scroll from where the scrollers rested turns the grid, each way. */
+export const readerScrollDeltas = (
+  scroller: Pick<Element, 'scrollTop'>,
+  scrollerAcross: Pick<Element, 'scrollLeft'>,
+  resting: ReaderPlace,
+  { rows, columns }: GridForReader['scroll'],
+): { deltaX: number; deltaY: number } => ({
+  deltaX: readerScrollTurn(scrollerAcross.scrollLeft - resting.left, columns, READER_SCROLL_STEP.columns),
+  deltaY: readerScrollTurn(scroller.scrollTop - resting.top, rows, READER_SCROLL_STEP.rows),
+});
+export const READER_NO_ROOM_ATTRIBUTE = 'data-has-no-room';
+export const READER_SCROLLER_CLASS = 'sheet-scrolled-for-readers';
 export const READER_SIGHT_SETTLE_MS = 2500;
 export const readerSightSaid = (said: SaidOfReaderPage, grid: GridForReader): SaidOfReaderPage => ({
   pagesTurned: grid.pagesTurnedForReader,
@@ -234,10 +276,19 @@ export interface GridForReader {
   rowsDrawn: readonly RowOfReader[];
   columnHeaders: readonly ColumnOfReader[];
 }
+/** Where the reader's scrollers rest, in pixels. */
+export interface ReaderPlace {
+  top: number;
+  left: number;
+}
+/** How the grid is laid out for a screen reader to scroll: not at all, with one scroller, or with one scroller each way. */
+export type ReaderScrollerForm = 'off' | 'one' | 'oneForEachWay';
 export interface ReadersScrollerProps {
   store: Pick<SheetController, 'dispatch' | 'getView'>;
-  grid: GridForReader;
-  isOn: boolean;
+  grid: GridForReader & GridOfTapStops & { body: Pick<PaneRect, 'top'> };
+  form: ReaderScrollerForm;
+  /** The scroller itself took the caret, not a cell in it. */
+  onFocusedItself: () => void;
   children?: React.ReactNode;
 }
 /** The first and last rows and columns in sight, by their headers. */

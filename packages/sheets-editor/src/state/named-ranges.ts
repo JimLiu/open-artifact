@@ -6,9 +6,9 @@ import type { PageState } from './initial-state.ts';
 import type { IfQueued, PageEvent } from './event-reducer.ts';
 import type { PageTransition } from './transitions.ts';
 import type { ReadsWithTextMeasurer } from './controller.ts';
-import { selectedArea, selectionKindOf } from '../selection/model.ts';
+import { selectedArea, selectionKindOf, isSameArea } from '../selection/model.ts';
 import { layoutOfView } from '../grid/layout.ts';
-import { columnLabelEnds, wholeAreaToA1AsStored, areaAsSeen } from '../model/a1-references.ts';
+import { columnLabelEnds, wholeAreaToA1AsStored, areaAsSeen, areasAsSeen } from '../model/a1-references.ts';
 import { ownRowOrderOfSheet } from '../model/line-ids.ts';
 import { sheetPrefixForFormula } from '../formulas/references.ts';
 import { goToCells } from '../selection/go-to-cells.ts';
@@ -16,6 +16,7 @@ import { IF_QUEUED_DEFAULTS, queueEdit } from '../model/edit-effects.ts';
 import { withNoEffects } from './transitions.ts';
 import { showSheet } from './sheet-tabs.ts';
 import { formulasReadingNamedRange } from './places.ts';
+import { hasOtherRanges } from '../selection/several-ranges.ts';
 
 /** The form of the named ranges pane: a new named range, or one being changed. */
 export interface NamedRangeForm {
@@ -105,13 +106,12 @@ export function areaOfNamedRange(reads: WorkbookReads, { liveCells }: Pick<Named
     }),
   );
   if (topLeft === null || topLeft === undefined || bottomRight === null || bottomRight === undefined) return null;
-  let area: CellArea = {
+  return {
     topRowIndex: topLeft.rowIndex,
     leftColumnIndex: topLeft.columnIndex,
     rowCount: bottomRight.rowIndex - topLeft.rowIndex + 1,
     columnCount: bottomRight.columnIndex - topLeft.columnIndex + 1,
   };
-  return areaAsSeen(area, ownRowOrderOfSheet(reads, sheetId));
 }
 export function actOnNamedRanges(state: PageState, reads: ReadsWithTextMeasurer, action: ActionOnNamedRanges): PageTransition {
   let pane = namedRangesOfSidePane(state);
@@ -214,7 +214,7 @@ export function actOnNamedRanges(state: PageState, reads: ReadsWithTextMeasurer,
       );
     }
     case 'goTo': {
-      let area = saved === undefined ? null : areaOfNamedRange(reads, saved);
+      let area = saved === undefined ? null : addressOfLiveNamedRange(reads, saved);
       let sheetId = saved?.liveCells?.sheetId;
       if (area === null || sheetId === undefined || state.mode.kind !== 'navigating') return withNoEffects(state);
       return withNoEffects(goToCells(showSheet(state, reads, sheetId), reads, area));
@@ -274,6 +274,52 @@ export function namedRangesPaneOf(state: PageState, reads: WorkbookReads): Named
   };
   return (namedRangesPaneBySidePane.set(pane, drawn), drawn);
 }
+/** Where a named range stands now, as seen on its sheet. */
+export function addressOfLiveNamedRange(reads: WorkbookReads, namedRange: NamedRangeRead): CellArea | null {
+  let area = areaOfNamedRange(reads, namedRange);
+  let sheetId = namedRange.liveCells?.sheetId;
+  return area === null || sheetId === undefined ? null : areaAsSeen(area, ownRowOrderOfSheet(reads, sheetId));
+}
+/** The live named ranges, by their sheet and first and last column. */
+export function namedRangesByColumnBounds(namedRanges: readonly NamedRangeRead[]): Map<string, NamedRangeRead[]> {
+  let cached = namedRangeColumnsCache.get(namedRanges);
+  if (cached !== undefined) return cached;
+  let byBounds = new Map<string, NamedRangeRead[]>();
+  for (let namedRange of namedRanges) {
+    if (namedRange.liveCells === null) continue;
+    let { sheetId, cells } = namedRange.liveCells;
+    let key = `${sheetId} ${cells.topLeft.c} ${cells.bottomRight.c}`;
+    let same = byBounds.get(key);
+    if (same === undefined) byBounds.set(key, [namedRange]);
+    else same.push(namedRange);
+  }
+  namedRangeColumnsCache.set(namedRanges, byBounds);
+  return byBounds;
+}
+/** The name of the named range the selection covers exactly, for the address box. */
+export function nameOfSelectedRange(state: PageState, reads: WorkbookReads, areas: readonly CellArea[]): string | null {
+  if (hasOtherRanges(state)) return null;
+  let { sheetId } = state.activeCell;
+  let rowOrder = ownRowOrderOfSheet(reads, sheetId);
+  for (let selected of areas) {
+    let { topRowIndex, leftColumnIndex, rowCount, columnCount } = selected;
+    let topLeft = reads.cellIdAt(sheetId, topRowIndex, leftColumnIndex);
+    let bottomRight = reads.cellIdAt(sheetId, topRowIndex + rowCount - 1, leftColumnIndex + columnCount - 1);
+    if (topLeft === null || bottomRight === null) continue;
+    let match = namedRangesByColumnBounds(reads.namedRanges())
+      .get(`${sheetId} ${topLeft.columnId} ${bottomRight.columnId}`)
+      ?.find((namedRange) => {
+        let cells = namedRange.liveCells?.cells;
+        if (rowOrder === null) return cells?.topLeft.r === topLeft.rowId && cells.bottomRight.r === bottomRight.rowId;
+        let stored = areaOfNamedRange(reads, namedRange);
+        if (stored === null || stored.rowCount !== rowCount || stored.columnCount !== columnCount) return false;
+        let [seen, ...more] = areasAsSeen(stored, rowOrder);
+        return seen !== undefined && more.length === 0 && isSameArea(seen, selected);
+      });
+    if (match !== undefined) return match.namedRange.name;
+  }
+  return null;
+}
 export const namedRangesOfSidePane = ({ sidePane }: Pick<PageState, 'sidePane'>): NamedRangesInPane | null =>
   sidePane?.kind === 'namedRanges' ? sidePane.namedRanges : null;
 export const withNamedRangeForm = (state: PageState, form: NamedRangeForm | null): PageState => ({
@@ -303,3 +349,4 @@ export const NAMED_RANGE_EDIT_OPTIONS: IfQueued = {
   done: null,
 };
 export const namedRangesPaneBySidePane = new WeakMap<NamedRangesInPane, NamedRangesPaneShown>();
+const namedRangeColumnsCache = new WeakMap<readonly NamedRangeRead[], Map<string, NamedRangeRead[]>>();

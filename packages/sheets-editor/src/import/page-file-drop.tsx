@@ -6,6 +6,7 @@ import * as React from 'react';
 import { isModalOpen } from '../ui/find.ts';
 import type { PageView } from '../view/page-view.ts';
 import type { FileOrWhyNotRead } from './csv-file.tsx';
+import { hasSheetExtension, EXCEL_FILE_EXTENSIONS } from './csv-file.tsx';
 interface PageFileDropProps {
   isTaken: boolean;
   /** The control the keyboard reaches the page's file picker through. */
@@ -47,6 +48,6 @@ export function PageFileDrop({ isTaken, wayInByKeyboard, onDropped }: PageFileDr
       zIndex: GLOBAL_LAYER_BASE,
     }}><DropZone.Overlay dragState={dragState} /></div>;
 }
-export const isExcelFileName = ({ name }: Pick<File, 'name'>) => /\.(?:xlsx|xlsm|xls)$/i.test(name);
+export const isExcelFileName = (value: Pick<File, 'name'>) => hasSheetExtension(value, EXCEL_FILE_EXTENSIONS);
 export const canTakeDroppedFile = (state: PageView) =>
   state.viewOnlyBecause === null && !isModalOpen(state) && state.menu === null && state.ownFilterList === null && !state.isUnfinishedFormulaOpen;

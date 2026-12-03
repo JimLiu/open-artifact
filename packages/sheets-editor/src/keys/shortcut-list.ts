@@ -42,6 +42,10 @@ export type KeyShortcutAct =
   | 'moveToEndOfSheet'
   | 'moveUpAScreen'
   | 'moveDownAScreen'
+  | 'moveDownThroughSelection'
+  | 'moveUpThroughSelection'
+  | 'scrollToActiveCell'
+  | 'goToCell'
   | 'showNextSheet'
   | 'openOwnFilterList'
   | 'showSheetBefore'
@@ -50,9 +54,12 @@ export type KeyShortcutAct =
   | 'selectRow'
   | 'selectColumn'
   | 'selectAll'
+  | 'selectActiveCellAlone'
   | 'insertRowsOrColumns'
   | 'deleteRowsOrColumns'
   | 'addSheet'
+  | 'hideRows'
+  | 'hideColumns'
   | 'clearFormatting'
   | 'group'
   | 'ungroup'
@@ -70,6 +77,8 @@ export type KeyShortcutAct =
   | 'fillDown'
   | 'fillRight'
   | 'enterToday'
+  | 'enterCurrentTime'
+  | 'openDropdownList'
   | 'sumUp'
   | 'tickCheckbox'
   | 'openLink'
@@ -100,6 +109,8 @@ export type KeyShortcutAct =
   | 'checklist'
   | 'alignLeft'
   | 'alignCenter'
+  | 'alignRight'
+  | 'outerBorders'
   | 'formatAsNumber'
   | 'formatAsTime'
   | 'formatAsDate'
@@ -276,13 +287,35 @@ export const KEYS_LISTED: KeyShortcutGroup[] = [
         isForViewersToo: true,
       },
       {
+        does: 'moveDownThroughSelection',
+        keys: ['enter'],
+        isForViewersToo: true,
+      },
+      {
+        does: 'moveUpThroughSelection',
+        keys: ['shift+enter'],
+        isForViewersToo: true,
+      },
+      {
+        does: 'scrollToActiveCell',
+        keys: ['cmd+backspace'],
+        isForViewersToo: true,
+      },
+      {
+        does: 'goToCell',
+        keys: ['ctrl+g'],
+        isNotForAFinger: true,
+      },
+      {
         does: 'showNextSheet',
         keys: ['alt+down'],
+        keysOnAMac: ['alt+down', 'alt+right'],
         isForViewersToo: true,
       },
       {
         does: 'showSheetBefore',
         keys: ['alt+up'],
+        keysOnAMac: ['alt+up', 'alt+left'],
         isForViewersToo: true,
       },
       {
@@ -317,7 +350,12 @@ export const KEYS_LISTED: KeyShortcutGroup[] = [
       },
       {
         does: 'selectAll',
-        keys: ['cmd+a'],
+        keys: ['cmd+a', 'ctrl+shift+8'],
+        isForViewersToo: true,
+      },
+      {
+        does: 'selectActiveCellAlone',
+        keys: ['shift+backspace'],
         isForViewersToo: true,
       },
     ],
@@ -332,6 +370,14 @@ export const KEYS_LISTED: KeyShortcutGroup[] = [
       {
         does: 'deleteRowsOrColumns',
         keys: ['alt+cmd+-'],
+      },
+      {
+        does: 'hideRows',
+        keys: ['alt+cmd+9'],
+      },
+      {
+        does: 'hideColumns',
+        keys: ['alt+cmd+0'],
       },
       {
         does: 'addSheet',
@@ -420,12 +466,20 @@ export const KEYS_LISTED: KeyShortcutGroup[] = [
         keys: ['cmd+;'],
       },
       {
+        does: 'enterCurrentTime',
+        keys: ['shift+cmd+;'],
+      },
+      {
         does: 'sumUp',
         keys: ['alt+='],
       },
       {
         does: 'tickCheckbox',
         keys: ['space', 'enter'],
+      },
+      {
+        does: 'openDropdownList',
+        keys: ['enter', 'alt+down'],
       },
     ],
   },
@@ -459,6 +513,18 @@ export const KEYS_LISTED: KeyShortcutGroup[] = [
       {
         does: 'finishExpandedCell',
         keys: ['cmd+enter'],
+      },
+      {
+        does: 'numberedList',
+        keys: ['shift+cmd+7'],
+      },
+      {
+        does: 'bulletedList',
+        keys: ['shift+cmd+8'],
+      },
+      {
+        does: 'checklist',
+        keys: ['shift+cmd+9'],
       },
       {
         does: 'startNextListItem',
@@ -524,7 +590,8 @@ export const KEYS_LISTED: KeyShortcutGroup[] = [
       },
       {
         does: 'strikethrough',
-        keys: ['shift+cmd+x'],
+        keys: ['alt+shift+5', 'shift+cmd+x'],
+        keysOnAMac: ['shift+cmd+x'],
       },
       {
         does: 'alignLeft',
@@ -535,16 +602,12 @@ export const KEYS_LISTED: KeyShortcutGroup[] = [
         keys: ['shift+cmd+e'],
       },
       {
-        does: 'numberedList',
-        keys: ['shift+cmd+7'],
+        does: 'alignRight',
+        keys: ['shift+cmd+r'],
       },
       {
-        does: 'bulletedList',
-        keys: ['shift+cmd+8'],
-      },
-      {
-        does: 'checklist',
-        keys: ['shift+cmd+9'],
+        does: 'outerBorders',
+        keys: ['ctrl+shift+7'],
       },
       {
         does: 'clearFormatting',

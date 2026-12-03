@@ -12,8 +12,9 @@ export const blankSheetWord = () =>
 export const SHEET_COMMAND_SYNONYM_MESSAGES = {
   versionHistory: () =>
     translateMessage({
-      defaultMessage: 'history, versions, revisions, earlier, restore, go back',
-      id: 'i98lyOwo7/',
+      defaultMessage:
+        'history, versions, revisions, earlier, restore, go back, name version, named versions, save version, bookmark',
+      id: 'w51Xzs403c',
     }),
   functions: () =>
     translateMessage({

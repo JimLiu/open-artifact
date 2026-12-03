@@ -823,8 +823,7 @@ export function setOwnFilterConditions(
 ): PageState {
   let ownFilterList = state.ownFilterList;
   if (ownFilterList === null) return state;
-  let asksOf = (conditionRows: readonly OwnFilterCondition[]) => conditionRows.flatMap(({ asks }) => asks ?? []);
-  let [askedBefore, askedNow] = [asksOf(ownFilterList.conditions), asksOf(conditions)];
+  let [askedBefore, askedNow] = [asksOfOwnFilters(ownFilterList.conditions), asksOfOwnFilters(conditions)];
   if (
     askedBefore.length === askedNow.length &&
     askedBefore.every((asked, index) => asked === askedNow[index]) &&
@@ -1283,7 +1282,9 @@ export const indexesOfMatchingTexts = (texts: readonly (string | null)[], blank:
 };
 export const MAX_ROWS_TO_READ_SORT = 5000;
 export const DATE_QUICK_FILTERS: DueDatePreset[] = ['thisWeek', 'nextWeek', 'thisMonth', 'overdue'];
-export const filterLineIndexOfAsked = ({ filter }: Pick<OwnFilter, 'filter'>, columnId: ColumnId, asked: Asked): number =>
+export const asksOfOwnFilters = (conditions: readonly Pick<OwnFilterCondition, 'asks'>[]): CellCondition[] =>
+  conditions.flatMap(({ asks }) => (asks === null ? [] : [asks]));
+export let filterLineIndexOfAsked = ({ filter }: Pick<OwnFilter, 'filter'>, columnId: ColumnId, asked: Asked): number =>
   (filter?.allOf ?? []).findIndex(
     ({ anyOf: [firstAsk, ...otherAsks] }) => otherAsks.length === 0 && firstAsk.c === columnId && firstAsk.asked === asked,
   );

@@ -25,7 +25,7 @@ type WorkbookChangeListener = Parameters<OpenedWorkbook['onChanged']>[0];
 export function createEarlierVersionWorkbook(firstVersion: ViewOnlyVersion): EarlierVersionWorkbook {
   let version = firstVersion;
   let ownRowOrdersSeen = new Map<SheetId, readonly IdRun[] | null>();
-  let sheetFollowed: SheetId | null = null;
+  let sheetsFollowed: readonly SheetId[] | null = null;
   let changeListeners = new Set<WorkbookChangeListener>();
   let hearings = new Set<HearingOnVersion>();
   let hearOnVersion =
@@ -74,9 +74,9 @@ export function createEarlierVersionWorkbook(firstVersion: ViewOnlyVersion): Ear
       copyWritten: (...cellsToCopy) => version.workbook.copyWritten(...cellsToCopy),
       onCopyWritten: hearOnVersion((workbook, listener) => workbook.onCopyWritten(listener)),
       tableAt: (...tableAsked) => version.workbook.tableAt(...tableAsked),
-      followTablesOf(sheetId) {
-        sheetFollowed = sheetId;
-        version.workbook.followTablesOf(sheetId);
+      followTablesOf(sheetIds) {
+        sheetsFollowed = sheetIds;
+        version.workbook.followTablesOf(sheetIds);
       },
       tablesRead: () => version.workbook.tablesRead(),
       onTablesRead: hearOnVersion((workbook, listener) => workbook.onTablesRead(listener)),
@@ -105,7 +105,7 @@ export function createEarlierVersionWorkbook(firstVersion: ViewOnlyVersion): Ear
       version = nextVersion;
       for (let { hear } of hearings) hear();
       for (let [sheetId, rows] of ownRowOrdersSeen) nextVersion.workbook.seeRowsInOwnOrder(sheetId, rows, ignoreWorkbookCall);
-      if (sheetFollowed !== null) nextVersion.workbook.followTablesOf(sheetFollowed);
+      if (sheetsFollowed !== null) nextVersion.workbook.followTablesOf(sheetsFollowed);
       for (let listener of changeListeners) listener('unasked');
     },
   };

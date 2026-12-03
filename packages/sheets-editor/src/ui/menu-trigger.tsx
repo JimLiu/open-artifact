@@ -53,6 +53,10 @@ export const MENU_CARETS = {
     room: 12,
     className: 'text-muted',
   }),
+  headingOfColumn: MenuCaret({
+    room: 12,
+    className: 'sheet-records-caret',
+  }),
   chipInCell: MenuCaret({
     room: 12,
     className: 'sheet-chip-caret align-top',

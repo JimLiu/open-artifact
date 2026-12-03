@@ -27,14 +27,17 @@ export function latinKeyOf(
   if (!isShortcut || isAltHeld) return key;
   let letter = KEY_LETTER_CODE_PATTERN.exec(code)?.[1];
   if (letter !== undefined && !isAsciiKey(key)) return letter.toLowerCase();
-  if (code === 'Semicolon' && !isAsciiKey(key)) return ';';
+  if (code === 'Semicolon' && !isAsciiKey(key)) return isShiftHeld ? ':' : ';';
+  let isShiftWithoutCtrl = isShiftHeld && !isCtrlHeld;
+  if (isShiftWithoutCtrl && key === ';' && code !== 'Comma') return ':';
+  if (isShiftWithoutCtrl && key === ':' && code === 'Period') return code;
   if (code === 'Backquote' && (!isAsciiKey(key) || key === 'Dead')) return '`';
   let digit = isShiftHeld && !SIGN_KEY_PATTERN.test(key) ? DIGIT_CODE_PATTERN.exec(code)?.[1] : undefined;
   if (digit === undefined) return key;
   return isCtrlHeld ? digit : code;
 }
 export function signOfMacAltKey(key: string, code: string, keyCode: number): string {
-  return (code === 'Equal' ? key === '=' || key === '≠' : code === 'Minus' && (key === '-' || key === '–')) ? (KEY_CODE_SIGNS[keyCode] ?? '') : '';
+  return (code === 'Equal' ? key === '=' || key === '≠' : code === 'Minus' && (key === '-' || key === '–')) ? (KEY_CODE_SIGNS[keyCode] ?? '') : (DIGIT_CODE_PATTERN.exec(code)?.[1] ?? '');
 }
 export function altCommandKeyOf(event: KeyEventFields, isMac: boolean): string | null {
   let { key, code, keyCode, altKey: isAltHeld, shiftKey: isShiftHeld, ctrlKey: isCtrlHeld, metaKey: isMetaHeld } = event;
@@ -57,7 +60,7 @@ export function readKeyPress(event: KeyEventFields, isMac: boolean): KeyPress {
     };
   let isCommand = isCommandHeld(event);
   let isAltHeld = isAltKeyHeld && !isCtrlHeld && !(isMac && key === '=');
-  let latinKey = latinKeyOf(event, isCommand);
+  let latinKey = !isMac && isAltHeld && isShiftHeld && code === 'Digit5' ? code : latinKeyOf(event, isCommand);
   return {
     key: isCommand && isAltHeld && isAltCommandKey(latinKey) ? code : latinKey,
     isShiftHeld,
@@ -74,9 +77,11 @@ export function isFillDownOrRightKey(event: KeyWithModifiers, isMac: boolean): b
 export function isBrowserReservedKey(event: KeyWithModifiers): boolean {
   if (/^F(?:5|11|12)$/.test(event.key)) return event.key !== 'F11' || !event.shiftKey;
   let latinKey = latinKeyOf(event, true);
-  return (event.ctrlKey || event.metaKey) && (/^[tnwq]$/i.test(latinKey) || (event.shiftKey && /^r$/i.test(latinKey)) || isZoomKey(event));
+  return (event.ctrlKey || event.metaKey) && (/^[tnwq]$/i.test(latinKey) || isZoomKey(event));
 }
-export const ALT_COMMAND_ACTS = ['insertRowsOrColumns', 'deleteRowsOrColumns', 'clearFormatting', 'addSheet'] as const;
+export const ALT_COMMAND_ACTS = ['insertRowsOrColumns', 'deleteRowsOrColumns',
+  'hideRows',
+  'hideColumns', 'clearFormatting', 'addSheet',] as const;
 export const shortcutFor = (act: string): string => shortcutKeysFor(act);
 export const ALT_COMMAND_SHORTCUTS = ALT_COMMAND_ACTS.map((act): AltCommandShortcut => {
   let parts = shortcutFor(act).split('+');
@@ -126,3 +131,9 @@ export const isAltCommandPress = ({ key, isModifierHeld, isAltHeld }: KeyPress, 
   isMac && isModifierHeld && isAltHeld && isAltCommandKey(key);
 export const isZoomKey = ({ key, code, altKey }: Pick<KeyWithModifiers, 'key' | 'code' | 'altKey'>): boolean =>
   !altKey && (/^[-+=_0]$/.test(key) || (/^(?:Minus|Equal|Digit0)$/.test(code) && !isAsciiKey(key)));
+/** Whether the key sets the selection's alignment to the right: the command key (Control off a Mac) with Shift and R. */
+export const isAlignRightKey = (event: KeyWithModifiers, isMac: boolean): boolean =>
+  (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey) &&
+  event.shiftKey &&
+  !event.altKey &&
+  latinKeyOf(event, true).toLowerCase() === 'r';

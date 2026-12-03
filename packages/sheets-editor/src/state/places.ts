@@ -1,5 +1,5 @@
 import type { IdRun, InputOfAWidget, MadeBy, Reference, SheetId } from '@open-artifact/sheets-core';
-import type { CellId, SheetSummary, WorkbookReads } from '../model/workbook.ts';
+import type { CellId, InputRow, SheetSummary, ViewWithInputs, WorkbookReads } from '../model/workbook.ts';
 import type { CellArea, CellSelection, RangeWalked } from '../selection/model.ts';
 import type { PageState, SavedPlace } from './initial-state.ts';
 import type { InteractiveWrote, PageEvent, PlaceAreaChanged, UndoOrRedoAnswered } from './event-reducer.ts';
@@ -16,6 +16,8 @@ import { readsAsStored } from '../model/workbook.ts';
 import { columnLetters } from '../model/a1-references.ts';
 import { formulaSpilledOverCell } from '../grid/entry-hints.ts';
 import { editTextOfCell } from '../editor/start-entry.ts';
+import { referencedSheetsOfChart, chartRangesUsedByCode, chartInputRangeRows } from '../charts/chart-inputs.ts';
+import { placedTablesOfSheet, type PlacedTable } from '../tables/finding.ts';
 /** Where the page stands on a sheet: the selection and how far the grid is scrolled. */
 export interface Place {
   sheetId: SheetId;
@@ -105,6 +107,8 @@ export interface SittingInInteractive {
   editsAsked: number;
   pressesToUndo: number[];
   pressesToRedo: number[];
+  /** The presses that reset the interactive, which undo in the sitting passes over. */
+  pressesOfReset: number[];
   /** The interactive's own number of the press last asked, or null when the page pressed (a reset). */
   pressInFrame: number | null;
   lastAskedAtMs: number;
@@ -113,6 +117,13 @@ export interface SittingInInteractive {
 export interface SittingTiming {
   atMs: number;
   idIfSittingStarts: string;
+}
+/** The cell under the place last written from an interactive sheet, to be said once more; `nth` tells each saying apart. */
+export interface CellBehindToSay {
+  place: PlaceInInteractive;
+  address: string;
+  text: string;
+  nth: number;
 }
 /** The place last written from an interactive sheet: its input and the row and column in it. */
 export interface PlaceInInteractive {
@@ -130,19 +141,21 @@ export interface CellOfInteractivePlace {
 }
 /** The bar over an interactive sheet: reset, save defaults, undo in the sitting. */
 export function interactiveBarOf(
-  { sheetId, sittingInInteractive: sitting }: Pick<PageState, 'sheetId' | 'sittingInInteractive'>,
+  state: Pick<PageState, 'sheetId' | 'sittingInInteractive' | 'tablesRead'>,
   workbook: WorkbookReads,
 ): InteractiveSheet | null {
+  let { sheetId, sittingInInteractive: sitting } = state;
   let sheet = findSheetById(workbook, sheetId);
   if (sheet === undefined || sheet.interactive === null) return null;
   let view = workbook.viewAsItStands(sheet.interactive);
   let countOfCellsToReset = view?.countOfCellsToReset ?? 0;
   let hasDefaultsToSave = view?.hasDefaultsToSave === true;
-  let hasChangesToUndo = (sitting?.pressesToUndo.length ?? 0) > 0;
+  let lastPressToUndo = sitting?.pressesToUndo.at(-1);
+  let hasChangesToUndo = lastPressToUndo !== undefined && sitting?.pressesOfReset.includes(lastPressToUndo) === false;
   return {
     viewId: sheet.interactive,
     name: sheet.name,
-    code: cachedChartOfView(view),
+    code: interactiveCodeWithTableInputs(state, workbook, view),
     countOfCellsToReset,
     hasDefaultsToSave,
     hasChangesToUndo,
@@ -231,6 +244,7 @@ export function sittingAfterPress(
         pressesToUndo: [],
         pressesToRedo: [],
       },
+      pressesOfReset: [],
       ...asked,
     };
   let press = pressInFrame !== null && pressInFrame === sitting.pressInFrame ? sitting.press : sitting.press + 1;
@@ -280,10 +294,14 @@ export function editInteractiveOfSheet(state: PageState, workbook: WorkbookReads
   let viewId = interactiveOfSheet(workbook, state.sheetId);
   if (viewId === null) return withNoEffects(state);
   let sitting = sittingAfterPress(state, viewId, null, timing);
+  let pressesOfReset = [...sitting.pressesOfReset, sitting.press];
   return queueEdit(
     {
       ...state,
-      sittingInInteractive: sitting,
+      sittingInInteractive: {
+        ...sitting,
+        pressesOfReset,
+      },
     },
     {
       kind: 'resetInteractive',
@@ -451,8 +469,59 @@ export function restoredPlace(workbook: WorkbookReads, place: SavedPlace | null)
         ...selectionAtCell(placeWithoutLines.activeCell),
       };
 }
+/** The sheets an interactive sheet's tables are read from: its own, or those its code reads. */
+export function sheetIdsBehindInteractive({ sheetId }: Pick<PageState, 'sheetId'>, workbook: WorkbookReads): SheetId[] {
+  let viewId = interactiveOfSheet(workbook, sheetId);
+  return viewId === null ? [sheetId] : referencedSheetsOfChart(workbook.viewAsItStands(viewId));
+}
+/** The code of an interactive sheet, with the cells of its inputs marked as headings of the tables under them. */
+export function interactiveCodeWithTableInputs(
+  state: Pick<PageState, 'tablesRead'>,
+  workbook: WorkbookReads,
+  view: ViewWithInputs | null,
+): ChartOfView {
+  let chart = cachedChartOfView(view);
+  if (view === null || chart.kind !== 'code') return chart;
+  let ranges = chartRangesUsedByCode(view);
+  let tables = ranges.map(({ range }) => placedTablesOfSheet(state, workbook, range.sheetId).certain);
+  let cached = interactiveInputCodeCache.get(view);
+  if (cached?.tables.every((placed, index) => placed === tables[index]) === true) return cached.code;
+  let stored = readsAsStored(workbook);
+  let inputs: Record<string, InputRow[]> = {
+    ...chart.inputs,
+  };
+  for (let [index, input] of ranges.entries())
+    inputs[input.name] = chartInputRangeRows(inputs[input.name] ?? [], input, tables[index] ?? [], stored);
+  let code: ChartOfView = {
+    ...chart,
+    inputs,
+  };
+  interactiveInputCodeCache.set(view, {
+    tables,
+    code,
+  });
+  return code;
+}
+/** Says the cell under the place last written from the interactive sheet, once more. */
+export function announceCellBehindInteractive(state: PageState, workbook: WorkbookReads): PageState {
+  let [place, cell] = [state.placeInInteractive, cellOfInteractivePlace(state, workbook)];
+  if (place === null || cell === null) return state;
+  let address = `${cell.sheetName}!${cell.address}`;
+  let nth = (state.cellBehindToSay?.nth ?? 0) + 1;
+  return {
+    ...state,
+    cellBehindToSay: {
+      place,
+      address,
+      text: cell.text,
+      nth,
+    },
+  };
+}
 export const interactiveOfSheet = (workbook: WorkbookReads, sheetId: SheetId): string | null =>
   findSheetById(workbook, sheetId)?.interactive ?? null;
+/** The code of each interactive, kept for as long as the tables its inputs read stay the same. */
+export const interactiveInputCodeCache = new WeakMap<ViewWithInputs, { tables: PlacedTable[][]; code: ChartOfView }>();
 /** Whether the run of `count` lines from `firstIndex` reaches the span between the indexes, when every index is known. */
 export const spanReachesIndexes = (firstIndex: number, count: number, indexes: (number | null)[]): boolean =>
   indexes.every((index): index is number => index !== null) &&

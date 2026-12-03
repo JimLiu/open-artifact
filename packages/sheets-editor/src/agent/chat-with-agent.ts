@@ -36,6 +36,8 @@ export interface AboutRefresh {
   whyNotRefreshed: ConnectedTableRefusalWhy;
   sheetNumber: number;
 }
+/** A formula column showing an error put in the chat. */
+export type AboutFormulaColumn = FormulaColumnInError & { label: string };
 /** Cells put in the chat, labelled by their range. */
 export type AboutCells = SelectionForAgent & { label: string };
 /** What goes with a press that takes cells to the chat: the person's words, the chart asked for, the errors to fix. */
@@ -46,7 +48,15 @@ export interface AskBesidePress extends ErrorsToldToAgent {
 /** Cells put in the chat by a press, with what the press was. */
 export type WithWhatWasPressed = AskBesidePress & AboutCells & { pressed: string };
 /** What the page puts in the chat with the agent. */
-export type ChatPayload = AboutBlankSheet | AboutChart | AskAboutChart | AboutRule | AboutRefresh | AboutCells | WithWhatWasPressed;
+export type ChatPayload =
+  | AboutBlankSheet
+  | AboutChart
+  | AskAboutChart
+  | AboutRule
+  | AboutRefresh
+  | AboutFormulaColumn
+  | AboutCells
+  | WithWhatWasPressed;
 /** How a payload goes to the session: sent, or left for the person to send; and whether the page's presence goes with it. */
 interface SendOptions {
   deliver?: 'send' | 'stage';
@@ -75,6 +85,12 @@ interface ChartSendInFlight {
   chartId: string;
   became: Promise<AskSentToChat>;
 }
+/** A formula column of a connected table whose cells show an error, to ask the agent about. */
+export interface FormulaColumnInError {
+  formulaColumnNumber: number;
+  error: string;
+  sheetNumber: number;
+}
 /** The chat with the agent beside the page, as the page takes things to it. */
 export interface ChatWithAgent {
   /** Whether the agent can be reached in the chat; null while that is not known. */
@@ -87,6 +103,7 @@ export interface ChatWithAgent {
   openAboutChart(label: string, chartId: string, sheetNumber: number): Promise<boolean>;
   openAboutRule(label: string, rule: RuleNumber & { sheetNumber: number }): Promise<boolean>;
   openAboutRefresh(label: string, whyNotRefreshed: ConnectedTableRefusalWhy, sheetNumber: number): Promise<boolean>;
+  openAboutFormulaColumn(label: string, column: FormulaColumnInError): Promise<boolean>;
   openAboutCells(cells: SelectionForAgent): Promise<boolean>;
   openWithWhatWasPressed(label: string, cells: SelectionForAgent, pressed: string, ask: AskBesidePress): Promise<boolean>;
   onPressRefused(listener: PressRefusedListener): () => void;
@@ -388,6 +405,7 @@ export function createChatWithAgent(
         whyNotRefreshed,
         sheetNumber,
       }),
+    openAboutFormulaColumn: (label: string, column: FormulaColumnInError) => sendToSession({ label, ...column }),
     openAboutCells: (cells: SelectionForAgent) =>
       isNotBeside && leavingLosesWork()
         ? Promise.resolve(false)
@@ -447,6 +465,7 @@ export const NO_CHAT_WITH_AGENT: ChatWithAgent = {
   openAboutChart: () => Promise.resolve(false),
   openAboutRule: () => Promise.resolve(false),
   openAboutRefresh: () => Promise.resolve(false),
+  openAboutFormulaColumn: () => Promise.resolve(false),
   openAboutCells: () => Promise.resolve(false),
   openWithWhatWasPressed: () => Promise.resolve(false),
   onPressRefused: () => () => {},

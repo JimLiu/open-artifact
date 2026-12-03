@@ -381,6 +381,7 @@ export const EVENTS_NOT_ASKED_BY_PERSON = new Set<PageEvent['kind']>([
   'agentRepliedWithAFormula',
   'agentRepliedWithAFix',
   'agentRepliedWhichRowsAreAskedFor',
+  'agentRepliedWithNameOfColumn',
   'tablesRead',
   'selectionsOfOthersChanged',
   'workbookChanged',

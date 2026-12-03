@@ -22,6 +22,8 @@ import {
   isOwnFilterDrawn,
   ownSortToUndo,
   applyOwnFiltersOfLoadedConnectedTables,
+  ownSortsTakenBackAfter,
+  NO_OWN_SORTS_TAKEN_BACK,
 } from '../tables/own-filters.ts';
 import {
   tableKeyOfFilterBarTurnedOn,
@@ -98,7 +100,11 @@ import { sittingAfterEvent } from './places.ts';
 import { closeDefaultsMenuWhenAnswered } from './defaults-and-limits.ts';
 import { closeNamedRangeFormWhenSaved } from './named-ranges.ts';
 import { refuseEntryInProtectedCell, closeProtectionThatIsGone } from './protection.ts';
-import { withoutEditingConnectedTable, withoutSourceOfTablePaneIfNoCall, withoutOutdatedTableRefusal } from '../tables/connected-table-refresh.ts';
+import {
+  withoutSourceOfTablePaneIfNoCall,
+  withoutOutdatedTableRefusal,
+  guardConnectedTableEditing,
+} from '../tables/connected-table-refresh.ts';
 import { guardEditsAgainstRowsOutOfView } from '../edits/rows-out-of-view.ts';
 import { addFilterValuesToInserts } from '../tables/insert-filter-values.ts';
 import { keepCalendarInStep } from '../chips/calendar.ts';
@@ -131,12 +137,15 @@ import { noteFormulasLostToLastAct } from '../formulas/lost-formulas.ts';
 import { startCalculatingShown, endCalculatingShown } from './calculating-shown.ts';
 import { longCalculationOnCalculating, longCalculationOnCalculated } from './long-calculation.ts';
 import type { ReadsWithTextMeasurer } from './controller.ts';
-export function reduceSheetsPage(state: PageState, event: PageEvent, context: PageContext): PageTransition {
-  let reads = readsWithFormatsToCome(context.reads, state);
-  context = {
-    ...context,
-    reads,
-  };
+import { readsWithPendingFormulaColumn, sizesWithPendingFormulaColumn } from '../tables/formula-column-preview.ts';
+import { rewriteFormulaColumnEdits } from '../editor/connected-formula-edit.ts';
+export function reduceSheetsPage(state: PageState, eventAsSent: PageEvent, contextAsSent: PageContext): PageTransition {
+  let reads = readsWithPendingFormulaColumn(readsWithFormatsToCome(contextAsSent.reads, state), state);
+  let event: PageEvent =
+    'readsBefore' in eventAsSent
+      ? { ...eventAsSent, readsBefore: sizesWithPendingFormulaColumn(eventAsSent.readsBefore, state, reads) }
+      : eventAsSent;
+  let context: PageContext = { ...contextAsSent, reads };
   let stateIn = updateCommentModePicksCells(state, context);
   let transition = shutCommentBoxLeftBehind(
     stateIn,
@@ -305,6 +314,9 @@ export function reduceEventWithFollowUps(state: PageState, event: PageEvent, con
   let isSameSheetAsBefore = areStepsUnchanged && withWaysIn.state.sheetId === stateIn.sheetId;
   let formatAsTableChosenLast = isSameSheetAsBefore ? withWaysIn.state.formatAsTableChosenLast : null;
   let ownSortChosenLast = isSameSheetAsBefore ? ownSortToUndo(withWaysIn.state) : null;
+  let ownSortsTakenBack = isSameSheetAsBefore
+    ? ownSortsTakenBackAfter(stateIn, withWaysIn.state)
+    : NO_OWN_SORTS_TAKEN_BACK;
   let chartBeingMade =
     (withWaysIn.state.sheetPointedIn ?? withWaysIn.state.sheetId) === (stateIn.sheetPointedIn ?? stateIn.sheetId)
       ? withWaysIn.state.chartBeingMade
@@ -317,6 +329,7 @@ export function reduceEventWithFollowUps(state: PageState, event: PageEvent, con
         offersAtSelection === withWaysIn.state.offersAtSelection &&
         formatAsTableChosenLast === withWaysIn.state.formatAsTableChosenLast &&
         ownSortChosenLast === withWaysIn.state.ownSortChosenLast &&
+        ownSortsTakenBack === withWaysIn.state.ownSortsTakenBack &&
         sittingInInteractive === withWaysIn.state.sittingInInteractive &&
         areStepsUnchanged
         ? withWaysIn.state
@@ -329,6 +342,7 @@ export function reduceEventWithFollowUps(state: PageState, event: PageEvent, con
             sittingInInteractive,
             formatAsTableChosenLast,
             ownSortChosenLast,
+            ownSortsTakenBack,
             chartBeingMade,
           },
       context.reads,
@@ -338,7 +352,9 @@ export function reduceEventWithFollowUps(state: PageState, event: PageEvent, con
           ? event.isByMouse === true
             ? 'mouse'
             : 'fingerOrPen'
-          : null,
+          : event.kind === 'cellOfConnectedTablePicked'
+            ? (event.pressedBy ?? null)
+            : null,
     ),
     context,
   );
@@ -777,7 +793,10 @@ export function endVersionLookWhenEditsLost(stateBefore: PageState, transition: 
 }
 export function reduceEventWithDerivedState(state: PageState, event: PageEvent, context: PageContext): PageTransition {
   let { reads, refusalOfEveryEdit } = context;
-  let reduced = answerEntriesEndedAtOnce(withFormatsOfRowsAbove(reduceSheetsEvent(state, event, context), state, reads), context);
+  let reduced = answerEntriesEndedAtOnce(
+    withFormatsOfRowsAbove(rewriteFormulaColumnEdits(reduceSheetsEvent(state, event, context), reads), state, reads),
+    context,
+  );
   let withAnswerTracked =
     event.kind === 'editAnswered' && !hasQueuedEntryBeforeLine(reduced)
       ? {
@@ -785,7 +804,6 @@ export function reduceEventWithDerivedState(state: PageState, event: PageEvent, 
           state: noteEntryError(reduced.state, context, event),
         }
       : reduced;
-  // Connected tables loaded since, or met on another sheet, get their own filters applied.
   let withConnectedFilters =
     event.kind === 'workbookChanged' || withAnswerTracked.state.sheetId !== state.sheetId
       ? applyOwnFiltersOfLoadedConnectedTables(withAnswerTracked.state, reads)
@@ -813,8 +831,8 @@ export function reduceEventWithDerivedState(state: PageState, event: PageEvent, 
               refuseEntryInProtectedCell(
                 state,
                 // Entering a cell of a connected table is refused.
-                withoutEditingConnectedTable(state, withFiltersReapplied, reads),
-                reads,
+                guardConnectedTableEditing(state, withFiltersReapplied, reads),
+                reads
               ),
               reads,
             ),

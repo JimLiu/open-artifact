@@ -1,6 +1,14 @@
 import type { CellsOfDropdownAnswer, Color, DropdownContents, StretchOfADropdown } from '@open-artifact/sheets-core';
 import type { AtMenuOffer } from '../i18n/menu-labels.ts';
-import { activeAnchorCell, selectionAtCell, scrollToShowActiveCell, moveActiveCellTo } from '../selection/model.ts';
+import {
+  activeAnchorCell,
+  selectionAtCell,
+  scrollToShowActiveCell,
+  moveActiveCellTo,
+  isSameCell,
+  anchorCellOf,
+  mergedAreaOrCellOf,
+} from '../selection/model.ts';
 import { cleanEnteredCellText } from '../format/shown-text.ts';
 import {
   dropdownMenuItems,
@@ -32,11 +40,14 @@ import type {
   DropdownOptionsAddedDone,
   OptionOfDropdownInPane,
   PageState,
+  OptionPickedDone,
 } from '../state/initial-state.ts';
 import type { LocalizedDropdownPreset, NamedDropdownPreset } from '../i18n/chip-labels.ts';
 import type { PageTransition } from '../state/transitions.ts';
 import type { CellFoundBy } from '../grid/geometry.ts';
 import type { ReadsWithTextMeasurer } from '../state/controller.ts';
+import { areaToA1AsStored } from '../formulas/from-words/where.ts';
+import { ownRowOrderOfSheet } from '../model/line-ids.ts';
 /** What a row of a card on a list offers: a set of options by its name, a color for an option, or removing the option. */
 export type ListCardRowLabel = string | { colorOffered: Color } | { removes: 'option' };
 /** A color a row of a card shows, keyed by the option it is of. */
@@ -101,6 +112,7 @@ export function openDropdownList(state: PageState, reads: WorkbookReads): PageSt
   let { scrollLeft, scrollTop } = state;
   return {
     ...state,
+    lastDone: state.lastDone?.what === 'optionPicked' ? null : state.lastDone,
     dropdown: {
       highlighted,
       scrollAsItOpened: {
@@ -199,6 +211,12 @@ export function pickDropdownRow(
   }
   let { sheetId } = entryCell;
   let { label } = pickedRow;
+  let cellsPicked =
+    foundBy === 'pointer' || isSameCell(anchorCellOf(reads, selectAfter), entryCell) ? null : mergedAreaOrCellOf(reads, entryCell);
+  let done: OptionPickedDone | null =
+    cellsPicked === null
+      ? null
+      : { what: 'optionPicked', label, cells: areaToA1AsStored(cellsPicked, ownRowOrderOfSheet(reads, sheetId)) };
   return queueEdit(
     closedState,
     pickedRow.kind === 'option'
@@ -217,7 +235,7 @@ export function pickDropdownRow(
       ...IF_QUEUED_DEFAULTS,
       select: selectionAtCell(selectAfter),
       foundBy,
-      done: null,
+      done,
     },
   );
 }

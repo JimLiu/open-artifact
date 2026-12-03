@@ -149,10 +149,20 @@ export const COMMAND_SEARCH_SYNONYMS = {
         'column width, wider, narrower, widen, bigger column, smaller column, stretch, shrink, expand, fit, fit the content, autofit, auto fit, set width, adjust width, size',
       id: 'zut9zdcXHs',
     }),
+  hideRows: () =>
+    translateMessage({
+      defaultMessage: 'hiding, collapse, conceal, tuck away, invisible, out of sight, disappear, hide line',
+      id: 'zR0vcBrG87',
+    }),
+  hideColumns: () =>
+    translateMessage({
+      defaultMessage: 'hiding, collapse, conceal, tuck away, invisible, out of sight, disappear, hide col, hide field',
+      id: 'yh2own+8BF',
+    }),
   groupLines: () =>
     translateMessage({
-      defaultMessage: 'hide, hiding, hide row, hide rows, hide column, hide columns, conceal, tuck away, bundle, fold',
-      id: '7Tk6yGziwy',
+      defaultMessage: 'bundle, fold',
+      id: 'zvBGQIzMVr',
     }),
   ungroupLines: () =>
     translateMessage({
@@ -161,14 +171,14 @@ export const COMMAND_SEARCH_SYNONYMS = {
     }),
   collapseGroups: () =>
     translateMessage({
-      defaultMessage:
-        'hide, hiding, hide row, hide rows, hide column, hide columns, conceal, tuck away, invisible, out of sight, disappear, fold, close group',
-      id: 'eUbPamosQz',
+      defaultMessage: 'fold, close group',
+      id: 'BoISvmTUKG',
     }),
   expandGroups: () =>
     translateMessage({
-      defaultMessage: 'unhide, show, show rows, show columns, reveal, unfold, open group',
-      id: 'tFUPGh09NX',
+      defaultMessage:
+        'unhide, unhide rows, unhide columns, hidden, hidden rows, hidden columns, show, show rows, show columns, show hidden, reveal, unfold, open group',
+      id: 'YSjWCEI3lD',
     }),
   sortAscending: () =>
     translateMessage({

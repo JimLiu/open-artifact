@@ -1,4 +1,4 @@
-import { translateMessage, MESSAGE_LOCALE } from '../i18n/messages.ts';
+import { translateMessage, localeForSheetFormatting } from '../i18n/messages.ts';
 /** Where a protection is, as the protection pane writes it. */
 export type ProtectionPlace =
   | { kind: 'cells'; written: string }
@@ -202,7 +202,7 @@ export const whoCanEditText = (names: readonly string[]): string =>
           id: '9LxQYWL+YV',
         },
         {
-          names: new Intl.ListFormat(MESSAGE_LOCALE).format(names),
+          names: new Intl.ListFormat(localeForSheetFormatting('ListFormat')).format(names),
         },
       );
 export const protectedSheetTabLabel = (name: string): string =>

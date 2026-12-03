@@ -164,7 +164,7 @@ export function ImportChangesInBox(props: ImportChangesInBoxProps) {
   return <div className="sheet-import-changes-in-box">{isImportWithoutRoom(open) &&
         <ImportCannotShow headline={csvFileMessages.noRoom()} wayOn={csvFileMessages.smallerFile()} />}{intoSheet?.kind === 'changes' &&
         destinationSheet !== undefined &&
-        <section aria-label={importMessages.previewOfChanges()} className="sheet-import-preview scroll-fade scroll-fade-hide-top scroll-fade-hide-left flex-1" data-is-empty={intoSheet.rows.length === 0 || undefined}><ImportChangesTable changes={intoSheet} /></section>}{bannerElement !== null &&
+        <section aria-label={importMessages.previewOfChanges()} className="sheet-import-preview scroll-fade scroll-fade-hide-top scroll-fade-hide-left flex-1" data-is-empty={intoSheet.rows.length === 0 || undefined} tabIndex={intoSheet.rows.length === 0 ? -1 : 0}><ImportChangesTable changes={intoSheet} /></section>}{bannerElement !== null &&
         <div className="shrink-0 px-xl py-md">{bannerElement}</div>}</div>;
 }
 export function ImportProposalInBox({ form, open, hasBanner }: ImportProposalInBoxProps) {
@@ -492,7 +492,7 @@ export const ImportDialog = React.memo(function ({
           onGridShown !== null &&
           (<div role="presentation" className={`flex min-h-0 flex-1 flex-col ${isCompact ? '-mx-[var(--ui-pad-xl)] -mb-[var(--ui-pad-xl)] overflow-y-auto px-xl pb-xl' : ''}`} {...{
               [SCROLLS_AROUND_PICTURE_ATTRIBUTE]: isCompact || undefined,
-            }} {...focusRescueProps}><Dialog.Header className="mb-0 after:hidden">{importDialogLabels.importCsv()}</Dialog.Header><ImportReviewInDialog open={importShown} isInTabs={isCompact} picture={isOpen ? onGridShown.picture : null} zoom={onGridShown.zoom} proposal={<ImportProposalInBox form={onGridShown} open={importShown} hasBanner={!isCompact} />} errorForPicture={onGridShown.cannotBeDrawn
+            }} {...focusRescueProps}><Dialog.Header className="mb-0">{importDialogLabels.importCsv()}</Dialog.Header><ImportReviewInDialog open={importShown} isInTabs={isCompact} picture={isOpen ? onGridShown.picture : null} zoom={onGridShown.zoom} proposal={<ImportProposalInBox form={onGridShown} open={importShown} hasBanner={!isCompact} />} errorForPicture={onGridShown.cannotBeDrawn
                   ? importReviewMessages.previewNotShown()
                   : onGridShown.proposal === null && isImportWithoutRoom(importShown)
                     ? csvFileMessages.noRoom()

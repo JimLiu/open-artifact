@@ -23,6 +23,7 @@ import { carryFormulaOfAgentDiscarded } from '../agent/discarded-formula-note.ts
 import type { WorkbookReads } from '../model/workbook.ts';
 import type { PageState, SheetShownForDone } from '../state/initial-state.ts';
 import type { ReadsWithTextMeasurer } from '../state/controller.ts';
+import { connectedTableColumnsName } from '../tables/connected-table-refresh.ts';
 /** What a sheet beside the entry's would be to point in: the entry's own, another, or none to point in. */
 export type SheetToPointIn = 'entrysOwn' | 'another' | null;
 /** The state as it is seen while a formula is entered in one sheet and its references are pointed at in another. */
@@ -82,7 +83,9 @@ export function sheetShownLastDone(
   let pointedSheetName = findSheetById(workbook, pointedSheetId)?.name;
   let position = workbook.positionOfCell(activeAnchorCell(state, workbook));
   if (pointedSheetName === undefined || position === null) return null;
-  let entryCell = areaToA1AsStored(areaOfPosition(position), ownRowOrderOfSheet(workbook, state.sheetId));
+  let entryCell =
+    connectedTableColumnsName(workbook, state.sheetId, areaOfPosition(position)) ??
+    areaToA1AsStored(areaOfPosition(position), ownRowOrderOfSheet(workbook, state.sheetId));
   return {
     what: 'sheetShownForFormula',
     name: pointedSheetName,

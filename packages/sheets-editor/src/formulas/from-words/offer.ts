@@ -111,11 +111,8 @@ export function shouldOfferFormula(state: PageState, workbook: WorkbookReads): b
   if (mode.text === mode.textAtStart && !canAskAgentForFormula(state)) return false;
   if (isListOpenBelowEntry(state)) return false;
   if (workbook.dropdownOf(activeAnchorCell(state, workbook)) !== null) return false;
-  return formulaReadsAsWords(
-    mode.text,
-    namesOfSheetsAndRanges(workbook),
-    workbook.decimalSign,
-  );
+  if (workbook.connectedTableIn(state.sheetId) !== null) return false;
+  return formulaReadsAsWords(mode.text, namesOfSheetsAndRanges(workbook), workbook.decimalSign);
 }
 export function updateFormulaOffer(
   before: PageState,

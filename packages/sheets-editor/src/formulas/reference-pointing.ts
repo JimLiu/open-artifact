@@ -7,7 +7,14 @@ import type { CellArea } from '../selection/model.ts';
 import type { PointerDragged, PointerPressed } from '../state/event-reducer.ts';
 import type { EditingMode, PageMode } from '../state/transitions.ts';
 import type { FormulaReferencesFound, WrittenReference } from './references.ts';
-import { findFormulaReferences, resolveFormulaReference, sheetPrefixForFormula, sheetNameForFormula, isWholeLineReference } from './references.ts';
+import {
+  findFormulaReferences,
+  resolveFormulaReference,
+  sheetPrefixForFormula,
+  sheetNameForFormula,
+  isWholeLineReference,
+  referencedTableColumns,
+} from './references.ts';
 import { hasSpaceBetweenOperands } from './word-tokens.ts';
 import { areasToA1AsStored } from './from-words/where.ts';
 import { isFormulaText } from '../chips/dropdown-pane-edits.ts';
@@ -38,6 +45,8 @@ import { cellShownText } from '../clipboard/text-escaping.ts';
 import type { PageState, PointedReference, ReferenceInEntry } from '../state/initial-state.ts';
 import type { CellId, WorkbookReads } from '../model/workbook.ts';
 import type { ReadsWithTextMeasurer } from '../state/controller.ts';
+import { thisRowColumnReference } from '../editor/connected-formula-edit.ts';
+import { FORMULA_REFERENCE_HUES } from '../editor/unanswered-entries.ts';
 /** Whole rows or whole columns, pointed at by their header. */
 export type PointedWhole = 'rows' | 'columns';
 /** The cells pointed at for a reference: from `anchor` to `at`, or the whole rows or columns they lie in. */
@@ -89,19 +98,51 @@ export function referencesInFormula(formula: string, decimalSign: DecimalSignNam
 export function highlightedReferences(formula: string, sheetId: SheetId, reads: WorkbookReads): ReferenceInEntry[] {
   let sheets = reads.listSheets();
   let huesByArea = new Map<string, string>();
-  let { references } = referencesInFormula(formula, reads.decimalSign);
+  let hueOfArea = (reference: string): string => {
+    let hue = huesByArea.get(reference) ?? referenceHue(huesByArea.size);
+    huesByArea.set(reference, hue);
+    return hue;
+  };
+  let references = [
+    ...referencesInFormula(formula, reads.decimalSign).references,
+    ...referencedTableColumns(formula, sheetId, reads),
+  ];
+  references.sort((value, reference) => value.start - reference.start);
   return references.flatMap((reference): ReferenceInEntry[] => {
-    let found = resolveFormulaReference(reference, sheetId, sheets);
-    if (found === null) return [];
-    let { sheet, area, pieces } = found;
-    let { sheetId: refSheetId } = sheet;
-    let areaKey = `${refSheetId} ${areasToA1AsStored(pieces, sheet.ownRowOrder)}`;
-    let hue = huesByArea.get(areaKey) ?? referenceHue(huesByArea.size);
-    huesByArea.set(areaKey, hue);
     let writtenAt = {
       start: reference.start,
       end: reference.end,
     };
+    if ('columnId' in reference) {
+      let { sheetId: sheetId2, columnId, isOfThisRecord } = reference;
+      let leftColumnIndex = reads.columnIndexOf(sheetId2, columnId);
+      let rowCount = findSheetById(reads, sheetId2)?.rowCount;
+      if (leftColumnIndex === null || rowCount === undefined) return [];
+      let area2 = {
+        topRowIndex: 0,
+        leftColumnIndex,
+        rowCount,
+        columnCount: 1,
+      };
+      let hue2 = hueOfArea(`${sheetId2} ${columnId}`);
+      return [
+        {
+          sheetId: sheetId2,
+          area: area2,
+          hue: hue2,
+          writtenAt,
+          ofTable: {
+            columnId,
+            isOfThisRecord,
+          },
+        },
+      ];
+    }
+    let found = resolveFormulaReference(reference, sheetId, sheets);
+    if (found === null) return [];
+    let { sheet, area, pieces } = found;
+    let { sheetId: refSheetId } = sheet;
+    let hue = hueOfArea(`${refSheetId} ${areasToA1AsStored(pieces, sheet.ownRowOrder)}`);
     return [
       {
         sheetId: refSheetId,
@@ -222,9 +263,14 @@ export function writeReferenceIntoEntry(
     (live?.start === slot.start && live.end === slot.end ? live.tookPlaceOf : null) ?? state.mode.text.slice(slot.start, slot.end);
   let address = written === null ? tookPlaceOf : `${isSameSheet ? '' : sheetPrefixForFormula(sheetName)}${written}`;
   let connectedTable = reads.connectedTableIn(anchor.sheetId);
+  let columnId = pointing.at.columnId;
+  let fromColumnId = isSameSheet ? columnId : anchor.columnId;
+  let columnsWritten =
+    connectedTable === null ? null : connectedTableColumnsWritten(sheetName, connectedTable.references, fromColumnId, columnId);
+  let isOwnColumn = isSameSheet && columnId === state.activeCell.columnId;
+  if (columnsWritten === undefined || (columnsWritten !== null && isOwnColumn)) return state;
   let addressOrColumns =
-    connectedTable === null ? address : connectedTableColumnsWritten(sheetName, connectedTable.references, anchor.columnId, pointing.at.columnId);
-  if (addressOrColumns === undefined) return state;
+    columnsWritten !== null && isSameSheet ? thisRowColumnReference(sheetName, columnsWritten) : (columnsWritten ?? address);
   let otherNotice = state.notice?.kind === 'ownSortInTheWay' ? null : state.notice;
   let writtenStart = slot.start + lead.length;
   let text = `${state.mode.text.slice(0, slot.start)}${lead}${addressOrColumns}${state.mode.text.slice(slot.end)}`;
@@ -612,8 +658,8 @@ export function dropPointedReference(state: PageState): PageState {
     dragging: dragging?.kind === 'pointing' ? null : dragging,
   };
 }
-export const REFERENCE_HUES: readonly string[] = ['violet', 'green', 'magenta', 'aqua', 'orange'];
-export const referenceHue = (index: number): string => REFERENCE_HUES[index % REFERENCE_HUES.length] ?? REFERENCE_HUES[0];
+export const referenceHue = (index: number): string =>
+  FORMULA_REFERENCE_HUES[index % FORMULA_REFERENCE_HUES.length] ?? FORMULA_REFERENCE_HUES[0];
 export const NO_REFERENCES: ReferenceInEntry[] = [];
 export const hasLetteredEnd = ({ ends }: WrittenReference): boolean => ends.some(({ letters }) => letters !== '');
 /** A reference of more than three bare letters (`SALES`), which reads as a name rather than a column. */
@@ -631,7 +677,7 @@ export const caretOrEnd = (text: string, caret: EntryCaretInText | undefined): E
 /** Whether the entry holds the text it opened with, not typed over: the caret then is where the page put it. */
 export const isEntryUntouched = (mode: PageMode): boolean =>
   mode.kind === 'editing' && mode.isTypedOverCell !== true && mode.text === mode.textAtStart;
-export const isEntryUntouchedAt = (mode: PageMode, caret: EntryCaret): boolean => isEntryUntouched(mode) && caret.isPlacedByHand !== true;
+export const isEntryUntouchedAt = (mode: PageMode, caret: EntryCaret): boolean => isEntryUntouched(mode) && caret.isPlacedByHand !== true && mode.kind === 'editing' && mode.text !== '=';
 export const isPointedReferenceEmpty = ({ start, end, anchor, at }: PointedReferenceWritten): boolean =>
   start === end && isSameCell(anchor, at);
 /** The pointed reference, while the entry still holds the text it was written into. */

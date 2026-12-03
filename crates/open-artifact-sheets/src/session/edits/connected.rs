@@ -14,7 +14,7 @@ use serde_json::Value as Json;
 use super::{cells, formats, lines, tables, Edit as AnyEdit, Made, Refused};
 use crate::ids::IdRun;
 use crate::session::place::Place;
-use crate::workbook::connected::{Call, Column, ColumnToSet, ConnectedTable, ConnectedTableToSet};
+use crate::workbook::connected::{Call, Column, ColumnToSet, ConnectedTable, ConnectedTableToSet, Source};
 use crate::workbook::load::Op;
 use crate::workbook::{Sheet, Workbook};
 
@@ -48,6 +48,16 @@ pub enum Edit {
     },
     #[serde(rename_all = "camelCase")]
     ChangeColumnOfConnectedTable { sheet_id: String, c: String, column: Column },
+    #[serde(rename_all = "camelCase")]
+    AddFormulaColumnToConnectedTable {
+        sheet_id: String,
+        #[serde(deserialize_with = "crate::workbook::layout::written::maybe_null")]
+        after: Option<String>,
+        name: String,
+        text: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetFormulaOfColumnOfConnectedTable { sheet_id: String, c: String, text: String },
 }
 
 /// The edit as the session reads it: a new table has at least one column.
@@ -91,6 +101,22 @@ pub fn make(workbook: &Workbook, edit: Edit, code: &str) -> Result<Made, Refused
                 ],
                 place: Some(Place::sheet(&sheet_id)),
             })
+        }
+        Edit::AddFormulaColumnToConnectedTable { sheet_id, after, name, text } => {
+            connected_sheet(workbook, &sheet_id)?;
+            if !is_name(&name) {
+                return Err(Refused::Because("nameOfColumnNotAllowed"));
+            }
+            let column = formula_column(workbook, &sheet_id, name, &text)?;
+            make(workbook, Edit::AddColumnToConnectedTable { sheet_id, after, column }, code)
+        }
+        Edit::SetFormulaOfColumnOfConnectedTable { sheet_id, c, text } => {
+            let sheet = connected_sheet(workbook, &sheet_id)?;
+            let column = workbook.bases.parse(&c).filter(|&line| sheet.columns.contains(line))
+                .and_then(|line| sheet.connected.columns.get(&line)).filter(|col| col.formula().is_some())
+                .ok_or(Refused::Because("notAFormulaColumn"))?;
+            let column = formula_column(workbook, &sheet_id, column.name.clone(), &text)?;
+            make(workbook, Edit::ChangeColumnOfConnectedTable { sheet_id, c, column }, code)
         }
         Edit::SetCallOfConnectedTable { sheet_id, call } => {
             let sheet = connected_sheet(workbook, &sheet_id)?;
@@ -151,6 +177,19 @@ pub fn make(workbook: &Workbook, edit: Edit, code: &str) -> Result<Made, Refused
     }
 }
 
+fn formula_column(workbook: &Workbook, sheet_id: &str, name: String, text: &str) -> Result<Column, Refused> {
+    let text = text.trim();
+    let text = if text.starts_with('=') { text.to_owned() } else { format!("={text}") };
+    if text.len() > crate::typing::LONGEST_FORMULA {
+        return Err(Refused::Because("formulaTooLong"));
+    }
+    let shown = workbook.with_tables();
+    let index = shown.sheet_index(sheet_id).ok_or(Refused::Because("unknownSheet"))?;
+    let locale = crate::locale::find(&workbook.locale).unwrap_or_else(crate::locale::en_us);
+    let formula = crate::typing::formula::stored_column(&text, &shown, index, locale);
+    Ok(Column { name, from: Source::Formula { formula } })
+}
+
 /// A sheet that is a connected table.
 fn connected_sheet<'a>(workbook: &'a Workbook, sheet_id: &str) -> Result<&'a Sheet, Refused> {
     let i = workbook.sheet_index(sheet_id).ok_or(Refused::Because("unknownSheet"))?;
@@ -191,7 +230,17 @@ fn check_column(column: &Column) -> Result<(), Refused> {
     if !is_name(&column.name) {
         return Err(Refused::Because("nameOfColumnNotAllowed"));
     }
-    if !is_field(column.field()) {
+    if let Some(formula) = column.formula() {
+        if formula.text_between_references.iter().map(String::len).sum::<usize>() > crate::typing::LONGEST_FORMULA
+            || formula.references.len() > crate::typing::MOST_REFERENCES {
+            return Err(Refused::Because("formulaTooLong"));
+        }
+        if formula.references.iter().any(|r| !matches!(r, crate::formula::Reference::TableColumn { .. }
+            | crate::formula::Reference::TablePart { .. } | crate::formula::Reference::NamedRange { .. })) {
+            return Err(Refused::Because("formulaOfColumnNamesCellsByAddress"));
+        }
+    }
+    if column.field().is_some_and(|field| !is_field(field)) {
         return Err(Refused::Because("nameOfFieldNotAllowed"));
     }
     if let Some(crate::column_readings::ColumnReading::Dropdown { .. }) = column.reading() {
@@ -206,7 +255,7 @@ fn check_column_among<'a>(column: &Column, others: impl Iterator<Item = &'a Colu
     if others.clone().any(|o| o.name.to_lowercase() == name) {
         return Err(Refused::Because("nameOfColumnTaken"));
     }
-    if others.into_iter().any(|o| o.field() == column.field()) {
+    if column.field().is_some_and(|field| others.into_iter().any(|o| o.field() == Some(field))) {
         return Err(Refused::Because("fieldShownTwice"));
     }
     Ok(())

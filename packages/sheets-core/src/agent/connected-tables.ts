@@ -40,7 +40,14 @@ export const REFRESH_FAILURES = [
 ] as const;
 export type RefreshFailure = (typeof REFRESH_FAILURES)[number];
 
-export const CONNECTED_TABLE_EDIT_KINDS = ['addConnectedTable', 'setCallOfConnectedTable', 'addColumnToConnectedTable', 'changeColumnOfConnectedTable'];
+export const CONNECTED_TABLE_EDIT_KINDS = [
+  'addConnectedTable',
+  'setCallOfConnectedTable',
+  'addColumnToConnectedTable',
+  'changeColumnOfConnectedTable',
+  'addFormulaColumnToConnectedTable',
+  'setFormulaOfColumnOfConnectedTable',
+];
 
 /** How the agent writes a call: its arguments as an object, its transform as the code's text. */
 export interface CallAsWritten {
@@ -125,9 +132,18 @@ export function engineColumn(given: unknown, key = 'column'): EngineMessage {
   return column;
 }
 
-/** A column in the agent's words, from the engine's. */
-function columnAsWritten(column: EngineMessage): EngineMessage {
+/** A formula of a formula column as the agent writes it: its text, `=` and all, as the page shows it. */
+function formulaText(given: unknown, key: string): string {
+  if (typeof given !== 'string' || given.trim() === '' || given.trim() === '=') throw new AgentError('unreadableEdit', `${key} is the formula worked out for each record, such as "=[@Price]*1.2".`);
+  return given;
+}
+
+/** A column in the agent's words, from the engine's: a formula column has its formula in place of a field. */
+function columnAsWritten(column: EngineMessage, formula: string | undefined): EngineMessage {
   const from = isObject(column.from) ? column.from : {};
+  if (from.kind === 'formula') {
+    return { name: column.name, formula: formula ?? null, ...(column.horizontalAlignment ? { horizontalAlignment: column.horizontalAlignment } : {}) };
+  }
   return {
     name: column.name,
     field: from.field ?? null,
@@ -187,6 +203,19 @@ export function connectedTableEdit(edit: EngineMessage, sheets: SheetView[]): En
       const view = pickSheet(sheets, edit.sheet);
       return { kind: 'changeColumnOfConnectedTable', sheetId: view.sheetId, c: columnNamed(view, edit.column, 'column'), column: engineColumn(edit.to, 'to') };
     }
+    case 'addFormulaColumnToConnectedTable': {
+      checkKeys(edit, ['sheet', 'name', 'formula'], ['after']);
+      const view = pickSheet(sheets, edit.sheet);
+      const { columns } = connectedTableOf(view);
+      if (typeof edit.name !== 'string' || edit.name.trim() === '' || edit.name.length > 255) throw new AgentError('nameOfColumnNotAllowed', "name is the column's heading, 1 to 255 characters.");
+      const after = edit.after === undefined ? (columns.at(-1)?.c ?? null) : edit.after === null ? null : columnNamed(view, edit.after, 'after');
+      return { kind: 'addFormulaColumnToConnectedTable', sheetId: view.sheetId, after, name: edit.name, text: formulaText(edit.formula, 'formula') };
+    }
+    case 'setFormulaOfColumnOfConnectedTable': {
+      checkKeys(edit, ['sheet', 'column', 'formula']);
+      const view = pickSheet(sheets, edit.sheet);
+      return { kind: 'setFormulaOfColumnOfConnectedTable', sheetId: view.sheetId, c: columnNamed(view, edit.column, 'column'), text: formulaText(edit.formula, 'formula') };
+    }
     default:
       return null;
   }
@@ -197,14 +226,16 @@ export function readConnectedTable(view: SheetView, answer: (request: EngineMess
   const table = connectedTableOf(view);
   const read = answer({ kind: 'readConnectedTable', sheetId: view.sheetId });
   if (read.kind !== 'connectedTable') throw new AgentError('notAConnectedTable', `Sheet "${view.name}" is no connected table.`);
-  const references = new Map(Array.isArray(read.references) ? read.references.flatMap((r) => (isObject(r) ? [[r.c, r.text] as const] : [])) : []);
+  const listed = Array.isArray(read.references) ? read.references.filter(isObject) : [];
+  const references = new Map(listed.map((r) => [r.c, r.text] as const));
+  const formulas = new Map(listed.flatMap((r) => (typeof r.formulaText === 'string' ? [[r.c, r.formulaText] as const] : [])));
   const snapshot = table.snapshot;
   return {
     sheet: view.name,
     call: callAsWritten(table.call),
     callDigest: read.callDigest,
     freshness: read.freshness,
-    columns: table.columns.map(({ c, column }) => ({ ...columnAsWritten(column), reference: references.get(c) ?? null })),
+    columns: table.columns.map(({ c, column }) => ({ ...columnAsWritten(column, formulas.get(c)), reference: references.get(c) ?? null })),
     rows: read.rows,
     fetched: snapshot
       ? { at: new Date(Number(snapshot.fetchedAtInSecondsSince1970) * 1000).toISOString(), rowCount: snapshot.rowCount, isCutOff: snapshot.isCutOff }

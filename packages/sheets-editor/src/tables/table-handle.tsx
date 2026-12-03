@@ -215,3 +215,9 @@ export const withoutTableHandleGoing = (shown: TableHandlesShown): TableHandlesS
         ...shown,
         going: null,
       };
+/** The table whose handle shows: the one its menu is open for, else the one called up; none while cells are held or landing. */
+export const activeTableHandleKey = (
+  { cellsHeld, landingOfCellsBox }: { cellsHeld: object | null; landingOfCellsBox: object | null },
+  ofMenu: string | undefined,
+  calledFor: string | null,
+): string | null => (cellsHeld === null && landingOfCellsBox === null ? (ofMenu ?? calledFor) : null);

@@ -137,6 +137,7 @@ import {
   ZoomOut,
   type LucideIcon,
   type LucideProps,
+  FoldVertical,
 } from 'lucide-react';
 import { useDensity } from './theme.tsx';
 
@@ -182,8 +183,10 @@ const ICONS = {
   ArrowRight,
   ArrowUp,
   ArrowsIn: Minimize2,
+  ArrowsInVertical: FoldVertical,
   Automatic: WandSparkles,
   Bookmark,
+  BookmarkFilled: Bookmark,
   BorderAll,
   BorderBottom,
   BorderClear,
@@ -328,7 +331,7 @@ const ICONS = {
 export type IconName = keyof typeof ICONS;
 
 /** Names drawn solid rather than as an outline. */
-const SOLID_NAMES: ReadonlySet<IconName> = new Set<IconName>(['CommentFilled', 'PlayFilled', 'StopFilled']);
+const SOLID_NAMES: ReadonlySet<IconName> = new Set<IconName>(['BookmarkFilled', 'CommentFilled', 'PlayFilled', 'StopFilled']);
 
 /** Names that point along the line of text, so they flip in right-to-left text. */
 const MIRRORED_NAMES: ReadonlySet<IconName> = new Set<IconName>([

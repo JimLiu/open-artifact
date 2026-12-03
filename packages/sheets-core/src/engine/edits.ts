@@ -544,9 +544,14 @@ export type ObjectEdit =
 // ---------------------------------------------------------------------------
 
 export type NamedViewEdit =
-  /** A named view saved over the one of an id, or as a new one (`null`). */
-  | { kind: 'saveNamedView'; sheetId: SheetId; namedViewId: string | null; namedView: NamedView }
-  | { kind: 'removeNamedView'; sheetId: SheetId; namedViewId: string };
+  /**
+   * A named view saved over the one of an id, or as a new one (`null`). `asDefault` makes it the view its table opens
+   * in; saved over a default one of the same table, it stays the default.
+   */
+  | { kind: 'saveNamedView'; sheetId: SheetId; namedViewId: string | null; namedView: NamedView; asDefault?: boolean }
+  | { kind: 'removeNamedView'; sheetId: SheetId; namedViewId: string }
+  /** The view a table opens in: a named view of that table, or none (`null`). */
+  | { kind: 'setDefaultNamedView'; sheetId: SheetId; cellTableId: string; namedViewId: string | null };
 
 // ---------------------------------------------------------------------------
 // Pivot tables
@@ -729,7 +734,11 @@ export type ConnectedTableEdit =
   | { kind: 'setCallOfConnectedTable'; sheetId: SheetId; call: CallOfAConnectedTable }
   /** A column added after one (`null`: first). */
   | { kind: 'addColumnToConnectedTable'; sheetId: SheetId; after: ColumnId | null; column: ColumnOfAConnectedTable }
-  | { kind: 'changeColumnOfConnectedTable'; sheetId: SheetId; c: ColumnId; column: ColumnOfAConnectedTable };
+  | { kind: 'changeColumnOfConnectedTable'; sheetId: SheetId; c: ColumnId; column: ColumnOfAConnectedTable }
+  /** A column worked out by a formula for each record (`text`, with or without its `=`), after column `after`. */
+  | { kind: 'addFormulaColumnToConnectedTable'; sheetId: SheetId; after: ColumnId | null; name: string; text: string }
+  /** A new formula for a column that has one. */
+  | { kind: 'setFormulaOfColumnOfConnectedTable'; sheetId: SheetId; c: ColumnId; text: string };
 
 // ---------------------------------------------------------------------------
 // Every edit

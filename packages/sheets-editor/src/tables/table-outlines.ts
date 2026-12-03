@@ -35,8 +35,10 @@ export interface TableOutline {
   isAtRowNumbers: boolean;
   isAtColumnLetters: boolean;
 }
-/** The outline of a table found in sight, and whether it is held back for the agent's change. */
-export interface FoundTableOutline extends TableOutline, Pick<OutlinableTable, 'comesLater'> {}
+/** The outline of a table found in sight, its cells and header, and whether it is held back for the agent's change. */
+export interface FoundTableOutline extends TableOutline, Pick<OutlinableTable, 'comesLater' | 'rowCountOfHeader'> {
+  cells: CellArea;
+}
 /** What the grid holds that places a table's card: the cells' box, the outlines of filtered tables, and the filter buttons. */
 export interface GridWithTableOutlines {
   body: Pick<PaneRect, 'left' | 'top' | 'width'>;
@@ -342,18 +344,18 @@ export const cardTopLimit = (top: number, bottomInset: number, barsInset: number
 export const foundTableOutlines = (
   view: PageState,
   reads: ReadsWithTextMeasurer,
-  foundTables: readonly Pick<OutlinableTable, 'key' | 'area' | 'comesLater'>[],
+  foundTables: readonly Pick<OutlinableTable, 'key' | 'area' | 'comesLater' | 'rowCountOfHeader'>[],
 ): FoundTableOutline[] =>
   tableOutlinesOf(
-    foundTables.map(
-      ({ key, area, comesLater }) => ({
-        key,
-        where: area,
-        more: {
-          comesLater,
-        },
-      }),
-    ),
+    foundTables.map(({ key, area, comesLater, rowCountOfHeader }) => ({
+      key,
+      where: area,
+      more: {
+        comesLater,
+        rowCountOfHeader,
+        cells: area,
+      },
+    })),
     view,
     reads,
   );

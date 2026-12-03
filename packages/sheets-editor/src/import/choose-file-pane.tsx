@@ -28,7 +28,14 @@ export function scrollChildIntoBox(box: HTMLElement | null, child: HTMLElement |
     box.scrollTop += childBounds.bottom + CHOOSE_BUTTON_SCROLL_MARGIN_PX - boxBottom;
 }
 export function wordsOfFileRefusal(whyNot: Notice) {
-  if (whyNot.kind === 'fileNotImported') return FILE_NOT_IMPORTED_WORDS[whyNot.why]();
+  if (whyNot.kind === 'fileNotImported') {
+    let { why } = whyNot;
+    if (why !== 'notText') return FILE_NOT_IMPORTED_WORDS[why]();
+    return {
+      headline: fileAwaitedMessages.notCsv(),
+      wayOn: whyNot.isTableByName ? fileAwaitedMessages.saveAsCsv() : fileAwaitedMessages.whatToChoose(),
+    };
+  }
   if (whyNot.kind === 'editRefused' && whyNot.why === 'noRoomInWorkbook')
     return {
       headline: fileAwaitedMessages.noRoom(),
@@ -83,7 +90,8 @@ export function ChooseFilePane({
 }
 export const CHOOSE_BUTTON_SCROLL_MARGIN_PX = 8;
 export const fileAwaitedMessages = csvFileMessages;
-export const FILE_NOT_IMPORTED_WORDS: Record<FileNotImportedNotice['why'], () => FileRefusalWords> = {
+/** The words for a file not imported, but for one that is not text: those depend on its name. */
+export const FILE_NOT_IMPORTED_WORDS: Record<Exclude<FileNotImportedNotice['why'], 'notText'>, () => FileRefusalWords> = {
   tooLarge: () => ({
     headline: fileAwaitedMessages.tooLarge(),
     wayOn: fileAwaitedMessages.smallerFile(),
@@ -95,10 +103,6 @@ export const FILE_NOT_IMPORTED_WORDS: Record<FileNotImportedNotice['why'], () =>
   folder: () => ({
     headline: fileAwaitedMessages.isFolder(),
     wayOn: fileAwaitedMessages.chooseCsvOrTsv(),
-  }),
-  notText: () => ({
-    headline: fileAwaitedMessages.notCsv(),
-    wayOn: fileAwaitedMessages.saveAsCsv(),
   }),
   excelFileDropped: () => ({
     headline: fileAwaitedMessages.excelNotDropped(),

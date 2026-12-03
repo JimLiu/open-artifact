@@ -154,8 +154,8 @@ export const BAR_SUBMENU_LIST_WIDTH = {
 };
 export const SUBMENU_TICK = <span className="flex size-icon shrink-0 items-center justify-center" style={{
     color: 'var(--ui-fill-accent)',
-  }}><Icon name="Check" size="auto" bold /></span>;
-export const barSubmenu = (
+  }}><Icon name="Check" size="auto" /></span>;
+export let barSubmenu = (
   label: string,
   hint: string | null,
   items: ReactNode,

@@ -1,7 +1,7 @@
 import { DateInput, type DateInputProps } from '../kit/date-input.tsx';
 import { UiRoot } from '../kit/theme.tsx';
 import * as React from 'react';
-import { MESSAGE_LOCALE } from '../i18n/messages.ts';
+import { MESSAGE_LOCALE, localeForSheetFormatting } from '../i18n/messages.ts';
 /** The locale of the host, and how it writes 15 March 2026 in numbers. */
 export interface DateInputLocale {
   locale: string;
@@ -28,9 +28,11 @@ export function dateInputLocaleFor({ locale, march15 }: DateInputLocale, formatM
   let dateOrder = dateOrderOf(march15);
   if (dateOrder === null) return MESSAGE_LOCALE;
   let region = regionOfLocale(locale);
+  let inRegion = (language: string): string[] => (region === undefined ? [] : [new Intl.Locale(language, { region }).toString()]);
+  let candidate = localeForSheetFormatting('DateTimeFormat');
   return (
-    [...(region === undefined ? [] : [`en-${region}`]), MESSAGE_LOCALE, 'en-GB', 'en-SE', 'en-CA', 'en-ZA'].find(
-      (candidate) => dateOrderOf(formatMarch15(candidate)) === dateOrder,
+    [...inRegion(candidate), candidate, ...inRegion(MESSAGE_LOCALE), MESSAGE_LOCALE, 'en-GB', 'en-SE', 'en-CA', 'en-ZA'].find(
+      (value) => dateOrderOf(formatMarch15(value)) === dateOrder,
     ) ?? MESSAGE_LOCALE
   );
 }

@@ -3,6 +3,7 @@ import type { Menu } from '../state/initial-state.ts';
 import type { KeyWithModifiers } from './key-press.ts';
 import { useCoarseBarIconSize, BarIconButton } from '../ui/bar-buttons.tsx';
 import { sheetMessages } from '../i18n/sheet-messages.ts';
+import { latinKeyOf } from './key-press.ts';
 /** A press of the key that opens and shuts the menu of all commands, with what the page holds when it comes. */
 export interface AllCommandsMenuKeyPress {
   isPointerCoarse: boolean;
@@ -31,3 +32,11 @@ export const isAllCommandsMenuKey = (
   { key, code, shiftKey, altKey, metaKey, ctrlKey }: KeyWithModifiers,
   isMac: boolean,
 ): boolean => altKey && !shiftKey && !metaKey && !ctrlKey && (key === '/' || (isMac && key === '÷' && code === 'Slash'));
+/** Ctrl+G goes to a cell; off a Mac it is find-next while find is open, so it is left to find then. */
+export const isGoToCellKey = (event: KeyWithModifiers, isMac: boolean, isFindOpen: boolean): boolean =>
+  event.ctrlKey &&
+  !event.metaKey &&
+  !event.altKey &&
+  !event.shiftKey &&
+  latinKeyOf(event, true).toLowerCase() === 'g' &&
+  (isMac || !isFindOpen);

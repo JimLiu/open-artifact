@@ -270,7 +270,36 @@ fn whole_columns(sheet: &Sheet, columns: (usize, usize), id: &str) -> Place {
 /// afterwards, named first, leaves no place.
 pub fn of_ops(before: &Workbook, after: &Workbook, ops: &[Op]) -> Place {
     let (before, after) = (before.with_tables(), after.with_tables());
-    let (before, after) = (&*before, &*after);
+    combine_places(&after, ops, false, |op| of_op(&before, &after, op))
+}
+
+/// When a take-back must await the server, the workbook on screen is still the snapshot. A requested deletion
+/// points to the gap only if those lines are already deleted there.
+pub fn of_unapplied_ops(shown: &Workbook, ops: &[Op]) -> Place {
+    let shown = shown.with_tables();
+    combine_places(&shown, ops, true, |op| {
+        let (id, runs, rows) = match op {
+            Op::DeleteRows { sheet_id, rows } => (sheet_id, rows.as_slice(), true),
+            Op::DeleteColumns { sheet_id, columns } => (sheet_id, columns.as_slice(), false),
+            _ => return of_op(&shown, &shown, op),
+        };
+        let Some(sheet) = shown.sheet_index(id).map(|i| &shown.sheets[i]) else { return Place::Gone(id.clone()) };
+        let axis = if rows { &sheet.rows } else { &sheet.columns };
+        let Some(last) = axis.len().checked_sub(1) else { return Place::sheet(id) };
+        let mut gaps = std::collections::BTreeMap::new();
+        for line in axis.deleted() {
+            if runs.iter().any(|r| r.base == shown.bases.name(line.base) && line.n >= r.first && line.n - r.first < r.count) {
+                let position = axis.snap_forward(line).unwrap_or(last);
+                *gaps.entry(position).or_insert(0usize) += 1;
+            }
+        }
+        let Some((&first, _)) = gaps.first_key_value() else { return Place::sheet(id) };
+        let end = gaps.iter().map(|(at, count)| (at + count - 1).min(last)).max().unwrap_or(first);
+        if rows { whole_rows(sheet, (first, end), id) } else { whole_columns(sheet, (first, end), id) }
+    })
+}
+
+fn combine_places(after: &Workbook, ops: &[Op], unapplied: bool, place_of: impl Fn(&Op) -> Place) -> Place {
     let names_only = |op: &Op| {
         matches!(
             op,
@@ -290,12 +319,12 @@ pub fn of_ops(before: &Workbook, after: &Workbook, ops: &[Op]) -> Place {
         *here == Place::Nowhere && matches!(op, Op::UndeleteRows { .. } | Op::UndeleteColumns { .. })
     };
     let forgotten: Vec<&str> =
-        ops.iter().filter(|op| forgot(op, &of_op(before, after, op))).filter_map(|op| lines_of_sheet(op)).collect();
+        ops.iter().filter(|op| !unapplied && forgot(op, &place_of(op))).filter_map(|op| lines_of_sheet(op)).collect();
     let mut place = Place::Nowhere;
     let mut moved = Place::Nowhere;
     let mut is_named_only = false;
     for op in ops {
-        let mut here = of_op(before, after, op);
+        let mut here = place_of(op);
         if weak(op) {
             // Groups with none open: their sheet, as a whole.
             if let (Op::SetRowGroups { sheet_id, .. } | Op::SetColumnGroups { sheet_id, .. }, Place::Nowhere) = (op, &here) {
@@ -317,7 +346,7 @@ pub fn of_ops(before: &Workbook, after: &Workbook, ops: &[Op]) -> Place {
             continue;
         }
         let named = names_only(op) || forgot(op, &here);
-        if let Some(sheet_id) = lines_of_sheet(op).filter(|id| forgotten.contains(id)) {
+        if let Some(sheet_id) = lines_of_sheet(op).filter(|id| forgotten.contains(id) || (unapplied && forgot(op, &here))) {
             here = Place::sheet(sheet_id);
         }
         if matches!(op, Op::MoveRows { .. } | Op::ReorderRows { .. } | Op::MoveColumns { .. }) {

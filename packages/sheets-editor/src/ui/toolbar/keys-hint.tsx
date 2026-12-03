@@ -33,9 +33,11 @@ export function describeToolbarTabStop(toolbar: HTMLElement, hintId: string) {
   };
   let onFocusIn = () => noteCaret(ownerDocument.activeElement);
   let onWindowBlur = () => noteCaret(null);
-  let observer = new view.MutationObserver(() => {
+  let rehint = () => {
     if (isCaretOutside) putHintOnTabStop();
-  });
+  };
+  let observer = new view.MutationObserver(rehint);
+  keysHintListeners.add(rehint);
   noteCaret(ownerDocument.activeElement);
   observer.observe(toolbar, {
     subtree: true,
@@ -45,6 +47,7 @@ export function describeToolbarTabStop(toolbar: HTMLElement, hintId: string) {
   view.addEventListener('blur', onWindowBlur);
   return () => {
     observer.disconnect();
+    keysHintListeners.delete(rehint);
     ownerDocument.removeEventListener('focusin', onFocusIn);
     view.removeEventListener('blur', onWindowBlur);
     removeHintFromOthers(null);
@@ -73,3 +76,5 @@ export const TOOLBAR_TAB_STOP_SELECTOR = '[tabindex="0"]:not(:disabled, [data-ba
 export const isElementRendered = (element: Element) => element.getClientRects().length > 0;
 export const describedByIdsOf = (element: Element) =>
   (element.getAttribute('aria-describedby') ?? '').split(' ').filter((id) => id !== '');
+export const keysHintListeners = new Set<() => void>();
+export const notifyKeysHintListeners = (): void => keysHintListeners.forEach((rehint) => rehint());

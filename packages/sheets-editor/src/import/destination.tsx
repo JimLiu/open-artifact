@@ -2,7 +2,7 @@ import { TextInput } from '../kit/text-input.tsx';
 import { Skeleton } from '../kit/skeleton.tsx';
 import { Icon } from '../kit/icon.tsx';
 import * as React from 'react';
-import { translateMessage, MESSAGE_LOCALE } from '../i18n/messages.ts';
+import { translateMessage } from '../i18n/messages.ts';
 import { importMessages, intoSheetLabel } from '../messages/import.ts';
 import {
   importDestinationOf,
@@ -23,6 +23,7 @@ import type { NamesListedWithMore } from './csv-file.tsx';
 import type { ImportHow, ImportOfAFile, ImportPlace } from '../state/initial-state.ts';
 import type { ImportDestinationPick, ImportReading } from '../state/event-reducer.ts';
 import type { SheetId } from '@open-artifact/sheets-core';
+import { joinAsUnitList } from '../tables/sort-filter-labels.ts';
 /** How a file can be imported: as a new sheet, or into a sheet in one of the ways. */
 export type ImportHowChoice = 'newSheet' | ImportHow['kind'];
 /** The icon of a way to import, and whether it is drawn turned. */
@@ -236,8 +237,7 @@ export function ImportDestinationRows({ open, isRead = false, onPicked, onSheetN
         (howChoice) => ({
           value: howChoice,
           label: importHowLabel(howChoice),
-          icon: IMPORT_HOW_ICONS[howChoice].icon,
-          isIconTurned: IMPORT_HOW_ICONS[howChoice].isIconTurned === true,
+          icon: IMPORT_DESTINATION_ICONS[howChoice],
           description: importHowDescription(howChoice),
         }),
       )} onChange={pick} /></PaneRow>;
@@ -402,9 +402,7 @@ export const notCheckedYetLabel = (setting: string) =>
     },
   );
 export const formatUnitList = (units: string[]) =>
-  new Intl.ListFormat(MESSAGE_LOCALE, {
-    type: 'unit',
-  }).format(units);
+  joinAsUnitList(units);
 export const importLineLabel = (line: number) =>
   translateMessage(
     {
@@ -466,26 +464,17 @@ export const optionNthLabel = (nth: number) =>
       nth,
     },
   );
-export const IMPORT_HOW_ICONS: Record<ImportHowChoice, ImportHowIcon> = {
-  newSheet: {
-    icon: 'FileAdd',
-  },
-  addRows: {
-    icon: 'TableRowInsertBelow',
-  },
-  mergeByKey: {
-    icon: 'ArrowsIn',
-    isIconTurned: true,
-  },
-  replaceRows: {
-    icon: 'ArrowClockwise',
-  },
-};
 export const importAsChosenName = (chosen: string, isPickTold: boolean) => {
   let label = labelAndChosen(importSettingsLabels.importAs(), chosen);
   return isPickTold ? notCheckedYetLabel(label) : label;
 };
 [GHOST_GRID_COLUMNS, GHOST_GRID_ROWS] = [12, 32];
+export const IMPORT_DESTINATION_ICONS: Record<ImportHowChoice, IconName> = {
+  newSheet: 'FileAdd',
+  addRows: 'TableRowInsertBelow',
+  mergeByKey: 'ArrowsInVertical',
+  replaceRows: 'ArrowClockwise',
+};
 export const GHOST_BAR_WIDTHS = [62, 40, 78, 52, 34, 70, 46];
 export const GHOST_GRID_CELLS = Array.from(
   {

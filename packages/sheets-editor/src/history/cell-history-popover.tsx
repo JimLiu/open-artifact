@@ -5,10 +5,15 @@ import { PERSON_AVATAR_LOOK } from '../chips/person-avatar-look.ts';
 import { Skeleton, SkeletonGroup } from '../kit/skeleton.tsx';
 import { Button } from '../kit/button.tsx';
 import { Icon } from '../kit/icon.tsx';
-import { AGENT_NAME } from '../agent/agent-name.ts';
 import * as React from 'react';
 import type { DecimalSignName } from '@open-artifact/sheets-core';
-import { formatTimeOfDay, dayOfVersion, formatShortDate, type HistoryFailureWords } from './version-text.ts';
+import {
+  formatTimeOfDay,
+  dayOfVersion,
+  formatShortDate,
+  type HistoryFailureWords,
+  agentForPersonName,
+} from './version-text.ts';
 import { translateMessage } from '../i18n/messages.ts';
 import { DrawnAndSaid } from '../agent/agent-rows.tsx';
 import { withDecimalSign } from '../format/number-signs.ts';
@@ -17,6 +22,7 @@ import type { CellHistoryScope } from '../state/initial-state.ts';
 import type { HeldContent } from '../state/event-reducer.ts';
 import type { ShownAuthor } from './version-history.ts';
 import type { ShownCellChange, ShownCellHistory, ShownChangedCell } from './cell-history.ts';
+import { LiveAnnouncer } from '../ui/live-announcer.tsx';
 
 export function formatEditTime(atMs: number, nowMs: number): string {
   let time = formatTimeOfDay(atMs);
@@ -55,7 +61,13 @@ export function formatEditTime(atMs: number, nowMs: number): string {
   }
 }
 export function editAuthorName(author: ShownAuthor | null): string {
-  if (author?.kind === 'agent') return AGENT_NAME;
+  if (author?.kind === 'agent') {
+    if (author.nameOfPerson !== '') return agentForPersonName(author.nameOfPerson);
+    return translateMessage({
+      defaultMessage: 'Agent',
+      id: 'teDwFHksGO',
+    });
+  }
   if (author?.name === null) return '';
   if (author !== null && author.name !== '') return author.name;
   return translateMessage({
@@ -232,7 +244,7 @@ export function CellHistoryList({
       : null);
   return <>{changes === null && failureWords === null && <CellHistorySkeleton />}<output className="flex flex-col gap-xs text-footnote text-secondary empty:-mt-[var(--ui-gap-md)]">{notice !== null &&
             <span className="text-body text-primary">{isAskedAgain ? blankWhileAwaited(notice.title) : notice.title}</span>}{notice?.hint !== undefined &&
-            <span>{isAskedAgain ? blankWhileAwaited(notice.hint) : notice.hint}</span>}</output>{failureWords?.canTryAgain === true &&
+            <span>{isAskedAgain ? blankWhileAwaited(notice.hint) : notice.hint}</span>}</output><LiveAnnouncer words={changes !== null && changes.length > 0 && cellHistoryMessages.loaded(changes.length)} timesSaid={scope === 'row' ? 1 : 0} />{failureWords?.canTryAgain === true &&
         <Button variant="secondary" size="sm" className="self-start" busy={isAwaited} busyLabel={cellHistoryMessages.loading()} onClick={onTryAgain}>{cellHistoryMessages.tryAgain()}</Button>}{changes !== null &&
         changes.length > 0 &&
         (<ul className="grid min-w-0 grid-cols-[auto_fit-content(min(8rem,40%))_minmax(0,1fr)] gap-x-sm gap-y-md">{changes.map(
@@ -307,6 +319,16 @@ export const cellHistoryMessages = {
           defaultMessage: 'This cell hasn’t been edited.',
           id: '/f2SP3+FfI',
         }),
+  loaded: (count: number) =>
+    translateMessage(
+      {
+        defaultMessage: '{count, plural, one {Loaded # edit} other {Loaded # edits}}',
+        id: 'ejkvYWJZM4',
+      },
+      {
+        count,
+      },
+    ),
   olderNotShown: () =>
     translateMessage({
       defaultMessage: 'Older edits aren’t shown.',
@@ -389,6 +411,6 @@ export const CellHistoryPopover = React.memo(function ({
       }} anchor={anchor} align="start" collisionPadding={popupCollisionPadding(collisionPad)} className="flex max-h-[min(360px,var(--available-height))] w-120 max-w-[var(--available-width)] flex-col gap-md [@media(max-height:560px)]:w-80 [[data-presentation=sheet]_&]:w-full!" finalFocus={whatHasCaretAfter} onKeyDown={(event) => {
         if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
       }}>{shownHistory !== null &&
-        (<><div className="flex min-w-0 items-center justify-between gap-sm"><Popover.Title className="min-w-0 text-body-medium">{cellHistoryMessages.title()}</Popover.Title><Popover.Close render={<Button variant="ghost" size="sm" iconOnly icon={<Icon name="X" size="sm" />} aria-label={cellHistoryMessages.close()} tooltip={false} className="shrink-0 text-secondary" />} /></div>{shownHistory.canRowBeRead &&
+        (<><div className="flex min-w-0 items-center justify-between gap-sm"><Popover.Title className="min-w-0 text-body-semibold">{cellHistoryMessages.title()}</Popover.Title><Popover.Close render={<Button variant="ghost" size="sm" iconOnly icon={<Icon name="X" size="sm" />} aria-label={cellHistoryMessages.close()} tooltip={false} className="shrink-0 text-secondary" />} /></div>{shownHistory.canRowBeRead &&
               <CellHistoryScopeSwitch history={shownHistory} onScopeChosen={onScopeChosen} />}<CellHistoryList history={shownHistory} decimalSign={decimalSign} onTryAgain={onTryAgain} /></>)}</Popover.Popup></Popover.Root>;
 });

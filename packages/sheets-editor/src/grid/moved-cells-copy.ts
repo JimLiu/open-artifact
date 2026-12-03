@@ -3,8 +3,8 @@ import { createLineSizes } from '../model/line-sizes.ts';
 import { DEFAULT_CELL_FORMAT } from '../model/cell-format.ts';
 import { NO_OWN_COLLAPSING } from './line-runs.ts';
 import { layoutOfView } from './layout.ts';
-import { ROW_HEADER_WIDTH, oneLineRowHeight } from './cell-metrics-values.ts';
-import { COLUMN_HEADER_HEIGHT, hasRoomForText, textRoomInWidth } from './cell-metrics.ts';
+import { ROW_HEADER_WIDTH } from './cell-metrics-values.ts';
+import { COLUMN_HEADER_HEIGHT, hasRoomForText, textRoomInWidth, heightAfterGrowingFont } from './cell-metrics.ts';
 import { mayRowsGrowInSheet, wrappedTextOfCell, rowGrowthsOfTexts, heightForPeopleInCell } from './wrapped-rows.ts';
 import { buildBorderPaths } from './borders.ts';
 import { checkboxCentreInCell } from '../chips/checkbox-presses.ts';
@@ -168,15 +168,15 @@ export function viewOfHeldCells(
 }
 export function heightsOfLandingRows(
   rows: LineSpan,
-  { held, landing }: MoveOfHeldCells = {} as MoveOfHeldCells,
-  { sheetId, layout: { rowEdges, columnEdges, columnCount } }: PlaceOfHeldCells = {} as PlaceOfHeldCells,
+  { held, landing }: MoveOfHeldCells,
+  { sheetId, layout: { rowEdges, columnEdges, columnCount } }: PlaceOfHeldCells,
   reads: ReadsWithTextMeasurer,
   density: CellDensity,
 ): number[] {
   let [rowShift, columnShift] = [landing.topRowIndex - held.topRowIndex, landing.leftColumnIndex - held.leftColumnIndex];
   let sizing = reads.rowSizingOf(sheetId);
   let sizingOfRow = (rowIndex: number): RowSizing | undefined =>
-    sizing.find(({ firstIndex, count }: LineSpan = {} as LineSpan) => isInSpan(rowIndex, firstIndex, count));
+    sizing.find(({ firstIndex, count }: LineSpan) => isInSpan(rowIndex, firstIndex, count));
   let defaultSize = DEFAULT_CELL_FORMAT.font.size;
   let largestFontSize = (rowIndex: number, isWanted: (columnIndex: number) => boolean): number => {
     if ((sizingOfRow(rowIndex)?.largestFontSizeInPoints ?? defaultSize) <= defaultSize) return defaultSize;
@@ -258,7 +258,7 @@ export function heightsOfLandingRows(
     let landingRow: RowOfCellsToMeasure = [landingRowIndex, isLeftInPlace, (columnIndex: number) => columnEdges.sizeOf(columnIndex), true];
     return {
       least: Math.max(
-        sizingOfRow(landingRowIndex)?.heightInPixels ?? oneLineRowHeight(fontSize(), density),
+        heightAfterGrowingFont(sizingOfRow(landingRowIndex)?.heightInPixels ?? null, fontSize, density),
         heightForPeopleOf(...heldRow),
         heightForPeopleOf(...landingRow),
       ),
@@ -266,13 +266,13 @@ export function heightsOfLandingRows(
     };
   });
   let growths: number[] = rowGrowthsOfTexts(
-    landingRows.flatMap(({ texts }: Pick<LandingRowNeeds, 'texts'> = {} as Pick<LandingRowNeeds, 'texts'>) => texts),
+    landingRows.flatMap(({ texts }) => texts),
     reads,
     density,
   );
   let measuredSoFar = 0;
   return landingRows.map(
-    ({ least, texts }: LandingRowNeeds = {} as LandingRowNeeds) => (
+    ({ least, texts }: LandingRowNeeds) => (
       (measuredSoFar += texts.length),
       Math.max(least, ...growths.slice(measuredSoFar - texts.length, measuredSoFar))
     ),

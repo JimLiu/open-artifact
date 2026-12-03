@@ -1,11 +1,9 @@
-import * as React from 'react';
 import { askAgentToFixSelection } from '../../agent/ask-agent-menu.tsx';
 import { useFollowedValueOf } from '../../state/followed-values.ts';
 import { agentFixStateOf, AskAgentToFixButton } from '../../ui/ask-agent-to-fix-button.tsx';
 import { MountedToast } from '../../ui/mounted-toast.tsx';
 import { fixFailureText, fixFailureWithButtonText } from '../../i18n/formula-fix-labels.ts';
 import { DangerWarningIcon } from '../../ui/warning-icon.tsx';
-import { LiveAnnouncer } from '../../ui/live-announcer.tsx';
 import type { ChatWithAgent } from '../../agent/chat-with-agent.ts';
 import type { StoreToAskFixes } from './errors-notice.tsx';
 import type { WhyFixCameToNothing } from '../../state/initial-state.ts';
@@ -47,13 +45,7 @@ export function NoFixToast({
   let askButton = <AskAgentToFixButton agent={agentOffer} onPress={() => onAgentAsked()} />;
   return <MountedToast words={fixFailureText(why)} icon={<DangerWarningIcon size="md" />} action={why === 'rateLimited' ? undefined : askButton} staysUntilClosed={why !== 'rateLimited'} onOver={onOver} onTakenDown={onTakenDown} />;
 }
-interface NoFixAnnouncerProps {
-  why: WhyFixCameToNothing | null;
-  isChatOffered: boolean;
+/** What to say when no fix came, with the button to ask the agent when the chat is offered; nothing when rate limited. */
+export function labelForFixRejection(why: WhyFixCameToNothing | null, isChatOffered: boolean): string | null {
+  return why !== null && why !== 'rateLimited' && isChatOffered ? fixFailureWithButtonText(why) : null;
 }
-export const NoFixAnnouncer = React.memo(function ({ why, isChatOffered }: NoFixAnnouncerProps) {
-  if (why === null)
-    return <LiveAnnouncer words={false} />;
-  let words = isChatOffered && why !== 'rateLimited' ? fixFailureWithButtonText(why) : fixFailureText(why);
-  return <LiveAnnouncer words={words} />;
-});

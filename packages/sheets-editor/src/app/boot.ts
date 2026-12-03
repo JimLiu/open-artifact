@@ -50,12 +50,11 @@ import { createChartCodeStore, waitForChartCode } from '../charts/chart-code.ts'
 import { createVersionHistoryReader, createVersionSummaries } from '../history/history-reader.ts';
 import { createEarlierVersionLooks, createChartSends } from '../history/earlier-version.ts';
 import { createChartWidgetNodes } from '../charts/widget-nodes.ts';
-import { chartKindName } from '../charts/chart-words.ts';
+import { chartKindNameOrAny } from '../charts/chart-words.ts';
 import { createChartEditsByAgent, createChartNodeCopier } from '../charts/agent-edits.ts';
 import { createStockChartMaker, createChartWriterByAgent, NO_CHART_MAKER } from '../charts/new-charts.ts';
 import { createTurnChangesTracker, withTurnTakeBackGuard } from '../agent/turn-changes.ts';
 import { createWorkbookPainter } from './workbook-painter.ts';
-import { interactiveBeingStarted } from './interactive-being-started.ts';
 import { afterNextFrameOrTimeout } from '../utils/next-frame.ts';
 import { inertRoomPresence } from '../presence/selections.ts';
 import { createPeopleDirectory } from '../presence/people.ts';
@@ -70,6 +69,9 @@ import { followFrameMotion } from '../shell/frame-motion.ts';
 import { createTableRefreshes, NO_TABLE_REFRESHES } from '../tables/connected-table-host.ts';
 import type { SheetId } from '@open-artifact/sheets-core';
 import { isOnPhone } from './media-queries.ts';
+import { muteSyntheticGridTouch } from './synthetic-grid-touch.ts';
+import { measureSheetTextUnits } from '../view/device-pixels.ts';
+import { createInteractiveRunHistory } from '../store/kept-place.ts';
 
 export interface BootOptions {
   host: SheetsHost;
@@ -111,6 +113,7 @@ export async function bootSheetsPage({ host, app }: BootOptions): Promise<void> 
   let placeholderMount = makeDiv('sheet-placeholder-mount');
   let stage = makeDiv('sheets-stage');
   stage.append(cellsMount, placeholderMount);
+  if (isIosInFrame) muteSyntheticGridTouch(stage);
   app.after(stage);
   let statusRegion = makeDiv('is-only-said');
   statusRegion.setAttribute('role', 'status');
@@ -124,6 +127,7 @@ export async function bootSheetsPage({ host, app }: BootOptions): Promise<void> 
     window,
   );
   cellsMount.addEventListener('focusin', () => wordsOfLoad.cellsTakeKeyboard());
+  measureSheetTextUnits(app.ownerDocument);
   let placeholder = createSheetPlaceholder(
     placeholderMount,
     (error) => {
@@ -271,6 +275,7 @@ export async function bootSheetsPage({ host, app }: BootOptions): Promise<void> 
   let agentForConditionalFormats = createAgentSampler(getPage, reportSoftly, { mendsReplies: true });
   let agentForRowsAskedFor = createAgentSampler(getPage, reportSoftly, { mendsReplies: true });
   let agentForFormulas = createAgentSampler(getPage, reportSoftly);
+  let agentForNamesOfColumns = createAgentSampler(getPage, reportSoftly);
   let agentForFixes = createAgentSampler(getPage, reportSoftly);
   let agentForCommands = createAgentSampler(getPage, reportSoftly, { mendsReplies: mendCommandsReply });
   let chatWithAgent = createChatWithAgent(getPage, reportSoftly, () => frameChrome.saysLeaveLosesWork());
@@ -313,7 +318,11 @@ export async function bootSheetsPage({ host, app }: BootOptions): Promise<void> 
   let interactivesRunOn = {
     code: chartCode,
     frameDocument: createChartFrameDocumentSource(undefined, INTERACTIVE_FRAME_FILE),
-    beingStarted: interactiveBeingStarted(() => sessionStorage),
+    beingStarted: createInteractiveRunHistory(
+      () => sessionStorage,
+      (name) => new BroadcastChannel(name),
+      crypto.randomUUID(),
+    ),
   };
   // The Sheet's server hands a connected table's call to the agent, which sends the rows back as a new snapshot.
   let tableRefreshes = createTableRefreshes({
@@ -327,7 +336,7 @@ export async function bootSheetsPage({ host, app }: BootOptions): Promise<void> 
     findStorage: () => localStorage,
   });
   host.onAgentStatus((status) => tableRefreshes.agentStatusChanged(status));
-  let chartWidgetNodes = createChartWidgetNodes({ newOpId: () => crypto.randomUUID(), wait, nameOfKind: chartKindName });
+  let chartWidgetNodes = createChartWidgetNodes({ newOpId: () => crypto.randomUUID(), wait, nameOfKind: chartKindNameOrAny });
   let chartSends = createChartSends(
     createChartEditsByAgent(chartWidgetNodes, createAgentSampler(getPage, reportSoftly, { mendsReplies: true, modelTier: 'default' })),
     createStockChartMaker(chartWidgetNodes),
@@ -378,6 +387,7 @@ export async function bootSheetsPage({ host, app }: BootOptions): Promise<void> 
           agentForImport,
           agentForConditionalFormats,
           agentForRowsAskedFor,
+          agentForNamesOfColumns,
           agentForFormulas,
           agentForFixes,
           agentForCommands,

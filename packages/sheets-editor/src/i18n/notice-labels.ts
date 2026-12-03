@@ -11,7 +11,7 @@ import type {
 import type { AskedKindOfEdit, SheetNameRefusal } from '../state/edit-answers.ts';
 import type { CopyRefused, EditsDropped } from '../state/event-reducer.ts';
 import type { AgentUndoRefusalWhy } from './agent-turn-labels.ts';
-import { translateMessage, MESSAGE_LOCALE } from './messages.ts';
+import { translateMessage, localeForSheetFormatting } from './messages.ts';
 import { savingStoppedText, readOnlyText, commentModeHint } from './status-labels.ts';
 import { fixFailureText } from './formula-fix-labels.ts';
 import { filterNoticeText, ownSortNoticeText } from '../tables/filter-messages.ts';
@@ -27,6 +27,7 @@ import { cellProtectedText, protectionRefusalText, tooManyProtectionsText } from
 import type { WrittenValueLimits } from '../messages/defaults-and-limits.ts';
 import { outsideLimitsText, defaultsAndLimitsMessages, defaultsRefusalText, tooManyDefaultsText } from '../messages/defaults-and-limits.ts';
 import { connectedTableMessages } from '../tables/connected-table-messages.ts';
+import { joinAsUnitList } from '../tables/sort-filter-labels.ts';
 /** The modifier key to press instead of a menu command, or null when there is no keyboard. */
 export type KeyInstead = Exclude<CopyRefused['keyInstead'], 'sameInAMoment'>;
 /** Why edits already made were dropped by the workbook, when it said. */
@@ -323,6 +324,11 @@ export function editRefusedText(refusal: EditRefusedOnPage['why'], act: AskedKin
       return connectedTableMessages.takesNoEdit();
     case 'connectedTableNamedByAddress':
       return connectedTableMessages.hasNoAddresses();
+    case 'formulaOfColumnNamesCellsByAddress':
+    case 'nameOfColumnTaken':
+    case 'nameOfColumnNotAllowed':
+    case 'tooManyColumnsInConnectedTable':
+      return connectedTableMessages[refusal]();
     case 'tableTooLarge':
       return tooLargeTextForAct(act);
     case 'pasteDoesNotFit':
@@ -549,7 +555,7 @@ export function editRefusedText(refusal: EditRefusedOnPage['why'], act: AskedKin
     case 'nothingLeftInSight':
       return translateMessage({
         defaultMessage: 'Nothing was changed, because a sheet needs at least one visible row and column.',
-        id: '8BsnYZH/Qn',
+        id: 'Sok5qzlBaX',
       });
     case 'sheetNameTaken':
     case 'sheetNameNotAllowed':
@@ -746,8 +752,8 @@ export function pasteValuesFromMenuHint(copied: string | null, keyKind: KeyInste
       });
   }
 }
-export function importRefusedText(why: WhyFileNotImported): string {
-  switch (why) {
+export function importRefusedText(why: { why: WhyFileNotImported; isTableByName?: boolean }): string {
+  switch (why.why) {
     case 'tooLarge':
       return importFileTooLargeText();
     case 'notRead':
@@ -761,10 +767,15 @@ export function importRefusedText(why: WhyFileNotImported): string {
         id: 'TbDZuIPZ1s',
       });
     case 'notText':
-      return translateMessage({
-        defaultMessage: 'Nothing was imported, because that file isn’t a CSV file. Save it as a CSV file, then import it.',
-        id: 'dzaUnlkG4b',
-      });
+      return why.isTableByName
+        ? translateMessage({
+            defaultMessage: 'Nothing was imported, because that file isn’t a CSV or TSV file. Save it as a CSV file, then import it.',
+            id: 'mXLcngISJN',
+          })
+        : translateMessage({
+            defaultMessage: 'Nothing was imported, because that file isn’t a CSV or TSV file.',
+            id: 'G0EEIDu2+1',
+          });
     case 'excelFileDropped':
       return translateMessage({
         defaultMessage: 'Excel files can’t be dropped here. Choose the file instead.',
@@ -938,7 +949,7 @@ export function noticeText(notice: NoticeTold): string | undefined {
         {
           defaultMessage:
             '{most, plural, one {Nothing was changed, because that would put more than # group inside each other. Ungroup some first.} other {Nothing was changed, because that would put more than # groups inside each other. Ungroup some first.}}',
-          id: 'erBXBEXGVI',
+          id: 'bNnmVrs/fI',
         },
         {
           most: notice.most,
@@ -1051,7 +1062,7 @@ export function noticeText(notice: NoticeTold): string | undefined {
             id: 'RSI46n6twV',
           });
     case 'fileNotImported':
-      return importRefusedText(notice.why);
+      return importRefusedText(notice);
     case 'editsDropped':
       if (notice.isPartKept)
         return translateMessage({
@@ -1059,7 +1070,9 @@ export function noticeText(notice: NoticeTold): string | undefined {
             'One of your changes was only partly saved, and the rest of it was undone. Check what was kept, then delete anything you don’t want.',
           id: 'IE8dPufiCj',
         });
-      return editsDroppedText(notice.why);
+      return notice.where === undefined
+        ? editsDroppedText(notice.why)
+        : explainUndoneCellChanges(notice.why, notice.where);
     case 'undoStepsLeftInEarlierPage':
       return translateMessage({
         defaultMessage: 'Changes made before this page last loaded can’t be undone.',
@@ -1115,9 +1128,7 @@ export function noticeText(notice: NoticeTold): string | undefined {
           id: '8B2IBDIG4b',
         },
         {
-          cells: new Intl.ListFormat(MESSAGE_LOCALE, {
-            type: 'unit',
-          }).format(notice.cells),
+          cells: joinAsUnitList(notice.cells),
         },
       );
     case 'entryNotForCheckbox':
@@ -1175,6 +1186,51 @@ export function cellsInSightText([firstRow, lastRow]: readonly [string, string],
       lastColumn,
     },
   );
+}
+/** Why cells went back to what they held: the edits there could not be saved. */
+export function explainUndoneCellChanges(
+  why: WhyEditsDropped | undefined,
+  { ranges, sheetName: sheet }: { ranges: readonly string[]; sheetName: string | null },
+): string {
+  let cells = new Intl.ListFormat(localeForSheetFormatting('ListFormat')).format(ranges);
+  if (why !== undefined)
+    return translateMessage(
+      {
+        defaultMessage:
+          '{isSheetNamed, select, yes {{news} What was undone was in {cells} on “{sheet}”.} other {{news} What was undone was in {cells}.}}',
+        id: '4qx7zD8pqs',
+      },
+      {
+        isSheetNamed: sheet === null ? 'no' : 'yes',
+        news: editsDroppedText(why),
+        cells,
+        sheet: sheet ?? '',
+      },
+    );
+  return sheet === null
+    ? translateMessage(
+        {
+          defaultMessage:
+            '{count, plural, one {Your change to {cells} couldn’t be saved, so it was undone.} other {Your changes to {cells} couldn’t be saved, so they were undone.}}',
+          id: 'gAl4G5+H8W',
+        },
+        {
+          count: ranges.length,
+          cells,
+        },
+      )
+    : translateMessage(
+        {
+          defaultMessage:
+            '{count, plural, one {Your change to {cells} on “{sheet}” couldn’t be saved, so it was undone.} other {Your changes to {cells} on “{sheet}” couldn’t be saved, so they were undone.}}',
+          id: 'IRP7pPDo/l',
+        },
+        {
+          count: ranges.length,
+          cells,
+          sheet,
+        },
+      );
 }
 export const editingBackOnText = (): string =>
   translateMessage({

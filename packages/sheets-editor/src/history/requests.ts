@@ -63,12 +63,13 @@ export function historyFailureWhy(failure: StoreFailure): HistoryWhy {
   if (failure.cause === 'noAnswer') return 'noAnswer';
   return failure.cause === 'storeFailed' && failure.saveOutcome !== 'refused' ? 'busy' : 'refused';
 }
-export type EditAuthor = { kind: 'agent' } | { kind: 'person'; userId: string };
+export type EditAuthor = { kind: 'agent'; onBehalfOf: string | null } | { kind: 'person'; userId: string };
 
 export function parseEditAuthor(actor: unknown): EditAuthor | null {
   if (!isRecord(actor)) return null;
-  if (actor.isAgent === true) return { kind: 'agent' };
-  return typeof actor.personId === 'string' && actor.personId !== '' ? { kind: 'person', userId: actor.personId } : null;
+  let onBehalfOf = typeof actor.personId === 'string' && actor.personId !== '' ? actor.personId : null;
+  if (actor.isAgent === true) return { kind: 'agent', onBehalfOf };
+  return onBehalfOf === null ? null : { kind: 'person', userId: onBehalfOf };
 }
 
 /** A version of the workbook as the store lists it: the revisions it spans, when it was made, and by whom. */
@@ -240,6 +241,10 @@ export function whyRevisionNotLoaded(outcome: StoreOutcome): 'unknownRevision' |
   if (failure === null) return 'refused';
   return failure.word === 'unknownRevision' ? failure.word : historyFailureWhy(failure);
 }
+/** The named versions before a version. */
+export function namedVersionsRequest(before: VersionsBefore): StoreCall {
+  return { route: 'read', request: { kind: 'namedVersions', before: before.firstRevision, beforeSeq: before.firstSeq } };
+}
 export const VERSIONS_PAGE_SIZE = 50;
 export const LATEST_VERSIONS_COUNT = 10;
 export const latestVersionsRequest = (): StoreCall => versionsRequest(null, LATEST_VERSIONS_COUNT);
@@ -265,11 +270,14 @@ export const CELL_HISTORY_FAILURE_WHY = new Map<string, WhyCellHistoryNotRead>([
   ['unknownColumn', 'cellIsGone'],
   ['answerTooLarge', 'answerIsTooLarge'],
 ]);
-export const dedupeAgentAuthors = (authors: EditAuthor[]): EditAuthor[] =>
-  authors.filter(
-    ({ kind }, index) =>
-      kind !== 'agent' || authors.findIndex((other) => other.kind === kind) === index,
-  );
+/** One agent author stays; it is said to act for a person only when it is the only agent author. */
+export function dedupeAgentAuthors(authors: EditAuthor[]): EditAuthor[] {
+  let [first, ...others] = authors.filter(({ kind }) => kind === 'agent');
+  return authors.flatMap((author): EditAuthor[] => {
+    if (author.kind !== 'agent' || others.length === 0) return [author];
+    return author === first ? [{ kind: 'agent', onBehalfOf: null }] : [];
+  });
+}
 export const writtenHeldContent = (text: unknown): HeldContent | null =>
   typeof text === 'string'
     ? {

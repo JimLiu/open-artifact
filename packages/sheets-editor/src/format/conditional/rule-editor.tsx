@@ -57,6 +57,7 @@ import { sheetMessages, textStyleLabel } from '../../i18n/sheet-messages.ts';
 import { TEXT_TOGGLE_ICONS } from '../../ui/search-menu/bar-commands.tsx';
 import { useFocusRescue } from '../../ui/focus-rescue.ts';
 import { WordsWithColumnNames } from '../../ui/card-rows.tsx';
+import { SearchMatchesAnnouncer } from '../../ui/search-announcer.tsx';
 /** What the color picker of the page offers, read when it opens. */
 type ColorPickerShows = () => ColorPickerChoices;
 interface RuleTextFieldProps {
@@ -72,7 +73,7 @@ interface RuleFieldRefusalProps {
   box: FieldState | null;
   id: string;
   isInRow?: boolean;
-  children: React.ReactNode;
+  children: string;
 }
 interface RuleOperandFieldsProps {
   test: number;
@@ -174,8 +175,8 @@ export function RuleTextField({
       }} /></FieldRoot>;
 }
 export function RuleFieldRefusal({ box, id, isInRow = false, children }: RuleFieldRefusalProps) {
-  if (box === null || box.isReadable) return null;
-  return <PaneRowNote id={id} isRefusal isInRow={isInRow}>{children}</PaneRowNote>;
+  let isRefused = box !== null && !box.isReadable;
+  return <>{isRefused && <PaneRowNote id={id} isRefusal isInRow={isInRow}>{children}</PaneRowNote>}<SearchMatchesAnnouncer typed={box?.text ?? ''} words={isRefused && children} timesEntered={box !== null && isRefused && !box.isBeingTyped ? 1 : 0} /></>;
 }
 export function RuleOperandFields({ test, operand, onAct }: RuleOperandFieldsProps) {
   const { slot, choice, choices, value } = operand;
@@ -362,7 +363,7 @@ export function RuleFormatSection({
   onAct,
 }: RuleFormatSectionProps) {
   let [fillColor, textColor] = [format.fillColor ?? NO_COLOR, format.font?.color ?? NO_COLOR];
-  return <PaneSection title={CONDITIONAL_FORMATTING_WORDS.format()}><PaneRow label={CONDITIONAL_FORMATTING_WORDS.preview()}><span aria-hidden className="sheet-rule-sample sheet-rule-preview" {...ruleFormatSampleProps(format)}>{CONDITIONAL_FORMATTING_WORDS.sample()}</span></PaneRow><PaneRow label={CONDITIONAL_FORMATTING_WORDS.presetsLabel()} leavesKeysToCells><fieldset aria-label={CONDITIONAL_FORMATTING_WORDS.presets()} className="m-0 grid min-w-0 flex-1 grid-cols-6 gap-1 border-0 p-0"><TooltipGroup>{RULE_FORMAT_PRESETS.map(
+  return <PaneSection title={CONDITIONAL_FORMATTING_WORDS.format()}><PaneRow label={CONDITIONAL_FORMATTING_WORDS.preview()}><span aria-hidden className="sheet-rule-sample sheet-rule-preview" {...ruleFormatSampleProps(format)}>{CONDITIONAL_FORMATTING_WORDS.sample()}</span></PaneRow><PaneRow label={CONDITIONAL_FORMATTING_WORDS.presetsLabel()}><fieldset aria-label={CONDITIONAL_FORMATTING_WORDS.presets()} className="m-0 grid min-w-0 flex-1 grid-cols-6 gap-1 border-0 p-0"><TooltipGroup>{RULE_FORMAT_PRESETS.map(
               (formatPreset) =>
                 (<Tooltip key={formatPreset.key} content={rulePresetLabel(formatPreset.key)}><button type="button" aria-label={rulePresetLabel(formatPreset.key)} aria-pressed={preset === formatPreset.key} className="sheet-rule-sample sheet-rule-preset" {...ruleFormatSampleProps(formatPreset.format)} onClick={() =>
                         onAct({
@@ -379,7 +380,7 @@ export function RuleFormatSection({
               kind: 'chooseColor',
               property: 'textColor',
               color: chosenColor,
-            })} /></PaneRow><PaneRow label={CONDITIONAL_FORMATTING_WORDS.style()} leavesKeysToCells><span className="flex items-center gap-0.5"><TooltipGroup>{RULE_TEXT_STYLES.map(
+            })} /></PaneRow><PaneRow label={CONDITIONAL_FORMATTING_WORDS.style()}><span className="flex items-center gap-0.5"><TooltipGroup>{RULE_TEXT_STYLES.map(
               (style) =>
                 (<Button key={style} variant="ghost" iconOnly icon={TEXT_TOGGLE_ICONS[style].icon} aria-label={textStyleLabel(style)} pressed={isFontStyleOn(format, style)} onClick={() =>
                       onAct({
@@ -455,8 +456,16 @@ export function ColorScaleStopFields({
                     isOfDigits: true,
                   })} onAct={onAct} />)}</PaneRow>)}<RuleFieldRefusal box={stopAt?.kind === 'typed' ? stopAt : null} id={stopFieldId}>{CONDITIONAL_FORMATTING_WORDS.enterANumber()}</RuleFieldRefusal></>;
 }
-export function ConditionalRuleEditor({ editor, whatColorPickerShows, onAct }: ConditionalRuleEditorProps) {
+export function ConditionalRuleEditor(props: ConditionalRuleEditorProps) {
+  let { editor, whatColorPickerShows } = props;
+  let [recentInput] = React.useState(createRecentRuleInput);
+  let onAct: ActInRulesPane = (...actArguments) => {
+    recentInput.note();
+    props.onAct(...actArguments);
+  };
   let { cells, cellsPickedByPage, does, matches, outOf } = editor;
+  let matchCountWords =
+    matches !== null && ruleMatchCountWords(does.kind === 'formatWhere' && does.isWholeRow, matches, outOf);
   let rulesHeadingId = React.useId();
   let testsListRef = React.useRef<HTMLDivElement>(null);
   let removedTestRef = React.useRef<RemovedTest | null>(null);
@@ -520,7 +529,7 @@ export function ConditionalRuleEditor({ editor, whatColorPickerShows, onAct }: C
         preventScroll: true,
       }),
   );
-  return <><div className="shrink-0 pt-md pb-xs"><PaneRow leavesKeysToCells><SegmentedControl fullWidth aria-label={CONDITIONAL_FORMATTING_WORDS.kindOfRule()} value={does.kind} segments={[
+  return <><div className="shrink-0 pt-md pb-xs"><PaneRow><SegmentedControl fullWidth aria-label={CONDITIONAL_FORMATTING_WORDS.kindOfRule()} value={does.kind} segments={[
               {
                 value: 'formatWhere',
                 label: CONDITIONAL_FORMATTING_WORDS.highlight(),
@@ -533,9 +542,9 @@ export function ConditionalRuleEditor({ editor, whatColorPickerShows, onAct }: C
               onAct({
                 kind: 'chooseKindOfEffect',
                 effect: effectKind,
-              })} /></PaneRow></div><PaneSection title={CONDITIONAL_FORMATTING_WORDS.appliesTo()} className="border-t-0!" {...(matches !== null && {
-          actions: <span className="text-footnote text-secondary">{ruleMatchCountWords(does.kind === 'formatWhere' && does.isWholeRow, matches, outOf)}</span>,
-        })}><PaneRow label={CONDITIONAL_FORMATTING_WORDS.cells()}><RuleTextField box={cells} name={CONDITIONAL_FORMATTING_WORDS.cells()} whyNotSaidBy={rulesHeadingId} slotEnd={<PaneTableButton name={CONDITIONAL_FORMATTING_WORDS.takeSelection()} onPressed={() =>
+              })} /></PaneRow></div><PaneSection title={CONDITIONAL_FORMATTING_WORDS.appliesTo()} className="border-t-0!" {...(matchCountWords !== false && {
+          actions: <span className="text-footnote text-secondary">{matchCountWords}</span>,
+        })}><SearchMatchesAnnouncer words={matchCountWords} isDue={recentInput.isOneRecent} /><PaneRow label={CONDITIONAL_FORMATTING_WORDS.cells()}><RuleTextField box={cells} name={CONDITIONAL_FORMATTING_WORDS.cells()} whyNotSaidBy={rulesHeadingId} slotEnd={<PaneTableButton name={CONDITIONAL_FORMATTING_WORDS.takeSelection()} onPressed={() =>
                   onAct({
                     kind: 'useSelection',
                   })} />} onAct={onAct} /></PaneRow><RuleFieldRefusal box={cells} id={rulesHeadingId}>{CONDITIONAL_FORMATTING_WORDS.enterCells()}</RuleFieldRefusal>{cellsPickedByPage !== null &&
@@ -569,6 +578,18 @@ export function ConditionalRuleEditor({ editor, whatColorPickerShows, onAct }: C
                   <ColorScaleStopFields key={which} which={which} stop={does.stops.find(({ stop }) => stop === which)} isOfDates={does.stops.some(({ isOfDates }) => isOfDates)} whatColorPickerShows={whatColorPickerShows} onAct={onAct} />,
               )}</PaneSection>)}</>;
 }
+/** When the person last changed the rule, to tell whether a new match count follows from their own change. */
+export interface RecentRuleInput {
+  note: () => void;
+  isOneRecent: () => boolean;
+}
+export function createRecentRuleInput(): RecentRuleInput {
+  let notedAt = performance.now();
+  return {
+    note: () => void (notedAt = performance.now()),
+    isOneRecent: () => performance.now() - notedAt < RECENT_RULE_INPUT_MS,
+  };
+}
 export const THIS_CELL_TESTED_VALUE = '';
 export const NO_CONDITION_CHOSEN_VALUE = '';
 export const ruleColorChoicesOfShade = (shade: Shade): Color[] => [
@@ -580,3 +601,4 @@ export const COLOR_SCALE_RAMP_STEPS = 33;
 export const NO_MIDDLE_STOP_VALUE: 'none' = 'none';
 export const DEFAULT_SCALE_ANCHOR_CHOICE: ScaleAnchorKind = 'percentile';
 export const SCALE_STOP_SWATCH_SHADE: Shade = 300;
+export const RECENT_RULE_INPUT_MS = 5000;

@@ -9,6 +9,9 @@ import type { CellDensity } from './cell-metrics-values.ts';
 import type { TextInsets, TextOverflow } from './cell-metrics.ts';
 import type { ChipPerson } from './cards-place.ts';
 import type { DrawnCell } from './grid-drawing.tsx';
+import type { PaneRect } from './geometry.ts';
+import type { DrawnBox } from './view-boxes.ts';
+import type { TableOutline } from '../tables/table-outlines.ts';
 import { fontPointsToPixels, firstLineHeight, firstLineLeading, nextLineHeight } from './cell-metrics-values.ts';
 import { githubLinkFace } from '../links/cell-links-view.tsx';
 import { urlForDisplay } from '../links/url-display.ts';
@@ -22,6 +25,8 @@ import { chipBeyondLine, cellMarkSpacing } from './cell-metrics.ts';
 import { DEFAULT_CELL_FORMAT } from '../model/cell-format.ts';
 import { IS_IOS_BROWSER, IS_MAC_SAFARI } from './cell-drawing-values.ts';
 import { IS_APPLE_PLATFORM } from '../ui/dom-events.ts';
+import { toSheetPixels } from '../view/device-pixels.ts';
+import { IS_ANDROID_SHEET_BROWSER } from '../agent/changes-by-agent-marks.tsx';
 /** A color as it shows on a light page and on a dark one. */
 export interface PaintPair {
   onLight: string;
@@ -51,7 +56,7 @@ export interface CellFontStyle {
 /** The name of a tint a cell's text can be drawn in. */
 export type TextTintName = keyof typeof TEXT_TINT_COLORS;
 /** Which blank cells are given words for a screen reader: none, all, or those where a press does something. */
-export type BlankCellWords = 'none' | 'all' | 'allAndText' | 'whereAPressActs' | 'whereAPressActsByCss';
+export type BlankCellWords = 'none' | 'all' | 'allAndText' | 'allByName' | 'whereAPressActs' | 'whereAPressActsByCss';
 /** Of a drawn cell, what tells where its text fades. */
 export type CellTextToFade = Pick<
   DrawnCell,
@@ -115,12 +120,43 @@ interface TextThatRunsOnProps {
   left: number;
   hasTextPaint: boolean;
   letsPointerThroughWords?: boolean;
+  isHiddenFromScreenReaders?: boolean;
   style: StyleWithVariables;
   children: ReactNode;
 }
 interface WordsForScreenReaderProps {
   words: string;
   isOnTop?: boolean;
+  /** Where the words start inside the cell, when part of it is covered by frozen lines. */
+  from?: Pick<PaneRect, 'left' | 'top'> | null;
+  describedBy?: string;
+}
+/** Which corners of a lit box are rounded to match the table under them. */
+export interface RoundedCorners {
+  topLeft: boolean;
+  topRight: boolean;
+  bottomRight: boolean;
+  bottomLeft: boolean;
+}
+/** The paths that light a group of cells: the wash over them and the outline around them. */
+export interface SpotlightPaths {
+  wash: string;
+  outline: string;
+}
+/** The lit cells that show in one pane of the grid. */
+export interface SpotlightsInPane extends SpotlightPaths {
+  showsIn: PaneRect;
+}
+/** A table's outline lit along with the cells, clipped to where the table shows. */
+export interface TableSpotlight {
+  tableKey: string;
+  box: PaneRect;
+}
+interface CellEdges {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
 }
 export function preloadMonoFont(element: Element) {
   let ownerDocument = element.ownerDocument;
@@ -142,7 +178,7 @@ ${text}`;
     let cached = widths.get(cacheKey);
     if (cached !== undefined) return cached;
     canvasContext.font = fontShorthand;
-    let { width } = canvasContext.measureText(text);
+    let width = toSheetPixels(canvasContext.measureText(text).width);
     if (widths.size >= TEXT_WIDTH_CACHE_LIMIT) widths.clear();
     widths.set(cacheKey, width);
     return width;
@@ -199,7 +235,7 @@ export function wrappedTextLineStyle(size: number) {
     ? undefined
     : {
         lineHeight: `${nextLineHeight(size)}px`,
-        marginBlock,
+        marginBlock: toSheetPixels(marginBlock),
       };
 }
 export function CellChip({
@@ -323,7 +359,7 @@ export function TextThatRunsOn(props: TextThatRunsOnProps) {
     alignment === 'right' || (alignment === 'center' && line < (lastPixel + indentToCenter) / 2);
   let outsideAtLeft = Math.max(0, -indentToCenter);
   let outsideAtRight = Math.max(0, indentToCenter);
-  return <div className="sheet-text-that-runs-on" data-has-text-paint={props.hasTextPaint || undefined} data-lets-pointer-through-words={props.letsPointerThroughWords || undefined} style={{
+  return <div className="sheet-text-that-runs-on" aria-hidden={props.isHiddenFromScreenReaders || undefined} data-has-text-paint={props.hasTextPaint || undefined} data-lets-pointer-through-words={props.letsPointerThroughWords || undefined} style={{
       left: props.left,
       width: textWidth,
       ...props.style,
@@ -332,6 +368,78 @@ export function TextThatRunsOn(props: TextThatRunsOnProps) {
         (<LinesBesideText from="right" outsideTextBox={outsideAtRight} lines={linesInTextBox
             .filter((line) => !isLineAtLeft(line))
             .map((line) => lastPixel + outsideAtRight - (line + 1))} />)}</div>;
+}
+/** Paths that wash over and outline a set of cell boxes as one shape, rounding the corners that lie on a table's. */
+export function unionOfCellRectangles(boxes: readonly PaneRect[], cornersOf: (box: PaneRect) => RoundedCorners): SpotlightPaths {
+  let edges: CellEdges[] = boxes.map(({ left, top, width, height }) => ({
+    left: roundedCellCoordinate(left),
+    top: roundedCellCoordinate(top),
+    right: roundedCellCoordinate(left + width),
+    bottom: roundedCellCoordinate(top + height),
+  }));
+  let xs = sortedDistinctCoordinates(edges.flatMap(({ left, right }) => [left, right]));
+  let ys = sortedDistinctCoordinates(edges.flatMap(({ top, bottom }) => [top, bottom]));
+  if (xs.length * ys.length > MAX_SPOTLIGHT_GRID_PLACES) {
+    let apart = boxes.map((box) => unionOfCellRectangles([box], cornersOf));
+    return {
+      wash: apart.map(({ wash }) => wash).join(''),
+      outline: apart.map(({ outline }) => outline).join(''),
+    };
+  }
+  let stride = xs.length + 1;
+  let places = new Set<number>();
+  for (let { left, top, right, bottom } of edges)
+    for (let x = xs.indexOf(left); (xs[x] ?? Infinity) < right; x += 1)
+      for (let y = ys.indexOf(top); (ys[y] ?? Infinity) < bottom; y += 1) places.add(y * stride + x + 1);
+  let [washes, outlines]: [string[], string[]] = [[], []];
+  for (let place of places) {
+    let [x, y] = [(place % stride) - 1, Math.floor(place / stride)];
+    let [left = 0, top = 0, right = 0, bottom = 0] = [xs[x], ys[y], xs[x + 1], ys[y + 1]];
+    let open = {
+      left: !places.has(place - 1),
+      right: !places.has(place + 1),
+      top: !places.has(place - stride),
+      bottom: !places.has(place + stride),
+    };
+    let [innerLeft, innerTop] = [open.left && left < 1 ? left + 1 : left, open.top && top < 1 ? top + 1 : top];
+    let [innerRight, innerBottom] = [open.right ? right - 1 : right, open.bottom ? bottom - 1 : bottom];
+    let corners = cornersOf({ left, top, width: right - left, height: bottom - top });
+    let radiusAt = (corner: keyof RoundedCorners, isOpen: boolean) => (isOpen && corners[corner] ? 2 : 0);
+    let topLeft = radiusAt('topLeft', open.top && open.left);
+    let topRight = radiusAt('topRight', open.top && open.right);
+    let bottomRight = radiusAt('bottomRight', open.bottom && open.right);
+    let bottomLeft = radiusAt('bottomLeft', open.bottom && open.left);
+    let sides: [boolean, string, string, string][] = [
+      [open.top, `M${innerLeft + topLeft} ${innerTop}`, `H${innerRight - topRight}`, roundedCornerArc(topRight, innerRight, innerTop + topRight)],
+      [open.right, `M${innerRight} ${innerTop + topRight}`, `V${innerBottom - bottomRight}`, roundedCornerArc(bottomRight, innerRight - bottomRight, innerBottom)],
+      [open.bottom, `M${innerRight - bottomRight} ${innerBottom}`, `H${innerLeft + bottomLeft}`, roundedCornerArc(bottomLeft, innerLeft, innerBottom - bottomLeft)],
+      [open.left, `M${innerLeft} ${innerBottom - bottomLeft}`, `V${innerTop + topLeft}`, roundedCornerArc(topLeft, innerLeft + topLeft, innerTop)],
+    ];
+    washes.push(`${sides[0][1]}${sides.map(([, , line, arc]) => line + arc).join('')}Z`);
+    outlines.push(...sides.flatMap(([isOpen, move, line, arc]) => (isOpen ? [move + line + arc] : [])));
+    if (open.bottom && places.has(place - 1) && places.has(place + stride - 1))
+      outlines.push(`M${left} ${innerBottom}H${left - 1}V${bottom}`);
+  }
+  return { wash: washes.join(''), outline: outlines.join('') };
+}
+/** Lit boxes grouped by the pane they show in, each group drawn as one shape. */
+export function groupSpotlightsByViewport(
+  boxes: readonly DrawnBox[],
+  cornersOf: (box: PaneRect) => RoundedCorners,
+): SpotlightsInPane[] {
+  let byPane = new Map<string, DrawnBox[]>();
+  for (let box of boxes) {
+    let { left, top, width, height } = box.showsIn;
+    let paneKey = [left, top, width, height].join(' ');
+    byPane.set(paneKey, [...(byPane.get(paneKey) ?? []), box]);
+  }
+  return Array.from(byPane.values(), (inPane) => {
+    let { left = 0, top = 0, width = 0, height = 0 } = inPane[0]?.showsIn ?? {};
+    return {
+      showsIn: { left: left - 1, top: top - 1, width: width + 1, height: height + 1 },
+      ...unionOfCellRectangles(inPane, cornersOf),
+    };
+  });
 }
 export const FALLBACK_CHAR_WIDTH_EM = 0.55;
 export const estimateCellTextWidth = (text: string, font: FontToMeasure): number =>
@@ -345,6 +453,34 @@ export const displayFontFamilyFor = (size: number): string | undefined => (usesD
 export const TEXT_WIDTH_CACHE_LIMIT = 2000;
 export const TextWidthContext = React.createContext<MeasureTextWidth>(estimateCellTextWidth);
 export const useTextWidth = () => React.useContext(TextWidthContext);
+export const MAX_SPOTLIGHT_GRID_PLACES = 10000;
+export const roundedCellCoordinate = (coordinate: number): number => Math.round(coordinate * 64) / 64;
+export const sortedDistinctCoordinates = (coordinates: readonly number[]): number[] =>
+  Array.from(new Set(coordinates)).toSorted((first, second) => first - second);
+export const roundedCornerArc = (radius: number, x: number, y: number): string =>
+  radius === 0 ? '' : `A${radius} ${radius} 0 0 1 ${x} ${y}`;
+/** The outlines of the tables that some lit box touches, clipped where the table is cut by frozen lines. */
+export const clippedTableSpotlights = (litBoxes: readonly PaneRect[], outlines: readonly TableOutline[]): TableSpotlight[] =>
+  outlines.flatMap(({ tableKey, cutAtLeft, cutAtTop, left, top, width, height }) => {
+    let [shownLeft, shownTop] = [left + Math.max(0, cutAtLeft), top + Math.max(0, cutAtTop)];
+    let [right, bottom] = [left + width, top + height];
+    let isTouched = litBoxes.some(
+      (lit) => lit.left < right && shownLeft < lit.left + lit.width && lit.top < bottom && shownTop < lit.top + lit.height,
+    );
+    if (!isTouched) return [];
+    let [overLeft, overTop] = [cutAtLeft < 0 ? 1 : 0, cutAtTop < 0 ? 1 : 0];
+    return [
+      {
+        tableKey,
+        box: {
+          left: shownLeft - overLeft,
+          top: shownTop - overTop,
+          width: right - shownLeft + overLeft,
+          height: bottom - shownTop + overTop,
+        },
+      },
+    ];
+  });
 export const SELECTION_SUMMARY_ID = 'selection-summary';
 export const whiteOwedStyle = ({ atLeft, atRight }: TextOverflow): StyleWithVariables => ({
   ...(atLeft > 0 && {
@@ -434,6 +570,10 @@ export const NO_OPTION_PAINTS: ChipPaints = {
   fill: null,
   text: null,
 };
+export const EMPTY_CELL_PAINT: ChipPaints = {
+  fill: null,
+  text: null,
+};
 export const peopleListKeepsToColumn = (lineCount: number, peopleCount: number, linesInRoom: number): boolean =>
   lineCount > 1 && peopleCount <= lineCount && peopleCount < linesInRoom;
 export const lastChipProps = (isLast: boolean): { inCell?: 'last' } =>
@@ -465,17 +605,30 @@ export const ariaColIndexText = (columnText: string) => ({
 export const AnnounceActiveCellContext = React.createContext(false);
 export const ACTIVE_CELL_ADDRESS_ID = 'address-of-active-cell';
 export const BlankCellWordsContext = React.createContext<BlankCellWords>('none');
+/** Whether the person likely has a keyboard, so a fix waiting in a cell can be kept or discarded with keys. */
+export const KeyboardLikelyContext = React.createContext(true);
 export const BLANK_CELL_WORDS_BY_PLATFORM: BlankCellWords = IS_IOS_BROWSER
   ? 'all'
-  : !IS_APPLE_PLATFORM || typeof CSS > 'u' || CSS.supports('-moz-appearance', 'none')
+  : IS_ANDROID_SHEET_BROWSER
+    ? 'allByName'
+    : !IS_APPLE_PLATFORM || typeof CSS === 'undefined' || CSS.supports('-moz-appearance', 'none')
     ? 'none'
     : IS_MAC_SAFARI
       ? 'whereAPressActs'
       : 'whereAPressActsByCss';
-export const WordsForScreenReader = ({ words, isOnTop = false }: WordsForScreenReaderProps) =>
-  <span role="text" aria-label={words} className="absolute inset-0" style={isOnTop
+export const WordsForScreenReader = ({ words, isOnTop = false, from = null, describedBy }: WordsForScreenReaderProps) =>
+  <span role="text" aria-label={words} aria-describedby={describedBy} className="absolute inset-0" style={isOnTop || from !== null
       ? {
+          ...from,
           zIndex: 1,
         }
       : undefined} />;
+export const FIX_PILL_ID = 'pill-of-fix';
+/** Whether the grid's text is drawn for screen readers apart from what shows. */
+export const useInvisibleGridText =
+  IS_APPLE_PLATFORM &&
+  !IS_IOS_BROWSER &&
+  typeof CSS !== 'undefined' &&
+  !CSS.supports('-moz-appearance', 'none') &&
+  !CSS.supports('font', '-apple-system-body');
 export { IS_IOS_BROWSER, IS_MAC_SAFARI } from './cell-drawing-values.ts';

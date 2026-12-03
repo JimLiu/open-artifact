@@ -419,6 +419,15 @@ export function bringBackOwnFilters(state: PageState, reads: ReadsWithTextMeasur
     reads,
   );
 }
+/** Clears the filter of a table and keeps its own sort; with no sort to keep, clears its own filters as a whole. */
+export function clearFilterKeepingOwnSort(state: PageState, reads: ReadsWithTextMeasurer, which: OwnFiltersCleared['of']): PageState {
+  let ownFilter = 'tableKey' in which ? ownFilterByKey(state, which.tableKey) : null;
+  if (ownFilter === null || ownFilter.sort === null || ownFilter.filter === null) return clearOwnFilters(state, reads, which);
+  let { sheetId } = ownFilter.table;
+  let sortKept: OwnFilter = { ...ownFilter, filter: null, rows: null, unanswered: null, lines: [] };
+  let ownFilters = ownFiltersOfSheet(state, sheetId).map((other) => (other.key === ownFilter.key ? sortKept : other));
+  return putOwnFiltersInForce({ ...state, ownFilterList: null }, reads, sheetId, ownFilters);
+}
 export const ownFilterOfTable = (state: Pick<PageState, 'ownFilters'>, filterTable: FilterTable): OwnFilter | null =>
   ownFiltersOfSheet(state, filterTable.table.sheetId).find(
     (ownFilter) =>

@@ -15,8 +15,9 @@ interface HiddenTextPasteDialogProps {
 
 export function scrollBoxByKey(box: HTMLElement | null, keyEvent: React.KeyboardEvent): void {
   if (box === null || keyEvent.target === box) return;
+  if (keyEvent.ctrlKey || keyEvent.metaKey || keyEvent.altKey) return;
   let pagesToScroll = SCROLL_KEY_STEPS.get(keyEvent.key);
-  if (pagesToScroll === void 0) return;
+  if (pagesToScroll === undefined) return;
   keyEvent.preventDefault();
   box.scrollBy({
     top: pagesToScroll * box.clientHeight,

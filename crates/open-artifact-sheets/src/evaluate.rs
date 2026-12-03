@@ -260,6 +260,8 @@ impl Calculation {
             return self.miscounted(f, description, arguments);
         };
         match description.name {
+            // A connected column's formula runs once per record with no worksheet address of its own.
+            "ROW" | "COLUMN" if arguments.is_empty() && self.formulas[f].connected_column => return Operand::error(CellError::Value),
             "IF" => return self.if_(f, arguments),
             "IFERROR" => return self.if_error(f, arguments, false),
             "IFNA" => return self.if_error(f, arguments, true),
@@ -341,7 +343,13 @@ impl Calculation {
                     }
                     arg
                 }
-                Takes::OnlyThePlace => self.place_of(f, expr),
+                Takes::OnlyThePlace => {
+                    let mut place = self.place_of(f, expr);
+                    if self.formulas[f].connected_column && matches!(description.name, "ROW" | "COLUMN") {
+                        if let Arg::Place(shape) = &mut place { shape.place = None; }
+                    }
+                    place
+                }
                 Takes::AName => Arg::Missing,
             };
             args.push(arg);

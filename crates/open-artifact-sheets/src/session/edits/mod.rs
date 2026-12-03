@@ -202,7 +202,7 @@ pub fn read(edit: Json) -> Option<Edit> {
             Edit::Defaults(defaults::read(edit)?)
         }
         "writeFromInteractive" | "resetInteractive" | "saveDefaultsOfInteractive" => Edit::Interactive(interactive::read(edit)?),
-        "saveNamedView" | "removeNamedView" => Edit::NamedViews(named_views::read(edit)?),
+        "saveNamedView" | "removeNamedView" | "setDefaultNamedView" => Edit::NamedViews(named_views::read(edit)?),
         "saveNamedRange" | "removeNamedRange" => Edit::NamedRanges(named_ranges::read(edit)?),
         "saveProtection" | "removeProtection" => Edit::Protections(protections::read(edit)?),
         "setColumnWidths" | "setRowHeights" | "fitColumns" | "setSheetSettings" | "insertRows" | "insertColumns"
@@ -215,7 +215,8 @@ pub fn read(edit: Json) -> Option<Edit> {
         | "makeDropdown" | "addDropdownOption" | "setDropdownOptions" | "movePlacedView" | "resizePlacedView"
         | "deletePlacedView" | "copyPlacedView" | "addPlacedView" | "replaceWidgetNodeOfPlacedView"
         | "adoptTimeZone" => Edit::Objects(objects::read(edit)?),
-        "addConnectedTable" | "setCallOfConnectedTable" | "addColumnToConnectedTable" | "changeColumnOfConnectedTable" => {
+        "addConnectedTable" | "setCallOfConnectedTable" | "addColumnToConnectedTable" | "changeColumnOfConnectedTable"
+        | "addFormulaColumnToConnectedTable" | "setFormulaOfColumnOfConnectedTable" => {
             Edit::Connected(connected::read(edit)?)
         }
         _ => return None,

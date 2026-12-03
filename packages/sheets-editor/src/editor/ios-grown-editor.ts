@@ -1,6 +1,7 @@
 import { fontPointsToPixels, nextLineHeight } from '../grid/cell-metrics-values.ts';
 import { entryFontStyle } from '../grid/cell-drawing.tsx';
 import type { CellFont } from '../grid/cell-drawing.tsx';
+import { toSheetPixels } from '../view/device-pixels.ts';
 /** Where the entry box stands and how it is laid out, in pixels, before it is grown on iOS. */
 export interface EntryBoxStyle {
   left: number;
@@ -66,7 +67,7 @@ export function entryEditorLineStyle(lineHeight: number, format: CellFont) {
     {
       left: 0,
       top: 0,
-      height: lineHeight,
+      height: toSheetPixels(lineHeight),
       lineHeightInPixels: lineHeight,
     },
     format,

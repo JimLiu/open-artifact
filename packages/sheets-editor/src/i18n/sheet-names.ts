@@ -1,4 +1,4 @@
-import { translateMessage } from './messages.ts';
+import { translateMessage, withBaseMessageLocale } from './messages.ts';
 /** The text a copied sheet's name puts before and after the name of the sheet it copies. */
 export interface CopiedSheetNameAffixes {
   beforeName: string;
@@ -12,10 +12,12 @@ export function copiedSheetNameAffixes(): CopiedSheetNameAffixes {
   };
 }
 export const defaultSheetName = (): string =>
-  translateMessage({
-    defaultMessage: 'Sheet',
-    id: '5oHo/izHhB',
-  });
+  withBaseMessageLocale(() =>
+    translateMessage({
+      defaultMessage: 'Sheet',
+      id: '5oHo/izHhB',
+    }),
+  );
 export const copiedSheetName = (sheetName: string): string =>
   translateMessage(
     {

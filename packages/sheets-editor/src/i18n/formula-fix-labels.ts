@@ -3,8 +3,10 @@ import { truncateShownValue } from '../messages/formula-writing.ts';
 import { translateMessage } from './messages.ts';
 import { sheetMessages } from './sheet-messages.ts';
 import { errorCountLabel } from './grid-action-labels.ts';
+import { likelyHasKeyboard } from '../kit/platform.ts';
 /** Where the agent's fixes are shown to the keyboard: in the rows of the list, elsewhere on the page, or outside the frame. */
-export type WhereFixesShow = 'inRows' | 'elsewhere' | 'outsideFrame';
+/** Where the keys reach the fixes written: their rows, elsewhere on the page, outside the frame, or nowhere (no keyboard). */
+export type WhereFixesShow = 'inRows' | 'elsewhere' | 'outsideFrame' | 'nowhere';
 export function shortenedFixValue(shown: string): string {
   let truncated = truncateShownValue(shown);
   if (truncated === shown || !shown.startsWith('"')) return truncated;
@@ -12,7 +14,7 @@ export function shortenedFixValue(shown: string): string {
   if (shown === `"${inner}"`) return shown;
   return `"${(/"*$/.exec(inner)?.[0].length ?? 0) % 2 === 1 ? inner.slice(0, -1) : inner}…"`;
 }
-export function agentFixLabel(formula: string, shown: string, withKeyHint: boolean): string {
+export function agentFixLabel(formula: string, shown: string, withKeyHint: boolean, hasKeyboard = likelyHasKeyboard()): string {
   let fix =
     shown === ''
       ? translateMessage(
@@ -35,6 +37,16 @@ export function agentFixLabel(formula: string, shown: string, withKeyHint: boole
           },
         );
   if (!withKeyHint) return fix;
+  if (!hasKeyboard)
+    return translateMessage(
+      {
+        defaultMessage: '{fix}. The Keep and Discard buttons are beside the cell on the screen.',
+        id: 'CRBTX3/n+g',
+      },
+      {
+        fix,
+      },
+    );
   return translateMessage(
     {
       defaultMessage: '{fix}. Press Enter to keep it, or Escape to discard it.',
@@ -58,9 +70,10 @@ export function agentWritingFixesText(shownWhere: WhereFixesShow): string {
         id: '7D5yT0oBz6',
       });
     case 'outsideFrame':
+    case 'nowhere':
       return translateMessage({
         defaultMessage: 'Agent is writing fixes for the formulas with errors.',
-        id: 'jh1v9qBI4A',
+        id: 'cgXnBiJk/a',
       });
   }
 }
@@ -89,10 +102,11 @@ export function agentWroteFixesText(count: number, shownWhere: WhereFixesShow): 
         },
       );
     case 'outsideFrame':
+    case 'nowhere':
       return translateMessage(
         {
           defaultMessage: '{count, plural, one {Agent wrote # fix, shown on its cell.} other {Agent wrote # fixes, shown on their cells.}}',
-          id: '9ETa7oz3Tx',
+          id: 'upGTP5bLo+',
         },
         {
           count,

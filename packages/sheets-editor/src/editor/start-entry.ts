@@ -33,6 +33,7 @@ import type { EditingMode, PageTransition } from '../state/transitions.ts';
 import type { CellFoundBy } from '../grid/geometry.ts';
 import type { ClearHow } from '../selection/cells-seen.ts';
 import type { EntryTextChange } from './entry-looks.ts';
+import { isConnectedFormulaCell, isConnectedColumnHeading, connectedEntryText } from './connected-formula-edit.ts';
 export function letArrowsActOnCells(state: PageState, reads: WorkbookReads): PageState {
   if (state.mode.kind !== 'editing') return state;
   let cell = activeAnchorCell(state, reads);
@@ -65,7 +66,11 @@ export function startEntryEditing(
   let cell = activeAnchorCell(state, reads);
   let textAtStart = state.mode.kind === 'editing' ? state.mode.textAtStart : textToEditAt(state, reads, cell);
   let isOneLineCell =
-    cellHasPicker(reads, cell) || isCheckboxCell(reads, cell) || isPeopleListOnActiveCell(state, reads) || isCellMergedWithOthers(reads, cell);
+    cellHasPicker(reads, cell) ||
+    isCheckboxCell(reads, cell) ||
+    isPeopleListOnActiveCell(state, reads) ||
+    isCellMergedWithOthers(reads, cell) ||
+    (isConnectedFormulaCell(reads, cell) && isConnectedColumnHeading(reads, cell));
   let holdsOneLine =
     state.mode.kind === 'editing'
       ? state.mode.holdsOneLine === true
@@ -327,7 +332,7 @@ export function isSelectionMoreThanActiveCell(state: PageState, reads: WorkbookR
   return firstArea !== undefined && activeArea !== null && (selectedAreas.length > 1 || !isSameArea(firstArea, activeArea));
 }
 export const editTextOfCell = (reads: WorkbookReads, cell: CellId): string =>
-  normalizeLineBreaks(cellInputText(reads.cellOf(cell), reads.decimalSign));
+  normalizeLineBreaks(connectedEntryText(reads, cell) ??cellInputText(reads.cellOf(cell), reads.decimalSign));
 export const textToEditAt = (state: Pick<PageState, 'entriesUnanswered'>, reads: WorkbookReads, cell: CellId): string =>
   textOfUnansweredEntryAt(state, cell) ?? editTextOfCell(reads, cell);
 export const cellHasPicker = (reads: WorkbookReads, cell: CellId): boolean =>
@@ -335,6 +340,7 @@ export const cellHasPicker = (reads: WorkbookReads, cell: CellId): boolean =>
 export const canCellEntryExpand = (reads: WorkbookReads, cell: CellId): boolean =>
   !cellHasPicker(reads, cell) &&
   !isCheckboxCell(reads, cell) &&
+  !isConnectedFormulaCell(reads, cell) &&
   (!isCellMergedWithOthers(reads, cell) ||
     cellPlainText(reads.cellOf(cell))?.includes(`
 `) === true);
@@ -343,6 +349,7 @@ export const doesCellReadMarkSigns = (reads: WorkbookReads, cell: CellId): boole
 export const doesEntryReadSigns = (state: PageState, reads: WorkbookReads): boolean =>
   (state.mode.kind !== 'editing' || state.mode.isInBoxOfOneLine !== true) &&
   doesCellReadMarkSigns(reads, activeAnchorCell(state, reads)) &&
+  !isConnectedFormulaCell(reads, state.activeCell) &&
   !isPeopleListOnActiveCell(state, reads);
 export const doesEntryTakeLineBreaks = (state: PageState, reads: WorkbookReads): boolean =>
   state.mode.kind === 'editing' && !isOneLineEditor(state.mode) && !isPeopleListOnActiveCell(state, reads);

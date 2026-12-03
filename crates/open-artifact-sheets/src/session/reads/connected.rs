@@ -21,8 +21,10 @@ enum Request {
 pub fn answer(workbook: &Workbook, request: &Json) -> String {
     match serde_json::from_value(request.clone()) {
         Ok(Request::ReadConnectedTable { sheet_id }) => {
-            let sheet = workbook.sheet_index(&sheet_id).map(|i| &workbook.sheets[i]);
-            let Some((sheet, table)) = sheet.and_then(|s| Some((s, s.connected.table.as_ref()?))) else {
+            let Some((index, sheet, table)) = workbook.sheet_index(&sheet_id).and_then(|i| {
+                let sheet = &workbook.sheets[i];
+                Some((i, sheet, sheet.connected.table.as_ref()?))
+            }) else {
                 return r#"{"kind":"refused","refusal":"notAConnectedTable"}"#.to_owned();
             };
             let call_digest = digest::of_call(&table.call);
@@ -37,7 +39,11 @@ pub fn answer(workbook: &Workbook, request: &Json) -> String {
                 .iter()
                 .filter_map(|c| {
                     let column = sheet.connected.columns.get(c)?;
-                    Some(json!({"c": workbook.bases.text(*c), "text": connected::column_reference_text(&sheet.name, &column.name)}))
+                    let mut item = json!({"c": workbook.bases.text(*c), "text": connected::column_reference_text(&sheet.name, &column.name)});
+                    if let Some(formula) = column.formula() {
+                        item["formulaText"] = connected::formulas::text(workbook, index, formula).into();
+                    }
+                    Some(item)
                 })
                 .collect();
             json!({

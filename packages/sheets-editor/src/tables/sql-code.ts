@@ -1,5 +1,6 @@
 import { splitSeenAndUnseen } from '../clipboard/paste-that-waits.ts';
 import type { PieceOfPastedText } from '../clipboard/paste-that-waits.ts';
+import { sanitizeCellText, TEXT_PREFIX_QUOTE } from '../model/cell-text.ts';
 
 /** How a dialect of SQL escapes a quote inside a quoted text. */
 export type SqlEscaping = 'backslash' | 'spark' | 'doubled';
@@ -201,6 +202,20 @@ export function sqlCodePieces(text: string): PieceOfCode[] | null {
     return pieces;
   });
 }
+/** SQL as text safe to paste into cells: a line that would read as a formula starts with an empty comment where SQL allows one, with a quote otherwise. */
+export function sqlSafeForCopy(sql: string): string {
+  let text = sanitizeCellText(sql);
+  let tokenStarts = new Set<number>();
+  let offset = 0;
+  for (let token of sqlTokensOfAnyEscaping(text, undefined) ?? []) {
+    let startsInToken = token.kind === 'space' ? token.text.length : 1;
+    for (let step = 0; step < startsInToken; step++) tokenStarts.add(offset + step);
+    offset += token.text.length;
+  }
+  return text.replaceAll(SQL_FORMULA_LINE_START, (_lineStart: string, at: number) =>
+    tokenStarts.has(at) ? SAFE_SQL_LINE_PREFIX : TEXT_PREFIX_QUOTE,
+  );
+}
 export const SQL_PLACEHOLDER_PATTERN = new RegExp('\\{\\{[ \\t]*([A-Za-z_][A-Za-z0-9_]{0,63})[ \\t]*\\}\\}');
 export const SQL_PLACEHOLDER_ALONE_PATTERN = new RegExp('^[ \\t]*' + SQL_PLACEHOLDER_PATTERN.source + '[ \\t]*$');
 export const SQL_KEYWORDS = new Set(
@@ -231,3 +246,6 @@ export const areSameSqlTokens = (first: SqlToken[], second: SqlToken[]): boolean
 export const sqlWordOf = (token: SqlToken | PlacedSqlToken | undefined): string => (token?.kind === 'word' ? token.text.toUpperCase() : '');
 export const SQL_QUERY_START = /^(?:select|with)$/i;
 export const LONE_CARRIAGE_RETURN = /\r(?!\n)/;
+export let SQL_FORMULA_LINE_START =
+  /(?<=^|[\t\n\r\u2028\u2029])(?=(?:['"]|[^\S\t\n\r])*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20])/g;
+export let SAFE_SQL_LINE_PREFIX = '/**/';

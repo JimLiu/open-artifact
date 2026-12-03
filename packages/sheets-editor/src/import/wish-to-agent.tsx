@@ -87,7 +87,7 @@ export function WishToAgentComposer({
         wish: '',
       });
   };
-  return <ChatComposer aria-label={importReviewMessages.wish()} busy={isOff} form="reply" cardClassName="[--cmp-font-size:var(--ui-font-size-body)]" editorRef={fieldRef} editor={{
+  return <ChatComposer aria-label={importReviewMessages.wish()} busy={isOff} form="reply" cardClassName="[--cmp-font-size:var(--ui-font-size-body)] has-[textarea:read-only:focus-visible]:shadow-focus" editorRef={fieldRef} editor={{
       value: wish,
       onChange: (typedWish: string) =>
         setDraft({

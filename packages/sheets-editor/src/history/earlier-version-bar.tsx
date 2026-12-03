@@ -10,10 +10,12 @@ import { LiveAnnouncer } from '../ui/live-announcer.tsx';
 import { swallowRestOfPress } from '../ui/press-swallow.ts';
 import type { VersionHistoryAct } from '../state/event-reducer.ts';
 import type { ShownVersionHistory, ShownVersionLook } from './version-history.ts';
+import { usePendingFooterResize } from '../app/footer-insets.ts';
+import { Icon } from '../kit/icon.tsx';
 
 export function earlierVersionBarActions({ history: versionHistory, look, onAct }: Pick<EarlierVersionBarProps, 'history' | 'look' | 'onAct'>) {
-  const lookedVersion =
-    versionHistory.versions?.find(({ firstRevision }) => firstRevision === look.firstRevision) ?? null;
+  let lookedVersion =
+    [...(versionHistory.versions ?? []), ...versionHistory.named].find(({ firstRevision }) => firstRevision === look.firstRevision) ?? null;
   let restore =
     lookedVersion === null
       ? null
@@ -40,6 +42,7 @@ export function earlierVersionBarActions({ history: versionHistory, look, onAct 
         kind: 'endLook',
         isFromBar: true,
       }),
+    name: lookedVersion?.name ?? null,
   };
 }
 export function earlierVersionAnnouncement(look: ShownVersionLook | null, nowMs: number, isEarlierVersionLeft: boolean): string | null {
@@ -74,7 +77,7 @@ export const pressAndFocus =
     action();
   };
 interface EarlierVersionBarProps {
-  history: Pick<ShownVersionHistory, 'versions' | 'isTakingBack'>;
+  history: Pick<ShownVersionHistory, 'versions' | 'named' | 'isTakingBack'>;
   look: ShownVersionLook;
   onAct: (act: VersionHistoryAct) => void;
   barRef: React.RefObject<HTMLDivElement | null>;
@@ -108,7 +111,8 @@ export const EarlierVersionBar = React.memo(function (props: EarlierVersionBarPr
       if (bar.contains(ownerDocument.activeElement)) onGoneWithKeyboardEvent();
     };
   }, [barRef, onRoomForRestore, onGoneWithKeyboardEvent]);
-  let { restore, goBack } = earlierVersionBarActions(props);
+  let { restore, goBack, name: versionName } = earlierVersionBarActions(props);
+  let isFooterResizePending = usePendingFooterResize();
   let isWide = barWidthRem >= 556;
   let isMedium = barWidthRem >= 464;
   let atText = look.isOpening ? null : versionTimeText(look.atMs, todayMs);
@@ -118,11 +122,17 @@ export const EarlierVersionBar = React.memo(function (props: EarlierVersionBarPr
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) goBack();
-    }} onKeyDown={props.onKeyDown} actions={<>{isWide
+    }} onKeyDown={props.onKeyDown} actions={<div className={isFooterResizePending
+        ? 'pointer-events-none flex items-center gap-1 opacity-0 focus-within:opacity-100'
+        : 'flex items-center gap-1'}>{isWide
           ? <Button variant="ghost" onClick={pressAndFocus(goBack)}>{versionHistoryMessages.backToEditing()}</Button>
           : <Button variant="ghost" iconOnly icon="X" aria-label={versionHistoryMessages.backToEditing()} onClick={pressAndFocus(goBack)} />}{restore !== null &&
           barWidthRem >= EARLIER_VERSION_BAR_RESTORE_WIDTH &&
-          <Button variant="secondary" busy={restore.isBusy} disabled={restore.isOff} onClick={pressAndFocus(restore.go)}>{versionHistoryMessages.restore()}</Button>}</>}><div aria-hidden className="flex h-control min-w-0 flex-1 items-center gap-2 overflow-hidden ps-2 pe-1 whitespace-nowrap">{isMedium &&
+          <Button variant="secondary" busy={restore.isBusy} disabled={restore.isOff} onClick={pressAndFocus(restore.go)}>{versionHistoryMessages.restore()}</Button>}</div>}><div aria-hidden className="flex h-control min-w-0 flex-1 items-center gap-2 overflow-hidden ps-2 pe-1 whitespace-nowrap">{isMedium &&
           atText !== null &&
-          <span className="text-body text-primary tabular-nums">{atText}</span>}<span className="text-caption text-secondary">{barTitle}</span></div></Toolbar>;
+          versionName === null &&
+          <span className="text-body text-primary tabular-nums">{atText}</span>}{isMedium &&
+          atText !== null &&
+          versionName !== null &&
+          <><Icon name="BookmarkFilled" size="sm" className="shrink-0 text-accent" /><bdi className="truncate text-body-semibold text-primary">{versionName}</bdi></>}<span className="shrink-0 text-caption text-secondary">{barTitle}</span></div></Toolbar>;
 });

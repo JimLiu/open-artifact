@@ -1,14 +1,12 @@
 import { toggledFontMark } from '../editor/text-looks.ts';
 import {
   toggleListInEntry,
-  canChangeEntryLists,
   canSetMarkOnEntrySelection,
   setMarkOnEntrySelection,
   canSetMarkToTypeIn,
   setMarkToTypeIn,
   applyTogglesToEntry,
 } from '../editor/entry-looks.ts';
-import { textToEditAt, startEntryEditing } from '../editor/start-entry.ts';
 import { activeAnchorCell, selectedArea, selectionOfArea, moveActiveCellTo, mergedAreaOrCellOf } from '../selection/model.ts';
 import { withNoEffects } from '../state/transitions.ts';
 import { actOnEveryRange, refuseWhenSeveralRanges, hasOtherRanges } from '../selection/several-ranges.ts';
@@ -90,36 +88,6 @@ export function formatOfFormatCommand(
         decimalPlaces,
       };
 }
-export function toggleListInCellOrEntry(
-  state: PageState,
-  workbook: ReadsWithTextMeasurer,
-  list: ListKind,
-  caretInEntry: CaretInEntry | undefined,
-): PageState {
-  if (state.mode.kind === 'editing') return toggleListInEntry(state, workbook, list, caretInEntry);
-  let text = textToEditAt(state, workbook, activeAnchorCell(state, workbook));
-  let started = startEntryEditing(state, workbook, text, 'cell');
-  let caret: CaretInEntry = {
-    text,
-    start: 0,
-    end: text.length,
-    isComposing: false,
-  };
-  if (started.mode.kind !== 'editing' || !canChangeEntryLists(started.mode, caret)) return state;
-  let toggled = toggleListInEntry(started, workbook, list, caret);
-  if (toggled.mode.kind !== 'editing') return state;
-  let caretAtEnd = {
-    start: text.length,
-    end: text.length,
-  };
-  return {
-    ...toggled,
-    mode: {
-      ...toggled.mode,
-      selectedInEntry: caretAtEnd,
-    },
-  };
-}
 export function applyFormatCommand(
   state: PageState,
   workbook: ReadsWithTextMeasurer,
@@ -130,7 +98,7 @@ export function applyFormatCommand(
     return withNoEffects(setMarkOnEntrySelection(state, workbook, command.toggle, caretInEntry));
   if ('toggle' in command && canSetMarkToTypeIn(state, workbook, caretInEntry))
     return withNoEffects(setMarkToTypeIn(state, workbook, command.toggle, caretInEntry));
-  if ('list' in command) return withNoEffects(toggleListInCellOrEntry(state, workbook, command.list, caretInEntry));
+  if ('list' in command) return withNoEffects(toggleListInEntry(state, workbook, command.list, caretInEntry));
   if ('clearsFormatting' in command) {
     let outcome = actOnEveryRange(state, (rangeState) => clearFormattingOfSelection(rangeState, workbook));
     return {

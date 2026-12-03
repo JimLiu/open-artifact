@@ -52,6 +52,7 @@ import type { ReadsWithTextMeasurer } from './controller.ts';
 import type { WrittenValueLimits } from '../messages/defaults-and-limits.ts';
 import { noteDefaultsRefused, valueLimitsOfEntry } from './defaults-and-limits.ts';
 import { noteNamedRangeRefused } from './named-ranges.ts';
+import { keepVirtualFormulaEntry } from '../editor/connected-formula-edit.ts';
 export function keepSelectionInShownLines(
   selection: SelectionToRead,
   previousState: Place,
@@ -141,7 +142,7 @@ export function reconcileWithWorkbook(
     };
   };
   let remapped = {
-    ...anchored,
+    ...keepVirtualFormulaEntry(anchored, workbook),
     placesLeft: anchored.placesLeft.map((place: Place, index: number) => remapPlace(state.placesLeft[index] ?? place, place) ?? place),
   };
   if ((remapped.mode.kind === 'editing' || remapped.rangeWalked !== null) && workbook.positionOfCell(remapped.activeCell) !== null)
@@ -187,11 +188,8 @@ export function reconcileWithWorkbook(
   };
 }
 export function lastDoneForArea(done: DoneToArea | DoneWithDetail, area: CellArea, ownRowOrder: OwnRowOrder | null): LastDone {
-  if (typeof done === 'string')
-    return {
-      what: done,
-      cells: areaToA1AsStored(area, ownRowOrder),
-    };
+  if (done === 'undone' || done === 'redone') return { what: done, cells: areaToA1AsStored(area, ownRowOrder) };
+  if (typeof done === 'string') return { what: done, cells: areaToA1AsStored(area, ownRowOrder) };
   switch (done.what) {
     case 'rowsSized':
     case 'rowsInserted':
@@ -253,6 +251,7 @@ export function lastDoneForArea(done: DoneToArea | DoneWithDetail, area: CellAre
     case 'placedViewSized':
     case 'grouped':
     case 'ungrouped':
+    case 'hidden':
     case 'collapsed':
     case 'expanded':
     case 'groupsCollapsed':
@@ -266,6 +265,7 @@ export function lastDoneForArea(done: DoneToArea | DoneWithDetail, area: CellAre
     case 'dropdownStartedFrom':
     case 'headerRowSet':
     case 'offeredWordsEntered':
+    case 'optionPicked':
     case 'typedTextEntered':
     case 'entryEmptiedCell':
     case 'formulaOfAgentEntered':

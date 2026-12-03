@@ -2,7 +2,7 @@ import { dropUnfinishedTestBeingAdded } from '../format/conditional/pane-state.t
 import { isNothingOpenButPane } from '../state/edit-refusals.ts';
 import { hasUnsavedSidePaneTyping } from '../chips/dropdown-pane-edits.ts';
 import { undoFormatAsTableChosenLast } from '../tables/format-as-table.ts';
-import { undoOwnSortChoice } from '../tables/own-filters.ts';
+import { undoOwnSortChoice, redoOwnSortChoice } from '../tables/own-filters.ts';
 import { withNoEffects, type PageEffect, type PageTransition, type QueueEditEffect } from '../state/transitions.ts';
 import type { PageState } from '../state/initial-state.ts';
 import type { ReadsWithTextMeasurer } from '../state/controller.ts';
@@ -38,7 +38,10 @@ export function whyUndoRedoUnavailable(state: PageState, viewOnlyBecause: ViewOn
         state.ownSortChosenLast !== null ||
         state.formatAsTableChosenLast !== null,
     ),
-    redo: whyUnavailable(state.stepsToRedo > 0),
+    redo: whyUnavailable(
+      state.ownSortsTakenBack.length > 0 ||
+        (state.ownSortChosenLast === null && state.formatAsTableChosenLast === null && state.stepsToRedo > 0),
+    ),
   };
 }
 export const isQueueEditOfOneAct = (effect: PageEffect): effect is QueueEditEffect => effect.kind === 'queueEdit';
@@ -49,7 +52,7 @@ export const undoFormatAsTableIfChosenLast = (state: PageState, reads: ReadsWith
   return undone === null ? null : withNoEffects(undone);
 };
 export const undoOrRedo = (state: PageState, direction: 'undo' | 'redo', context: PageContext): PageTransition =>
-  (direction === 'undo' ? (dropUnfinishedTestBeingAdded(state) ?? undoFormatAsTableIfChosenLast(state, context.reads)) : null) ?? {
+  (direction === 'undo' ? (dropUnfinishedTestBeingAdded(state) ?? undoFormatAsTableIfChosenLast(state, context.reads)) : dismissTransientTableUndo(state, context.reads)) ?? {
     state,
     effects: [
       {
@@ -60,3 +63,9 @@ export const undoOrRedo = (state: PageState, direction: 'undo' | 'redo', context
   };
 export const undoOrRedoIfFree = (state: PageState, direction: 'undo' | 'redo', context: PageContext): PageTransition =>
   isSomethingUnderWay(state) ? withNoEffects(state) : undoOrRedo(state, direction, context);
+/** Redo puts back a sort choice taken back; otherwise it only lets go of a table look chosen last, or does nothing (`null`). */
+export const dismissTransientTableUndo = (state: PageState, reads: ReadsWithTextMeasurer): PageTransition | null => {
+  let redone = redoOwnSortChoice(state, reads);
+  if (redone !== null) return withNoEffects(redone);
+  return state.ownSortChosenLast === null && state.formatAsTableChosenLast === null ? null : withNoEffects(state);
+};

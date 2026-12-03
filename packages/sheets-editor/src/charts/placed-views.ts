@@ -1,3 +1,4 @@
+import type { SheetId } from '@open-artifact/sheets-core';
 import { readsAsStored, cellRefOf } from '../model/workbook.ts';
 import { areasAsSeen } from '../model/a1-references.ts';
 import { ownRowOrderOfSheet } from '../model/line-ids.ts';
@@ -71,6 +72,10 @@ export interface PlacedViewToDraw {
   isHeld: boolean;
   isHeldOnTheSpot: boolean;
   askBoxStands: AskBoxStand | null;
+  /** The address of the cell under the chart's top left corner, as seen. */
+  cell: string;
+  /** The ranges the chart reads, when all are on this sheet. */
+  cellsDrawnFrom: string | null;
 }
 /** An area a selected chart reads, in the hue its input is marked with. */
 export interface ChartInputArea {
@@ -106,38 +111,35 @@ export function selectedPlacedViewId(state: PageState, reads: WorkbookReads): st
   if (placementSelected === null) return null;
   return placementById(state, reads, placementSelected)?.viewId ?? null;
 }
-export function selectedChartInputAreas(state: PageState, reads: WorkbookReads): ChartInputArea[] {
-  const viewId = selectedPlacedViewId(state, reads);
-  const viewAsItStands = viewId === null ? null : reads.viewAsItStands(viewId);
+/** The areas of this sheet each input of a chart reads, as stored; `null` for an input read from elsewhere. */
+export function selectedChartInputAreas(viewId: string, sheetIdShown: SheetId, reads: WorkbookReads): (CellArea | null)[] {
+  const viewAsItStands = reads.viewAsItStands(viewId);
   const element = viewAsItStands?.view.elements[0];
   if (viewAsItStands === null || element === undefined) return [];
-  const inputsOfElement = 'refusal' in viewAsItStands.inputs ? undefined : viewAsItStands.inputs.byElement.get(element.elementId);
-  const readsStored = readsAsStored(reads);
-  return element.inputs.flatMap(
-    ({ name: inputName, range: { sheetId, topLeft, bottomRight } }, index) => {
-      const values = inputsOfElement?.[inputName] ?? [];
-      const [topRow, bottomRow] = [readsStored.rowIndexOf(sheetId, topLeft.r), readsStored.rowIndexOf(sheetId, bottomRight.r)];
-      const [leftColumn, rightColumn] = [reads.columnIndexOf(sheetId, topLeft.c), reads.columnIndexOf(sheetId, bottomRight.c)];
-      const topRowIndex = lowerIndexOrFallback(topRow, bottomRow, isIndexAfter(leftColumn, rightColumn));
-      const leftColumnIndex = lowerIndexOrFallback(leftColumn, rightColumn, isIndexAfter(topRow, bottomRow));
-      return sheetId !== state.sheetId || topRowIndex === null || leftColumnIndex === null || values[0] === undefined
-        ? []
-        : areasAsSeen(
-            {
-              topRowIndex,
-              leftColumnIndex,
-              rowCount: values.length,
-              columnCount: values[0].length,
-            },
-            ownRowOrderOfSheet(reads, sheetId),
-          ).map(
-            (area) => ({
-              area,
-              hue: referenceHue(index),
-            }),
-          );
-    },
-  );
+  let inputsOfElement =
+    'refusal' in viewAsItStands.inputs ? undefined : viewAsItStands.inputs.byElement.get(element.elementId);
+  let readsStored = readsAsStored(reads);
+  return element.inputs.map(({ name: inputName, range: { sheetId, topLeft, bottomRight } }) => {
+    let values = inputsOfElement?.[inputName] ?? [];
+    let [topRow, bottomRow] = [
+      readsStored.rowIndexOf(sheetId, topLeft.r),
+      readsStored.rowIndexOf(sheetId, bottomRight.r),
+    ];
+    let [leftColumn, rightColumn] = [
+      reads.columnIndexOf(sheetId, topLeft.c),
+      reads.columnIndexOf(sheetId, bottomRight.c),
+    ];
+    let topRowIndex = lowerIndexOrFallback(topRow, bottomRow, isIndexAfter(leftColumn, rightColumn));
+    let leftColumnIndex = lowerIndexOrFallback(leftColumn, rightColumn, isIndexAfter(topRow, bottomRow));
+    return sheetId !== sheetIdShown || topRowIndex === null || leftColumnIndex === null || values[0] === undefined
+      ? null
+      : {
+          topRowIndex,
+          leftColumnIndex,
+          rowCount: values.length,
+          columnCount: values[0].length,
+        };
+  });
 }
 export function placementAsDragged(state: PageState, reads: WorkbookReads, placement: PlacementOnGrid): PlacementOnGrid {
   const held = isDraggingPlacedView(state) ? state.dragging : state.heldUntilAnswered?.held;
@@ -755,6 +757,22 @@ export function scrollBackIfNewChartGone(state: PageState, reads: ReadsWithTextM
     ? scrollBackFromNewChart(state, reads)
     : state;
 }
+/** The areas the selected chart reads on this sheet, as seen, each in the hue of its input. */
+export function chartInputAreasWithHue(state: PageState, reads: WorkbookReads): ChartInputArea[] {
+  let viewId = selectedPlacedViewId(state, reads);
+  if (viewId === null) return [];
+  let rowOrder = ownRowOrderOfSheet(reads, state.sheetId);
+  return selectedChartInputAreas(viewId, state.sheetId, reads).flatMap((stored, inputIndex) =>
+    (stored === null ? [] : areasAsSeen(stored, rowOrder)).map((area) => ({ area, hue: referenceHue(inputIndex) })),
+  );
+}
+/** The ranges a chart reads, when every one is on this sheet. */
+export function commonSheetOfChartInputs(viewId: string, sheetId: SheetId, reads: WorkbookReads): string | null {
+  let areas = selectedChartInputAreas(viewId, sheetId, reads);
+  let onSheet = areas.filter((area): area is CellArea => area !== null);
+  if (onSheet.length === 0 || onSheet.length < areas.length) return null;
+  return [...new Set(onSheet.map((area) => areaToA1AsStored(area, null)))].join(', ');
+}
 export const ARROW_KEY_DIRECTIONS: Readonly<Record<string, StepDirection>> = {
   ArrowUp: 'up',
   ArrowDown: 'down',
@@ -829,6 +847,8 @@ export const placedViewsToDraw = (state: PageState, reads: ReadsWithTextMeasurer
       viewId,
       name: placedViewName(reads, placement),
       caption: reads.viewAsItStands(viewId)?.view.elements[0]?.embed.caption ?? '',
+      cell: cellAddressAt(placementTopLeftCell(state, reads, placement), ownRowOrderOfSheet(reads, state.sheetId)),
+      cellsDrawnFrom: commonSheetOfChartInputs(viewId, state.sheetId, reads),
       box,
       isInView: isBoxInView(box),
       chart: cachedChartOfView(reads.viewAsItStands(viewId)),

@@ -32,10 +32,11 @@ import type { OutlineGroupAct } from '../keys/key-acts.ts';
 import type { GridLayout, LayoutView } from './layout.ts';
 import type { GridPane, LinesAxisName, SpanOnScreen } from './geometry.ts';
 import type { Place } from '../state/places.ts';
+import { shownRowRunsOfSpan } from '../model/cell-blocks.ts';
 /** The acts that collapse or expand groups. */
 export type GroupToggleAct = Extract<OutlineGroupAct, 'collapse' | 'expand'>;
 /** The acts that group lines or ungroup them. */
-export type GroupingAct = Extract<OutlineGroupAct, 'group' | 'ungroup'>;
+export type GroupingAct = Extract<OutlineGroupAct, 'group' | 'ungroup' | 'hide'>;
 /** The commands that group, ungroup, collapse or expand rows or columns. */
 export type OutlineCommand =
   | 'groupRows'
@@ -45,7 +46,9 @@ export type OutlineCommand =
   | 'collapseRows'
   | 'collapseColumns'
   | 'expandRows'
-  | 'expandColumns';
+  | 'expandColumns'
+  | 'hideRows'
+  | 'hideColumns';
 /** What is said to be done when groups are collapsed, expanded or shown to a level. */
 export type GroupCollapsingDone = GroupDone | GroupsDone | ShownToLevelDone;
 /** What of the page the outline groups are read and changed with. */
@@ -344,7 +347,7 @@ export function showOutlineGroupsToLevel(view: PageState, context: OutlineContex
     },
   );
 }
-export function queueGroupingEdit(view: PageState, context: Pick<PageContext, 'reads'>, act: GroupingAct, axis: LinesAxisName): PageTransition {
+export function queueGroupingEdit(view: PageState, context: OutlineContext, act: GroupingAct, axis: LinesAxisName): PageTransition {
   let { reads } = context;
   let viewOneRange = withoutOtherRanges(view);
   let area = selectedArea(viewOneRange, reads);
@@ -355,20 +358,34 @@ export function queueGroupingEdit(view: PageState, context: Pick<PageContext, 'r
   let bottomRight = reads.cellIdAt(sheetId, topRowIndex + rowCount - 1, leftColumnIndex + columnCount - 1);
   if (topLeft === null || bottomRight === null) return withNoEffects(viewOneRange);
   let span = areaSpanOnAxis(area, axis);
-  let edit: Edit =
-    axis === 'rows'
-      ? {
-          kind: `${act}Rows`,
-          sheetId,
-          oneRow: topLeft.rowId,
-          otherRow: bottomRight.rowId,
-        }
-      : {
-          kind: `${act}Columns`,
-          sheetId,
-          oneColumn: topLeft.columnId,
-          otherColumn: bottomRight.columnId,
-        };
+  let match = outlineGroupsOfView(viewOneRange, reads, axis).find(
+    (value) => isSpanWithin(span, value) && isSpanWithin(value, span),
+  );
+  if (act === 'hide' && match !== undefined)
+    return setOutlineGroupsCollapsed(viewOneRange, context, axis, [match.groupId], true);
+  let edit: Edit;
+  if (axis === 'columns')
+    edit = {
+      kind: `${act}Columns`,
+      sheetId,
+      oneColumn: topLeft.columnId,
+      otherColumn: bottomRight.columnId,
+    };
+  else if (act === 'hide') {
+    let rows = shownRowRunsOfSpan(viewOneRange, reads, sheetId, span);
+    if (rows === null) return withNoEffects(viewOneRange);
+    edit = {
+      kind: 'hideRows',
+      sheetId,
+      rows,
+    };
+  } else
+    edit = {
+      kind: `${act}Rows`,
+      sheetId,
+      oneRow: topLeft.rowId,
+      otherRow: bottomRight.rowId,
+    };
   let [onlyGroup, ...otherGroups] = act === 'ungroup' ? ungroupableGroupsAtSelection(viewOneRange, reads, axis) : [];
   let doneSpan = onlyGroup !== undefined && otherGroups.length === 0 ? onlyGroup : span;
   let done: GroupDone = {
@@ -376,11 +393,18 @@ export function queueGroupingEdit(view: PageState, context: Pick<PageContext, 'r
     of: axis,
     ...spanLabelEnds(doneSpan, axis),
   };
-  return queueEdit(viewOneRange, edit, {
-    ...IF_QUEUED_DEFAULTS,
-    select: null,
-    done,
-  });
+  return act === 'hide'
+    ? queueCollapseEditKeepingSelection(
+        viewOneRange,
+        moveSelectionClearOfHiddenLines(viewOneRange, reads, axis, [span]),
+        edit,
+        done,
+      )
+    : queueEdit(viewOneRange, edit, {
+        ...IF_QUEUED_DEFAULTS,
+        select: null,
+        done,
+      });
 }
 export function actOnOutlineGroups(view: PageState, context: OutlineContext, act: OutlineGroupAct, axis: LinesAxisName): PageTransition {
   let { reads } = context;
@@ -696,6 +720,7 @@ export const applyOwnCollapsing = (view: PageState, reads: ReadsWithTextMeasurer
 export const GROUPING_DONE_KIND: Record<GroupingAct, GroupDone['what']> = {
   group: 'grouped',
   ungroup: 'ungrouped',
+  hide: 'hidden',
 };
 export const OUTLINE_COMMAND_ACTS: Record<OutlineCommand, [OutlineGroupAct, LinesAxisName]> = {
   groupRows: ['group', 'rows'],
@@ -706,6 +731,8 @@ export const OUTLINE_COMMAND_ACTS: Record<OutlineCommand, [OutlineGroupAct, Line
   collapseColumns: ['collapse', 'columns'],
   expandRows: ['expand', 'rows'],
   expandColumns: ['expand', 'columns'],
+  hideRows: ['hide', 'rows'],
+  hideColumns: ['hide', 'columns'],
 };
 export const runOutlineCommand = (view: PageState, context: OutlineContext, command: OutlineCommand): PageTransition =>
   actOnOutlineGroups(view, context, ...OUTLINE_COMMAND_ACTS[command]);

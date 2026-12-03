@@ -11,6 +11,7 @@ import { sheetMessages } from '../i18n/sheet-messages.ts';
 import { ColorSwatches } from './color-picker/swatches.tsx';
 import { CustomColorPicker } from './color-picker/custom-color.tsx';
 import type { ColorSample } from './color-picker/custom-color.tsx';
+import { createTabKeyFocusTracker } from '../ui/sheet-tabs/tab-strip.tsx';
 /** What the picked color is for: cells (with the color of their other part, text or fill), or a dropdown option's pill. */
 export type WhatIsColored = { kind: 'cells'; otherColor: Color | null } | { kind: 'option'; label: string };
 /** The tabs of the color picker. */
@@ -58,6 +59,10 @@ export function SheetColorPicker(props: SheetColorPickerProps) {
     color?.kind !== 'rgb' || GRAYSCALE_COLORS.some((grayscale) => colorsEqual(color, grayscale)) || hexColorsInSheet.includes(color.hex);
   let [tab, setTab] = React.useState<ColorPickerTab>(isStandard ? 'standard' : 'custom');
   let isPointerFocusRef = React.useRef(false);
+  let [tabKeyFocus] = React.useState(createTabKeyFocusTracker);
+  let showTabOnKeyFocus = (tabFocused: ColorPickerTab) => () => {
+    if (tabKeyFocus.hasKeyBroughtFocus()) setTab(tabFocused);
+  };
   return <Tabs.Root className="sheet-color-picker" value={tab} onValueChange={(chosenTab) => setTab(chosenTab)} onPointerDownCapture={() => {
       isPointerFocusRef.current = true;
     }} onKeyDownCapture={() => {
@@ -66,7 +71,7 @@ export function SheetColorPicker(props: SheetColorPickerProps) {
       if (isPointerFocusRef.current || !target.matches(':focus-visible')) return;
       let focused = target.closest('.sheet-color-square') ?? target;
       scrollFocusedIntoPopup(focused, target.closest('[role="dialog"]'));
-    }}><Tabs.List aria-label={sheetMessages.kindsOfColor()} size="sm"><Tabs.Tab value="standard">{sheetMessages.standardColors()}</Tabs.Tab><Tabs.Tab value="custom">{sheetMessages.customColor()}</Tabs.Tab></Tabs.List><Tabs.Panel value="standard" tabIndex={-1}><ColorSwatches property={property} current={color} colorsInSheet={hexColorsInSheet.map(
+    }}><Tabs.List aria-label={sheetMessages.kindsOfColor()} size="sm" activateOnFocus={false} onKeyDownCapture={tabKeyFocus.keyPressed}><Tabs.Tab value="standard" onFocus={showTabOnKeyFocus('standard')}>{sheetMessages.standardColors()}</Tabs.Tab><Tabs.Tab value="custom" onFocus={showTabOnKeyFocus('custom')}>{sheetMessages.customColor()}</Tabs.Tab></Tabs.List><Tabs.Panel value="standard" tabIndex={-1}><ColorSwatches property={property} current={color} colorsInSheet={hexColorsInSheet.map(
             (hex): Color => ({
               kind: 'rgb',
               hex,
