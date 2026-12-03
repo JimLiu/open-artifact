@@ -6,6 +6,29 @@ Every release of Open Artifact: the `@open-artifact/*` libraries, `@open-artifac
 Each entry is written from the commits since the previous tag (`node scripts/changelog.mjs` lists them); see
 [Releasing](README.md#releasing).
 
+## [0.21.1] - 2026-12-03
+
+Follow individual agent requests through completion, play Design prototypes one screen at a time, and use Open Artifact from Grok Build or local Devin sessions.
+
+### Added
+
+- Design's Prototype view opens one screen at a time. Follow links between screens, fill the canvas with the current screen, or return to the previous canvas position.
+- The Grok Build CLI and local Devin agents (CLI and Desktop) can open artifacts and receive comments through their plugins.
+
+### Changed
+
+- Design's tools now sit at the bottom of the canvas. Artboard titles offer playback on the canvas or in full screen, export of individual artboards, and export of selected artboards together as a PDF.
+
+### Fixed
+
+- Whiteboard and the Shell's Ask pane track each request by ID, so another request finishing cannot mark yours done. Requests and comments waiting for an agent follow the artifact when it changes owners. Hosted pages receive status updates when the owner's agent takes or finishes a request.
+- The type server's command-line entry point is executable again.
+
+### Integrators
+
+- `artifacts.ask` and `agent.send` return a request ID. Clients can subscribe to `request/state` and read per-request states from artifact presence after reconnecting. Hosts can negotiate `features.requests` to receive updates over `link.requests`.
+- The new `grok` and `devin` harness profiles support their respective hook formats. The Devin integration uses `DEVIN_PROJECT_DIR` to locate the workspace.
+
 ## [0.21.0] - 2026-12-03
 
 Edit Motion films on a timeline, follow an agent around a canvas, and open artifacts directly from Orca terminals.
@@ -917,6 +940,7 @@ One version for every package, with Docs and Sheets in every plugin.
 - Plugins for Claude Code, Codex, Cursor, Copilot, ChatGPT and DeepSeek Harness.
 - English and Chinese READMEs, under Apache-2.0.
 
+[0.21.1]: https://github.com/JimLiu/open-artifact/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/JimLiu/open-artifact/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/JimLiu/open-artifact/compare/v0.19.3...v0.20.0
 [0.19.3]: https://github.com/JimLiu/open-artifact/compare/v0.19.2...v0.19.3
