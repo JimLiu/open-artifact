@@ -13,7 +13,7 @@
  * {@link linkEventOf} turns a row into the {@link LinkEvent} the `link.events` stream sends.
  */
 
-import { DATA_REFRESH_EVENT, type ArtifactRole, type LinkEvent, type WakeRequestItem, type WakeThread } from '@open-artifact/protocol';
+import { DATA_REFRESH_EVENT, wakeItemsOf, type ArtifactRequest, type ArtifactRole, type LinkEvent, type TypeApiPresence, type TypeApiWakeRequest, type WakeRequestItem, type WakeSender, type WakeThread } from '@open-artifact/protocol';
 import { httpError } from '../http.ts';
 import type { Catalog } from '../catalog/catalog.ts';
 import type { HostEvents } from '../events.ts';
@@ -39,6 +39,7 @@ export function linkEventOf(row: OutboxRecord): LinkEvent | null {
         ...(Array.isArray(payload.threads) ? { threads: payload.threads as WakeThread[] } : {}),
         ...(Array.isArray(payload.requests) ? { requests: payload.requests as Array<Omit<WakeRequestItem, 'id'> & { id?: string }> } : {}),
         ...(from ? { from } : {}),
+        ...(payload.stage === true ? { stage: true as const } : {}),
       };
     }
     case 'files':
@@ -67,6 +68,33 @@ export function linkEventOf(row: OutboxRecord): LinkEvent | null {
     default:
       return null;
   }
+}
+
+/**
+ * A wake's outbox payload from what a page's type server sent (`typeApi.wake`): its threads and requests, who sent it
+ * when not the owner (`from`), and whether the person only prepared it (`stage`).
+ */
+export function wakePayloadOf(body: Omit<TypeApiWakeRequest, 'id'>, from: WakeSender | undefined): Record<string, unknown> {
+  return {
+    ...(body.threads ? { threads: body.threads } : {}),
+    ...(body.requests ? { requests: body.requests } : {}),
+    ...(from ? { from } : {}),
+    ...(body.stage === true ? { stage: true } : {}),
+  };
+}
+
+/** The ids of the requests a wake carries, in order: what `typeApi.wake` answers as `ids`. */
+export function wakeRequestIds(body: Omit<TypeApiWakeRequest, 'id'>): string[] {
+  return wakeItemsOf({ source: { requests: (body.requests ?? []).filter((r): r is typeof r & { id: string } => typeof r.id === 'string') } }).filter((item) => item.kind === 'request').map((item) => item.id);
+}
+
+/**
+ * The part of an artifact's presence that says where its requests stand: the site's record of them, by id, and how
+ * many wait (`typeApi.presence`).
+ */
+export async function requestsPresence(catalog: Pick<Catalog, 'requestsOf'>, artifactId: string): Promise<Pick<TypeApiPresence, 'requests' | 'waiting'>> {
+  const requests: ArtifactRequest[] = await catalog.requestsOf(artifactId);
+  return { requests, waiting: requests.filter((r) => r.state === 'waiting').length };
 }
 
 /** Who asks for a refresh, as a page's viewer is known. */

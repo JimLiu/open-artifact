@@ -2,8 +2,9 @@
  * Where a request to the agent stands, as this page tracks it.
  *
  * A request is sent (`sending`), then the host either hands it to the agent
- * (`delivered`) or keeps it for later (`queued`); a queued request the agent
- * took from where it waited is `delivered` from then on. Once the agent claims
+ * (`delivered`) or keeps it for later (`queued`). From then on the host says
+ * where it stands, by the id the send answered (`AgentStatus.requests`): it
+ * waits, the agent took it, the turn that took it ended. Once the agent claims
  * ground on the board with the request's claim key, the request is
  * `working`; when the agent deletes that claim it is `done`. A claim that
  * expires because the agent never deleted it ends the request as `stopped`,
@@ -101,7 +102,7 @@ export function askStatusAfterIdle(status: AskStatus, claimed: boolean): AskStat
   return status === 'delivered' || status === 'working' ? 'done' : status;
 }
 
-/** What {@link asksAfterAgent} reads of a request. */
+/** What {@link asksAfterRequests} and {@link asksAfterIdle} read of a request. */
 export interface AskAgentState {
   key: string;
   status: AskStatus;
@@ -109,54 +110,79 @@ export interface AskAgentState {
   at: number;
   /** Sent from a comment thread: its status follows the thread. */
   thread?: string;
-  /** While queued, the host said requests wait for the agent. */
-  sawWaiting?: boolean;
-  /** When the agent took it while it was queued (epoch ms). */
-  takenAt?: number;
+  /** The id the host follows it by (the send's answer): what {@link AgentRequestView.id} names. */
+  requestId?: string;
+  /** Put in the agent's conversation for the person to send there. */
+  drafted?: boolean;
 }
 
-/** What {@link asksAfterAgent} reads of the agent. */
-export interface AgentAskView {
-  busy: boolean;
-  /** Requests about the board that wait for the agent to take them; left out when the host does not say. */
-  queued?: number;
+/** One entry of the agent status's `requests`: where the host says a request stands. */
+export interface AgentRequestView {
+  id: string;
+  state: 'waiting' | 'drafted' | 'taken' | 'done' | 'stopped' | 'failed';
 }
 
 /**
- * What a change of the agent's status does to this page's requests, as patches by claim key.
+ * The status of a request the host follows, from where the host says it stands. The page reads the state; it works
+ * nothing out from counts or from when the agent was busy.
  *
- * - A queued request is taken once the host says nothing waits (`queued` 0) after it said something did while the
- *   request was queued: it is `delivered` from then on (`takenAt`). A 0 heard before that may be from before the
- *   request reached the host, and one of two taken is not this one for sure. A comment's request follows its thread.
- * - The agent going idle settles what it had in hand ({@link askStatusAfterIdle}): what was sent before the turn
- *   started (`busySince`), and what the turn took from where it waited, whenever that was sent.
+ * - `waiting` is `queued`, `taken` and `drafted` are `delivered`; `done`, `stopped` and `failed` are themselves.
+ * - A claim with the request's key on the board says more than the host knows (the agent is at work on this request,
+ *   here): while it is there the request is `working`, whatever the host says, and the claim going ends it
+ *   ({@link askStatusAfterClaims}).
+ * - A settled request stays settled.
+ */
+export function askStatusFromRequest(status: AskStatus, state: AgentRequestView['state'], claimed: boolean): AskStatus {
+  if (isAskSettled(status) || status === 'sending') return status;
+  if (claimed || status === 'working') return status;
+  switch (state) {
+    case 'waiting':
+      return 'queued';
+    case 'taken':
+    case 'drafted':
+      return 'delivered';
+    default:
+      return state;
+  }
+}
+
+/**
+ * What the host's list of requests does to this page's, as patches by claim key: each request the list names (by the
+ * id its send answered) takes the status the host says. One the list does not name keeps its own: the host has not
+ * heard of it yet, or said it was settled long enough ago. A comment's request follows its thread.
  *
  * @param claimed - The claim keys the board holds.
  */
-export function asksAfterAgent(
+export function asksAfterRequests(
   asks: Iterable<AskAgentState>,
-  agent: AgentAskView,
-  previous: AgentAskView,
-  busySince: number,
+  requests: readonly AgentRequestView[],
   claimed: ReadonlySet<string>,
-  now: number,
-): Map<string, Partial<Pick<AskAgentState, 'status' | 'sawWaiting' | 'takenAt'>>> {
-  const patches = new Map<string, Partial<Pick<AskAgentState, 'status' | 'sawWaiting' | 'takenAt'>>>();
+): Map<string, Partial<Pick<AskAgentState, 'status' | 'drafted'>>> {
+  const said = new Map(requests.map((request) => [request.id, request.state]));
+  const patches = new Map<string, Partial<Pick<AskAgentState, 'status' | 'drafted'>>>();
   for (const ask of asks) {
-    let { status, takenAt } = ask;
-    if (agent.queued !== previous.queued && ask.thread === undefined && status === 'queued') {
-      if ((agent.queued ?? 0) > 0) {
-        if (!ask.sawWaiting) patches.set(ask.key, { sawWaiting: true });
-      } else if (ask.sawWaiting && agent.queued === 0) {
-        status = 'delivered';
-        takenAt = now;
-        patches.set(ask.key, { status, takenAt });
-      }
-    }
-    if (!agent.busy && previous.busy && (takenAt !== undefined || ask.at <= busySince)) {
-      const next = askStatusAfterIdle(status, claimed.has(ask.key));
-      if (next !== status) patches.set(ask.key, { ...patches.get(ask.key), status: next });
-    }
+    const state = ask.thread === undefined && ask.requestId !== undefined ? said.get(ask.requestId) : undefined;
+    if (state === undefined) continue;
+    const status = askStatusFromRequest(ask.status, state, claimed.has(ask.key));
+    const drafted = state === 'drafted' && status === 'delivered' && !ask.drafted;
+    if (status !== ask.status || drafted) patches.set(ask.key, { ...(status !== ask.status ? { status } : {}), ...(drafted ? { drafted: true } : {}) });
+  }
+  return patches;
+}
+
+/**
+ * For a host that does not say where requests stand (no `requests` in the agent status): the agent going idle settles
+ * what it had in hand before its turn started ({@link askStatusAfterIdle}). A host that follows requests says so
+ * itself, and this is not used.
+ *
+ * @param busySince - When the agent's turn started (epoch ms).
+ */
+export function asksAfterIdle(asks: Iterable<AskAgentState>, busySince: number, claimed: ReadonlySet<string>): Map<string, Partial<Pick<AskAgentState, 'status'>>> {
+  const patches = new Map<string, Partial<Pick<AskAgentState, 'status'>>>();
+  for (const ask of asks) {
+    if (ask.at > busySince) continue;
+    const next = askStatusAfterIdle(ask.status, claimed.has(ask.key));
+    if (next !== ask.status) patches.set(ask.key, { status: next });
   }
   return patches;
 }

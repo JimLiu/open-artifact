@@ -24,7 +24,7 @@ test("agent status: the daemon's name for the agent, and whether an idle one is 
 
   const failing = { presence: async () => Promise.reject(new Error('down')) } as unknown as TypeApi;
   assert.deepEqual(await agentStatus(root, failing, false, 'art_gone'), { available: true, busy: false, name: 'Agent' });
-  assert.deepEqual(await agentStatus(root, null, false), { available: false, busy: false, name: 'Agent', queued: 0 });
+  assert.deepEqual(await agentStatus(root, null, false), { available: false, busy: false, name: 'Agent', queued: 0, requests: [] });
 });
 
 test('agent status: busy while the owner session runs a turn, before it writes anything', async () => {
@@ -41,10 +41,10 @@ test('agent status: busy while the owner session runs a turn, before it writes a
 
 test('agent status: an agent that asked waits on the person until it changes something, or for 30 minutes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oa-agent-asking-'));
-  assert.deepEqual(await agentStatus(root, null, false), { available: false, busy: false, name: 'Agent', queued: 0 });
+  assert.deepEqual(await agentStatus(root, null, false), { available: false, busy: false, name: 'Agent', queued: 0, requests: [] });
   await markAsking(root);
   const askedAt = Date.now();
-  assert.deepEqual(await agentStatus(root, null, false, undefined, askedAt - 60_000), { available: true, busy: false, name: 'Agent', waitingForPerson: true, queued: 0 });
+  assert.deepEqual(await agentStatus(root, null, false, undefined, askedAt - 60_000), { available: true, busy: false, name: 'Agent', waitingForPerson: true, queued: 0, requests: [] });
   assert.equal(await isAsking(root, askedAt + 1_000), true, 'a write already on its way does not end it');
   assert.equal(await isAsking(root, askedAt + 10_000), false, 'a later change does');
   assert.equal(await isAsking(root, 0, askedAt + ASKING_MAX_MS + 1_000), false);
@@ -64,7 +64,7 @@ test('agent status: how many requests wait for the agent, in the daemon\'s inbox
   waiting = 0;
   forgetPresence(daemon, 'art_queued');
   assert.equal((await agentStatus(root, daemon, false, 'art_queued')).queued, 0, 'the session took them');
-  // Kept in the folder when the daemon could not take it: `wait` takes it from there.
+  // One in the folder (sent while no daemon was there): `wait` takes it from there.
   await enqueue(root, { id: 'r1', at: new Date().toISOString(), title: 'Ask', text: 'Tidy up', deliver: 'send' });
   forgetPresence(daemon, 'art_queued');
   assert.equal((await agentStatus(root, daemon, false, 'art_queued')).queued, 1);

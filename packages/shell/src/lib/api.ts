@@ -69,6 +69,8 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 export interface AskResult {
   via: 'live' | 'wait' | 'inbox' | (string & {});
   status?: string;
+  /** The request's id: `request/state` and the artifact's `requests` say where it stands by it. */
+  id?: string;
 }
 
 /** `POST /api/open-artifact.artifacts.delete`'s answer. Not in `@open-artifact/protocol` yet. */
@@ -351,7 +353,7 @@ export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-const EVENT_TYPES = new Set(['artifacts/changed', 'types/changed', 'harness/changed', 'wake/state', 'grant/ask', 'grant/answered', 'sample/used', 'mcp/ask', 'mcp/answered', 'mcp/used']);
+const EVENT_TYPES = new Set(['artifacts/changed', 'types/changed', 'harness/changed', 'wake/state', 'request/state', 'grant/ask', 'grant/answered', 'sample/used', 'mcp/ask', 'mcp/answered', 'mcp/used']);
 
 /** One `data:` line of `/api/open-artifact.events` → the event, or `null` when it is not one. */
 export function parseLibraryEvent(data: string): LibraryEvent | null {

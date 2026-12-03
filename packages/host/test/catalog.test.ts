@@ -414,13 +414,80 @@ test('migration 11 starts outbox ids after the largest one there', async () => {
   try {
     await migrate(old, MIGRATIONS.filter((m) => m.version < 11));
     for (const id of [3, 7]) await old.run("INSERT INTO outbox (id, artifact_id, to_user, kind, payload_json, created_at) VALUES (?, 'art_x', 'usr_x', 'files', 'null', '2026-01-01T00:00:00.000Z')", [id]);
-    assert.deepEqual(await migrate(old), [11, 12]);
+    assert.deepEqual(await migrate(old), [11, 12, 13]);
     const next = await new Catalog(old, { signingKeys: KEYS }).appendOutbox({ artifactId: 'art_x', toUser: 'usr_x', kind: 'files', payload: null });
     assert.equal(next.id, 8);
   } finally {
     old.close();
     await rm(dir2, { recursive: true, force: true });
   }
+});
+
+// 2026-12-03 (#120): a page on the site had no way to learn what became of a request it sent to the owner's agent.
+// The site keeps where each one stands, by id, written where its outbox row is.
+test('requests: a wake\'s requests wait, an MCP call takes them, the owner\'s computer says the rest', async () => {
+  const me = await owner('Asked');
+  const other = await owner('Stranger');
+  const art = (await catalog.createArtifact({ type: 'whiteboard', title: 'Asked', ownerUser: me })).id;
+  const states = async (): Promise<string[]> => (await catalog.requestsOf(art)).map((r) => `${r.kind} ${r.id} ${r.state}`);
+
+  const first = await catalog.appendOutbox({ artifactId: art, toUser: me, kind: 'wake', payload: { requests: [{ id: 'r1', text: 'One' }, { text: 'no id: not followed' }], threads: [{ id: 't1' }] } });
+  advance(1000);
+  const second = await catalog.appendOutbox({ artifactId: art, toUser: me, kind: 'wake', payload: { requests: [{ id: 'r2', text: 'Two' }] } });
+  await catalog.appendOutbox({ artifactId: art, toUser: me, kind: 'files', payload: { paths: ['a'], requests: [{ id: 'not-a-wake' }] } });
+  assert.deepEqual(await states(), ['request r1 waiting', 'thread t1 waiting', 'request r2 waiting']);
+
+  // An MCP call takes the first wake: its agent reads it in that call's answer.
+  assert.equal(await catalog.claimOutbox(first.id, me, 'mcp'), true);
+  assert.deepEqual(await states(), ['request r1 taken', 'thread t1 taken', 'request r2 waiting']);
+  // What the owner's computer reports changes only what went to it: not what an MCP call took, not rows the site
+  // does not have, and nothing for someone who does not own the artifact.
+  const report = [
+    { artifactId: art, id: 'r1', kind: 'request' as const, state: 'done' as const },
+    { artifactId: art, id: 'r2', kind: 'request' as const, state: 'taken' as const },
+    { artifactId: art, id: 'made-up', kind: 'request' as const, state: 'done' as const },
+  ];
+  assert.deepEqual(await catalog.reportRequests(other, report), []);
+  assert.deepEqual((await catalog.reportRequests(me, report)).map((r) => r.id), ['r2']);
+  assert.deepEqual(await states(), ['request r1 taken', 'thread t1 taken', 'request r2 taken']);
+  assert.deepEqual(await catalog.reportRequests(me, report), [], 'said again: nothing changes');
+  // Put back, taken again, done.
+  await catalog.reportRequests(me, [{ artifactId: art, id: 'r2', kind: 'request', state: 'waiting' }]);
+  assert.deepEqual(await states(), ['request r1 taken', 'thread t1 taken', 'request r2 waiting']);
+  await catalog.reportRequests(me, [{ artifactId: art, id: 'r2', kind: 'request', state: 'done' }]);
+
+  // Done is said for ten minutes; what was taken and never heard of again is listed for two hours.
+  advance(9 * 60_000);
+  assert.deepEqual(await states(), ['request r1 taken', 'thread t1 taken', 'request r2 done']);
+  advance(2 * 60_000);
+  assert.deepEqual(await states(), ['request r1 taken', 'thread t1 taken']);
+  advance(2 * HOUR);
+  assert.deepEqual(await states(), []);
+  assert.equal((await driver.all('SELECT 1 FROM request_states WHERE artifact_id = ?', [art])).length, 0, 'and their rows are gone');
+  void second;
+});
+
+test('requests: a computer that does not report leaves no row behind; one that does keeps it; an artifact takes its rows with it', async () => {
+  const me = await owner('Acker');
+  const art = (await catalog.createArtifact({ type: 'whiteboard', title: 'Acked', ownerUser: me })).id;
+  const older = await catalog.appendOutbox({ artifactId: art, toUser: me, kind: 'wake', payload: { requests: [{ id: 'old', text: 'To an older computer' }] } });
+  const newer = await catalog.appendOutbox({ artifactId: art, toUser: me, kind: 'wake', payload: { requests: [{ id: 'new', text: 'To one that reports' }] } });
+  await catalog.claimOutbox(older.id, me, 'link');
+  await catalog.claimOutbox(newer.id, me, 'link');
+  assert.deepEqual((await catalog.requestsOf(art)).map((r) => r.state), ['waiting', 'waiting'], 'sent to a computer is not yet taken by a session');
+  await catalog.ackOutbox(me, [older.id]);
+  await catalog.ackOutbox(me, [newer.id], { follows: true });
+  assert.deepEqual((await catalog.requestsOf(art)).map((r) => r.id), ['new']);
+  // The same id sent again waits again.
+  await catalog.reportRequests(me, [{ artifactId: art, id: 'new', kind: 'request', state: 'done' }]);
+  await catalog.appendOutbox({ artifactId: art, toUser: me, kind: 'wake', payload: { requests: [{ id: 'new', text: 'Again' }] } });
+  assert.deepEqual((await catalog.requestsOf(art)).map((r) => `${r.id} ${r.state}`), ['new waiting']);
+  // Several wakes one MCP call takes.
+  const many = await catalog.claimOutboxForMcp((await catalog.listOutbox(me)).map((row) => row.id), me);
+  assert.equal(many.length, 1);
+  assert.deepEqual((await catalog.requestsOf(art)).map((r) => `${r.id} ${r.state}`), ['new taken']);
+  await catalog.deleteArtifact(art);
+  assert.deepEqual(await catalog.requestsOf(art), []);
 });
 
 test('audit: append and list, newest first, by artifact', async () => {

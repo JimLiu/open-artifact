@@ -59,8 +59,10 @@ test('wake: a drafted answer is delivered, nothing waits in the inbox; the route
   const sent: WakePayload[] = [];
   const { store, inbox, wake } = router({ deliver: async (_ref, payload) => (sent.push(payload), { status: 'drafted' }) });
   const record = store.create({ root: join(tempDir('open-artifact-root-'), 'd'), type: 'design', owner, title: 'Drafted' });
-  const result = await held(wake.ask(record.id, 'Shorter'));
+  const { id: asked, ...result } = await held(wake.ask(record.id, 'Shorter'));
   assert.deepEqual(result, { via: 'live', status: 'drafted' });
+  // The request's id comes with the answer, and it is the one the adapter was handed.
+  assert.match(asked!, /^ask_[0-9a-f]{12}$/);
   assert.equal(inbox.count(sessionKeyOf(owner)!), 0);
   assert.equal(sent[0]!.source?.reason, 'request');
   assert.deepEqual(sent[0]!.source?.from, { kind: 'owner' });

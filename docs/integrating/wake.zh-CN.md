@@ -23,10 +23,51 @@ Shell 的 **Ask** 面板会去掉消息首尾的空白，按 UTF-8 最多接受 
 唤醒送给拥有该作品的会话（创建它或接手它的那个，见[归属怎么转移](tools.zh-CN.md#归属怎么转移)）。daemon 依次尝试：
 
 1. **实时。** 所有者所属 harness 的一个适配器接收 `wake.deliver`：先是该会话挂在的那个适配器，否则是该 harness 中任一声明了 `caps.wake.resume: true` 的已连接适配器。
-2. **收件箱。** 否则消息在会话的收件箱里等着。会话挂上时交出（`session.attach` 返回 `inbox`；kit 会把它交给你的 `wake` 回调），或在该会话下一次工具调用结果的 `messages` 里，或通过 `inbox.take`、`inbox.wait`，或通过 harness 的 hook，或通过 `ArtifactComments {action: "wait"}`。所有者会话取走后（或者它正挂着的 wait 在消息到达时直接拿走，或者用户把作品指派给它、等着的消息实时交给了它），daemon 为该作品发一条 `via: "taken"` 的 `wake/state`，页面的 Ask 面板就把用户在那里发的消息显示为已送达，不再是等待中。适配器用 `inbox.return` 放回时，`wake/state` 写 `via: "inbox"`：消息又在收件箱里等着了。编辑器从自己的 Ask 输入框发出的请求（白板的就是），从 agent 状态的 `queued` 得知同一件事：它是这份作品还在等着的请求数，回到 0 时，之前显示排队的请求就已经交到会话手里，会话这一轮结束时算完成。
+2. **收件箱。** 否则消息在会话的收件箱里等着。会话挂上时交出（`session.attach` 返回 `inbox`；kit 会把它交给你的 `wake` 回调），或在该会话下一次工具调用结果的 `messages` 里，或通过 `inbox.take`、`inbox.wait`，或通过 harness 的 hook，或通过 `ArtifactComments {action: "wait"}`。所有者会话取走后（或者它正挂着的 wait 在消息到达时直接拿走，或者用户把作品指派给它、等着的消息实时交给了它），daemon 为该作品发一条 `via: "taken"` 的 `wake/state`，页面的 Ask 面板就把用户在那里发的消息显示为已送达，不再是等待中。适配器用 `inbox.return` 放回时，`wake/state` 写 `via: "inbox"`：消息又在收件箱里等着了。编辑器从自己的 Ask 输入框发出的请求（白板的就是），按发送时拿到的 id 读它现在在哪（`AgentStatus.requests`，见[下文](#每条请求现在在哪)）。
 3. **nudge。** 消息进了收件箱、且该 harness 的 profile 有 `nudge` 时，daemon 运行这个命令，在空闲会话里开启一个回合（Codex：`codex queue`；Antigravity：`agentapi send-message`）。然后由这个回合的 hook 交出消息。
 
 没有所有者的作品（主页新建的、用户打开的文件夹），唤醒存在 daemon 的 `unowned` 收件箱里，每条带着 `artifactId`，这时不交给任何会话。等有会话成为它的所有者（调了 `adopt`、通过工具写了这份作品，或者用户在 Ask 面板里选了它：`artifacts.assign`），这份作品的唤醒就移到该会话的收件箱，按上面的方式送达，只送一次。每条前面加一行以 `[Open Artifact] ` 开头的说明，讲清会话为什么收到它：用户新建的作品、用户选了这个会话，或者做它的会话已经不是所有者了；前两种会让它先调 `adopt` 取类型说明，刚调过就不用。这一行还写明消息是什么时候发的（`It was sent at 2026-11-24 11:40 UTC.`，超过一小时还会说是多久以前），不知道发送时间时也会直说，好让会话先确认旧请求是否仍然有效。存的时候不带这一行，因为那时还不知道谁会收到。等着的消息不管有多少条都会全部移过去：每分钟的唤醒上限和合并窗口只管新的唤醒。
+
+之后所有者再变，等着的消息也跟着作品走。另一个会话调 `adopt` 接手、在原所有者不在时通过写入接手，或者适配器的回答点了另一个会话（见[归属怎么转移](tools.zh-CN.md#归属怎么转移)），这份作品还留在原所有者收件箱里的唤醒会移到新所有者的收件箱，每条前面加一行，说明它原本发给之前拥有这份作品的会话、一直没被取走；作品变成没有所有者时，它们回到 `unowned` 收件箱等着。所以用户发出的请求总是由当前拥有作品的会话读到。所有者变了以后才进来等的消息也一样（适配器把它放回来，或者当时正在送达）：它会接着移到现在拥有这份作品的会话那里。会话自己发起的事（长任务结束的通知）留在它自己的收件箱里。
+
+## 每条请求现在在哪
+
+页面发出的每条请求和评论线程，daemon 都按 id（`source.requests[].id`、`source.threads[].id`）记一条：请求台账，放在 Open Artifact 主目录的 `requests/` 下，每份作品一个文件。状态只在这里算，别处不推断。消息进收件箱等着、被会话取走，收件箱和唤醒路由都会告诉台账；会话的一轮结束，daemon 也告诉它。
+
+| 状态 | 含义 |
+| --- | --- |
+| `waiting` | 已接受，还没有会话拿到：正在和后面的消息合并、在收件箱里等，或者在 daemon 里等轮询适配器的下一次 poll |
+| `taken` | 会话拿到了：从收件箱取走（attach、工具调用的 `messages`、hook、`inbox.take`、`inbox.wait`、`ArtifactComments wait`），或者适配器实时接收 |
+| `drafted` | 放进了会话的输入框，由用户在那边发送；之后 daemon 不再知道它的下落 |
+| `done` | 取走它的会话那一轮结束了 |
+| `stopped` | 取走它的会话两小时没有消息 |
+| `failed` | 没送到任何地方：作品被删了、路由出错，或者 daemon 在它进收件箱之前停了 |
+
+被放回去的消息（`inbox.return`，或者轮询适配器断开时还没被 poll 走的唤醒）回到 `waiting`。`done`、`stopped`、`failed` 保留十分钟，然后删除。
+
+一轮结束以会话的适配器说的为准（`session.status` 从 `running` 变成 `idle`，或者跑过一轮之后以 `idle` 重新 attach）。只靠 hook 认识的会话，以 Agent 停下时跑的那个 hook 为准，而且这个 hook 没有消息要交给它；有消息要交时，这一轮带着这些消息继续。只靠工具调用认识的会话两样都不会说：它取走的请求在 Agent 对这份作品的操作停下时算完成。一轮进行中被取走的请求在这一轮结束时算完成，适配器把它留到下一轮才处理时也是这样。
+
+谁来读：
+
+- 事件流（`GET /api/open-artifact.events`）在每次变化时发 `request/state`，带 `artifactId`、`id`、`kind`（`request` 或 `thread`）和 `state`。`wake/state` 照旧发，它说的是这份作品最近一条消息怎么走的，不指明是哪一条。
+- `artifacts.ask` 的回答里带这条请求的 `id`。
+- 类型服务器从作品的 presence（`type.presence`，以及推给它的 `presence`）里读 `requests`：所有还没结束的，加上最近十分钟内结束的，按发出时间排。那里的 `waiting` 就是状态为 `waiting` 的条数。
+- 页面从 agent 状态（`agent.status()`、`agent.onStatus`）里读 `requests`，`agent.send` 的回答里带这条请求的 `id`。页面显示这个 id 下列出的状态，不从 `busy`、条数 `queued`（仍然给出，留给读它的页面）或事件的先后去推断。板上的 claim 比 daemon 知道得更多（Agent 正在这里处理这条请求）：有 claim 时白板显示 `Working…`。
+- Shell 的 Ask 面板记下 `artifacts.ask` 给每条消息的 id，读 `request/state` 和作品的 `requests`（`GET /api/open-artifact.artifact?id=`），刷新或重连后不会漏掉。
+
+台账在磁盘上：重启之后，会话取走的仍是 `taken`；台账说 `waiting`、却没有哪个收件箱里有它的消息的，记成 `failed`。
+
+有 daemon 时，类型服务器不往作品文件夹（`_agent/inbox/`）里写东西：daemon 认识的会话不会去那里看。daemon 接不了的请求（它没在运行，或者拒绝了）回答 `failed`，由用户再发一次。不是用户点击发出的请求（`deliver: "stage"`）以 staged 交给 daemon（`type.wake` 带 `stage: true`）：它在所有者的收件箱里等会话的下一轮，不为它唤醒任何会话。有 daemon 时在文件夹里发现的请求（以前写进去的，或者 daemon 不在时写的）会交给它一次，带着原来的 id 和发送时间；超过一天没人读的直接丢弃。没有 daemon 时文件夹就是队列，由对这个文件夹的 `wait` 来读；每条请求现在在哪，看它的文件在 `_agent/inbox/`、`_agent/taken/`、`_agent/done/` 的哪一个里。
+
+类型服务器在 Agent 对一份作品的操作停下时告诉 daemon（`type.quiet`）：只靠工具调用认识的会话，它取走的请求就在这时算完成。
+
+### 在站点上
+
+发布到站点的作品，站点上的页面读的是同一套状态，由站点给出。站点发给所有者 Agent 的每条请求和评论线程，都按 id 记一行，和消息本身一起写：消息排进所有者的队列时是 `waiting`，被一次 MCP 调用取走时是 `taken`。送到所有者电脑上的消息由那边 daemon 的台账接着记，每次变化 daemon 都告诉站点（`POST link.requests`，站点的 `hello` 里有 `features.requests` 才发）：被会话取走、完成、放回、失败。作品不是从这台电脑发布的，报 `failed`。每条请求的最新状态 daemon 一直留着，直到站点收下；站点连不上就稍后再试。
+
+站点只转述它被告知的内容。旧版本的电脑确认消息时不说自己会回报（`link.ack` 不带 `follows`），站点随即删掉这一行：页面保持原来显示的样子。MCP 调用方的一轮什么时候结束，站点不知道，所以 MCP 取走的请求一直是 `taken`；这样的行，以及两小时没有新消息的 `taken`、`drafted`，不再列出。`done`、`stopped`、`failed` 说十分钟。
+
+站点上的页面和本地一样，从 Agent 状态的 `requests` 里读这些行。站点的 `artifacts.ask` 回答里带请求的 `id`；`GET /api/open-artifact.artifact?id=` 给可以向 Agent 提问的人列出 `requests`；所有者的电脑回报变化时，站点的事件流发 `request/state`。staged 请求（`deliver: "stage"`）带着 staged 标记过去（`wake` 事件上的 `stage`），在所有者电脑上和本地 staged 的一样等着。
 
 ## 载荷
 

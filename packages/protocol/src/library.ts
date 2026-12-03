@@ -16,6 +16,7 @@ import type { ArtifactRole, ShareCloudView } from './type-server.ts';
 import type { WorkspaceDirectoryIdentity } from './workspace-files.ts';
 import { SAMPLE_LIBRARY_ROUTES, type SampleLibraryEvent } from './sample.ts';
 import type { PageMcpLibraryEvent } from './page-mcp.ts';
+import type { ArtifactRequest, RequestState } from './wake.ts';
 
 /** The record the daemon keeps for one artifact (`artifacts/<id>.json`). */
 export interface ArtifactRecord {
@@ -185,6 +186,12 @@ export interface ArtifactView {
    * only. The sync state is `GET remotes`'s. A cloud host leaves it out.
    */
   remote?: ArtifactRemoteView | null;
+  /**
+   * Where the requests and comment threads sent to the agent about this artifact stand, by id: those not settled and
+   * those settled in the last minutes, oldest first. Left out when there are none, and by a host that keeps no such
+   * record. The same as `request/state` says one at a time.
+   */
+  requests?: ArtifactRequest[];
   /** Set by a cloud host in the trash list (`artifacts?trashed=1`): when the artifact went to the trash. */
   trashedAt?: string | null;
   /** Set by a cloud host on one artifact (`artifact?id=`): the owner's agent, for the Ask pane. */
@@ -221,6 +228,8 @@ export interface CloudAgentView {
 export interface CloudAskAnswer {
   via: 'link';
   status: 'delivered' | 'inbox';
+  /** The request's id: what the artifact's `requests` and `request/state` events name it by. */
+  id?: string;
 }
 
 /** `GET /api/open-artifact.artifact?id=`: one artifact with its folder size. */
@@ -372,6 +381,11 @@ export type LibraryEvent =
   | { type: 'types/changed' }
   | { type: 'harness/changed' }
   | { type: 'wake/state'; artifactId: string; via: string; status?: string }
+  /**
+   * Where one request or comment thread sent from an artifact's page stands now (`RequestState`): a page follows what
+   * it sent by the id its send answered. `wake/state` says the same per artifact, for pages older than this.
+   */
+  | { type: 'request/state'; artifactId: string; id: string; kind: 'request' | 'thread'; state: RequestState }
   /** What the person selected on an artifact's page changed (throttled); read it with the Harness API's `view.context`. */
   | { type: 'view/context'; id: string; at: string }
   /** `grant/ask`, `grant/answered`, `sample/used`: a page's use of a model (sample.ts). */

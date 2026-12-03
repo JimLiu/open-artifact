@@ -28,6 +28,7 @@ import {
   type LinkTypeImportResult,
   type LinkTypesResult,
   type LinkTypeUnpublishResult,
+  type LinkRequestState,
   type LinkWrite,
   type RemoteErrorCode,
   type SiteTypeVisibility,
@@ -626,8 +627,14 @@ export class LinkClient {
     return response;
   }
 
-  async ack(ids: string[]): Promise<void> {
-    await this.json<unknown>(LINK_ROUTES.ack, { method: 'POST', json: { ids } });
+  /** `link.ack`. `follows`: this daemon goes on to say where the requests of these events stand ({@link requests}). */
+  async ack(ids: string[], follows = false): Promise<void> {
+    await this.json<unknown>(LINK_ROUTES.ack, { method: 'POST', json: { ids, ...(follows ? { follows: true } : {}) } });
+  }
+
+  /** `link.requests`: where requests the host sent stand here, on a host whose `hello` says `features.requests`. */
+  async requests(states: LinkRequestState[]): Promise<void> {
+    await this.json<unknown>(LINK_ROUTES.requests, { method: 'POST', json: { states } });
   }
 
   call(id: string, action: string, args: unknown): Promise<unknown> {

@@ -94,6 +94,8 @@ export const files = {
   settings: (): string => join(openArtifactHome(), 'settings.json'),
   artifacts: (): string => join(openArtifactHome(), 'artifacts'),
   inbox: (): string => join(openArtifactHome(), 'inbox'),
+  /** The request ledger: where what pages sent to the agent stands, a file per artifact (`requests.ts`). */
+  requests: (): string => join(openArtifactHome(), 'requests'),
   harnesses: (): string => join(openArtifactHome(), 'harnesses'),
   sessions: (): string => join(openArtifactHome(), 'sessions.json'),
   logs: (): string => join(openArtifactHome(), 'logs'),

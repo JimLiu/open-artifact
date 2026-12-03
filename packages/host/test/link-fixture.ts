@@ -61,7 +61,7 @@ export async function makeLinkHost(options: { action?: LinkServices['action']; d
   const now = (): Date => clock;
   const catalog = await Catalog.open(driver, { signingKeys: config.signingKeys, now });
   const events = new HostEvents();
-  const heard = { 'artifact-touched': [], 'artifact-changed': [], 'access-changed': [], outbox: [] } as unknown as LinkHost['heard'];
+  const heard = { 'artifact-touched': [], 'artifact-changed': [], 'access-changed': [], outbox: [], 'request-state': [] } as unknown as LinkHost['heard'];
   const record = <N extends keyof HostEventMap>(name: N): void => {
     events.on(name, (payload) => {
       heard[name].push(payload);

@@ -318,7 +318,7 @@ describe('rooms', () => {
     assert.deepEqual(b.viewer, { id: 'owner', name: 'Bob', role: 'owner', kind: 'user' });
     assert.equal(b.agent.name, 'Agent');
     assert.equal(b.agent.wakesIdle, false, 'not linked: waits');
-    assert.deepEqual(await rooms.typeApi.presence(design.id), { presence: 'offline', canSend: true, canSendSession: false, busy: false, agentName: 'Agent', wakesIdle: false });
+    assert.deepEqual(await rooms.typeApi.presence(design.id), { requests: [], waiting: 0, presence: 'offline', canSend: true, canSendSession: false, busy: false, agentName: 'Agent', wakesIdle: false });
     assert.equal((await rooms.typeApi.presence(board.id)).presence, 'online');
   });
 
@@ -337,6 +337,30 @@ describe('rooms', () => {
     assert.equal((await catalog.listOutbox(bob.id)).length, 0);
     assert.deepEqual(await rooms.typeApi.wake(design.id, { requests: [{ label: 'x', text: 'y' }] }), { status: 'inbox', via: 'link' });
     assert.equal((await catalog.listOutbox(bob.id)).length, 1);
+  });
+
+  // 2026-12-03 (#120): a page had no way to learn what became of a request it sent; the site says where each stands.
+  it('answers a send with the request id, and says by that id where the request stands', async () => {
+    const sent = await at(board.id, 'POST', `${await pathFor(board, userOf(ada), 'owner')}_api/agent/send`, {}, { request: { text: 'make it green' } });
+    const { id } = JSON.parse(sent.body) as { id?: string; status?: string };
+    assert.match(id ?? '', /^[0-9a-f]{12}$/, sent.body);
+    const row = (await catalog.listOutbox(ada.id)).at(-1)!;
+    assert.equal((row.payload as { requests: { id: string }[] }).requests[0]!.id, id);
+    const mine = async (): Promise<string | undefined> => (await rooms.typeApi.presence(board.id)).requests?.find((r) => r.id === id)?.state;
+    assert.equal(await mine(), 'waiting');
+    assert.ok(((await rooms.typeApi.presence(board.id)).waiting ?? 0) >= 1);
+    // The owner's computer took it for a session, and that session's turn ended.
+    await catalog.claimOutbox(row.id, ada.id, 'link');
+    await catalog.ackOutbox(ada.id, [row.id], { follows: true });
+    assert.equal(await mine(), 'waiting', 'on the computer, not yet with a session');
+    await catalog.reportRequests(ada.id, [{ artifactId: board.id, id: id!, kind: 'request', state: 'taken' }]);
+    assert.equal(await mine(), 'taken');
+    await catalog.reportRequests(ada.id, [{ artifactId: board.id, id: id!, kind: 'request', state: 'done' }]);
+    assert.equal(await mine(), 'done');
+    // A staged request rides as staged, and the answer names what was queued.
+    assert.deepEqual(await rooms.typeApi.wake(design.id, { requests: [{ id: 'staged-1', text: 'later' }], stage: true }), { status: 'inbox', via: 'link', ids: ['staged-1'] });
+    assert.equal(((await catalog.listOutbox(bob.id)).at(-1)!.payload as { stage?: boolean }).stage, true);
+    await catalog.ackOutbox(bob.id, (await catalog.listOutbox(bob.id)).map((r) => r.id));
   });
 
   it('lets an editor ask the agent only while the owner allows it, naming them on the outbox row', async () => {
@@ -379,14 +403,14 @@ describe('rooms', () => {
     /** Not there: the Link's offline answer (its name is the most recently used token's, as before). */
     const offline = async (): Promise<void> => {
       const { agentName: _name, ...rest } = await rooms.typeApi.presence(design.id);
-      assert.deepEqual(rest, { presence: 'offline', canSend: true, canSendSession: false, busy: false, wakesIdle: false });
+      assert.deepEqual(rest, { requests: [], waiting: 0, presence: 'offline', canSend: true, canSendSession: false, busy: false, wakesIdle: false });
     };
     const { token } = await catalog.issueAgentToken({ userId: bob.id, label: 'ChatGPT', harness: 'mcp', scopes: ['artifacts.read'], accessTtlMs: 60_000 });
     // Issued, never used: not there.
     await offline();
     await catalog.markAgentTokenUsed(token.id);
     // As a local ChatGPT (an L1 harness): it can be sent to, and is not woken while it idles.
-    assert.deepEqual(await rooms.typeApi.presence(design.id), { presence: 'offline', canSend: true, canSendSession: true, busy: false, agentName: 'ChatGPT', wakesIdle: false });
+    assert.deepEqual(await rooms.typeApi.presence(design.id), { presence: 'offline', canSend: true, canSendSession: true, busy: false, agentName: 'ChatGPT', wakesIdle: false, requests: [], waiting: 0 });
     // Used more than two hours ago: gone again.
     await catalog.driver.run('UPDATE agent_tokens SET used_at = ? WHERE id = ?', [new Date(Date.now() - 2 * 3600_000 - 60_000).toISOString(), token.id]);
     await offline();

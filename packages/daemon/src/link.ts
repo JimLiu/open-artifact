@@ -40,7 +40,10 @@ import {
   type CloudSettings,
   type LinkDeviceStart,
   type LinkEvent,
+  type LinkRequestState,
   type LinkUser,
+  type WakeItemIds,
+  wakeItemsOf,
   type LinkWrite,
   type OpenArtifactSettings,
   type RemoteErrorCode,
@@ -110,6 +113,21 @@ const ARM_SYNC_MS: readonly number[] = [300, 1_500];
 const PUSH_BATCH_BYTES = 4 << 20;
 /** Event ids remembered per remote, so a redelivered event is acknowledged but not handled twice. */
 const HANDLED_KEEP = 2000;
+/** How long request states gather before a site is told of them in one call, ms. */
+const REPORT_DELAY_MS = 150;
+/** Most request states in one `link.requests` call, and most kept for a remote that cannot be reached. */
+const REPORT_BATCH = 200;
+const REPORTS_KEEP = 1000;
+/** How many times in a row telling a site may fail before what was kept for it is dropped. */
+const REPORT_TRIES = 8;
+/** How long a remote's answer to whether it keeps request states is trusted, ms. */
+const FOLLOWS_KEEP_MS = 10 * 60_000;
+
+/** The requests and threads of a wake event that carry an id, as {@link wakeItemsOf} reads them. */
+function wakeIdsOf(event: Extract<LinkEvent, { type: 'wake' }>): WakeItemIds {
+  const withId = (list: unknown): Array<{ id: string }> => (Array.isArray(list) ? list.filter((item): item is { id: string } => !!item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string') : []);
+  return { requests: withId(event.requests), threads: withId(event.threads) };
+}
 /** How long a path the agent wrote through `link.call` waits to be pulled as the agent's own, ms. */
 const AGENT_PATH_MS = 60_000;
 /** After a forwarded call, how long pulled paths no person's event names count as the agent's, ms. */
@@ -307,6 +325,15 @@ export interface LinkHubOptions {
   settings: () => OpenArtifactSettings;
   /** Routes a comment thread or page request to the artifact's owner, as the Type API's wake does. */
   wake: (id: string, item: WakeItem) => Promise<WakeResult>;
+  /** Keeps a request the person only prepared for the owner's next turn, as the Type API's staged wake does. */
+  stage?: (id: string, request: WakeRequestItem) => WakeResult;
+  /**
+   * The items are about to be routed, and came from the remote `name`: whoever follows requests remembers it, and
+   * tells that site where they stand ({@link LinkHub.requestState}).
+   */
+  fromSite?: (id: string, items: WakeItemIds, name: string) => void;
+  /** Where everything the remote `name` sent stands now: said again when its stream connects (a restart, a site that was away). */
+  sentFrom?: (name: string) => Array<{ artifactId: string } & Pick<LinkRequestState, 'id' | 'kind' | 'state'>>;
   /** The artifact's folder as a zip, from its type server's archive. */
   archive: (record: ArtifactRecord) => Promise<Uint8Array>;
   /** Opens the sign-in page in this computer's browser; `null` never does. */
@@ -459,6 +486,13 @@ export class LinkHub {
   presetProblem: string | null = null;
   private presetRetry: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
+  /** Where requests stand that a site is yet to be told, by remote, then by artifact and item: the latest of each. */
+  private readonly reports = new Map<string, Map<string, LinkRequestState>>();
+  private readonly reportTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly reporting = new Set<string>();
+  private readonly reportTries = new Map<string, number>();
+  /** Whether a remote takes `link.requests` (its `hello`), and until when that answer is kept. */
+  private readonly follows = new Map<string, { yes: boolean; until: number }>();
 
   constructor(options: LinkHubOptions) {
     this.o = options;
@@ -501,6 +535,78 @@ export class LinkHub {
     for (const id of [...this.syncs.keys()]) this.untrack(id);
     for (const state of this.autos.values()) clearTimeout(state.timer);
     this.autos.clear();
+    for (const timer of this.reportTimers.values()) clearTimeout(timer);
+    this.reportTimers.clear();
+  }
+
+  // ---- where requests from a site stand ------------------------------------------------------------------------------
+
+  /** Whether the remote keeps where requests stand (`hello.features.requests`); asked once in ten minutes. */
+  private async followsRequests(name: string): Promise<boolean> {
+    const known = this.follows.get(name);
+    if (known && known.until > Date.now()) return known.yes;
+    const yes = (await this.client(name).hello()).features?.requests === 1;
+    this.follows.set(name, { yes, until: Date.now() + FOLLOWS_KEEP_MS });
+    return yes;
+  }
+
+  /**
+   * A request or comment thread the remote `name` sent here changed state: the site is told, so its pages show it.
+   * The latest state of each is kept until the site has it; a site that cannot be reached is tried again, a few
+   * times, and a site that keeps no such record is told nothing.
+   */
+  requestState(name: string, artifactId: string, item: Pick<LinkRequestState, 'id' | 'kind' | 'state'>): void {
+    if (this.closed || !this.remotes.get(name)) return;
+    let pending = this.reports.get(name);
+    if (!pending) this.reports.set(name, (pending = new Map()));
+    const key = `${artifactId}|${item.kind}:${item.id}`;
+    pending.delete(key);
+    pending.set(key, { artifact: artifactId, id: item.id, kind: item.kind, state: item.state });
+    if (pending.size > REPORTS_KEEP) pending.delete(pending.keys().next().value!);
+    this.reportSoon(name, REPORT_DELAY_MS);
+  }
+
+  private reportSoon(name: string, ms: number): void {
+    if (this.closed || this.reportTimers.has(name)) return;
+    const timer = setTimeout(() => {
+      this.reportTimers.delete(name);
+      void this.report(name);
+    }, ms);
+    timer.unref?.();
+    this.reportTimers.set(name, timer);
+  }
+
+  /** Sends what {@link requestState} kept for the remote, one call at a time so the states arrive in order. */
+  private async report(name: string): Promise<void> {
+    const pending = this.reports.get(name);
+    if (!pending?.size || this.closed) return;
+    if (this.reporting.has(name)) return this.reportSoon(name, REPORT_DELAY_MS);
+    this.reporting.add(name);
+    const batch = [...pending.entries()].slice(0, REPORT_BATCH);
+    try {
+      if (!this.remotes.get(name) || !(await this.followsRequests(name))) {
+        pending.clear();
+        return;
+      }
+      await this.client(name).requests(batch.map(([, state]) => state));
+      // One that changed again while this was on its way stays, for the next call.
+      for (const [key, state] of batch) if (pending.get(key) === state) pending.delete(key);
+      this.reportTries.delete(name);
+    } catch (error) {
+      const tries = (this.reportTries.get(name) ?? 0) + 1;
+      if (tries > REPORT_TRIES) {
+        this.o.log(`link: ${name}: could not say where ${pending.size} request(s) stand: ${message(error)}`);
+        pending.clear();
+        this.reportTries.delete(name);
+        return;
+      }
+      this.reportTries.set(name, tries);
+      this.reporting.delete(name);
+      return this.reportSoon(name, this.backoff(tries));
+    } finally {
+      this.reporting.delete(name);
+    }
+    if (pending.size) this.reportSoon(name, 0);
   }
 
   // ---- the default remote and presets --------------------------------------------------------------------------------
@@ -1651,6 +1757,11 @@ export class LinkHub {
           break;
         }
         const response = await client.events(this.remotes.get(name)?.lastEventId ?? null, signal);
+        // A site that came back may be a newer one: what it offers is asked again. And it is told where what it sent
+        // stands now: a change it could not be told of while it was away, or before this daemon restarted, is not lost
+        // (the site changes nothing for a state it has already).
+        this.follows.delete(name);
+        for (const item of this.o.sentFrom?.(name) ?? []) this.requestState(name, item.artifactId, item);
         stream.connected = true;
         stream.attempt = 0;
         stream.lastError = null;
@@ -1690,33 +1801,46 @@ export class LinkHub {
     if (this.streams.get(name) === stream && (signal.aborted || this.closed)) this.streams.delete(name);
   }
 
-  /** Handles an event once (a redelivered one is only acknowledged), then acknowledges it. */
+  /**
+   * Handles an event once (a redelivered one is only acknowledged), then acknowledges it. A wake is acknowledged as
+   * followed when the site keeps where requests stand: from then on this daemon says so ({@link requestState}), and
+   * says at once of one that went nowhere here that it failed.
+   */
   async handleEvent(name: string, event: LinkEvent): Promise<void> {
     let seen = this.handled.get(name);
     if (!seen) this.handled.set(name, (seen = new Set()));
     if (!seen.has(event.id)) {
       seen.add(event.id);
       if (seen.size > HANDLED_KEEP) seen.delete(seen.values().next().value!);
+      let applied = false;
       try {
-        await this.apply(name, event);
+        applied = await this.apply(name, event);
       } catch (error) {
         this.o.log(`link: ${name}: event ${event.id} (${event.type}): ${message(error)}`);
       }
+      if (!applied && event.type === 'wake') for (const item of wakeItemsOf({ source: wakeIdsOf(event) })) this.requestState(name, event.artifact, { ...item, state: 'failed' });
     }
+    const follows = event.type === 'wake' && (await this.followsRequests(name).catch(() => false));
     try {
-      await this.client(name).ack([event.id]);
+      await this.client(name).ack([event.id], follows);
       this.remotes.patch(name, { lastEventId: event.id });
     } catch (error) {
       this.o.log(`link: ${name}: ack of ${event.id} failed: ${message(error)}`);
     }
   }
 
-  private async apply(name: string, event: LinkEvent): Promise<void> {
+  /** Does what the event asks; false when its artifact is not published from here (nothing was done). */
+  private async apply(name: string, event: LinkEvent): Promise<boolean> {
     const record = this.o.store.get(event.artifact);
     if (!record || record.remote?.name !== name) {
       this.o.log(`link: ${name}: event ${event.id} (${event.type}) for ${event.artifact}, which is not published from here: acknowledged`);
-      return;
+      return false;
     }
+    await this.applyTo(record as ArtifactRecord & { remote: ArtifactRemote }, name, event);
+    return true;
+  }
+
+  private async applyTo(record: ArtifactRecord & { remote: ArtifactRemote }, name: string, event: LinkEvent): Promise<void> {
     switch (event.type) {
       case 'wake': {
         const threads = Array.isArray(event.threads) ? event.threads.filter((t): t is WakeThread => !!t && typeof t === 'object' && !!t.id) : [];
@@ -1728,10 +1852,12 @@ export class LinkHub {
           const { from: _ignored, ...rest } = item;
           return from ? { ...rest, from } : rest;
         };
-        const waits = [
-          ...threads.map((thread) => this.o.wake(record.id, { thread: by(thread) })),
-          ...requests.map((r) => this.o.wake(record.id, { request: by({ ...r, id: r.id ?? `req_${Date.now().toString(36)}${randomBytes(3).toString('hex')}` }) as WakeRequestItem })),
-        ];
+        const named = requests.map((r) => by({ ...r, id: r.id ?? `req_${Date.now().toString(36)}${randomBytes(3).toString('hex')}` }) as WakeRequestItem);
+        // The site sent them: it is told where they stand from here on.
+        this.o.fromSite?.(record.id, { threads, requests: named }, name);
+        // Prepared for later by the person: kept for the owner's next turn, no session is woken for it.
+        const stage = event.stage === true ? this.o.stage : undefined;
+        const waits = [...threads.map((thread) => this.o.wake(record.id, { thread: by(thread) })), ...named.map((request) => (stage ? stage(record.id, request) : this.o.wake(record.id, { request })))];
         await Promise.all(waits);
         return;
       }

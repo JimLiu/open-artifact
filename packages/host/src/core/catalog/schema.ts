@@ -317,6 +317,27 @@ export const MIGRATIONS: readonly Migration[] = [
     // no longer revoke the token. Tokens refreshed before this have none and are not replayed.
     statements: ['ALTER TABLE agent_tokens ADD COLUMN rotated_at TEXT'],
   },
+  {
+    version: 13,
+    name: 'request-states',
+    // Where each request and comment thread sent to an owner's agent stands (`Catalog.requestsOf`): written `waiting`
+    // with its outbox row (`outbox_id`), `taken` when an MCP call takes that row, and whatever the owner's computer
+    // reports after it (`taker` `link`). Pages read it by the request's id.
+    statements: [
+      `CREATE TABLE request_states (
+        artifact_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        request_id TEXT NOT NULL,
+        state TEXT NOT NULL,
+        sent_at TEXT NOT NULL,
+        state_at TEXT NOT NULL,
+        outbox_id INTEGER,
+        taker TEXT,
+        PRIMARY KEY (artifact_id, kind, request_id)
+      )`,
+      'CREATE INDEX request_states_outbox ON request_states (outbox_id)',
+    ],
+  },
 ];
 
 /** Applies the migrations not yet applied; returns the versions it applied. */

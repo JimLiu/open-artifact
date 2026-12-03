@@ -71,7 +71,7 @@ import {
   type DataSharedResponse,
   type DataSharesResponse,
 } from '@open-artifact/runtime/http-api';
-import { agentPaths, agentStatus, askedAt, ASKING_MAX_MS, clearAsking, forgetPresence, markAsking, normalizeRequest, readEdits, sendToAgent } from './agent.ts';
+import { agentPaths, agentStatus, askedAt, ASKING_MAX_MS, clearAsking, drainFolderInbox, forgetPresence, markAsking, normalizeRequest, readEdits, sendToAgent, settleTaken } from './agent.ts';
 import { runCheck } from './project-check.ts';
 import type { ActionRequest, TypeServerHealth, OpenResult as OpenArtifactOpenResult, SelectionSnapshot, WakeSender } from '@open-artifact/protocol';
 import type { TypeApiLike } from '@open-artifact/server-sdk';
@@ -487,6 +487,8 @@ class OpenArtifact {
   watcher: FSWatcher | null = null;
   rescanTimer: NodeJS.Timeout | null = null;
   statusTimer: NodeJS.Timeout | null = null;
+  /** Requests left in the folder's inbox were handed to the daemon (once per open artifact). */
+  drained = false;
   /** `watch: 'events'`: the one-shot of the next status change that comes with time (`scheduleStatusDeadline`). */
   deadline: NodeJS.Timeout | null = null;
   /** `watch: 'events'`: watching started (a status timer is not the sign of it there). */
@@ -927,6 +929,9 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     return detach;
   };
 
+  /** What a status says of the requests, as one string: two statuses that say the same compare equal. */
+  const requestsKey = (requests: AgentStatus['requests']): string => (requests ? requests.map((r) => `${r.kind}:${r.id}:${r.state}`).join('|') : '-');
+
   /** Recomputes the agent status and pushes it when it changed. */
   const refreshStatus = async (artifact: OpenArtifact): Promise<AgentStatus> => {
     const said = await agentStatus(artifact.root, daemon, Date.now() - artifact.externalAt < BUSY_MS, artifact.id, artifact.externalAt);
@@ -940,13 +945,27 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       status.wakesIdle !== was.wakesIdle ||
       status.waitingForPerson !== was.waitingForPerson ||
       status.queued !== was.queued ||
+      requestsKey(status.requests) !== requestsKey(was.requests) ||
       status.shows?.n !== was.shows?.n
     ) {
       artifact.agent = status;
       emit(artifact, 'agent', status);
     }
+    // The agent's work on the artifact stopped, and something it took is not settled: said once, to whoever keeps the
+    // record (the daemon's ledger, the folder). They decide what that settles; this server works nothing out.
+    if (was.busy && !status.busy && status.requests?.some((r) => r.state === 'taken')) void agentWentQuiet(artifact);
     if (eventsMode) await scheduleStatusDeadline(artifact, status);
     return status;
+  };
+
+  /** Tells the keepers of the request record that the agent's work on the artifact stopped, then reads the status again. */
+  const agentWentQuiet = async (artifact: OpenArtifact): Promise<void> => {
+    await settleTaken(artifact.root).catch(() => undefined);
+    if (daemon?.quiet) {
+      await daemon.quiet(artifact.id).catch(() => undefined);
+      forgetPresence(daemon, artifact.id);
+    }
+    await refreshStatus(artifact).catch(() => undefined);
   };
 
   /**
@@ -1002,6 +1021,12 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
 
   /** Starts watching while at least one page is connected. */
   const startWatching = async (artifact: OpenArtifact): Promise<void> => {
+    if (daemon && !artifact.drained) {
+      artifact.drained = true;
+      void drainFolderInbox(artifact.root, artifact.id, daemon, (line) => log(`${artifact.id}: ${line}`))
+        .then((moved) => (moved ? refreshStatus(artifact) : undefined))
+        .catch(() => undefined);
+    }
     if (artifact.watcher || artifact.statusTimer || artifact.watching) return;
     if (artifact.sheet || artifact.doc) {
       // A Sheet's or a doc's files change through its store or host, which tells the pages itself. A doc's store also
@@ -1601,8 +1626,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         }
         const result = await sendToAgent({ root: artifact.root, artifactId: artifact.id, request, daemon, from: senderOf(who) });
         log(`${artifact.id}: request "${request.title}" → ${result.status}`);
-        // Waiting now: the pages hear it before the agent can take it, so they can tell when it did.
-        if (result.status === 'queued') {
+        // The pages hear where it stands (by its id) with the answer, not a poll later.
+        if (result.status !== 'failed') {
           if (daemon) forgetPresence(daemon, artifact.id);
           await refreshStatus(artifact).catch(() => undefined);
         }

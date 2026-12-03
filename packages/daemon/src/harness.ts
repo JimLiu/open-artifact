@@ -282,6 +282,12 @@ class SocketConnection implements AdapterConnection {
 type PollWaiter = (items: InboxMessage[]) => void;
 
 /**
+ * A `wake.deliver` answer as the wake router reads it. `pending`: the message waits in the daemon for a polling
+ * adapter's next poll, so no session has it yet (the hub says when a poll takes it, `pollTook`).
+ */
+export type PendingAnswer = WakeDeliverResult & { pending?: true };
+
+/**
  * An adapter that long-polls over HTTP: `POST /api/open-artifact.session.attach`, then
  * `POST /api/open-artifact.session.wait` again and again. It is one session's
  * connection: wakes wait in it until the next poll takes them, and go to the
@@ -300,6 +306,8 @@ class PollConnection implements AdapterConnection {
   /** The open poll's resolver. */
   waiter: PollWaiter | null = null;
   lastSeen = Date.now();
+  /** A poll took these out of {@link queue}: only now does the session's adapter have them. */
+  took: ((messages: InboxMessage[]) => void) | null = null;
 
   constructor(harness: string, caps: AdapterCaps) {
     this.harness = harness;
@@ -316,22 +324,29 @@ class PollConnection implements AdapterConnection {
     this.queue.push({ kind: 'wake', text: wake.text, source: wake.source, artifact: wake.artifact, artifactId: wake.artifactId, at: new Date().toISOString() });
     const open = !!this.waiter;
     this.flush();
-    const status: WakeDeliverStatus = open ? 'delivered' : 'queued';
-    return { status } as never;
+    // With no poll open it waits here, in the daemon, for the adapter's next poll: `pending` says so to the wake router.
+    const answer: PendingAnswer = open ? { status: 'delivered' } : { status: 'queued', pending: true };
+    return answer as never;
   };
+
+  private hand(): InboxMessage[] {
+    const messages = this.queue.splice(0);
+    if (messages.length) this.took?.(messages);
+    return messages;
+  }
 
   private flush(): void {
     if (!this.waiter || !this.queue.length) return;
     const done = this.waiter;
     this.waiter = null;
-    done(this.queue.splice(0));
+    done(this.hand());
   }
 
   /** The next wakes, or `[]` after `timeoutMs`. One poll at a time: a new one ends the old with `[]`. */
   wait(timeoutMs: number): Promise<InboxMessage[]> {
     this.lastSeen = Date.now();
     this.waiter?.([]);
-    if (this.queue.length) return Promise.resolve(this.queue.splice(0));
+    if (this.queue.length) return Promise.resolve(this.hand());
     return new Promise((resolveWait) => {
       const finish: PollWaiter = (items) => {
         clearTimeout(timer);
@@ -388,6 +403,10 @@ export interface HarnessHubOptions {
   openInDesktop?: () => boolean;
   /** Starts the app with an `open-artifact://` link when it is not connected ({@link systemLaunchDesktop}); `null`: never. */
   launchDesktop?: ((url: string) => Promise<boolean>) | null;
+  /** A polling adapter's poll took messages that waited for it in the daemon: the session `key` has them now. */
+  pollTook?: (key: string, messages: InboxMessage[]) => void;
+  /** A turn of a session ended (it ran, and says it no longer does): what it took of the pages' requests is done. */
+  turnEnded?: (session: SessionRef) => void;
   /** The runtime registry and updates (`runtime.ts`): `hello`'s `runtime`, and `runtime.status` / `runtime.update`. */
   runtime?: { hello(harness: string, params: Pick<HelloParams, 'protocols' | 'runtime'>): void; call(method: string, raw: Record<string, unknown>): Promise<unknown> };
 }
@@ -427,9 +446,11 @@ export interface PollParams extends AttachParams {
  * Sets a session's status; a turn's end forgets the artifacts it worked on (not a repeated idle: a wake that came while
  * the session was idle waits for the turn it starts).
  */
-function setStatus(session: LiveSession, status: SessionStatus): void {
-  if (status !== 'running' && session.status === 'running') session.touched = undefined;
+function setStatus(session: LiveSession, status: SessionStatus): boolean {
+  const ended = status !== 'running' && session.status === 'running';
+  if (ended) session.touched = undefined;
   session.status = status;
+  return ended;
 }
 
 /** Adapters, attached sessions, and routing to them. Emits `changed` when any of it changes. */
@@ -502,6 +523,7 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
     let conn = this.polls.get(key);
     if (!conn) {
       conn = new PollConnection(harness, { wake: {}, ...(params.agentName ? { agentName: params.agentName } : {}) });
+      conn.took = (messages) => this.options.pollTook?.(key, messages);
       this.polls.set(key, conn);
       this.connections.add(conn);
       this.options.log(`adapter ${harness} polling for ${key}`);
@@ -511,7 +533,9 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
     const may = sessionMayOf(params.may);
     const role = typeof params.role === 'string' && params.role ? params.role.slice(0, 64) : undefined;
     const status = params.status === 'running' ? 'running' : 'idle';
+    const ended = this.endedByAttach(key, status);
     this.sessions.set(key, { ref, conn, status, attachedAt: new Date().toISOString(), ...(may ? { may } : {}), ...(role ? { role } : {}), ...this.touchedKept(key, status) });
+    if (ended) this.options.turnEnded?.(ref);
     if (params.pid) this.registerPid(params.pid, ref);
     this.emit('changed');
     return { key, inbox: this.options.inbox.take(key) };
@@ -538,7 +562,7 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
   pollStatus(params: PollParams): { ok: true } {
     const { key } = this.pollOf(params);
     const session = this.sessions.get(key);
-    if (session) setStatus(session, params.status === 'running' ? 'running' : 'idle');
+    if (session && setStatus(session, params.status === 'running' ? 'running' : 'idle')) this.options.turnEnded?.(session.ref);
     this.emit('changed');
     return { ok: true };
   }
@@ -672,6 +696,16 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
     return !!session?.conn && session.status === 'running' && !!session.touched?.has(artifactId);
   }
 
+  /** On a fresh attach: whether the session ran a turn before and attaches as no longer running (the turn ended meanwhile). */
+  private endedByAttach(key: string, status: SessionStatus): boolean {
+    return status !== 'running' && this.sessions.get(key)?.status === 'running';
+  }
+
+  /** Whether the session with this key is attached through an adapter, which says when its turns start and end. */
+  attached(key: string): boolean {
+    return !!this.sessions.get(key)?.conn;
+  }
+
   /** On a fresh attach: what the session's turn worked on, kept while it still runs (an adapter that reconnected mid-turn). */
   private touchedKept(key: string, status: SessionStatus): { touched?: Set<string> } {
     const before = this.sessions.get(key);
@@ -744,12 +778,14 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
   }
 
   /** Live delivery: the adapter's answer, or `null` when no adapter can take it. */
-  async deliver(ref: SessionRef, payload: WakePayload): Promise<WakeDeliverResult | WakeDeliverStatus | null> {
+  async deliver(ref: SessionRef, payload: WakePayload): Promise<PendingAnswer | WakeDeliverStatus | null> {
     const conn = this.connectionFor(ref);
     if (!conn?.caps.wake) return null;
     // The whole answer: the wake router checks it, and a `session` in it hands the artifact over (`wake.ts`).
     const result = (await conn.call('wake.deliver', { session: ref.session ?? null, workspace: ref.workspace ?? null, ...payload })) as unknown;
-    return (result as WakeDeliverResult | WakeDeliverStatus | null | undefined) ?? null;
+    // `pending` is the daemon's own word (a poller's queue): an adapter's answer never carries it.
+    if (!(conn instanceof PollConnection) && result && typeof result === 'object') delete (result as PendingAnswer).pending;
+    return (result as PendingAnswer | WakeDeliverStatus | null | undefined) ?? null;
   }
 
   /** When a hook, call or attach last saw `ref`'s session (`sessions.json`), ms since the epoch, or `null`. */
@@ -952,7 +988,9 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
         const may = sessionMayOf(params.may);
         const role = typeof params.role === 'string' && params.role ? params.role.slice(0, 64) : undefined;
         const status = params.status === 'running' ? 'running' : 'idle';
+        const ended = this.endedByAttach(key, status);
         this.sessions.set(key, { ref, conn, status, attachedAt: new Date().toISOString(), ...(may ? { may } : {}), ...(role ? { role } : {}), ...this.touchedKept(key, status) });
+        if (ended) this.options.turnEnded?.(ref);
         conn.sessions.set(key, ref);
         if (params.pid) this.registerPid(params.pid, ref);
         this.emit('changed');
@@ -962,7 +1000,7 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
       case 'session.status': {
         const params = raw as unknown as SessionParams & { status: SessionStatus };
         const session = this.sessions.get(sessionKeyOf({ harness, session: params.session ?? null, workspace: params.workspace ?? null }) ?? '');
-        if (session) setStatus(session, params.status === 'running' ? 'running' : 'idle');
+        if (session && setStatus(session, params.status === 'running' ? 'running' : 'idle')) this.options.turnEnded?.(session.ref);
         this.emit('changed');
         return { ok: true };
       }

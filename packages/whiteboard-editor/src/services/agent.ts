@@ -6,7 +6,7 @@
 
 import { create } from 'zustand';
 import { watchAgentStatus } from '@open-artifact/editor-kit';
-import type { AgentRequest, AgentSendResult } from '@open-artifact/runtime';
+import type { AgentRequest, AgentSendResult, AgentStatus } from '@open-artifact/runtime';
 import { maybeSession } from './session.ts';
 import { boardScope } from './storage-scope.ts';
 
@@ -19,8 +19,8 @@ export interface AgentState {
   name: string;
   /** false: an idle agent is not woken; what is sent waits until the person next talks to it. */
   wakesIdle?: boolean;
-  /** How many requests about this board wait for the agent to take them; left out when the host does not say. */
-  queued?: number;
+  /** Where each request sent about this board stands, by its id; left out when the host does not follow requests. */
+  requests?: AgentStatus['requests'];
 }
 
 export const useAgent = create<AgentState>()(() => ({ available: false, busy: false, name: 'Agent' }));
@@ -74,10 +74,10 @@ export function watchAgent(): () => void {
     } catch { /* Storage is optional in embedded boards. */ }
     settleAgent();
   };
-  const unavailable = () => publish({ available: false, busy: false, name: 'Agent', wakesIdle: undefined, queued: undefined });
+  const unavailable = () => publish({ available: false, busy: false, name: 'Agent', wakesIdle: undefined, requests: undefined });
   if (!agent) unavailable();
   const off = watchAgentStatus(agent, status => publish({
-    available: status.available, busy: status.busy, name: status.name || 'Agent', wakesIdle: status.wakesIdle, queued: status.queued,
+    available: status.available, busy: status.busy, name: status.name || 'Agent', wakesIdle: status.wakesIdle, requests: status.requests,
   }), unavailable);
   return () => {
     off();

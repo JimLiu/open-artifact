@@ -4,7 +4,7 @@
  * on its next tool call, or in a wait.
  */
 
-import { appendFileSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { InboxMessage } from '@open-artifact/protocol';
 import { ensureDir, files } from './paths.ts';
@@ -16,8 +16,15 @@ export type InboxItem = Omit<InboxMessage, 'at'> & { at?: string };
 
 type Waiter = (messages: InboxMessage[]) => void;
 
-/** Options of {@link Inbox}. */
+/**
+ * Options of {@link Inbox}. Every way a message comes to wait or stops waiting is told through one of these, so what
+ * follows the messages (the request ledger, the pages) hears of all of them from here, never from each caller.
+ * {@link Inbox.takeWhere} and {@link Inbox.takeFirst} tell nothing: they take a message out to put it somewhere else (another
+ * inbox, a live delivery), and where it goes next tells.
+ */
 export interface InboxOptions {
+  /** A message waits now: it was appended and no open wait took it ({@link Inbox.append}). */
+  queued?: (key: string, messages: InboxMessage[]) => void;
   /**
    * A session took what waited for it ({@link Inbox.take}: an attach, a tool call, a hook, `inbox.take`, a wait that
    * found messages there), or an open wait took a message as it came ({@link Inbox.append}, {@link Inbox.giveBack}).
@@ -56,14 +63,30 @@ export class Inbox {
     }
     ensureDir(files.inbox());
     appendFileSync(this.fileOf(key), `${JSON.stringify(entry)}\n`);
+    this.report('queued', key, [entry]);
     return { taken: false };
+  }
+
+  /** Every waiting message of every key (after a restart: what the ledger checks itself against). */
+  all(): InboxMessage[] {
+    let names: string[];
+    try {
+      names = readdirSync(files.inbox()).filter((name) => name.endsWith('.jsonl'));
+    } catch {
+      return [];
+    }
+    return names.flatMap((name) => this.read(join(files.inbox(), name)));
   }
 
   /** The waiting messages, left in place. */
   peek(key: string): InboxMessage[] {
+    return this.read(this.fileOf(key));
+  }
+
+  private read(file: string): InboxMessage[] {
     let text: string;
     try {
-      text = readFileSync(this.fileOf(key), 'utf8');
+      text = readFileSync(file, 'utf8');
     } catch {
       return [];
     }
@@ -136,7 +159,7 @@ export class Inbox {
   }
 
   /** Tells the {@link InboxOptions} callback; what it throws never reaches the caller, who has the messages now. */
-  private report(what: 'taken' | 'returned', key: string, messages: InboxMessage[]): void {
+  private report(what: 'queued' | 'taken' | 'returned', key: string, messages: InboxMessage[]): void {
     try {
       this.options[what]?.(key, messages);
     } catch {

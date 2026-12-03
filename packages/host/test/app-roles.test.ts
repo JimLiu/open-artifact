@@ -172,7 +172,13 @@ describe('app roles', () => {
       const detail = (await (await app.fetch(`/api/open-artifact.artifact?id=${id}`, { cookie: as })).json()) as ArtifactView;
       return { boot: boot.cloud?.agent, detail: detail.agent };
     };
-    const asked = async (): Promise<unknown> => (await app.fetch('/api/open-artifact.artifacts.ask', { cookie: ada.cookie, body: { id: board.id, text: 'Tidy it' } })).json();
+    const sentIds: string[] = [];
+    /** The answer without the request's id (random), which is kept in `sentIds`. */
+    const asked = async (): Promise<unknown> => {
+      const { id, ...rest } = (await (await app.fetch('/api/open-artifact.artifacts.ask', { cookie: ada.cookie, body: { id: board.id, text: 'Tidy it' } })).json()) as { id?: string };
+      sentIds.push(id ?? '');
+      return rest;
+    };
     // Ada linked a computer (her agent token), not connected now: it gets a request when it is back.
     const away = { state: 'offline', name: "Ada's Claude" };
     assert.deepEqual(await agentOf(board.id, ada.cookie), { boot: away, detail: away });
@@ -184,6 +190,12 @@ describe('app roles', () => {
     assert.deepEqual(await asked(), { via: 'link', status: 'delivered' });
     app.setLinkOnline(ada.user.id, false);
     assert.deepEqual(await asked(), { via: 'link', status: 'inbox' });
+    // Each answer named its request, and the artifact says by that name where it stands: to those who may ask, only.
+    assert.equal(new Set(sentIds).size, 3);
+    assert.ok(sentIds.every((id) => /^ask_[\w-]{8,}$/.test(id)), sentIds.join(' '));
+    const requestsOf = async (as: string): Promise<unknown> => ((await (await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie: as })).json()) as ArtifactView).requests?.filter((r) => sentIds.includes(r.id));
+    assert.deepEqual(((await requestsOf(ada.cookie)) as Array<{ id: string; state: string }>).map((r) => `${r.id} ${r.state}`), sentIds.map((id) => `${id} waiting`));
+    assert.equal(await requestsOf(cam.cookie), undefined, 'a commenter sends none and reads none');
     // Sam: nothing linked, then an MCP client used just now.
     const solo = await app.artifact(sam.user, { title: 'Solo' });
     const none = { state: 'none', name: 'Agent' };

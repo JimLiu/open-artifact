@@ -6,6 +6,7 @@
 
 import { ARCHIVE_CONTENT_TYPE, askRequestText, type ArtifactDetail, type AskRequest, type CloudAskAnswer, type UpdateArtifactRequest, type WakeRequestItem } from '@open-artifact/protocol';
 import { newArtifactId, purgeArtifact } from '../catalog/catalog.ts';
+import { randomId } from '../crypto.ts';
 import { loadPrincipal, principalRef, type PrincipalRef } from '../authz/access.ts';
 import { effectiveRole, roleAtLeast } from '../authz/roles.ts';
 import { httpError, json, readBody, readJson, type Router } from '../http.ts';
@@ -108,7 +109,9 @@ export function libraryRoutes(router: Router<AppCtx>): void {
     const { access, principal } = await reach(request, ctx, id);
     const view = await artifactViewFor(ctx, access.artifact, access.role, personOf(principal));
     // The folder's size is the platform's; the catalog does not keep it.
-    const detail: ArtifactDetail = { ...view, bytes: 0, agent: await cloudAgent(ctx, access.artifact.ownerUser) };
+    // Where what its pages sent to the owner's agent stands: the Ask pane follows its own requests by id.
+    const requests = mayAsk(access.role, access.artifact) ? await ctx.catalog.requestsOf(id) : [];
+    const detail: ArtifactDetail = { ...view, bytes: 0, agent: await cloudAgent(ctx, access.artifact.ownerUser), ...(requests.length ? { requests } : {}) };
     return json(detail);
   });
 
@@ -235,7 +238,7 @@ export function libraryRoutes(router: Router<AppCtx>): void {
     const label = typeof body.label === 'string' && body.label.trim() ? body.label.trim().slice(0, 80) : undefined;
     await guards.ask(ctx, principal, access.artifact, { text, ...(label ? { label } : {}) });
     const sentAt = ctx.now().toISOString();
-    const requestItem: WakeRequestItem = { id: `ask_${ctx.now().getTime().toString(36)}`, text, sentAt, ...(label ? { label } : {}) };
+    const requestItem: WakeRequestItem = { id: randomId('ask', 8), text, sentAt, ...(label ? { label } : {}) };
     const person = personOf(principal);
     const from = { name: person?.name ?? 'Guest', role: access.role };
     emitEvent(ctx, 'agent.requested', { ...eventBase(access.artifact, principal), owner: access.artifact.ownerUser, text, ...(label ? { label } : {}) });
@@ -246,7 +249,7 @@ export function libraryRoutes(router: Router<AppCtx>): void {
         ? await ctx.plugins.deliverWake({ artifact: access.artifact, owner: userInfo(owner), payload: { kind: 'wake', requests: [{ ...requestItem, sentAt }] }, from: { ...from, ...(person ? { userId: person.id } : {}) } })
         : false;
       if (delivered) {
-        const answer: CloudAskAnswer = { via: 'link', status: 'delivered' };
+        const answer: CloudAskAnswer = { via: 'link', status: 'delivered', id: requestItem.id };
         return json(answer);
       }
     }
@@ -260,7 +263,7 @@ export function libraryRoutes(router: Router<AppCtx>): void {
     ctx.events.emit('outbox', { userId: access.artifact.ownerUser });
     // Kept in the outbox either way; a connected computer is told at once (the outbox event above reaches its stream).
     const online = await Promise.resolve(ctx.linkOnline?.(access.artifact.ownerUser) ?? false).catch(() => false);
-    const answer: CloudAskAnswer = { via: 'link', status: online ? 'delivered' : 'inbox' };
+    const answer: CloudAskAnswer = { via: 'link', status: online ? 'delivered' : 'inbox', id: requestItem.id };
     return json(answer);
   });
 }

@@ -39,9 +39,8 @@ The daemon tries, in order:
    what waited goes to the session live), the daemon sends `wake/state` with `via: "taken"` for its artifact, and the
    page's Ask pane shows what the person sent there as delivered instead of waiting. When an adapter puts it back with
    `inbox.return`, `wake/state` says `via: "inbox"`: it waits in the inbox again. An editor that sends from its own Ask
-   field (the whiteboard's) learns the same from the agent status's `queued`, the number of requests about the artifact
-   still waiting: a request it was told is queued is in the session's hands once that number is back to 0, and done when
-   the session's turn ends.
+   field (the whiteboard's) reads where its request stands by the id the send answered (`AgentStatus.requests`,
+   [below](#where-each-request-stands)).
 3. **Nudge.** When it went to the inbox and the harness's profile has a `nudge`, the daemon runs that command to start a
    turn in the idle session (Codex: `codex queue`; Antigravity: `agentapi send-message`). The turn's hook then hands over
    the messages.
@@ -56,6 +55,92 @@ unless it just did. The same line says when the message was sent (`It was sent a
 ago once that is an hour or more), or that this is not known, so the session checks that an old request still stands.
 The text is stored without that line, since who gets it is known only then. However many wait, all of them move: the
 per-minute wake limit and the merge window apply to new wakes only.
+
+What waits follows the artifact when its owner changes later too. When another session adopts it, takes it over by
+writing it, or is named by an adapter's answer ([ownership moves](tools.md#ownership-moves)), the artifact's wakes still
+in the earlier owner's inbox move to the new owner's, each with a first line that says they were sent to the session
+that had the artifact and never taken; left with no owner, they wait in the `unowned` inbox. So a request the person
+sent is read by whichever session has the artifact. The same holds for a message that comes to wait after the owner
+changed (an adapter puts it back, or it was being delivered meanwhile): it goes on to the session that owns the
+artifact now. What a session started itself (the end of a long action) stays
+in its own inbox.
+
+## Where each request stands
+
+The daemon keeps one record of every request and comment thread a page sent, by its id (`source.requests[].id`,
+`source.threads[].id`): the request ledger, a file per artifact under `requests/` in the Open Artifact home. Nothing
+else works the state out. The inbox and the wake router tell the ledger each time a message comes to wait or a session
+takes it, and the daemon tells it when a session's turn ends.
+
+| State | Means |
+| --- | --- |
+| `waiting` | accepted, and no session has it yet: it is being merged with what follows, waits in an inbox, or waits in the daemon for a polling adapter's next poll |
+| `taken` | a session has it: it took it from its inbox (an attach, a tool call's `messages`, a hook, `inbox.take`, `inbox.wait`, `ArtifactComments wait`), or its adapter took it live |
+| `drafted` | it is in the session's input for the person to send there; the daemon hears no more of it |
+| `done` | the turn of the session that took it ended |
+| `stopped` | the session that took it was not heard of for two hours |
+| `failed` | it went nowhere: the artifact was removed, routing it failed, or the daemon stopped before it reached an inbox |
+
+A message that is put back (`inbox.return`, a polling adapter that goes away with wakes it never polled) is `waiting`
+again. `done`, `stopped` and `failed` are kept for ten minutes, then dropped.
+
+A turn's end is what the session's adapter says (`session.status` going from `running` to `idle`, or an attach as
+`idle` after it ran). For a session known by its hooks, it is the hook that runs when the agent stops, when that hook
+has nothing to hand over; one that hands messages over continues the turn with them. A session known by its tool calls
+only says neither: what it took is done when the agent's work on the artifact stops. Taken while a turn runs, a request
+is done when that turn ends, also when the adapter kept it for the turn after.
+
+Who reads it:
+
+- The event stream (`GET /api/open-artifact.events`) sends `request/state` with `artifactId`, `id`, `kind` (`request`
+  or `thread`) and `state` at every change. `wake/state` is still sent; it says how the last message of an artifact
+  went, not which one.
+- `artifacts.ask` answers with the request's `id`.
+- A type server reads `requests` in the artifact's presence (`type.presence`, and the `presence` it is pushed): every
+  entry not settled, and those settled in the last ten minutes, oldest first. `waiting` there is the number of entries
+  in the state `waiting`.
+- A page reads `requests` in the agent status (`agent.status()`, `agent.onStatus`), and `agent.send` answers with the
+  request's `id`. The page shows the state listed under that id and works nothing out from `busy`, from the count
+  `queued` (still given, for pages that read it) or from the order of events. A board's claim says more than the daemon
+  knows (the agent is at work on this request, here): the whiteboard shows `Working…` while it has one.
+- The Shell's Ask pane keeps the id `artifacts.ask` answered with each message it sent, and reads `request/state` and
+  the artifact's `requests` (`GET /api/open-artifact.artifact?id=`), so a reload or a reconnect misses nothing.
+
+The ledger is on disk: after a restart, what a session took is still `taken`, and an entry that says `waiting` while no
+inbox holds its message is `failed`.
+
+With a daemon, a type server writes nothing into the artifact's folder (`_agent/inbox/`): no session the daemon knows
+looks there. A request the daemon cannot take (it is down, or refuses it) is answered `failed` and the person sends it
+again. One sent without the person's click behind it (`deliver: "stage"`) goes to the daemon as staged (`type.wake`
+with `stage: true`): it waits in the owner's inbox for the session's next turn, and no session is woken for it.
+Requests found in the folder when a daemon is there (written before this, or while it was away) are handed to it once,
+with the id and send time they have; one nobody read for more than a day is dropped. Without a daemon the folder is
+the queue, read by `wait` on that folder, and says where its requests stand by which of `_agent/inbox/`,
+`_agent/taken/` and `_agent/done/` each file is in.
+
+A type server tells the daemon when the agent's work on an artifact stops (`type.quiet`): for a session known by its
+tool calls only, that is when what it took is done.
+
+### On a site
+
+A published artifact's pages on a site read the same states, from the site. The site keeps one row for every request
+and comment thread it sends to the owner's agent, by id, written with the message itself: `waiting` when the message is
+queued for the owner, `taken` when an MCP call takes it. A message that goes to the owner's computer is followed there
+by the daemon's ledger, and the daemon tells the site at every change (`POST link.requests`, on a site whose `hello`
+says `features.requests`): taken by a session, done, put back, failed. One for an artifact that is not published from
+that computer is reported `failed`. The daemon keeps the latest state of each until the site has it, and tries again
+when the site cannot be reached.
+
+The site only passes on what it was told. A computer running an older version acknowledges the message without saying
+it will report (`link.ack` without `follows`), and the site then drops the row: its pages keep what they showed. The
+site is not told when an MCP caller's turn ends, so what an MCP call took stays `taken`; such a row, and any `taken` or
+`drafted` one not heard of for two hours, is no longer listed. `done`, `stopped` and `failed` are said for ten minutes.
+
+A page on the site reads the rows as `requests` in its agent status, as it does locally. The site's
+`artifacts.ask` answers with the request's `id`, its `GET /api/open-artifact.artifact?id=` lists `requests` for those
+who may ask the agent, and its event stream sends `request/state` when the owner's computer reports a change. A staged
+request (`deliver: "stage"`) travels as staged (`stage` on the `wake` event), and waits on the owner's computer the way
+one staged there does.
 
 ## The payload
 

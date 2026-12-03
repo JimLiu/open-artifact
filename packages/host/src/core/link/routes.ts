@@ -17,7 +17,7 @@
  * replaced, its folder, sharing, links, guests and pins gone. Any other id in use is a `conflict`.
  */
 
-import { ARCHIVE_CONTENT_TYPE, ARTIFACT_ID, LINK_API_PREFIX, LINK_ROUTES, shellPath, type LinkArtifact, type LinkArtifactSummary, type LinkArtifactsResult, type LinkFile, type LinkHello, type LinkFilesResult, type LinkManifest, type LinkWrite } from '@open-artifact/protocol';
+import { ARCHIVE_CONTENT_TYPE, ARTIFACT_ID, LINK_API_PREFIX, LINK_ROUTES, REQUEST_STATES, shellPath, type ArtifactRequest, type LinkArtifact, type RequestState, type LinkArtifactSummary, type LinkArtifactsResult, type LinkFile, type LinkHello, type LinkFilesResult, type LinkManifest, type LinkWrite } from '@open-artifact/protocol';
 import { invalidBearer, authenticate } from '../auth/session.ts';
 import { httpError, json, readBody, readJson, type BaseCtx, type Router } from '../http.ts';
 import type { AgentPrincipal, ArtifactRow, OutboxRecord } from '../types.ts';
@@ -111,6 +111,7 @@ export function linkApiRoutes<C extends BaseCtx>(router: Router<C>, services: Li
     route(LINK_ROUTES.hello),
     withAgent<C>(async (_request, ctx, agent) => {
       const features: NonNullable<LinkHello['features']> = {
+        requests: 1,
         ...(services.pages ? { pages: 1 as const } : {}),
         ...(services.siteTypes ? { types: 1 as const } : {}),
       };
@@ -314,7 +315,27 @@ export function linkApiRoutes<C extends BaseCtx>(router: Router<C>, services: Li
         if (!(id > 0)) throw invalid('Each id is an event id from link.events.');
         ids.push(id);
       }
-      await ctx.catalog.ackOutbox(agent.user.id, ids);
+      await ctx.catalog.ackOutbox(agent.user.id, ids, { follows: body.follows === true });
+      return json({});
+    }),
+  );
+
+  router.post(
+    route(LINK_ROUTES.requests),
+    withAgent<C>(async (request, ctx, agent) => {
+      const body = await readJson<unknown>(request, LINK_JSON_BYTES);
+      if (!isRecord(body) || !Array.isArray(body.states)) throw invalid('The body is {states: [{artifact, id, kind, state}, …]}.');
+      if (body.states.length > LINK_MAX_WRITES) throw httpError('too_large', `At most ${LINK_MAX_WRITES} states per request.`);
+      const states: Array<{ artifactId: string; id: string; kind: ArtifactRequest['kind']; state: RequestState }> = [];
+      for (const value of body.states) {
+        if (!isRecord(value) || typeof value.artifact !== 'string' || !ARTIFACT_ID.test(value.artifact)) throw invalid('Each state names its artifact by id.');
+        if (typeof value.id !== 'string' || !value.id || value.id.length > 128) throw invalid('Each state names a request or thread by its id.');
+        if (value.kind !== 'request' && value.kind !== 'thread') throw invalid('kind is "request" or "thread".');
+        if (!REQUEST_STATES.includes(value.state as RequestState)) throw invalid(`state is one of ${REQUEST_STATES.join(', ')}.`);
+        states.push({ artifactId: value.artifact, id: value.id, kind: value.kind, state: value.state as RequestState });
+      }
+      // Rows the site does not have, and other people's artifacts, are left alone (the catalog checks the owner).
+      for (const item of await ctx.catalog.reportRequests(agent.user.id, states)) services.events.emit('request-state', { id: item.artifactId, request: item.id, kind: item.kind, state: item.state });
       return json({});
     }),
   );

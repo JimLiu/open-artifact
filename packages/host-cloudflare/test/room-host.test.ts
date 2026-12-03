@@ -360,7 +360,7 @@ describe('the product room host', () => {
     assert.equal(b.agent.name, 'Agent');
     assert.equal(b.agent.wakesIdle, false, 'not linked: waits');
     const api = (await objectOf(design)).host.host.typeApi;
-    assert.deepEqual(await api.presence(design.id), { presence: 'offline', canSend: true, canSendSession: false, busy: false, agentName: 'Agent', wakesIdle: false });
+    assert.deepEqual(await api.presence(design.id), { requests: [], waiting: 0, presence: 'offline', canSend: true, canSendSession: false, busy: false, agentName: 'Agent', wakesIdle: false });
     assert.equal((await (await objectOf(board)).host.host.typeApi.presence(board.id)).presence, 'online');
   });
 
@@ -435,7 +435,7 @@ describe('the product room host', () => {
     const { token } = await catalog.issueAgentToken({ userId: bob.id, label: 'ChatGPT', harness: 'mcp', scopes: ['artifacts.read'], accessTtlMs: 60_000 });
     assert.equal((await api.presence(design.id)).canSendSession, false);
     await catalog.markAgentTokenUsed(token.id);
-    assert.deepEqual(await api.presence(design.id), { presence: 'offline', canSend: true, canSendSession: true, busy: false, agentName: 'ChatGPT', wakesIdle: false });
+    assert.deepEqual(await api.presence(design.id), { presence: 'offline', canSend: true, canSendSession: true, busy: false, agentName: 'ChatGPT', wakesIdle: false, requests: [], waiting: 0 });
     await catalog.revokeAgentToken(token.id);
     assert.equal((await api.presence(design.id)).canSendSession, false);
   });

@@ -46,7 +46,11 @@ test('a drafted wake: delivered with drafted: true, no inbox, and the owner says
     });
     assert.equal(response.status, 200);
     const answer = (await response.json()) as TypeApiWakeResult;
-    assert.deepEqual(answer, { status: 'delivered', via: 'live', drafted: true });
+    // The request had no id: the daemon gave it one, which the answer carries and the ledger keeps it by.
+    const { ids, ...rest } = answer;
+    assert.deepEqual(rest, { status: 'delivered', via: 'live', drafted: true });
+    assert.match(ids![0]!, /^req_[0-9a-f]{12}$/);
+    assert.deepEqual(daemon.requests.of(record.id).map((e) => [e.id, e.state]), [[ids![0], 'drafted']]);
     assert.equal(delivered.length, 1);
     assert.equal(delivered[0]!.source?.reason, 'request');
     assert.equal(daemon.inbox.count(sessionKeyOf(owner)!), 0, 'drafted counts as delivered: nothing waits in the inbox');

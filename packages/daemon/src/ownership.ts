@@ -49,8 +49,8 @@ export interface OwnershipOptions {
   hub: () => OwnershipHub | null;
   log: (line: string) => void;
   /**
-   * A session became the owner of an artifact no session owned (it wrote it): hands it what waited meanwhile.
-   * `seen`: an adapter saw the write (`agent.wrote`), so no tool result carries those messages.
+   * A session became the owner of an artifact by writing it (no session owned it, or its owner was gone): hands it
+   * what waited meanwhile. `seen`: an adapter saw the write (`agent.wrote`), so no tool result carries those messages.
    */
   claimed?: (id: string, owner: SessionRef, seen: boolean) => void;
 }
@@ -137,6 +137,7 @@ export class Ownership {
       const next: SessionRef = { harness: writer.harness, session: writer.session, workspace: writerWorkspace };
       this.options.store.update(id, { owner: next });
       this.options.log(`owner of ${id}: ${sessionKeyOf(owner)} -> ${writerKey} (its session is gone; another one of ${writer.harness} wrote it)`);
+      this.options.claimed?.(id, next, seen);
       return { moved: true, note: `Its earlier session is gone, so ${artifactUrl(id)} is yours now: comments on it come to this session.` };
     }
     const toldKey = `${id}|${writerKey}`;

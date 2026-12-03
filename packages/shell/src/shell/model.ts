@@ -3,7 +3,7 @@
  * store, so it runs under `node --test`.
  */
 
-import { ELEMENT_FRAGMENT, INLINE_VIEW_FRAGMENT, SLIDE_FRAGMENT, TAKE_OVER_OTHER_HOME, hostToShellOf } from '@open-artifact/protocol';
+import { ELEMENT_FRAGMENT, INLINE_VIEW_FRAGMENT, SLIDE_FRAGMENT, TAKE_OVER_OTHER_HOME, hostToShellOf, type ArtifactRequest, type RequestState } from '@open-artifact/protocol';
 import {
   CHROME_PEER_KEY,
   FRAME_DENIED_REASONS,
@@ -381,6 +381,8 @@ export interface SentMessage {
   /** ISO time. */
   at: string;
   delivery: Delivery;
+  /** The request's id, when the host follows requests: where it stands is read by it ({@link sentAfterRequests}). */
+  id?: string;
 }
 
 /** Appends a sent message, keeping the last `limit`. */
@@ -390,11 +392,38 @@ export function appendSent(list: SentMessage[], message: SentMessage, limit = 50
 
 /**
  * The owner session took what waited in its inbox (`wake/state` with `via: "taken"`): this tab's waiting messages are
- * delivered now. The same list when none was waiting.
+ * delivered now. Only for messages the host does not follow by id (an older host): one with an id is told where it
+ * stands itself ({@link sentAfterRequests}), and a session taking something else does not move it. The same list when
+ * nothing changes.
  */
 export function takenSent(list: SentMessage[]): SentMessage[] {
-  if (!list.some((m) => m.delivery === 'inbox')) return list;
-  return list.map((m) => (m.delivery === 'inbox' ? { ...m, delivery: 'delivered' as const } : m));
+  if (!list.some((m) => m.delivery === 'inbox' && m.id === undefined)) return list;
+  return list.map((m) => (m.delivery === 'inbox' && m.id === undefined ? { ...m, delivery: 'delivered' as const } : m));
+}
+
+/** How the Ask pane shows a request in `state`: it waits, the agent has it, it is in the conversation, or it failed. */
+export function deliveryOfState(state: RequestState): Delivery {
+  if (state === 'waiting') return 'inbox';
+  if (state === 'drafted') return 'drafted';
+  return state === 'failed' ? 'failed' : 'delivered';
+}
+
+/**
+ * This tab's sent messages after the host said where requests stand (`request/state`, one at a time, or the artifact's
+ * `requests`): each message the host names, by its id, is shown as the host says. One it does not name keeps what it
+ * had. The same list when nothing changes.
+ */
+export function sentAfterRequests(list: SentMessage[], requests: ReadonlyArray<Pick<ArtifactRequest, 'id' | 'state'>>): SentMessage[] {
+  if (!requests.length || !list.some((m) => m.id !== undefined)) return list;
+  const said = new Map(requests.map((r) => [r.id, deliveryOfState(r.state)]));
+  let changed = false;
+  const next = list.map((m) => {
+    const delivery = m.id !== undefined ? said.get(m.id) : undefined;
+    if (delivery === undefined || delivery === m.delivery) return m;
+    changed = true;
+    return { ...m, delivery };
+  });
+  return changed ? next : list;
 }
 
 /** Parses stored sent messages, dropping anything malformed. */
@@ -406,7 +435,12 @@ export function parseSent(raw: string | null): SentMessage[] {
     return value.filter(
       (m): m is SentMessage =>
         !!m && typeof m === 'object' && typeof (m as SentMessage).text === 'string' && typeof (m as SentMessage).at === 'string',
-    ).map((m) => ({ text: m.text, at: m.at, delivery: m.delivery === 'inbox' || m.delivery === 'failed' || m.delivery === 'drafted' ? m.delivery : 'delivered' }));
+    ).map((m) => ({
+      text: m.text,
+      at: m.at,
+      delivery: m.delivery === 'inbox' || m.delivery === 'failed' || m.delivery === 'drafted' ? m.delivery : 'delivered',
+      ...(typeof m.id === 'string' && m.id ? { id: m.id } : {}),
+    }));
   } catch {
     return [];
   }

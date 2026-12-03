@@ -229,6 +229,48 @@ test('a comment sent to the agent on the cloud page reaches the owning session, 
   assert.deepEqual(await messages(), []);
 });
 
+// 2026-12-03 (#120): on the site a request stayed "queued" for good: the site knew it had left for the owner's
+// computer and nothing after that. The computer now says where it stands, and the site's pages read it by its id.
+test('a request sent on the site is followed there by its id: waiting, taken by the session, done when its turn ends', async () => {
+  await messages();
+  const asked = await asPerson(adaCookie, 'POST', '/api/open-artifact.artifacts.ask', { id: board, text: 'Tidy the board' });
+  assert.equal(asked.status, 200, asked.body);
+  const { id: requestId } = JSON.parse(asked.body) as { id: string };
+  assert.match(requestId, /^ask_/);
+  const onSite = async (): Promise<string | undefined> => (await host.catalog.requestsOf(board)).find((r) => r.id === requestId)?.state;
+  /** What the Shell reads: the artifact as the site gives it to its owner. */
+  const inView = async (): Promise<string | undefined> => {
+    const answer = await asPerson(adaCookie, 'GET', `/api/open-artifact.artifact?id=${board}`);
+    return (JSON.parse(answer.body) as { requests?: Array<{ id: string; state: string }> }).requests?.find((r) => r.id === requestId)?.state;
+  };
+  /** What a page reads: its type server's word, from the site's record. */
+  const onPage = async (): Promise<string | undefined> => (await host.rooms.typeApi.presence(board)).requests?.find((r) => r.id === requestId)?.state;
+
+  // On the owner's computer, in the session's inbox: it waits, and the site goes on saying so.
+  await waitFor(async () => (await host.catalog.listOutbox(ada.id, 0, 100)).every((row) => row.ackedAt !== null));
+  await waitFor(() => daemon.inbox.peek(ownerKey).length > 0);
+  assert.deepEqual([await onSite(), await inView(), await onPage()], ['waiting', 'waiting', 'waiting']);
+
+  // The session's next tool call takes it.
+  const got = await waitFor(async () => {
+    const list = await messages();
+    return list.length ? list : null;
+  });
+  assert.match(got[0]!, /Tidy the board/);
+  await waitFor(async () => (await onSite()) === 'taken');
+  assert.deepEqual([await inView(), await onPage()], ['taken', 'taken']);
+
+  // Its turn ends.
+  const stop = await fetch(`${state.url}/api/open-artifact.hook`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${state.token}` },
+    body: JSON.stringify({ event: 'Stop', harness: caller.harness, session: caller.session, workspace: caller.workspace, pids: [] }),
+  });
+  assert.equal(stop.status, 200);
+  await waitFor(async () => (await onSite()) === 'done');
+  assert.deepEqual([await inView(), await onPage()], ['done', 'done']);
+});
+
 test('the agent replies from the daemon and the reply shows on the cloud page', async () => {
   const url = `open-artifact://artifact/${board}`;
   const read = await tool('ArtifactComments', { action: 'read', url });

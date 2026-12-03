@@ -96,7 +96,13 @@ export interface CreateRecord {
 }
 
 /** The records of every artifact. Emits `changed` after each write. */
-export class ArtifactStore extends EventEmitter<{ changed: [StoreChange] }> {
+/**
+ * What {@link ArtifactStore} emits as `owner`: the record as it is now, and the session that owned it before (`null`:
+ * no session did). Emitted by every change of a record's owner session, whoever made it.
+ */
+export type OwnerChange = [record: ArtifactRecord, from: SessionRef | null];
+
+export class ArtifactStore extends EventEmitter<{ changed: [StoreChange]; owner: OwnerChange }> {
   private readonly enforceWorkspaceDirectories: boolean;
 
   constructor(enforceWorkspaceDirectories = false) {
@@ -240,7 +246,10 @@ export class ArtifactStore extends EventEmitter<{ changed: [StoreChange] }> {
       const homeProblem = homeRootProblem(patch.root);
       if (homeProblem) throw new OpenArtifactError('invalid_argument', homeProblem);
     }
-    return this.save({ ...record, ...patch, updatedAt: patch.updatedAt ?? new Date().toISOString() });
+    const next = this.save({ ...record, ...patch, updatedAt: patch.updatedAt ?? new Date().toISOString() });
+    // Said here, the one place an owner changes, so nothing that follows an artifact depends on each caller saying it.
+    if (sessionKeyOf(next.owner) !== sessionKeyOf(record.owner)) this.emit('owner', next, record.owner ?? null);
+    return next;
   }
 
   /** Puts back a record {@link remove} took out of the list (Undo). */

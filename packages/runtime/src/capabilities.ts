@@ -36,7 +36,7 @@ import type {
   DocTabResponse,
   DocVersionResponse,
 } from './doc-api.ts';
-import type { SelectionSnapshot, SelectionSnapshotItem } from '@open-artifact/protocol';
+import type { ArtifactRequest, SelectionSnapshot, SelectionSnapshotItem } from '@open-artifact/protocol';
 import type { SampleCapability } from './sample.ts';
 
 export type { SelectionSnapshot, SelectionSnapshotItem };
@@ -280,6 +280,12 @@ export type AgentDelivery =
 /** The outcome of {@link AgentCapability.send}. */
 export interface AgentSendResult {
   status: 'delivered' | 'queued' | 'staged' | 'failed';
+  /**
+   * The request's id: {@link AgentStatus.requests} says where it stands from here on, by this id. `status` is how the
+   * send went at the moment it answered; what became of the request after is read there. Left out by a host that does
+   * not follow requests.
+   */
+  id?: string;
   /** Human-readable reason when `failed`. */
   reason?: string;
   /** With `delivered`: it was put in the agent's conversation for the person to send there. */
@@ -306,10 +312,18 @@ export interface AgentStatus {
    */
   waitingForPerson?: boolean;
   /**
-   * How many requests sent about this artifact (by any page) still wait for the agent to take them. 0 once it took
-   * them: a request a send answered `queued` is in the agent's hands from then on. Left out when this cannot be told.
+   * How many requests sent about this artifact (by any page) still wait for the agent to take them. Left out when this
+   * cannot be told. A count says nothing of one request: read {@link requests} by the id the send answered.
    */
   queued?: number;
+  /**
+   * Where each request and comment thread sent about this artifact stands, by id ({@link AgentSendResult.id}; a
+   * thread's own id): `waiting` for the agent to take it, `taken` (the agent has it), `drafted` (in the agent's
+   * conversation for the person to send there), then `done` (the turn that took it ended), `stopped` or `failed`.
+   * Those not settled and those settled in the last minutes, oldest first. A page shows the state it reads here and
+   * works nothing out from `busy`, `queued` or the order of events. Left out by a host that does not follow requests.
+   */
+  requests?: ArtifactRequest[];
   /** A place the agent asked open pages to bring into view a moment ago (since 1.7.0). Left out: none. */
   shows?: AgentView;
 }

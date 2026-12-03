@@ -33,9 +33,9 @@ export function envPort(env: Partial<TypeServerEnv> = typeServerEnv()): number |
 export type WakeOutcome = TypeApiWakeResult | { status: 'failed'; via: 'failed'; reason: string };
 
 /** Hands page requests to the agent that owns the artifact. Never throws. */
-export async function wakeRequests(daemon: TypeApiLike, id: string, requests: WakeRequestItem[]): Promise<WakeOutcome> {
+export async function wakeRequests(daemon: TypeApiLike, id: string, requests: WakeRequestItem[], stage = false): Promise<WakeOutcome> {
   try {
-    return await daemon.wake(id, { requests });
+    return await daemon.wake(id, { requests, ...(stage ? { stage: true } : {}) });
   } catch (error) {
     return { status: 'failed', via: 'failed', reason: error instanceof Error ? error.message : String(error) };
   }
