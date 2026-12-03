@@ -1,7 +1,7 @@
 /**
  * The chrome around the canvas:
  *
- * - top left: the page switcher (and, outside a Shell, the title);
+ * - top left: the page switcher and Canvas / Prototype;
  * - top right: the artboards' errors, Play, the properties toggle, the zoom
  *   readout and save status;
  * - bottom center: the tools and "Ask <agent>".
@@ -53,34 +53,11 @@ import { openScreen, screenFills, setCanvasView, setScreenFit, useScreens } from
 
 /* ================================ top left ================================ */
 
-/** Top-left card: the page switcher, with the title when no Shell shows it. */
+/** Top-left card: the page switcher and the view switch. The title lives in the page switcher's menu. */
 export function StartCard({ compact = false }: { compact?: boolean }) {
-  const framed = Boolean(session().shell);
-  const readOnly = useDocument((s) => s.readOnly);
-  const title = useDocument((s) => s.title);
   const screen = useView((s) => s.screen?.file ?? null);
   return (
     <Card className="h-9 px-1 py-px">
-      {framed || compact ? null : (
-        <>
-          {readOnly ? (
-            <span className="max-w-56 truncate px-[9px] text-[14px] font-control">{title || 'Untitled design'}</span>
-          ) : (
-            <CommitInput
-              aria-label="Design title"
-              value={title}
-              placeholder="Untitled design"
-              className="h-7 w-44 rounded-[8px] border-transparent bg-transparent px-[9px] text-[14px] font-control text-chrome-fg hover:bg-chrome-hover focus:border-transparent focus:bg-chrome-hover"
-              onCommit={(value) => {
-                const clean = value.trim().slice(0, 200);
-                useDocument.getState().setTitle(clean);
-                useDocument.getState().updateCanvas((c) => ({ ...c, title: clean || undefined }));
-              }}
-            />
-          )}
-          <ChromeDivider />
-        </>
-      )}
       {screen === null ? <PagePill /> : <ScreenPill file={screen} />}
       <ViewControl />
       {compact && <><ChromeDivider /><FootToolbar compact /></>}

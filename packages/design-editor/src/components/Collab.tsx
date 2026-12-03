@@ -3,6 +3,7 @@ import { Eye, History } from 'lucide-react';
 import { useComments } from '../services/comments.ts';
 import { toggleHistoryPanel, useCollabAsideKind } from '../services/collab.ts';
 import { useHistory } from '../services/history.ts';
+import { usePresence } from '../services/presence.ts';
 import { session } from '../services/session.ts';
 import { Card, ChromeButton, ChromeDivider, Tip } from '@open-artifact/editor-kit/react';
 import { PresenceAvatars } from './Presence.tsx';
@@ -33,13 +34,16 @@ export function CollabCard(): ReactNode {
   const shell = Boolean(session().shell);
   const showHistory = !shell && historyAvailable;
   const role = session().viewer.role;
+  const badge = role !== 'owner' && role !== 'editor';
+  // The divider separates History from the avatars or the badge, so it shows only beside them.
+  const someoneHere = usePresence((s) => s.peers.length > 0 || Boolean(s.agentWrote));
   return (
     <Card className="h-9 px-1 py-px empty:hidden" data-collab-card="">
       <PresenceAvatars />
-      {role !== 'owner' && role !== 'editor' ? <RoleBadge /> : null}
+      {badge ? <RoleBadge /> : null}
       {showHistory ? (
         <>
-          <ChromeDivider />
+          {someoneHere || badge ? <ChromeDivider /> : null}
           <Tip label={historyOpen ? 'Hide version history' : 'Version history'}>
             <ChromeButton square pressed={historyOpen} aria-label="Version history" onClick={() => toggleHistoryPanel()}>
               <History {...ICON} />
