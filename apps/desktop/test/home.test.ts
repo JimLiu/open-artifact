@@ -16,25 +16,15 @@ import type { TestProfile } from './lib/env.ts';
  * Throwaway profile, free port that is not 4800; the daemon is stopped by the pid its own daemon.json names.
  */
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { launchApp, library } from './lib/app.ts';
-import { daemonState, freePort, leftovers, makeProfile, stopDaemon, until } from './lib/env.ts';
+import { daemonState, freePort, leftovers, makeProfile, stopDaemon, treeText, until } from './lib/env.ts';
 
 const T = { timeout: 120_000 };
 const WORDS = 'Tide tables for the crossing.';
 const inDocs = (url: string) => /\/docs\/[0-9a-f]+\//.test(url);
-
-/** Every file under `dir` as text, joined. */
-function treeText(dir: string) {
-  let text = '';
-  for (const name of readdirSync(dir)) {
-    const path = join(dir, name);
-    text += statSync(path).isDirectory() ? treeText(path) : readFileSync(path, 'utf8');
-  }
-  return text;
-}
 
 const js = (value: unknown) => JSON.stringify(value);
 

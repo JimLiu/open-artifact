@@ -12,25 +12,16 @@ import type { TestProfile } from './lib/env.ts';
  */
 import { BUILTIN_START } from '@open-artifact/protocol';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { launchApp, library } from './lib/app.ts';
-import { daemonState, freePort, leftovers, makeProfile, sleep, stopDaemon, until } from './lib/env.ts';
+import { daemonState, freePort, leftovers, makeProfile, sleep, stopDaemon, treeText, until } from './lib/env.ts';
 
 const T = { timeout: 120_000 };
 const WORDS = 'Ferry leaves at nine';
 const inDocs = (url: string) => /\/docs\/[0-9a-f]+\//.test(url);
 const inSheets = (url: string) => /\/sheets\/[0-9a-f]+\//.test(url);
-
-function treeText(dir: string) {
-  let text = '';
-  for (const name of readdirSync(dir)) {
-    const path = join(dir, name);
-    text += statSync(path).isDirectory() ? treeText(path) : readFileSync(path, 'utf8');
-  }
-  return text;
-}
 
 /** Every item of a described menu, depth first. */
 const itemsOf = (menu: MenuSnapshot[] | null): MenuSnapshot[] => (menu ?? []).flatMap((item) => [item, ...(item.submenu ? itemsOf(item.submenu) : [])]);

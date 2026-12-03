@@ -20,7 +20,7 @@ export interface ProcessInfo {
  * (`OPEN_ARTIFACT_*`, an agent's session markers) never reach the daemon.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import net from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -34,6 +34,20 @@ export const DEFAULT_HOME = join(homedir(), '.agents', 'open-artifact');
 export const DEFAULT_PORT = 4800;
 /** A PATH with the system's tools (`ps`, `env`) and no `node`. */
 export const NO_NODE_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
+
+/** Every file under `dir` as text, joined. A file gone while it is read (a save's temporary file, renamed) is skipped. */
+export function treeText(dir: string): string {
+  let text = '';
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    try {
+      text += statSync(path).isDirectory() ? treeText(path) : readFileSync(path, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+  return text;
+}
 
 /** Electron's executable (installed by `npm install` and `npx install-electron` in apps/desktop). */
 export function electronBinary() {

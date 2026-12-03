@@ -15,25 +15,15 @@ import type { TestProfile } from './lib/env.ts';
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { launchApp, library } from './lib/app.ts';
-import { alive, cleanEnv, daemonState, electronBinary, freePort, leftovers, makeProfile, RUNTIME, stopDaemon, until } from './lib/env.ts';
+import { alive, cleanEnv, daemonState, electronBinary, freePort, leftovers, makeProfile, RUNTIME, stopDaemon, treeText, until } from './lib/env.ts';
 
 const T = { timeout: 120_000 };
 const WORDS = 'The ferry leaves at nine.';
 const inDocs = (url: string) => /\/docs\/[0-9a-f]+\//.test(url);
-
-/** Every file under `dir` as text, joined. */
-function treeText(dir: string) {
-  let text = '';
-  for (const name of readdirSync(dir)) {
-    const path = join(dir, name);
-    text += statSync(path).isDirectory() ? treeText(path) : readFileSync(path, 'utf8');
-  }
-  return text;
-}
 
 describe('the app, in test mode', () => {
   let profile: TestProfile;
