@@ -50,6 +50,7 @@ import { cmdArchive, cmdDeleteAsset, cmdDsSync } from './more-cli.ts';
 import { ensureGitignore } from './artifact-files.ts';
 import { runCheck } from './project-check.ts';
 import { cmdStills } from './stills-cli.ts';
+import { ShowArgsError, showArgsOf, showPlaceOf } from './show.ts';
 import { motionUploadNext, motionUploadProblem } from './motion.ts';
 import { readEdits } from './agent.ts';
 import { SheetRefusalError } from '@open-artifact/sheets-core';
@@ -430,6 +431,32 @@ async function cmdAsking(args: Args): Promise<number> {
   return 0;
 }
 
+/**
+ * `show <dir> [artboard…] [--page P] [--text T]… [--area x,y,w,h] [--present] [--done]`: the open pages of a design
+ * bring that place into view, through the running server that has it open.
+ */
+async function cmdShow(argv: string[]): Promise<number> {
+  let call: { dir: string; args: Record<string, unknown> };
+  try {
+    call = showArgsOf(argv);
+    if (call.args.done !== true) showPlaceOf(call.args);
+  } catch (error) {
+    if (error instanceof ShowArgsError) throw new UsageError(error.message);
+    throw error;
+  }
+  const root = resolve(call.dir);
+  const record = await liveServer();
+  const { artifacts } = record ? await openArtifact<{ artifacts: { id: string; root: string }[] }>(record, 'list') : { artifacts: [] };
+  const open = artifacts.find((a) => a.root === root);
+  if (!record || !open) {
+    console.error(`No page of ${root} is open: open it first, then show.`);
+    return 2;
+  }
+  const answer = await openArtifact<{ shows: unknown; pages: number }>(record, 'actions/show', { id: open.id, root, args: call.args });
+  console.log(JSON.stringify(answer));
+  return 0;
+}
+
 async function cmdContext(args: Args): Promise<number> {
   const root = artifactRoot(args);
   try {
@@ -647,6 +674,9 @@ const USAGE = `open-artifact-type-server <command>
   asking <dir> [--done]         Just before asking the person something: open pages show that your
                                 work waits on them, until you next read, write or wait (--done: now).
   context <dir> [--json]        Print what the viewer has selected and on screen.
+  show <dir> [artboard…] [--page P] [--text T]… [--area x,y,w,h] [--present] [--done]
+                                A design: open pages bring that place into view while they follow you;
+                                --text (with one artboard, up to three) zooms to the element showing it.
   history <dir> [--all] [--json]
                                 List versions, newest first (who changed which files when).
   history <dir> show <n> <path> Print a file (or db document) as version n left it.
@@ -721,6 +751,15 @@ export async function main(argv: string[]): Promise<number> {
   // A Sheet's and a doc's calls read their own arguments (a payload may be "-", a flag's value a path).
   // read, update, batch and export are both's: the folder's type says whose.
   const call = argv[0];
+  if (call === 'show') {
+    try {
+      return await cmdShow(argv.slice(1));
+    } catch (error) {
+      if (!(error instanceof UsageError)) throw error;
+      console.error(error.message);
+      return 1;
+    }
+  }
   if (call !== undefined && (isSheetsCommand(call) || isDocsCommand(call))) {
     const toDoc = isDocsCommand(call) && (!isSheetsCommand(call) || (argv[1] !== undefined && (await detectType(resolve(argv[1]))) === 'docs'));
     return toDoc ? cmdDoc(call as DocsCommand, argv.slice(1)) : cmdSheet(call, argv.slice(1));

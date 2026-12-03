@@ -180,3 +180,45 @@ describe('createFollower', () => {
     assert.equal(follower.state().unseen, 0);
   });
 });
+
+describe('a place the agent shows', () => {
+  it('follows even while the agent is idle, until the viewer touches the canvas', () => {
+    const { host } = fakeHost();
+    const follower = createFollower(host);
+    follower.showing(true);
+    assert.equal(follower.state().following, true);
+    assert.equal(follower.goShown({ x: 10, y: 20, zoom: 2 }), true);
+    assert.deepEqual(host.camera_, { x: 10, y: 20, zoom: 2 });
+    follower.touched();
+    assert.equal(follower.mayShow(), false);
+    assert.equal(follower.goShown({ x: 0, y: 0, zoom: 1 }), false, 'nothing moves once the viewer took over');
+    assert.deepEqual(host.camera_, { x: 10, y: 20, zoom: 2 });
+    follower.showing(true);
+    assert.equal(follower.mayShow(), false, 'nor for another request in the same run');
+    follower.working(true);
+    assert.equal(follower.mayShow(), true, 'the agent’s next run follows again');
+  });
+
+  it('keeps the framing of fresh work aside while a place is shown', () => {
+    const { host, boxes, advance } = fakeHost();
+    const follower = createFollower(host);
+    follower.working(true);
+    follower.showing(true);
+    boxes.set('A.dc.html', { x: 3000, y: 0, w: 400, h: 300 });
+    follower.remoteChanged();
+    advance(QUIET_MS * 3);
+    assert.equal(host.gone.length, 0);
+    follower.showing(false);
+    assert.equal(host.gone.length, 1, 'the fresh work is framed once the place is let go');
+  });
+
+  it('stays on a page it turned to for the place, and stops when the viewer switches page', () => {
+    const { host } = fakeHost();
+    const follower = createFollower(host);
+    follower.showing(true);
+    follower.turned();
+    assert.equal(follower.mayShow(), true);
+    follower.paged();
+    assert.equal(follower.mayShow(), false);
+  });
+});

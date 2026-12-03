@@ -10,6 +10,10 @@
  * (`show`). Fresh work that stays out of view is counted, with the side it
  * lies on, for the "New while the agent works" chip.
  *
+ * The agent can also ask to show a place (`showing`). While the viewer has
+ * not taken over, the camera goes there (`goShown`) and the framing of fresh
+ * work stands aside; after they have, it stays put until the agent's next run.
+ *
  * This module is pure: time, timers, the camera and the canvas come from a
  * {@link FollowHost}, so it runs under a fake clock in tests.
  */
@@ -130,6 +134,14 @@ export interface Follower {
   viewChanged(): void;
   /** The viewer switched page: start over. */
   paged(): void;
+  /** The page changed to reach a place the agent shows: start over on it, still following. */
+  turned(): void;
+  /** The agent asks to show a place (`true`), or no longer does. */
+  showing(on: boolean): void;
+  /** Moves the camera to the shown place; false once the viewer took over (nothing moves then). */
+  goShown(camera: FollowCamera): boolean;
+  /** A shown place may still change the view: it is asked for and the viewer has not taken over. */
+  mayShow(): boolean;
   /** Go to the new work and follow again (the chip's button). */
   show(): void;
   /** Stop following; returns whether it was following. */
@@ -146,6 +158,8 @@ export function createFollower(host: FollowHost): Follower {
   let allowed = true;
   let ended = false;
   let gaveUp = false;
+  /** A place the agent asked to show is in view or on its way. */
+  let viewing = false;
   let stoppedAt: number | undefined;
   let lastRemoteAt = -Infinity;
   let lingerUntil = -Infinity;
@@ -185,7 +199,7 @@ export function createFollower(host: FollowHost): Follower {
     const artboards = counted.filter((key) => !isNoteKey(key));
     const area = union(counted.map((key) => boxes.get(key)!));
     const next: FollowState = {
-      following: allowed && !ended && !gaveUp && fresh.length > 0 && (working || pending !== undefined || holding.size > 0 || host.now() < lingerUntil),
+      following: allowed && ((viewing && !ended) || (!ended && !gaveUp && fresh.length > 0 && (working || pending !== undefined || holding.size > 0 || host.now() < lingerUntil))),
       unseen: artboards.length || counted.length,
       of: artboards.length > 0 || counted.length === 0 ? 'artboards' : 'notes',
       heading: area ? directionOf(area, view()) : state.heading,
@@ -279,7 +293,7 @@ export function createFollower(host: FollowHost): Follower {
 
   const request = (atOnce = false): void => {
     const hasNew = () => unseenItems().some((key) => !considered.has(key));
-    if (allowed && (atOnce || (working && !ended && hasNew()))) {
+    if (allowed && (atOnce || (!viewing && working && !ended && hasNew()))) {
       pending ??= { since: host.now(), atOnce };
       if (atOnce) pending.atOnce = true;
       if (!cancelRetry) tryFrame();
@@ -360,10 +374,37 @@ export function createFollower(host: FollowHost): Follower {
       reset();
       host.halt();
       boxes = host.boxes();
+      viewing = false;
       stopFollowing();
       refresh();
     },
+    turned() {
+      reset();
+      boxes = host.boxes();
+      refresh();
+    },
+    showing(on) {
+      if (!on) {
+        if (!viewing) return;
+        viewing = false;
+        request();
+        return;
+      }
+      viewing = true;
+      ended = false;
+      gaveUp = false;
+      cancelPending();
+      releaseHolding();
+      refresh();
+    },
+    goShown(camera) {
+      if (!allowed || !viewing) return false;
+      host.go(camera);
+      return true;
+    },
+    mayShow: () => allowed && viewing,
     show() {
+      viewing = false;
       allowed = true;
       ended = false;
       gaveUp = false;

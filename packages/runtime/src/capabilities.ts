@@ -42,7 +42,7 @@ import type { SampleCapability } from './sample.ts';
 export type { SelectionSnapshot, SelectionSnapshotItem };
 
 /** Version of the capability contract described in this file. */
-export const CONTRACT_VERSION = '1.6.0';
+export const CONTRACT_VERSION = '1.7.0';
 
 /* -------------------------------------------------------------------------- */
 /* Errors                                                                     */
@@ -298,6 +298,27 @@ export interface AgentStatus {
    * It is still at work, so pages show that it waits on them rather than that it stopped. Left out: it does not.
    */
   waitingForPerson?: boolean;
+  /** A place the agent asked open pages to bring into view a moment ago (since 1.7.0). Left out: none. */
+  shows?: AgentView;
+}
+
+/**
+ * A place the agent asks the open pages to show (`open-artifact show`): artboards, a page, an area, or a few words
+ * inside one artboard. Names and words come from the agent: a page only looks them up.
+ */
+export interface AgentView {
+  /** Differs with each request: a page acts on each value once, and not on the one it finds when it opens. */
+  n: number;
+  /** Artboards, by their paths under `project/` (at most 64). */
+  boards?: string[];
+  /** A page, by its id or its name. */
+  page?: string;
+  /** An area of the canvas, in canvas px. */
+  area?: { x: number; y: number; w: number; h: number };
+  /** With one artboard: up to three pieces of its text; the page frames the smallest element that shows them all. */
+  text?: string[];
+  /** With one artboard: open it on its own, filling the window. */
+  present?: true;
 }
 
 /** The `agent` capability. */

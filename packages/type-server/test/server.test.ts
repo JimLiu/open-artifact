@@ -334,6 +334,35 @@ describe('type server', () => {
     assert.equal(new URL(body.url).searchParams.get('open_artifact_shell'), 'http://shell.localhost:4700');
   });
 
+  it('carries what the agent asks to show to the open pages, once per request', async () => {
+    const call = (args: Record<string, unknown>): Promise<Response> =>
+      fetch(new URL('/__open-artifact/actions/show', page), {
+        method: 'POST',
+        headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ root, args }),
+      });
+    const response = await fetch(new URL('_api/events?client=show-watcher', page));
+    const reader = response.body!.getReader();
+    try {
+      await nextEvent(reader, (name) => name === 'agent');
+      const asked = await call({ boards: ['Main.dc.html'], text: ['Spring menu'] });
+      assert.equal(asked.status, 200);
+      const status = await nextEvent(reader, (name, data) => name === 'agent' && (data as { shows?: unknown }).shows !== undefined);
+      const shows = (status.data as { shows: { n: number; boards: string[]; text: string[] } }).shows;
+      assert.deepEqual({ boards: shows.boards, text: shows.text }, { boards: ['Main.dc.html'], text: ['Spring menu'] });
+      await call({ boards: ['Main.dc.html'], text: ['Spring menu'] });
+      const again = await nextEvent(reader, (name, data) => name === 'agent' && (data as { shows?: { n: number } }).shows?.n !== shows.n);
+      assert.ok((again.data as { shows: { n: number } }).shows.n > shows.n, 'the same place asked again is a new request');
+      const refused = await call({ text: ['Spring menu'] });
+      assert.equal(refused.status, 400);
+      assert.match(((await refused.json()) as { message: string }).message, /exactly one artboard/);
+      await call({ done: true });
+      await nextEvent(reader, (name, data) => name === 'agent' && (data as { shows?: unknown }).shows === undefined);
+    } finally {
+      await reader.cancel();
+    }
+  });
+
   it('runs the check and upload actions', async () => {
     const call = (path: string, body?: unknown): Promise<Response> =>
       fetch(new URL(path, page), {
@@ -344,7 +373,7 @@ describe('type server', () => {
     const list = (await (await call('/__open-artifact/actions')).json()) as { actions: { name: string }[] };
     assert.deepEqual(
       list.actions.map((a) => a.name),
-      ['check', 'upload', 'context', 'asking', 'snapshot', 'read', 'update', 'refresh', 'batch', 'widget', 'info', 'export', 'duplicate', 'create', 'read', 'update', 'delete', 'batch', 'export', 'import'],
+      ['check', 'upload', 'context', 'asking', 'snapshot', 'show', 'read', 'update', 'refresh', 'batch', 'widget', 'info', 'export', 'duplicate', 'create', 'read', 'update', 'delete', 'batch', 'export', 'import'],
     );
     const asking = (await (await call('/__open-artifact/actions/asking', { id: 'x', root, args: {} })).json()) as { asking: boolean };
     assert.equal(asking.asking, true);
@@ -798,11 +827,11 @@ describe('type server: top-level visits, stale frames and cached editor files', 
 });
 
 describe('actionsOfType', () => {
-  it('lists the server\'s actions for every type, and a Sheet\'s or a doc\'s own after them', async () => {
+  it('lists the server\'s actions for every type, and a design\'s, a Sheet\'s or a doc\'s own after them', async () => {
     const { actionsOfType, SERVER_ACTIONS } = await import('../src/index.ts');
     const server = SERVER_ACTIONS.map((a) => a.name);
     assert.deepEqual(actionsOfType('whiteboard').map((a) => a.name), server);
-    assert.deepEqual(actionsOfType('design').map((a) => a.name), server);
+    assert.deepEqual(actionsOfType('design').map((a) => a.name), [...server, 'show']);
     assert.deepEqual(actionsOfType('sheets').map((a) => a.name), [...server, 'read', 'update', 'refresh', 'batch', 'widget', 'info', 'export']);
     // A doc's list starts with duplicate: nothing depends on where one list ends any more.
     assert.deepEqual(actionsOfType('docs').map((a) => a.name), [...server, 'duplicate', 'create', 'read', 'update', 'delete', 'batch', 'export', 'import']);

@@ -22,7 +22,11 @@ import { designSelectionSnapshot } from '../lib/selection-snapshot.ts';
 import { elementGroupsOf, selectedBoardsOf } from '../lib/selection.ts';
 
 /** Live agent status. */
-export const useAgent = create<{ status: AgentStatus }>()(() => ({
+export const useAgent = create<{
+  status: AgentStatus;
+  /** The place the agent showed before this page heard from it (`null`: none; left out: no status yet). Not acted on. */
+  shownBefore?: number | null;
+}>()(() => ({
   status: { available: false, busy: false, name: 'Agent' },
 }));
 
@@ -111,7 +115,9 @@ export function startPresence(): void {
   });
   publish();
 
-  watchAgentStatus(agent, (status) => useAgent.setState({ status }));
+  watchAgentStatus(agent, (status) =>
+    useAgent.setState((state) => ({ status, shownBefore: state.shownBefore === undefined ? (status.shows?.n ?? null) : state.shownBefore })),
+  );
 }
 
 /** Describes a send result to the viewer. */

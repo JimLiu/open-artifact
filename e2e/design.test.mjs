@@ -1090,6 +1090,57 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       } finally { await page.close(); }
     });
 
+    it('brings a piece of text the agent shows into view, once', T, async () => {
+      const { root, url } = await ctx.openNew('show-text', (_ctx, root) => {
+        copyFixture('design', root);
+        const canvas = canvasOf(root);
+        canvas.boards['Far.dc.html'] = { ...canvas.boards['Main.dc.html'], title: 'Far', x: 4000, y: 2400 };
+        canvas.order.push('Far.dc.html');
+        fs.writeFileSync(path.join(root, 'project/canvas.json'), JSON.stringify(canvas));
+        const source = fs.readFileSync(path.join(root, BOARD), 'utf8');
+        fs.writeFileSync(path.join(root, 'project/Far.dc.html'), source.replace('An artboard the smoke test opens.', 'Fresh <b>spring menu</b>, served all day.'));
+      });
+      const address = new URL('index.html', url);
+      address.searchParams.set('open_artifact_engine', 'off');
+      const camera = 'window.__openArtifactLive()?.camera';
+      // Zoomed out, the canvas draws the artboards as pictures: the frame with the words is mounted once the view nears it.
+      // Where the bold words are on screen, in px.
+      const words = `(() => {
+        const frame = document.querySelector('iframe[data-board="Far.dc.html"]');
+        const bold = frame?.contentDocument?.querySelector('b');
+        if (!bold) return null;
+        const outer = frame.getBoundingClientRect();
+        const inner = bold.getBoundingClientRect();
+        const scale = outer.width / frame.offsetWidth;
+        return { left: outer.left + inner.left * scale, top: outer.top + inner.top * scale, width: inner.width * scale, height: inner.height * scale };
+      })()`;
+      const browser = await ctx.browser();
+      let page = await browser.load(address.href, { ready: `document.querySelector('[data-board-title="Far.dc.html"]') && ${camera}` });
+      try {
+        const before = await page.evaluate(`${camera}.zoom`);
+        const shown = await ctx.cli.json(['show', root, 'Far.dc.html', '--text', 'spring menu']);
+        assert.ok(shown.pages >= 1, 'the open page heard it');
+        assert.deepEqual(shown.shows.text, ['spring menu']);
+        assert.ok(await page.waitFor(`(() => {
+          const box = ${words};
+          return box && Math.abs(${camera}.zoom - 2) < 0.01 && box.left >= 0 && box.top >= 0 && box.left + box.width <= innerWidth && box.top + box.height <= innerHeight
+            && Math.abs(box.left + box.width / 2 - innerWidth / 2) < 40;
+        })()`, 8000), 'the view zooms in on the words, centred, no closer than 2×');
+        const zoomed = await page.evaluate(`${camera}.zoom`);
+        assert.ok(zoomed > before * 2);
+        await page.close();
+        // A page opened afterwards does not go there again.
+        page = await browser.load(address.href, { ready: `document.querySelector('[data-board-title="Far.dc.html"]') && ${camera}` });
+        await new Promise(done => setTimeout(done, 1500));
+        assert.ok(await page.evaluate(`${camera}.zoom`) < zoomed / 2, 'a reload stays on the whole canvas');
+        const done = await ctx.cli.json(['show', root, '--done']);
+        assert.equal(done.shows, null);
+        const refused = await ctx.cli.run(['show', root, '--text', 'spring menu']);
+        assert.notEqual(refused.code, 0);
+        assert.match(refused.stderr, /exactly one artboard/);
+      } finally { await page.close(); }
+    });
+
     it('pastes foreign artboards with their display names and connected imports', T, async () => {
       const { root, url } = await ctx.openNew('paste-artboards');
       const original = fs.readFileSync(path.join(root, BOARD), 'utf8');

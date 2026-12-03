@@ -99,6 +99,7 @@ import { SHEET_ACTIONS, SheetsCommandError, assertSheetFor, isSheetsCommand, run
 import { DOC_API, type DocCallRequest, type DocHistoryRequest, type DocReadRequest, type DocRestoreRequest, type DocSessionRequest, type DocVersionRequest } from '@open-artifact/runtime/doc-api';
 import { DocHost, DocRequestError } from './docs/host.ts';
 import { DOC_ACTIONS, type DocActionName, isDocAction, runDocAction } from './docs/actions.ts';
+import { DESIGN_ACTIONS, ShowArgsError, ShownPlace, showPlaceOf } from './show.ts';
 import { exportDocFile, importDocFile, DocTransferError } from './docs/transfer.ts';
 import { formatOf } from './docs/import.ts';
 import { SAMPLE_ROUTES, handleSample, sampleApiOf } from './sample.ts';
@@ -189,7 +190,7 @@ export interface TypeAction {
  * types a server hosts; this is the list per type, for a caller that must know whose action is whose.
  */
 export function actionsOfType(type: TypeName): readonly TypeAction[] {
-  const own: readonly TypeAction[] = type === 'sheets' ? SHEET_ACTIONS : type === 'docs' ? DOC_ACTIONS : [];
+  const own: readonly TypeAction[] = type === 'sheets' ? SHEET_ACTIONS : type === 'docs' ? DOC_ACTIONS : type === 'design' ? DESIGN_ACTIONS : [];
   return [...SERVER_ACTIONS, ...own];
 }
 
@@ -460,6 +461,8 @@ class OpenArtifact {
   externalAt = 0;
   /** Last agent status sent. */
   agent: AgentStatus = { available: false, busy: false, name: 'Agent' };
+  /** A design: the place the agent last asked its pages to show (`show`). */
+  readonly shown = new ShownPlace();
   watcher: FSWatcher | null = null;
   rescanTimer: NodeJS.Timeout | null = null;
   statusTimer: NodeJS.Timeout | null = null;
@@ -899,14 +902,17 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
 
   /** Recomputes the agent status and pushes it when it changed. */
   const refreshStatus = async (artifact: OpenArtifact): Promise<AgentStatus> => {
-    const status = await agentStatus(artifact.root, daemon, Date.now() - artifact.externalAt < BUSY_MS, artifact.id, artifact.externalAt);
+    const said = await agentStatus(artifact.root, daemon, Date.now() - artifact.externalAt < BUSY_MS, artifact.id, artifact.externalAt);
+    const shows = artifact.shown.current();
+    const status: AgentStatus = shows ? { ...said, shows } : said;
     const was = artifact.agent;
     if (
       status.available !== was.available ||
       status.busy !== was.busy ||
       status.name !== was.name ||
       status.wakesIdle !== was.wakesIdle ||
-      status.waitingForPerson !== was.waitingForPerson
+      status.waitingForPerson !== was.waitingForPerson ||
+      status.shows?.n !== was.shows?.n
     ) {
       artifact.agent = status;
       emit(artifact, 'agent', status);
@@ -933,6 +939,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       const asked = await askedAt(artifact.root);
       if (asked !== null) at = Math.min(at, asked + ASKING_MAX_MS);
     }
+    const showEnds = artifact.shown.endsAt();
+    if (showEnds !== null) at = Math.min(at, showEnds);
     if (at === Infinity || artifact.clients.size === 0 || artifact.deadline) return;
     artifact.deadline = setTimeout(() => {
       artifact.deadline = null;
@@ -1891,6 +1899,25 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     return sendJson(res, answer.status, answer.body);
   };
 
+  /** A design's `show`: its open pages bring the place into view (they follow the agent there). */
+  const runShow = async (body: Partial<ActionRequest>, res: ServerResponse): Promise<void> => {
+    const { root, open, type } = await callTargetOf(body);
+    if (type !== 'design' || !hosted.has(type)) throw new HttpError(404, 'unknown_action', `No action show: ${root} is not a design.`);
+    if (!open) throw new HttpError(409, 'not_open', `${root} is not open here: open it first, then show.`);
+    const args = body.args && typeof body.args === 'object' ? (body.args as Record<string, unknown>) : {};
+    if (args.done === true) open.shown.set(null);
+    else {
+      try {
+        open.shown.set(showPlaceOf(args));
+      } catch (error) {
+        if (error instanceof ShowArgsError) throw new HttpError(400, 'invalid_argument', `show: ${error.message}`);
+        throw error;
+      }
+    }
+    await refreshStatus(open);
+    return sendJson(res, 200, { shows: open.shown.current() ?? null, pages: open.clients.size });
+  };
+
   /** `POST /__open-artifact/actions/<name> {id, root, args}`: the agent's `call`. */
   const runAction = async (name: string, req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const body = await readJson<Partial<ActionRequest>>(req, 64 * 1024 * 1024);
@@ -1902,6 +1929,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       if (!sheetAction || (await callTargetOf(body)).type === 'docs') return runDocCall(name, body, res);
       return runSheetAction(name as SheetCall['name'], body, res);
     }
+    if (name === 'show') return runShow(body, res);
     if (!SERVER_ACTIONS.some((action) => action.name === name)) throw new HttpError(404, 'unknown_action', `No action ${name}.`);
     const opened = typeof body.id === 'string' ? byId.get(body.id) : undefined;
     const root = typeof body.root === 'string' && isAbsolute(body.root) ? resolve(body.root) : opened?.root;
@@ -2020,7 +2048,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
           artifacts: [...byId.values()].map((a) => ({ id: a.id, type: a.type, root: a.root, title: a.title, url: pageUrl(a), pages: a.clients.size })),
         });
       case 'actions':
-        if (req.method === 'GET') return sendJson(res, 200, { actions: [...SERVER_ACTIONS, ...(hosted.has('sheets') ? SHEET_ACTIONS : []), ...(hosted.has('docs') ? DOC_ACTIONS : [])] });
+        if (req.method === 'GET') return sendJson(res, 200, { actions: [...SERVER_ACTIONS, ...(hosted.has('design') ? DESIGN_ACTIONS : []), ...(hosted.has('sheets') ? SHEET_ACTIONS : []), ...(hosted.has('docs') ? DOC_ACTIONS : [])] });
         throw new HttpError(404, 'unknown_action', 'Name the action: /__open-artifact/actions/<name>.');
       default:
         // Reserved `open-artifact.*` actions (db, comments) are answered in runReserved.

@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react';
 import { createFollower, IDLE, type Follower, type FollowState } from '../lib/follow.ts';
 import { noteBounds } from '../lib/notes.ts';
 import { useDocument } from '../state/document.ts';
-import { MIN_ZOOM, useView } from '../state/view.ts';
+import { MIN_ZOOM, useView, type Camera } from '../state/view.ts';
 import { useAgent } from './agent.ts';
 import { glideTo, haltGlide, viewportSize } from './viewport.ts';
 
@@ -17,6 +17,8 @@ import { glideTo, haltGlide, viewportSize } from './viewport.ts';
 const TITLE_HEIGHT = 28;
 
 let follower: Follower | null = null;
+/** The page being turned to reach a place the agent shows: that turn keeps following. */
+let turningTo: string | null | undefined;
 /** Chip subscribers; they outlive the follower, which starts after the first render. */
 const listeners = new Set<() => void>();
 
@@ -64,7 +66,11 @@ export function startFollow(): () => void {
     if (state.status.busy !== previous.status.busy) instance.working(state.status.busy);
   });
   const offView = useView.subscribe((state, previous) => {
-    if (state.page !== previous.page) instance.paged();
+    if (state.page !== previous.page) {
+      if (turningTo !== undefined && state.page === turningTo) instance.turned();
+      else instance.paged();
+      turningTo = undefined;
+    }
     else if (state.camera !== previous.camera) instance.viewChanged();
   });
 
@@ -108,6 +114,28 @@ export function frameKeyPressed(key: string): void {
 /** Goes to the new work and follows again. */
 export function showAgentWork(): void {
   follower?.show();
+}
+
+/** The agent asks to show a place, or no longer does. */
+export function agentShowing(on: boolean): void {
+  follower?.showing(on);
+}
+
+/** Glides to the shown place; false once the viewer took over. */
+export function goToShownPlace(camera: Camera): boolean {
+  return follower?.goShown(camera) ?? false;
+}
+
+/** A shown place may still change the view (the viewer has not taken over). */
+export function mayShowPlace(): boolean {
+  return follower?.mayShow() ?? false;
+}
+
+/** Turns to `page` to reach a shown place, still following. */
+export function turnForShownPlace(page: string | null): void {
+  turningTo = page;
+  useView.getState().setPage(page);
+  turningTo = undefined;
 }
 
 /** Stops following. */
