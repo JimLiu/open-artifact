@@ -110,7 +110,14 @@ Agent。不支持 MCP Apps 的应用看不到这个工具。Codex 的卡片只�
 
 ### 2. 作为 skill 给其他 Agent 用
 
-把解压目录里的 `codex/skills/open-artifact/` 复制到 Agent 的 skill 目录。它自带后台服务，Agent 可以通过命令行使用。
+用 [Skills CLI](https://github.com/vercel-labs/skills) 安装预构建的 skill。它自带后台服务，Agent 通过命令行使用：
+
+```bash
+npx skills add JimLiu/open-artifact-skills -g
+```
+
+升级用 `npx skills update`。每个版本都会提交到 [JimLiu/open-artifact-skills](https://github.com/JimLiu/open-artifact-skills)
+并打上 `vX.Y.Z` tag。不用 Skills CLI 的话，把解压目录里的 `codex/skills/open-artifact/` 复制到 Agent 的 skill 目录。
 在解压目录中可以运行：
 
 ```bash

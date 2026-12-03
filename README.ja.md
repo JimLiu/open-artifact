@@ -116,8 +116,16 @@ DeepSeek Harness では、新しいバージョンが提供されたら、Open A
 
 ### 2. ほかのエージェント向けの skill として使う
 
-展開したプラグインバンドルから `codex/skills/open-artifact/` を、エージェントの skill ディレクトリにコピーします。これには
-デーモンが含まれており、エージェントはコマンドラインからデーモンを操作します。展開したバンドルのルートで、次を試せます。
+ビルド済みの skill を [Skills CLI](https://github.com/vercel-labs/skills) でインストールします。これにはデーモンが含まれており、
+エージェントはコマンドラインからデーモンを操作します。
+
+```bash
+npx skills add JimLiu/open-artifact-skills -g
+```
+
+`npx skills update` でアップグレードします。各リリースは [JimLiu/open-artifact-skills](https://github.com/JimLiu/open-artifact-skills)
+にコミットされ、`vX.Y.Z` タグが付きます。Skills CLI を使わない場合は、展開したプラグインバンドルから
+`codex/skills/open-artifact/` をエージェントの skill ディレクトリにコピーします。展開したバンドルのルートで、次を試せます。
 
 ```bash
 node codex/skills/open-artifact/scripts/open-artifact.mjs artifact '{"action":"list","scope":"types"}'

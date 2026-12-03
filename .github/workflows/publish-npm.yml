@@ -112,3 +112,15 @@ jobs:
             exit 0
           fi
           node scripts/publish-orca-repo.mjs --version "$GITHUB_REF_NAME"
+
+      - name: Sync skills repo
+        if: github.ref_type == 'tag' && !inputs.dry-run
+        env:
+          SKILLS_DEPLOY_KEY: ${{ secrets.SKILLS_DEPLOY_KEY }}
+          SKILLS_REPO_TOKEN: ${{ secrets.SKILLS_REPO_TOKEN }}
+        run: |
+          if [[ -z "$SKILLS_DEPLOY_KEY" && -z "$SKILLS_REPO_TOKEN" ]]; then
+            echo "::notice::Neither SKILLS_DEPLOY_KEY nor SKILLS_REPO_TOKEN is set; skipping sync to JimLiu/open-artifact-skills."
+            exit 0
+          fi
+          node scripts/publish-skills-repo.mjs --version "$GITHUB_REF_NAME"

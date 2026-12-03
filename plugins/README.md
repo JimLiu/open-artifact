@@ -19,7 +19,7 @@ every type, with each type's own editor and comments inside. `/open-artifact sli
 | [`omp/`](omp/README.md) | OMP (`omp` CLI) | native tools, skill, system prompt, `/open-artifact` | right away: the owner's words as a user message (a new turn when OMP is idle, steered into the running turn otherwise), anyone else's as a custom message the model reads (a full adapter, L3) |
 | [`hermes/`](hermes/README.md) | Hermes Agent (CLI and gateway) | native tools, skill | in the gateway, right away: the owner's words as a new turn of the session that owns the artifact; anyone else's wait for its next turn, where the model reads them as data (a full adapter over `open-artifact harness --stdio`, L3) |
 | [`chatgpt/`](chatgpt/README.md) | ChatGPT on the web | MCP tools over HTTPS, a card | in the next tool result, or when the person presses "Send comments to ChatGPT" on the card |
-| [`../skills/open-artifact/`](../skills/open-artifact/SKILL.md) | any other agent that reads skills | the command line | in the result of any call, or by `wait` |
+| [`../skills/open-artifact/`](../skills/open-artifact/SKILL.md) | any other agent that reads skills (`npx skills add JimLiu/open-artifact-skills -g`) | the command line | in the result of any call, or by `wait` |
 
 Whatever the app, comments also come back in the `messages` of any Open Artifact tool result, and an agent can
 wait for them (`ArtifactComments {action: "wait"}`). A full thread ID and its unique prefix identify the same discussion across adapters.
@@ -86,7 +86,10 @@ comments into your sessions, on `@open-artifact/harness-kit` or over `open-artif
 ## Install and upgrade
 
 Follow your app's guide above. GitHub Releases includes `open-artifact-plugins.zip` with the prebuilt plugin
-folders, the ChatGPT web connector and the local marketplace catalogs. The
+folders, the ChatGPT web connector and the local marketplace catalogs. For an agent with no plugin, the prebuilt skill
+installs with `npx skills add JimLiu/open-artifact-skills -g` and upgrades with `npx skills update`: each release's
+Publish to npm run commits `skills/open-artifact/` (under `skills/`, with `skills/README.md` as the repository's README)
+to `JimLiu/open-artifact-skills` and tags it, with `scripts/publish-skills-repo.mjs`. The
 [quick start](../README.md#1-as-a-plugin-in-your-agent-app-recommended) covers installation from npm for DeepSeek Harness,
 Pi and OMP.
 

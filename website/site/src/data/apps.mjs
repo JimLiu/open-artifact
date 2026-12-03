@@ -168,12 +168,12 @@ export const APPS = [
     name: 'Any other agent',
     nameZh: '其他任何 Agent',
     sub: { en: 'Skill + command line', zh: 'Skill + 命令行' },
-    zip: true,
+    zip: false,
     steps: {
-      en: ['Copy codex/skills/open-artifact/ from the extracted bundle to your agent\'s skill directory. It carries the daemon, and the agent drives it from the command line.', 'From the extracted bundle root, try:'],
-      zh: ['把解压目录里的 codex/skills/open-artifact/ 复制到 Agent 的 skill 目录。它自带后台服务，Agent 通过命令行使用。', '在解压目录中可以试试：'],
+      en: ['Install the prebuilt skill with the Skills CLI (npx skills update upgrades it). It carries the daemon, and the agent drives it from the command line.'],
+      zh: ['用 Skills CLI 安装预构建的 skill（升级用 npx skills update）。它自带后台服务，Agent 通过命令行使用。'],
     },
-    code: `node codex/skills/open-artifact/scripts/open-artifact.mjs artifact '{"action":"list","scope":"types"}'`,
+    code: 'npx skills add JimLiu/open-artifact-skills -g',
     guide: ghFile('skills/open-artifact/SKILL.md'),
   },
 ];

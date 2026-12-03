@@ -122,8 +122,17 @@ the page's address instead.
 
 ### 2. As a skill for any other agent
 
-Copy `codex/skills/open-artifact/` from the extracted plugin bundle to your agent's skill directory. It carries
-the daemon, and the agent drives it from the command line. From the extracted bundle root, you can try:
+Install the prebuilt skill with the [Skills CLI](https://github.com/vercel-labs/skills). It carries the daemon, and
+the agent drives it from the command line:
+
+```bash
+npx skills add JimLiu/open-artifact-skills -g
+```
+
+`npx skills update` upgrades it. Every release is committed to
+[JimLiu/open-artifact-skills](https://github.com/JimLiu/open-artifact-skills) and tagged `vX.Y.Z` there. Without the
+Skills CLI, copy `codex/skills/open-artifact/` from the extracted plugin bundle to your agent's skill directory.
+From the extracted bundle root, you can try:
 
 ```bash
 node codex/skills/open-artifact/scripts/open-artifact.mjs artifact '{"action":"list","scope":"types"}'
