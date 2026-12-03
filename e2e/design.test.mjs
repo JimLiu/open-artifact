@@ -24,6 +24,18 @@ const PART = { index: Number(new URL(import.meta.url).searchParams.get('part') ?
 const BOARD = 'project/Main.dc.html';
 const canvasOf = root => JSON.parse(fs.readFileSync(path.join(root, 'project', 'canvas.json'), 'utf8'));
 
+/** An artboard title's control: problem, tweaks, expand, export or play (the PLAY menu, or EDIT / STOP while it plays). */
+const titleAction = (file, action) => `document.querySelector('[data-board-title="${file}"] [data-board-action="${action}"]')`;
+/** The artboard's EDIT (or STOP) control: shown while it plays. */
+const playingShown = file => `(${titleAction(file, 'play')})?.textContent.trim().match(/^(Edit|Stop)$/) != null`;
+/** Opens the artboard title's PLAY menu and picks `item` ('Play on canvas' or 'Play full screen'). */
+async function playFromTitle(page, file, item = 'Play on canvas') {
+  await page.evaluate(`${titleAction(file, 'play')}.click()`);
+  const row = `[...document.querySelectorAll('[role=menuitem]')].find(el => el.textContent.trim() === ${JSON.stringify(item)})`;
+  assert.ok(await page.waitFor(row), `the PLAY menu offers ${item}`);
+  await page.evaluate(`${row}.click()`);
+}
+
 // In the page: `__record(w, h, name)` makes a one-second webm; `__clip` is a 160 × 90 one; `__drop(files, x, y)` drops
 // files on the canvas (by default at a point outside the artboard, where a drop makes notes); `__paste(files)` pastes
 // them; the next file picker gets `__pick`.
@@ -369,9 +381,8 @@ editorSuite({
         try {
           assert.ok(await page.waitFor(textIn('Menu deck')));
           assert.equal(await page.evaluate("document.querySelectorAll('[data-layout-guide]').length"), 1);
-          const clickTitle = name => page.evaluate(`document.querySelector('[data-board-title="Main.dc.html"] button[aria-label="${name}"]').click()`);
-          await clickTitle('Play on canvas');
-          assert.ok(await page.waitFor(`document.querySelector('[aria-label="Stop playing"]') && !document.querySelector('[data-layout-guide]')`));
+          await playFromTitle(page, 'Main.dc.html');
+          assert.ok(await page.waitFor(`${playingShown('Main.dc.html')} && !document.querySelector('[data-layout-guide]')`));
           const at = await page.evaluate(`(() => {
             const frame = document.querySelector('iframe[data-board="Main.dc.html"]');
             const rect = frame.getBoundingClientRect();
@@ -380,10 +391,10 @@ editorSuite({
             return { x: rect.left + (link.left + 10) * zoom, y: rect.top + (link.top + link.height / 2) * zoom };
           })()`);
           await page.click(at.x, at.y);
-          assert.ok(await page.waitFor(`document.querySelector('[data-board-title="Next.dc.html"] button[aria-label="Stop playing"]')`));
-          await clickOn(page, buttonNamed('Stop playing'));
+          assert.ok(await page.waitFor(playingShown('Next.dc.html')));
+          await clickOn(page, titleAction('Next.dc.html', 'play'), 'Edit');
           assert.ok(await page.waitFor(`document.querySelector('[data-layout-guide="columns"]')`));
-          await clickTitle('Tweaks');
+          await page.evaluate(`${titleAction('Main.dc.html', 'tweaks')}.click()`);
           await clickOn(page, buttonNamed('Properties'));
           await clickOn(page, buttonNamed('Hide guide'));
           assert.ok(await until(() => canvasOf(root).boards['Main.dc.html'].guides[0].hidden, 10000));
@@ -465,16 +476,16 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       try {
         const inFrame = (file, code) => `(() => { const doc = document.querySelector('iframe[data-board="${file}"]')?.contentDocument; return doc ? ${code} : undefined; })()`;
         const count = file => page.evaluate(inFrame(file, `doc.getElementById('count')?.textContent`));
-        const play = file => page.evaluate(`document.querySelector('[data-board-title="${file}"] button[aria-label="Play on canvas"]').click()`);
-        const stopShown = file => `!!document.querySelector('[data-board-title="${file}"] button[aria-label="Stop playing"]')`;
+        const play = file => playFromTitle(page, file);
+        const stopShown = playingShown;
 
         await play('Main.dc.html');
         assert.ok(await page.waitFor(stopShown('Main.dc.html')));
         for (let i = 0; i < 3; i++) await page.evaluate(inFrame('Main.dc.html', `doc.getElementById('bump').click()`));
         assert.ok(await page.waitFor(inFrame('Main.dc.html', `doc.getElementById('count').textContent === 'Clicks: 3'`)), 'the clicks count up while playing');
 
-        await clickOn(page, buttonNamed('Stop playing'));
-        assert.ok(await page.waitFor(`!${stopShown('Main.dc.html')}`));
+        await clickOn(page, titleAction('Main.dc.html', 'play'), 'Edit');
+        assert.ok(await page.waitFor(`!(${stopShown('Main.dc.html')})`));
         assert.equal(await count('Main.dc.html'), 'Clicks: 3', 'stopping keeps how the run ended');
         await play('Main.dc.html');
         assert.ok(await page.waitFor(inFrame('Main.dc.html', `doc.getElementById('count').textContent === 'Clicks: 0'`)), 'playing again starts over');
@@ -560,6 +571,55 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       } finally { await page.close(); }
     });
 
+    // 2026-12-03: the title's Play did nothing you could see; it is now a PLAY menu, and EDIT while the artboard plays.
+    it('an artboard title offers PLAY (on the canvas or full screen), EDIT while it plays, Open full window and Export', T, async () => {
+      const { url } = await ctx.openNew('board-title-actions', (_ctx, root) => {
+        copyFixture('design', root);
+        const canvas = canvasOf(root);
+        const entry = canvas.boards['Main.dc.html'];
+        canvas.boards['Main.dc.html'] = { ...entry, title: 'Start', is_interactive: true };
+        canvas.boards['Static.dc.html'] = { ...entry, title: 'Static', x: 960 };
+        canvas.order.push('Static.dc.html');
+        fs.writeFileSync(path.join(root, 'project/canvas.json'), JSON.stringify(canvas));
+        fs.copyFileSync(path.join(root, BOARD), path.join(root, 'project/Static.dc.html'));
+      });
+      const page = await (await ctx.browser()).load(new URL('index.html', url).href, { ready: titleAction('Static.dc.html', 'export') });
+      try {
+        const actions = file => page.evaluate(`[...document.querySelectorAll('[data-board-title="${file}"] [data-board-action]')].map(b => b.dataset.boardAction).join()`);
+        assert.equal(await actions('Main.dc.html'), 'tweaks,export,play', 'an interactive artboard offers Tweaks, Export and PLAY');
+        assert.equal(await actions('Static.dc.html'), 'tweaks,expand,export', 'a still one opens full window instead of playing');
+        assert.equal(await page.evaluate(`${titleAction('Main.dc.html', 'play')}.textContent.trim()`), 'Play');
+
+        await page.evaluate(`${titleAction('Main.dc.html', 'play')}.click()`);
+        const rows = `[...document.querySelectorAll('[role=menuitem]')].map(el => el.textContent.trim())`;
+        assert.ok(await page.waitFor(`${rows}.length === 2`), 'the PLAY menu opened');
+        assert.deepEqual(await page.evaluate(rows), ['Play on canvas', 'Play full screen']);
+        await page.press('Escape');
+
+        await playFromTitle(page, 'Main.dc.html');
+        assert.ok(await page.waitFor(playingShown('Main.dc.html')), 'playing turns PLAY into EDIT');
+        assert.equal(await actions('Static.dc.html'), 'tweaks,expand,export', 'the other artboard keeps its controls');
+        await clickOn(page, titleAction('Main.dc.html', 'play'), 'Edit');
+        assert.ok(await page.waitFor(`!(${playingShown('Main.dc.html')}) && !!document.querySelector('[data-board-title="Main.dc.html"]').closest('[data-gesture-bound]')`), 'EDIT stops it and selects the artboard');
+
+        await page.evaluate(`${titleAction('Static.dc.html', 'export')}.click()`);
+        assert.ok(await page.waitFor(`${rows}.length === 8`), 'the Export menu opened');
+        assert.deepEqual((await page.evaluate(rows)).map(row => row.replace(/(\.\w+\))[\s\S]*$/, '$1').replace(/(PNG \d×)[\s\S]*$/, '$1')),
+          ['PNG 1×', 'PNG 2×', 'PDF (.pdf)', 'HTML (.zip)', 'All artboards (.pdf)', 'All artboards (.png)', 'Selected artboards (.pdf)', 'Entire project (.zip)']);
+        await page.press('Escape');
+
+        await clickOn(page, titleAction('Static.dc.html', 'expand'), 'Open full window');
+        assert.ok(await page.waitFor(buttonNamed('Back to canvas')), 'Open full window shows the focused view');
+        await clickOn(page, buttonNamed('Back to canvas'));
+        assert.ok(await page.waitFor(titleAction('Main.dc.html', 'play')));
+
+        await playFromTitle(page, 'Main.dc.html', 'Play full screen');
+        assert.ok(await page.waitFor(`document.querySelector('[data-testid="dc-view"] [data-view="prototype"]')?.getAttribute('aria-checked') === 'true'`), 'Play full screen opens Prototype view');
+        assert.ok(await page.waitFor(`!!document.querySelector('button[aria-label^="Screen: Start."]')`), 'on this artboard');
+        assert.deepEqual(page.problems, []);
+      } finally { await page.close(); }
+    });
+
     it('the CLI opens the global shell and copies a link to the selected design page', T, async () => {
       const { url } = await ctx.openNew('design-page-share', (_ctx, root) => {
         copyFixture('design', root);
@@ -623,7 +683,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       } finally { await shell.close(); }
       const playing = await browser.load(url + '#play-main-dc-html', { ready: onPage('Review page') });
       try {
-        assert.ok(await playing.waitFor(buttonNamed('Stop playing')), 'the artboard runs on the canvas');
+        assert.ok(await playing.waitFor(playingShown('Main.dc.html')), 'the artboard runs on the canvas');
       } finally { await playing.close(); }
       const unknown = await browser.load(url + '#artboard-nowhere', { ready: onPage('First page') });
       try {
@@ -789,7 +849,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       const focus = async url => {
         const page = await browser.load(new URL('index.html', url).href, { ready: `document.querySelector('[data-board-title="Main.dc.html"]')`, settle: 800 });
         assert.ok(await page.waitFor(WEB_FONT_LOADED, 20000), 'the artboard loaded its web font');
-        await clickOn(page, `document.querySelector('[data-board-title="Main.dc.html"] button[aria-label="Focus"], [data-board-title="Main.dc.html"] button[aria-label="Play full screen"]')`, 'Focus');
+        await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
         assert.ok(await page.waitFor(buttonNamed('Back to canvas')), 'the focused view opened');
         return page;
       };
@@ -851,7 +911,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
               const title = ${title};
               const board = ${board}.getBoundingClientRect();
               const heading = title.getBoundingClientRect();
-              const button = title.querySelector('button[aria-label="Focus"]').getBoundingClientRect();
+              const button = title.querySelector('[data-board-action="export"]').getBoundingClientRect();
               const size = ${size}.getBoundingClientRect();
               const guide = document.querySelector('[data-layout-guide="grid"]');
               const guideBox = guide.getBoundingClientRect();
@@ -883,7 +943,8 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
           }
 
           await zoomTo(0.06);
-          assert.ok(await page.waitFor(`${title}.getBoundingClientRect().width === 60 && !${title}.querySelector('button').getClientRects().length`));
+          // At 60px the title's controls are left to a screen reader: each one is visually hidden.
+          assert.ok(await page.waitFor(`${title}.getBoundingClientRect().width === 60 && [...${title}.querySelectorAll('[data-board-actions] > *')].every(el => el.getBoundingClientRect().width <= 1)`));
           await zoomTo(0.02);
           assert.ok(await page.waitFor(`${title}.getClientRects().length === 0`), 'titles below 24 CSS pixels are hidden');
           await zoomTo(0.43);
@@ -1028,7 +1089,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       });
       const page = await browser.load(new URL('index.html', url).href, { ready: `document.querySelector('[data-board-title="Main.dc.html"]')`, settle: 800 });
       try {
-        await clickOn(page, `document.querySelector('[data-board-title="Main.dc.html"] button[aria-label="Focus"], [data-board-title="Main.dc.html"] button[aria-label="Play full screen"]')`, 'Focus');
+        await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
         assert.ok(await page.waitFor(buttonNamed('Back to canvas')), 'the focused view opened');
 
         const single = await exported(page, 'Selected artboard as one file that works offline', /^Tall page.*\.html$/);
@@ -1681,7 +1742,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       const before = pngs().length;
       const page = await browser.load(new URL('index.html', url).href, { ready: textIn('Smoke canvas'), settle: 800 });
       try {
-        await clickOn(page, `document.querySelector('[data-board-title="Main.dc.html"] button[aria-label="Focus"], [data-board-title="Main.dc.html"] button[aria-label="Play full screen"]')`, 'Focus');
+        await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
         assert.ok(await page.waitFor(buttonNamed('Back to canvas')), 'the focused view opened');
         await clickOn(page, buttonNamed('Export'));
         const item = `[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.includes('Selected artboard, 1×') && item.getAttribute('aria-disabled') !== 'true')`;
@@ -1765,7 +1826,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         await page.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       };
       try {
-        await clickOn(page, `document.querySelector('[data-board-title="Main.dc.html"] button[aria-label="Focus"], [data-board-title="Main.dc.html"] button[aria-label="Play full screen"]')`, 'Focus');
+        await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
         assert.ok(await page.waitFor(`${title} === 'Main'`), 'the focused view opened on Main');
         await page.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
         assert.ok(await page.waitFor(`document.querySelector('iframe')?.contentDocument?.querySelector('h1')`), 'the artboard runs');
@@ -5315,7 +5376,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
             setTimeout(() => callback(null));
           };
         })()`);
-        await clickOn(page, `document.querySelector('[data-board-title="Main.dc.html"] button[aria-label="Focus"], [data-board-title="Main.dc.html"] button[aria-label="Play full screen"]')`, 'Focus');
+        await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
         assert.ok(await page.waitFor(buttonNamed('Back to canvas')), 'the focused view opened');
         await clickOn(page, buttonNamed('Export'));
         assert.ok(await page.waitFor(`${format.item} && ${format.item}.getAttribute('aria-disabled') !== 'true'`), `${format.label} is offered`);

@@ -60,12 +60,13 @@ export function pngOptions(width: number, height: number): ScaleOption[] {
 
 /** Artboards of a page in canvas position order (rows, top to bottom, then left to right). */
 export function pageArtboards(page: string | null): string[] {
-  const { canvas } = useDocument.getState();
-  return boardsOnPage(canvas, page).sort((a, b) => {
-    const A = canvas.boards[a]!;
-    const B = canvas.boards[b]!;
-    return A.y - B.y || A.x - B.x;
-  });
+  return inCanvasOrder(boardsOnPage(useDocument.getState().canvas, page));
+}
+
+/** Artboards in canvas position order: rows, top to bottom, then left to right. */
+function inCanvasOrder(paths: string[]): string[] {
+  const { boards } = useDocument.getState().canvas;
+  return paths.sort((a, b) => boards[a]!.y - boards[b]!.y || boards[a]!.x - boards[b]!.x);
 }
 
 /** The page an artboard is on. */
@@ -392,6 +393,17 @@ export function exportAllPdf(page: string | null): Promise<ExportOutcome> {
     if (!paths.length) throw new Error('This page has no artboards.');
     const title = pageTitle(page);
     await save(fileName(title, 'pdf'), blobOf(await buildPdf(await pdfPages(paths), { title }), 'application/pdf'));
+  });
+}
+
+/** The given artboards as one PDF, in canvas position order. */
+export function exportSelectedPdf(paths: readonly string[]): Promise<ExportOutcome> {
+  return run('PDF', async () => {
+    const { canvas, title } = useDocument.getState();
+    const placed = inCanvasOrder(paths.filter((path) => canvas.boards[path] && !canvas.boards[path].frameless));
+    if (!placed.length) throw new Error('Select two or more artboards to export only those.');
+    const name = title || 'Design';
+    await save(fileName(name, 'pdf'), blobOf(await buildPdf(await pdfPages(placed), { title: name }), 'application/pdf'));
   });
 }
 

@@ -11,5 +11,5 @@ export function boardChromeBox(camera: Camera, rect: Rect, viewport: { width: nu
   const box = projectBox(camera, rect);
   const margin = 240;
   if (box.width < 24 || box.left > viewport.width + margin || box.top > viewport.height + margin || box.left + box.width < -margin || box.top + box.height < -margin) return null;
-  return { ...box, compact: box.width < 64 };
+  return box;
 }

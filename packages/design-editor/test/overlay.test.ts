@@ -5,11 +5,10 @@ import { boardChromeBox } from '../src/lib/overlay.ts';
 const viewport = { width: 1200, height: 800 };
 const board = { x: 80, y: -20, w: 128, h: 100 };
 
-it('projects artboard chrome and switches its actions at 64 CSS pixels', () => {
+it('projects artboard chrome', () => {
   assert.deepEqual(boardChromeBox({ x: 12.25, y: 25.5, zoom: 0.5 }, board, viewport), {
-    left: 52.25, top: 15.5, width: 64, height: 50, compact: false,
+    left: 52.25, top: 15.5, width: 64, height: 50,
   });
-  assert.equal(boardChromeBox({ x: 12.25, y: 25.5, zoom: 0.499 }, board, viewport)?.compact, true);
   assert.equal(boardChromeBox({ x: 0, y: 0, zoom: 0.1875 }, board, viewport)?.width, 24);
   assert.equal(boardChromeBox({ x: 0, y: 0, zoom: 0.187 }, board, viewport), null);
 });

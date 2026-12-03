@@ -10,7 +10,7 @@
  * artboards far outside the view are left out.
  */
 
-import { Lock, Maximize2, Play, Square, SlidersHorizontal } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { expandNotesToGroups, groupItems, isLockedObject, unionRect, type Canvas as CanvasDoc, type Rect } from '@open-artifact/design-core';
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { parseDcDocument, tweakEntries, type BoardRect } from '@open-artifact/dc';
@@ -21,7 +21,8 @@ import { boardApi } from '../services/frames.ts';
 import { cameraFrame, measuredNoteSize, onCameraFrame } from '../services/engine.ts';
 import { useLiveCamera } from '../services/camera-frame.ts';
 import { updateBoard } from '../services/commands.ts';
-import { ErrorMark, ErrorNotice, useBoardProblems, useCanAskAgent } from './BoardErrors.tsx';
+import { ErrorNotice, useBoardProblems, useCanAskAgent } from './BoardErrors.tsx';
+import { BoardActions } from './BoardActions.tsx';
 import { noticeClosed } from '../lib/board-errors.ts';
 import { isPathNote, noteBounds } from '../lib/notes.ts';
 import { measureLines, rectWithin } from '../lib/measure.ts';
@@ -128,7 +129,6 @@ export function Overlay({ boards, engine = false, renamingBoard, onRenameDone }:
 function BoardChrome({ boards, renamingBoard, onRenameDone }: Omit<OverlayProps, 'engine'>) {
   const layer = useRef<HTMLDivElement>(null);
   const selection = useView((s) => s.selection);
-  const focus = useView((s) => s.focus);
   const canvas = useDocument((s) => s.canvas);
   const readOnly = useDocument((s) => s.readOnly);
   const playing = useView(s => s.playing);
@@ -167,7 +167,6 @@ function BoardChrome({ boards, renamingBoard, onRenameDone }: Omit<OverlayProps,
         element.style.width = `${box.width}px`;
         element.style.height = `${box.height}px`;
         if (entry.guides?.length) element.style.setProperty('--board-zoom', String(camera.zoom));
-        element.toggleAttribute('data-compact', box.compact);
       }
     };
     place(cameraFrame());
@@ -199,7 +198,7 @@ function BoardChrome({ boards, renamingBoard, onRenameDone }: Omit<OverlayProps,
             {path !== playing && <LayoutGuides entry={entry} />}
             <div
               data-board-title={path}
-              className="pointer-events-auto absolute -top-[22px] left-0 flex h-5 items-center gap-1 text-[11px] leading-5 transition-opacity"
+              className={cn('@container/hdr pointer-events-auto absolute -top-[22px] left-0 flex h-5 items-center gap-1 text-[11px] leading-5 transition-opacity', selected ? 'text-accent' : 'text-fg-muted')}
               style={{ width: 'max(60px, 100%)' }}
             >
               {isLockedObject(entry) ? (
@@ -232,33 +231,7 @@ function BoardChrome({ boards, renamingBoard, onRenameDone }: Omit<OverlayProps,
               ) : (
                 <span className={cn('min-w-0 flex-1 truncate', selected ? 'text-accent' : 'text-fg-muted')}>{name}</span>
               )}
-              {problem && closed ? <ErrorMark problem={problem} /> : null}
-              <div data-board-title-wide="" className="contents">
-                {tweakable.has(path) ? (
-                  <FrameButton
-                    label="Tweaks"
-                    onClick={() => {
-                      useView.getState().select({ kind: 'objects', boards: [path], notes: [] });
-                      useView.getState().setPanel('tweaks', true);
-                    }}
-                  >
-                    <SlidersHorizontal className="size-3" />
-                  </FrameButton>
-                ) : null}
-                {entry.is_interactive || path === playing ? <FrameButton label={playing === path ? 'Stop playing' : 'Play on canvas'} onClick={() => useView.getState().play(playing === path ? null : path)}>
-                  {playing === path ? <Square className="size-3 text-accent" /> : <Play className="size-3 text-accent" />}
-                </FrameButton> : null}
-                <FrameButton label={entry.is_interactive ? 'Play full screen' : 'Focus'} onClick={() => focus(path)}>
-                  <Maximize2 className="size-3" />
-                </FrameButton>
-              </div>
-              {entry.is_interactive ? (
-                <div data-board-title-compact="" className="contents">
-                  <FrameButton label="Play" onClick={() => focus(path)}>
-                    <Play className="size-3" />
-                  </FrameButton>
-                </div>
-              ) : null}
+              {path === renamingBoard && !readOnly ? null : <BoardActions path={path} entry={entry} title={name} problem={problem && closed ? problem : null} tweakable={tweakable.has(path)} />}
             </div>
             {/* Under the artboard, and under its size label while it is the only thing selected. */}
             {problem && !closed ? (
@@ -441,22 +414,6 @@ function SelectionOverlay({ engine }: { engine: boolean }) {
         </div>
       ) : null}
     </>
-  );
-}
-
-/** A small icon button in an artboard's name strip. */
-function FrameButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={onClick}
-      className="flex size-4 shrink-0 items-center justify-center rounded text-fg-muted hover:bg-hover hover:text-fg"
-    >
-      {children}
-    </button>
   );
 }
 
