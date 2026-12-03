@@ -148,9 +148,9 @@ export function createWorker(orca, deps) {
   function connection(name) {
     let slot = connections.get(name);
     if (slot) return slot;
-    slot = { name, harness: null, ready: null };
+    slot = { name, harness: null };
     connections.set(name, slot);
-    slot.ready = Promise.resolve()
+    void Promise.resolve()
       .then(() =>
         deps.createHarness({
           harness: name,
@@ -166,7 +166,7 @@ export function createWorker(orca, deps) {
         (made) => {
           if (stopped || connections.get(name) !== slot) {
             made.close();
-            return null;
+            return;
           }
           slot.harness = made;
           daemonError = null;
@@ -175,7 +175,6 @@ export function createWorker(orca, deps) {
           for (const entry of entries.values()) if (entry.harness === name) void attach(entry);
           log(`connected as ${name}`);
           void postStatus();
-          return made;
         },
         (error) => {
           // No runtime, or the daemon would not start: the next sync tries again.
@@ -183,7 +182,6 @@ export function createWorker(orca, deps) {
           daemonError = message(error);
           log(`could not connect as ${name}: ${daemonError}`);
           void postStatus();
-          return null;
         },
       );
     return slot;
@@ -199,17 +197,20 @@ export function createWorker(orca, deps) {
   const featuresOf = (name) => connections.get(name)?.harness?.features ?? [];
 
   async function attach(entry) {
-    const slot = connection(entry.harness);
-    const made = slot.harness ?? (await slot.ready);
+    // A new connection attaches all current entries once it is ready.
+    const made = connection(entry.harness).harness;
     if (!made || entries.get(entry.key) !== entry) return;
+    const status = sessionStatus(entry.state);
     try {
       const { inbox } = await made.attach({
         session: entry.session,
         workspace: entry.workspace,
         ...(entry.title ? { title: entry.title } : {}),
-        status: sessionStatus(entry.state),
+        status,
       });
+      if (entries.get(entry.key) !== entry) return;
       entry.attached = true;
+      if (status !== sessionStatus(entry.state)) restate(entry);
       // What waited went to `wake` on the way; what it did not take went back to the inbox, so nothing is lost here.
       if (inbox.length) log(`${inbox.length} message(s) for ${entry.key} stay in its inbox`);
     } catch (error) {

@@ -21,6 +21,7 @@ Hand artifacts to another agent session and open Design at the intended zoom.
 ### Fixed
 
 - A multi-page Design opens fitted to its launch page. Prototype and artboard links keep the linked artboard in view.
+- The Orca plugin reports agent status changes that occur while a session connects.
 
 ### Integrators
 

@@ -143,9 +143,23 @@ describe('sessions', () => {
   });
 
   it('follows agent.status.changed: the status goes to the daemon, a closed terminal is detached', async () => {
-    const { fake, o, worker } = await setUp({ workspaces: [ws('w1', '/repo/one')], agents: { w1: [agent('codex', 'thread-1', 't1', 'working')] } });
-    await until(() => fake.sessions.has('codex:thread-1'));
+    const attachReply = Promise.withResolvers();
+    const { fake, o, worker } = await setUp(
+      { workspaces: [ws('w1', '/repo/one')], agents: { w1: [agent('codex', 'thread-1', 't1', 'working')] } },
+      {
+        daemon: {
+          handle(method, params) {
+            if (method === 'session.attach' && params.session === 'thread-1') return attachReply.promise;
+          },
+        },
+      },
+    );
+    const attach = await fake.waitFor('session.attach');
+    assert.equal(attach.params.status, 'running');
+    const key = 'codex:thread-1';
+    fake.sessions.set(key, attach.params);
     o.emit('agent.status.changed', { workspaceId: 'w1', paneKey: 'tab:leaf', terminalId: 't1', state: 'done', receivedAt: 1, sessionId: 'thread-1' });
+    attachReply.resolve({ key, inbox: [] });
     const call = await fake.waitFor('session.status');
     assert.equal(call.params.status, 'idle');
 
