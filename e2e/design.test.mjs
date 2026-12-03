@@ -1782,7 +1782,9 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         assert.deepEqual(types, ['image/png']);
         const size = await shell.evaluate(`navigator.clipboard.read().then(items => items[0].getType('image/png')).then(blob => blob.size)`);
         assert.ok(size > 1000, `a real image (${size} bytes)`);
-        assert.deepEqual(shell.problems, []);
+        // The standalone type server has no favicon. Chrome may request it when it opens the Shell.
+        const missingIcon = `HTTP 404: ${new URL('/favicon.ico', url).href}`;
+        assert.deepEqual(shell.problems.filter(problem => problem !== missingIcon), []);
       } finally { await shell.close(); }
     });
 
