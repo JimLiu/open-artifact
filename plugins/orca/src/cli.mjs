@@ -9,7 +9,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { posix, win32 } from 'node:path';
 
 /** The names the command line goes by on this platform. */
 function names(platform) {
@@ -23,6 +23,8 @@ function names(platform) {
  * the usual install places.
  */
 export function cliCandidates({ setting = '', env = process.env, platform = process.platform, execPath = process.execPath, resourcesPath = process.resourcesPath, home = homedir() } = {}) {
+  // Paths and `PATH` as `platform` writes them, whatever this runs on.
+  const { delimiter, dirname, join } = platform === 'win32' ? win32 : posix;
   const list = [];
   const add = (path) => {
     if (path && !list.includes(path)) list.push(path);

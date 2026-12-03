@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { after, afterEach, beforeEach, describe, it } from 'node:test';
 import type { Viewer } from '@open-artifact/runtime/capabilities';
 import type { DocFrame } from '@open-artifact/runtime/doc-api';
@@ -20,7 +20,8 @@ type Json = Record<string, unknown>;
 
 const owner = { id: 'owner', name: 'Ada' };
 const ownerViewer: Viewer = { id: 'owner', name: 'Ada', role: 'owner' };
-const ACTIONS = resolve(import.meta.dirname, '../src/docs/actions.ts');
+/** The actions module as the writing process imports it: a URL, since `import()` takes no Windows path. */
+const ACTIONS = new URL('../src/docs/actions.ts', import.meta.url).href;
 
 const dirs: string[] = [];
 function newDoc(): string {
@@ -168,13 +169,17 @@ describe('the doc\'s write lock', () => {
       ],
       { stdio: ['ignore', 'pipe', 'inherit'] },
     );
+    const exited = new Promise((done) => child.once('exit', done));
     let out = '';
     child.stdout.on('data', (chunk) => (out += chunk));
-    while (!out.includes('ready')) await new Promise((done) => setTimeout(done, 20));
+    while (!out.includes('ready')) {
+      assert.ok(child.exitCode === null && child.signalCode === null, 'the writing process ended before it was ready');
+      await new Promise((done) => setTimeout(done, 20));
+    }
     await new Promise((done) => setTimeout(done, 400));
     assert.ok(!tabText(root, Object.keys(manifestOf(root).tabs)[0]!).includes('Written once'), 'nothing written while the lock was held');
     rmSync(lock);
-    await new Promise((done) => child.on('exit', done));
+    await exited;
     const result = JSON.parse(out.slice(out.indexOf('{'))) as { ok: boolean; waited: number };
     assert.equal(result.ok, true);
     assert.ok(result.waited >= 300, `it waited (${result.waited} ms)`);

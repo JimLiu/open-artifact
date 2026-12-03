@@ -28,8 +28,8 @@ describe('the command line', () => {
 
   it('Linux also knows orca-ide; Windows orca.exe', () => {
     assert.ok(cliCandidates({ env: { PATH: '/usr/bin' }, platform: 'linux', execPath: '/opt/Orca/orca', home: '/h' }).includes('/usr/bin/orca-ide'));
-    const win = cliCandidates({ env: { PATH: 'C:\\bin', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' }, platform: 'win32', execPath: 'C:\\Orca\\Orca.exe', home: 'C:\\Users\\me' });
-    assert.ok(win.every((path) => !path.endsWith('orca') || path.endsWith('.exe') || path.includes('orca.exe')));
+    const win = cliCandidates({ env: { PATH: 'C:\\bin;D:\\tools', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' }, platform: 'win32', execPath: 'C:\\Orca\\Orca.exe', resourcesPath: 'C:\\Orca\\resources', home: 'C:\\Users\\me' });
+    assert.deepEqual(win, ['C:\\bin\\orca.exe', 'D:\\tools\\orca.exe', 'C:\\Orca\\resources\\bin\\orca.exe', 'C:\\Users\\me\\AppData\\Local\\Programs\\Orca\\resources\\bin\\orca.exe']);
   });
 
   it('answers the first that exists', () => {
