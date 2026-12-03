@@ -77,6 +77,13 @@ if (chosen.some(s => s.startsWith('cloudflare')) && fs.existsSync(path.join(depl
   if (built.status === 0) env.E2E_CLOUDFLARE_BUILT = '1';
   else console.log(`# e2e: building deploy/cloudflare failed; each Cloudflare suite builds for itself:\n${`${built.stdout}${built.stderr}`.replace(/^/gm, '#   ')}`);
 }
+// A daemon under test must not offer, wake or start a session of an agent app that happens to run on this computer:
+// a profile's `nudge` and `start` look for the app under this folder, which has none (every suite's process gets it).
+if (!process.env.OPEN_ARTIFACT_APP_HOME) {
+  const appHome = fs.mkdtempSync(path.join(os.tmpdir(), 'open-artifact-e2e-app-home-'));
+  process.env.OPEN_ARTIFACT_APP_HOME = appHome;
+  process.on('exit', () => fs.rmSync(appHome, { recursive: true, force: true }));
+}
 // run(), not `node --test`: that sorts the files by name, and these run in the order above.
 const stream = run({ files, concurrency });
 stream.on('test:fail', ({ todo }) => {

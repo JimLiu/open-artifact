@@ -299,6 +299,15 @@ export class WakeRouter {
   }
 
   /**
+   * `target`'s session was just nudged by the caller itself (the person handed it an artifact, and the nudge said so):
+   * what comes to wait for it in the next moments joins that turn's inbox, without a nudge of its own.
+   */
+  nudgedNow(target: SessionRef): void {
+    const key = sessionKeyOf(target);
+    if (key) this.nudged.set(key, Date.now());
+  }
+
+  /**
    * `owner` became the owner of artifact `id` (`how`: by `adopt`, by writing it, or the person assigned it): the
    * artifact's messages in the unowned inbox move to `owner`'s inbox, each wake with its first line. They are written
    * there first and taken out of the unowned inbox after, in one synchronous step, so each is handed over once; a

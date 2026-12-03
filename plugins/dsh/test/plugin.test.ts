@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import { startFakeDaemon, type FakeDaemon, type FakeDaemonOptions } from '@open-artifact/harness-kit/testing';
 import { AGENT_PROMPT, TOOL_DEFINITIONS, TOOL_SCHEMAS, WAKE_SOURCE_KIND, type ToolInputSchema, type WakeDeliverParams, type WakeSource } from '@open-artifact/protocol';
-import type { DshAgent, DshContext, DshEvents, DshQuestionWait, DshRoute, DshSkillProvider, DshToolDefinition, DshUserMessage } from '../src/server/dsh.ts';
+import type { DshAgent, DshContext, DshEvents, DshQuestionWait, DshRoute, DshSessionController, DshSkillProvider, DshToolDefinition, DshUserMessage, DshWorkspace } from '../src/server/dsh.ts';
 import { HostOpens } from '../src/server/host-open.ts';
 import { dshParameters, setup, ToolError, wakeMessage, type Plugin } from '../src/server/index.ts';
 import { packageRoot } from '../src/server/vendor.ts';
@@ -32,7 +32,10 @@ function fakeAgent(id: string, status: string, withCancel = true) {
 
 interface FakeHost {
   agents?: Map<string, DshAgent>;
-  resolveAgent?: (id: string) => DshAgent | undefined;
+  resolveAgent?: (id: string) => DshAgent | { agent?: DshAgent; error?: unknown } | undefined;
+  /** The session controller, whole (instead of `resolveAgent` alone). */
+  controller?: DshSessionController;
+  workspaces?: DshWorkspace[];
   waits?: Map<DshAgent, Map<string, DshQuestionWait>>;
   cwd?: string;
   /** What `ctx.tools.register` returns: a remover, or nothing (DSH's own says nothing about one). */
@@ -50,7 +53,8 @@ function fakeContext(host: FakeHost = {}) {
   const disposers: Array<() => void> = [];
   const services: Record<string, unknown> = {
     agents: { get: (id: string) => host.agents?.get(id) },
-    sessionController: host.resolveAgent ? { resolveAgent: host.resolveAgent } : undefined,
+    sessionController: host.controller ?? (host.resolveAgent ? { resolveAgent: host.resolveAgent } : undefined),
+    workspaceRegistry: host.workspaces ? { list: () => host.workspaces } : undefined,
     userQuestions: { waits: { get: (agent: DshAgent) => host.waits?.get(agent) } },
     workingDirectory: { ensure: async () => host.cwd ?? '/work' },
     systemPrompt: { section: (s: unknown) => sections.push(s) },
@@ -208,7 +212,8 @@ describe('setup', () => {
     const hello = fake.hellos[0]!;
     assert.equal(hello.harness, 'dsh');
     const { open, ...caps } = hello.caps as Record<string, unknown> & { open: { embed: string; origins: string[]; remote?: string } };
-    assert.deepEqual(caps, { wake: { resume: true }, tools: 'native', library: 'own', agentName: 'Agent', commands: { names: ['open-artifact'] } });
+    // `sessions`: offered while DSH's session controller is not there yet to say it cannot start one.
+    assert.deepEqual(caps, { wake: { resume: true }, tools: 'native', library: 'own', agentName: 'Agent', commands: { names: ['open-artifact'] }, sessions: { start: true, models: true } });
     // Top-level views (the sidebar's Browser tab), with no frame origin of its own to declare.
     assert.equal(open.embed, 'view');
     assert.deepEqual(open.origins, []);
@@ -372,6 +377,14 @@ describe('wake.deliver', () => {
     assert.equal(got.followup.length, 1);
   });
 
+  it('takes the agent out of what current DSH answers a resume with, and fails on its refusal', async () => {
+    const { agent, got } = fakeAgent('s9', 'idle');
+    const { fake } = await started({ resolveAgent: (id) => (id === 's9' ? { agent } : { error: new Error('session/not-found') }) });
+    assert.deepEqual(await fake.wake(wake('s9')), { status: 'resumed' });
+    assert.equal(got.followup.length, 1);
+    assert.deepEqual(await fake.wake(wake('gone')), { status: 'failed' });
+  });
+
   it('fails when there is no agent, so the daemon keeps the message in the inbox', async () => {
     const { fake } = await started();
     assert.deepEqual(await fake.wake(wake('gone')), { status: 'failed' });
@@ -403,6 +416,70 @@ describe('wake.deliver', () => {
     await context.tools.get('Artifact')!.execute({}, { agent: { id: 's1', status: 'idle' } });
     const returned = (await fake.waitFor('inbox.return')).params as { session: string; messages: Array<{ text: string }> };
     assert.deepEqual([returned.session, returned.messages.map((m) => m.text)], ['s1', ['Just a note']]);
+  });
+});
+
+describe('session.start', () => {
+  const catalog = {
+    default: { provider: 'deepseek-account', model: 'chat' },
+    groups: [{ id: 'deepseek-account', name: 'DeepSeek', models: [{ id: 'chat', name: 'Chat' }, { id: 'reasoner', name: 'Reasoner', reasoning: { efforts: [{ id: 'high', name: 'High' }], defaultEffort: 'high' } }] }],
+  };
+  /** A session controller that starts sessions, and what it was asked. */
+  const starter = (over: Partial<DshSessionController> = {}) => {
+    const calls: Array<[string, unknown]> = [];
+    const controller: DshSessionController = {
+      create: async (request) => {
+        calls.push(['create', request]);
+        return { sessionId: 's-new' };
+      },
+      selectModel: async (request) => void calls.push(['selectModel', request]),
+      modelCatalog: async () => catalog,
+      prompt: async (request) => void calls.push(['prompt', request.content]),
+      ...over,
+    };
+    return { controller, calls };
+  };
+
+  it('says it starts sessions and lists their models, from DSH\'s catalog', async () => {
+    const { controller } = starter();
+    const { fake } = await started({ controller });
+    assert.deepEqual(fake.hellos[0]!.caps!.sessions, { start: true, models: true });
+    assert.deepEqual(await fake.sessionModels(), {
+      models: [
+        { id: 'deepseek-account/chat', label: 'Chat', group: 'DeepSeek' },
+        { id: 'deepseek-account/reasoner', label: 'Reasoner', group: 'DeepSeek', efforts: [{ id: 'high', label: 'High' }], defaultEffort: 'high' },
+      ],
+      default: { model: 'deepseek-account/chat' },
+    });
+  });
+
+  it('starts a session in the artifact\'s workspace on the model picked, sends it the message and attaches it', async () => {
+    const { controller, calls } = starter();
+    const { fake } = await started({ controller, workspaces: [{ id: 'w1', path: '/elsewhere' }, { id: 'w2', path: '/work' }], cwd: '/work' });
+    const answer = await fake.startSession({ text: 'Make a deck about tides.', artifact: { root: '/work/artifacts/deck' }, model: 'deepseek-account/reasoner', effort: 'high' });
+    assert.deepEqual(answer, { started: true, session: 's-new', workspace: '/work' });
+    assert.deepEqual(calls, [
+      ['create', { workspaceId: 'w2' }],
+      ['selectModel', { sessionId: 's-new', provider: 'deepseek-account', model: 'reasoner', reasoningEffort: 'high' }],
+      ['prompt', [{ type: 'text', text: 'Make a deck about tides.' }]],
+    ]);
+    // Attached, the Shell shows the new session live and working.
+    assert.deepEqual((await fake.waitFor('session.attach')).params, { session: 's-new', workspace: '/work', status: 'running' });
+  });
+
+  it('starts none for a model DSH does not list, or when DSH refuses', async () => {
+    const { controller, calls } = starter();
+    const { fake } = await started({ controller });
+    assert.deepEqual(await fake.startSession({ model: 'deepseek-account/gone' }), { started: false });
+    assert.deepEqual(calls, []);
+    const refusing = starter({ create: async () => Promise.reject(new Error('session/workspace-not-found')) });
+    const second = await started({ controller: refusing.controller });
+    assert.deepEqual(await second.fake.startSession(), { started: false });
+  });
+
+  it('does not offer it on a DSH whose session controller cannot start a session', async () => {
+    const { fake } = await started({ resolveAgent: () => undefined });
+    assert.equal(fake.hellos[0]!.caps!.sessions, undefined);
   });
 });
 

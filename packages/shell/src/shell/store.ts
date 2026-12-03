@@ -116,6 +116,8 @@ export interface ShellState {
   publish: PublishState;
   /** The "Ask agent" pane is open. */
   askOpen: boolean;
+  /** The person opened the pane themselves (not the Shell, by itself): its message box takes the focus. */
+  askByPerson: boolean;
   /** Messages sent from the ask pane. */
   sent: SentMessage[];
   /** The ask pane's status line. */
@@ -165,7 +167,7 @@ export interface ShellActions {
   setShareTab(tab: ShareTab): void;
   patchShare(patch: Partial<ShareState>): void;
   patchPublish(patch: Partial<PublishState>): void;
-  setAskOpen(open: boolean): void;
+  setAskOpen(open: boolean, options?: { byPerson?: boolean }): void;
   setSent(sent: SentMessage[]): void;
   setAskStatus(status: string): void;
   setRenaming(renaming: boolean): void;
@@ -208,6 +210,7 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   share: EMPTY_SHARE,
   publish: EMPTY_PUBLISH,
   askOpen: false,
+  askByPerson: false,
   sent: [],
   askStatus: '',
   renaming: false,
@@ -265,7 +268,7 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   setShareTab: (tab) => set((state) => ({ shareTab: tab === 'export' && !hasExportTab(state.report) ? 'share' : tab, exportWanted: false })),
   patchShare: (patch) => set((state) => ({ share: { ...state.share, ...patch } })),
   patchPublish: (patch) => set((state) => ({ publish: { ...state.publish, ...patch } })),
-  setAskOpen: (askOpen) => set({ askOpen }),
+  setAskOpen: (askOpen, options) => set({ askOpen, askByPerson: askOpen && !!options?.byPerson }),
   setSent: (sent) => set({ sent }),
   setAskStatus: (askStatus) => set({ askStatus }),
   setRenaming: (renaming) => set({ renaming, menuOpen: false }),

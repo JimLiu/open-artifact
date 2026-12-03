@@ -42,6 +42,7 @@ profiles that ship. The type is `HarnessProfile` in `packages/protocol/src/harne
 | `markers` | string[] | yes | environment variables the harness sets in its agent's commands (person-only commands are refused where they are set) |
 | `hookDialect` | name or mapping | yes | the hook format ([below](#hook-dialects)) |
 | `nudge` | `{ command, args, env?, envFile? }` | **no** | the command that starts a turn in an idle session |
+| `start` | `{ command, args, env?, envFile?, session?, models? }` | **no** | the command that starts a new session of the app for an artifact no session owns ([below](#start)) |
 | `generate` | `{ command, args, input, output, isolation, models?, efforts?, listModels?, knownModels?, env?, images? }` | **no** | the command line that writes text for a page's model call ([below](#generate)) |
 | `sessionWorkspace` | `"codex-rollout"` | **no** | how to find a session's folder when nothing said it |
 | `caps` | `AdapterCaps` | yes | how far the harness goes in each dimension ([Harness API](harness-api.md#adaptercaps)) |
@@ -51,7 +52,7 @@ profiles that ship. The type is `HarnessProfile` in `packages/protocol/src/harne
 | `toolNames` | `{ Artifact?, ArtifactData?, ArtifactComments? }` | yes | the names the harness gave the tools |
 | `source` | `shipped` \| `adapter` \| `user` | no | where the profile came from |
 
-The fields an adapter may not set are the ones that would make the daemon run a command (`mcp`, `nudge`, `generate`), write
+The fields an adapter may not set are the ones that would make the daemon run a command (`mcp`, `nudge`, `start`, `generate`), write
 somewhere (`skillsDir`) or read files (`sessionWorkspace`). They come only from a shipped file or the person's own.
 
 ### `policy`
@@ -80,6 +81,57 @@ list is a program with arguments that go first). `${session}` and `${text}` in `
 is used. `env` adds variables (`${file.<field>}` reads `envFile`, `${env:NAME}` the daemon's own). `envFile` is
 `{ dir, pattern, pid? }`: a JSON file the running app writes; with none whose process is alive, nothing runs. On Windows
 only an `.exe` runs.
+
+A nudge also lets the person hand an artifact no session owns to a session of the app that is not attached: while
+the nudge can run, the sessions the daemon heard from in the last 24 hours are listed in the Ask pane under **Recent
+sessions** (`recent` of `GET harnesses`, [Harness API](harness-api.md#other-http-routes-an-adapter-uses)). The nudge
+then runs with how to take the artifact over as `${text}`, and the session becomes the owner when the command
+succeeds.
+
+`~/` in `command` and `envFile.dir`, here and in `start`, is the person's home folder, or `$OPEN_ARTIFACT_APP_HOME`
+when that is set (the tests set it to an empty folder, so they never find an app that keeps its files there, such as
+a running Antigravity).
+
+### `start`
+
+How an app that has no adapter starts a new session for an artifact no session owns: the person picks the app's
+"New session" in the artifact's page, and the daemon runs the app's own command line (`artifacts.start` with
+`adapter: "profile:<name>"`, [Harness API](harness-api.md#other-http-routes-an-adapter-uses)). An app whose connected
+adapter declares `caps.sessions.start` is asked with `session.start` instead.
+
+```json
+{
+  "start": {
+    "command": ["${env:OPEN_ARTIFACT_ANTIGRAVITY_AGENTAPI}", "~/.gemini/antigravity/bin/agentapi",
+                ["/Applications/Antigravity.app/Contents/Resources/bin/language_server", "agentapi"]],
+    "args": ["new-conversation", ["--model=${model}"], ["--title=${title}"], "--", "${text}"],
+    "envFile": { "dir": "~/.gemini/antigravity/daemon", "pattern": "^hub_\\d+\\.json$", "pid": "pid" },
+    "env": { "ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:${file.httpPort}", "ANTIGRAVITY_CSRF_TOKEN": "${file.csrfToken}" },
+    "session": "response.newConversation.conversationId",
+    "models": [{ "id": "flash_lite", "label": "Flash Lite" }, { "id": "flash", "label": "Flash" }, { "id": "pro", "label": "Pro" }]
+  }
+}
+```
+
+| Key | Means |
+| --- | --- |
+| `command`, `env`, `envFile` | as a nudge's |
+| `args` | the arguments (at most 64). Exactly one is `${text}` alone, outside any group: the session's first message (what the person wrote, then the take-over prompt), passed as one argument. A list inside the list is an optional group (at most 8 arguments): `${model}` (the id the person picked from `models`) and `${title}` (the artifact's title, made one line, at most 200 characters) may only be in a group. A group is left out whole when a value it names is missing, or when a value would begin one of its arguments with `-`, where the command could take it for an option |
+| `session` | where the new session's id is in the JSON the command prints on standard output: field names joined by `.`, at most 8. Found, that session becomes the artifact's owner at once (the daemon learns its folder when the session itself reaches it). Left out or not found, the owner stays empty until the new session adopts the artifact, as its first message says |
+| `models` | `[{ id, label }]`, at most 32, no id twice: the models the person picks from. An id matches `^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$`. `models` needs a `${model}` group, and a `${model}` group needs `models`. The picker starts on **Default model**, which passes no `${model}`: the app picks. Left out: no picker, and the session runs on the app's default |
+
+The command runs without a shell and for at most 30 seconds (`PROFILE_START_TIMEOUT_MS`); on Windows only an `.exe`
+runs. The app is offered only while the command can run: its program is found and, with an `envFile` that `env`
+reads, the app is running (a file whose process is alive). There is no reasoning effort to pick: `artifacts.start` refuses an
+`effort` for such an app, and a `model` that `models` does not list.
+
+Like `nudge`, `start` is read only from a shipped profile or the person's own file (`harness add`); one in a profile
+an adapter reports in `hello` is dropped and never run.
+
+Shipped: `antigravity`, the example above (`agentapi new-conversation [--model=<tier>] [--title=<title>] -- <text>`,
+pointed at the running app by its hub file). It offers Antigravity's own tiers, Flash Lite, Flash and Pro, and the
+conversation id the command prints becomes the owner; the conversation's hooks then register it with the daemon as any
+conversation's do. Checked by hand against Antigravity 2.37.0 on macOS; not on Windows or Linux.
 
 ### `generate`
 
@@ -187,7 +239,7 @@ field, wrap? } }, session?: [<input field names>], workspace?: [<input field nam
 ## `harness add`
 
 `open-artifact harness add <profile.json>` checks the file before writing it: `name` must be a harness name, `rules` at
-most 4000 characters, `nudge` `{ command, args }`, `generate` as [above](#generate), `markers` environment variable names, `hookDialect` a known name or a
+most 4000 characters, `nudge` `{ command, args }`, `start` as [above](#start), `generate` as [above](#generate), `markers` environment variable names, `hookDialect` a known name or a
 mapping, `sessionWorkspace` a known name. A bad field is refused with a sentence saying its shape.
 
 ```json

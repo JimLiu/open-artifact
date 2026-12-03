@@ -109,10 +109,91 @@ test('in process: the daemon\'s calls reach the host, events follow subscribe, f
   // The host declared no `open`: host.open is not forwarded (the kit answers methodNotFound), and the host sees nothing.
   await assert.rejects(fake.open({ url: 'open-artifact://artifact/a1' }), /No handler for host.open/);
   assert.ok(!h.seen.some((m) => m.method === 'host.open'));
+  // Nor `sessions.start`: session.start is not forwarded either.
+  await assert.rejects(fake.startSession(), /No handler for session.start/);
+  assert.ok(!h.seen.some((m) => m.method === 'session.start'));
 
   // runtime.* pass through.
   assert.equal((await h.call('runtime.status')).result.running, '999.0.0');
   assert.equal((await h.call('no.such.method')).error.code, -32601);
+
+  input.end();
+  await running;
+  await fake.close();
+});
+
+test('in process: session.start reaches a host whose caps say sessions.start, and its answer goes back', async () => {
+  const home = tempDir('open-artifact-fake-home-');
+  const fake = await startFakeDaemon({ home, version: '999.0.0' });
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const h = host((line) => input.write(line));
+  lines(output, h.take);
+  const running = runStdioBridge({ harness: 'testhost', input, output, log: () => undefined, daemon: { home, env: { ...process.env, OPEN_ARTIFACT_HOME: home } } });
+
+  const hello = await h.call('hello', { caps: { sessions: { start: true } } });
+  assert.ok(hello.result.features.includes('session.start'));
+  assert.deepEqual(fake.hellos[0]?.caps, { sessions: { start: true } });
+  const started = fake.startSession({ text: 'Make a deck', artifact: { id: 'a9', title: 'Deck' } });
+  const ask = await h.find((m) => m.method === 'session.start');
+  assert.equal(ask.params.text, 'Make a deck');
+  assert.equal(ask.params.artifact.url, 'open-artifact://artifact/a9');
+  assert.equal(ask.params.artifact.title, 'Deck');
+  h.answer(ask.id as string, { started: true, session: 's-new' });
+  assert.deepEqual(await started, { started: true, session: 's-new' });
+  // It did not say `sessions.models`: session.models is not forwarded.
+  await assert.rejects(fake.sessionModels(), /No handler for session.models/);
+  assert.ok(!h.seen.some((m) => m.method === 'session.models'));
+
+  input.end();
+  await running;
+  await fake.close();
+});
+
+test('in process: session.models reaches a host whose caps say sessions.start and sessions.models, and session.start carries the pick', async () => {
+  const home = tempDir('open-artifact-fake-home-');
+  const fake = await startFakeDaemon({ home, version: '999.0.0' });
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const h = host((line) => input.write(line));
+  lines(output, h.take);
+  const running = runStdioBridge({ harness: 'testhost', input, output, log: () => undefined, daemon: { home, env: { ...process.env, OPEN_ARTIFACT_HOME: home } } });
+
+  const hello = await h.call('hello', { caps: { sessions: { start: true, models: true } } });
+  assert.ok(hello.result.features.includes('session.models'));
+  assert.deepEqual(fake.hellos[0]?.caps, { sessions: { start: true, models: true } });
+  const listed = { models: [{ id: 'opus', label: 'Opus', efforts: [{ id: 'high', label: 'High' }] }], default: { model: 'opus' } };
+  const models = fake.sessionModels();
+  const ask = await h.find((m) => m.method === 'session.models');
+  assert.deepEqual(ask.params, {});
+  h.answer(ask.id as string, listed);
+  assert.deepEqual(await models, listed);
+
+  const started = fake.startSession({ text: 'Make a deck', model: 'opus', effort: 'high' });
+  const start = await h.find((m) => m.method === 'session.start');
+  assert.equal(start.params.model, 'opus');
+  assert.equal(start.params.effort, 'high');
+  h.answer(start.id as string, { started: true });
+  assert.deepEqual(await started, { started: true });
+
+  input.end();
+  await running;
+  await fake.close();
+});
+
+test('in process: session.models is not forwarded to a host that says sessions.models without sessions.start', async () => {
+  const home = tempDir('open-artifact-fake-home-');
+  const fake = await startFakeDaemon({ home, version: '999.0.0' });
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const h = host((line) => input.write(line));
+  lines(output, h.take);
+  const running = runStdioBridge({ harness: 'testhost', input, output, log: () => undefined, daemon: { home, env: { ...process.env, OPEN_ARTIFACT_HOME: home } } });
+
+  await h.call('hello', { caps: { sessions: { models: true } } });
+  await assert.rejects(fake.sessionModels(), /No handler for session.models/);
+  await assert.rejects(fake.startSession(), /No handler for session.start/);
+  assert.ok(!h.seen.some((m) => m.method === 'session.models' || m.method === 'session.start'));
 
   input.end();
   await running;

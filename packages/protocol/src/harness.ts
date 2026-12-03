@@ -74,6 +74,11 @@ export const PROTOCOL_MAX = 1;
  * - `wake.held`: `wake.deliver` takes `held`: the message stays in the session's inbox, as for `failed`, but the daemon
  *   does not nudge the session (the adapter starts its turn itself, as an app plugin that types into the agent's
  *   terminal does). A daemon without it takes `held` as an unknown answer, so the kit sends `failed` there.
+ * - `session.start`: the daemon calls `session.start` on an adapter whose caps declare `sessions.start`, when the
+ *   person picks its app for an artifact no session owns (`artifacts.start`): the app starts a new session whose first
+ *   turn gets the message.
+ * - `session.models`: the daemon calls `session.models` on an adapter whose caps declare `sessions.models`, and
+ *   `session.start` then carries the `model` and `effort` the person picked from its answer.
  */
 export type HarnessFeature =
   | 'hello.profile'
@@ -98,14 +103,16 @@ export type HarnessFeature =
   | 'wake.request.parts'
   | 'sample.create'
   | 'mcp.proxy'
-  | 'wake.held';
+  | 'wake.held'
+  | 'session.start'
+  | 'session.models';
 
 /**
  * The features this release's daemon implements, the `features` its `hello` answers. Kept here, not in the daemon, so
  * the kit's fake daemon (`@open-artifact/harness-kit/testing`) answers the same list. A name goes in when the code
  * that answers it lands, never before, so an adapter can trust every name it reads.
  */
-export const HARNESS_FEATURES: readonly HarnessFeature[] = Object.freeze(['hello.profile', 'embed.origins', 'shell.command', 'shell.event', 'view.context', 'wake.from', 'wake.drafted', 'wake.session', 'skill.get', 'commands.list', 'session.may', 'tools.actions', 'quickstart.steps', 'types.remote', 'hello.runtime', 'runtime.update', 'types.source', 'view.open', 'inbox.return', 'wake.request.parts', 'sample.create', 'mcp.proxy', 'wake.held'] as const);
+export const HARNESS_FEATURES: readonly HarnessFeature[] = Object.freeze(['hello.profile', 'embed.origins', 'shell.command', 'shell.event', 'view.context', 'wake.from', 'wake.drafted', 'wake.session', 'skill.get', 'commands.list', 'session.may', 'tools.actions', 'quickstart.steps', 'types.remote', 'hello.runtime', 'runtime.update', 'types.source', 'view.open', 'inbox.return', 'wake.request.parts', 'sample.create', 'mcp.proxy', 'wake.held', 'session.start', 'session.models'] as const);
 
 /** How a harness shows pages in its own UI: in a frame of its page, or in a top-level view (a webview). */
 export interface AdapterOpenCaps {
@@ -159,6 +166,13 @@ export interface AdapterCaps {
    * `mcp.callTool`. A page reaches them as `host:<server>`, only after the person allowed it in the Shell.
    */
   mcp?: boolean;
+  /**
+   * `start`: the adapter takes `session.start`: its app can start a new session whose first turn gets a message
+   * (feature `session.start`). The person is then offered the app for an artifact no session owns, also while none of
+   * its sessions is attached. `models`: it also answers `session.models` (feature `session.models`): the models a new
+   * session can run on and the reasoning efforts each offers, for the person to pick before the session starts.
+   */
+  sessions?: { start?: boolean; models?: boolean };
 }
 
 /** The Harness API versions an adapter speaks, said in `hello`. */
@@ -332,6 +346,52 @@ export interface HarnessNudge {
    * the field with its process id) is alive. None: the app is not running, and nothing is run.
    */
   envFile?: { dir: string; pattern: string; pid?: string };
+}
+
+/**
+ * How the daemon starts a new session of a harness that has no adapter to ask (a profile's `start`): the app's own
+ * command line, run with an argument list, never through a shell, because the person picked the app for an artifact no
+ * session owns (`artifacts.start`). Only read from a profile file on disk that is shipped or the person's own. The app
+ * is offered while the program is found and, with an {@link HarnessStart.envFile}, while the app runs.
+ */
+export interface HarnessStart {
+  /** The program, as a {@link HarnessNudge}'s. */
+  command: HarnessNudge['command'];
+  /**
+   * The arguments. `${text}` (the session's first message) is filled in as one argument, and exactly one argument is
+   * it alone. A list is a group that is left out when a value it names is not there: `${model}` (the model the person
+   * picked, an id of {@link HarnessStart.models}) and `${title}` (the artifact's title).
+   */
+  args: Array<string | string[]>;
+  /** As a {@link HarnessNudge}'s. */
+  env?: Record<string, string>;
+  /** As a {@link HarnessNudge}'s: none live, the app is not running and is not offered. */
+  envFile?: { dir: string; pattern: string; pid?: string };
+  /**
+   * Where the new session's id is in the JSON the command prints: a path of field names joined by `.`. With it the
+   * daemon makes that session the artifact's owner at once; without it, or when it is not found, the session takes
+   * the artifact over itself, as its first message says.
+   */
+  session?: string;
+  /** The models the person can pick from (ids `${model}` takes); left out: the session runs on the app's default. */
+  models?: Array<{ id: string; label: string }>;
+}
+
+/** How long a {@link HarnessStart} command may run, ms. */
+export const PROFILE_START_TIMEOUT_MS = 30_000;
+
+/** What `artifacts.start` and `harnesses.models` take as `adapter` for an app started by its profile's `start`. */
+export const PROFILE_STARTER_PREFIX = 'profile:';
+
+/** An app the daemon can start a session of by its profile's `start`, as `GET harnesses` lists it. */
+export interface SessionStarterInfo {
+  /** What `artifacts.start` and `harnesses.models` take as `adapter`: {@link PROFILE_STARTER_PREFIX} and the harness. */
+  id: string;
+  harness: string;
+  /** The app's name. */
+  title: string;
+  /** It lists models to pick from (`harnesses.models`). */
+  models: boolean;
 }
 
 /**
@@ -653,6 +713,69 @@ export interface WakeDeliverResult {
   session?: string;
 }
 
+/** How long the daemon waits for an adapter's answer to `session.start`, ms. */
+export const SESSION_START_TIMEOUT_MS = 30_000;
+
+/** `session.start` params: a new session of the app, started by the person for an artifact no session owns. */
+export interface SessionStartParams {
+  /** What the new session's first turn gets: what the person asked for, then how to take the artifact over. */
+  text: string;
+  /** The artifact the session is started for. */
+  artifact: { id: string; url: string; title: string; type: string; root: string };
+  /**
+   * The model the person picked: an id of `session.models`, never anything else. Only sent to an adapter whose caps
+   * declare `sessions.models`; left out, the session runs on the app's own default.
+   */
+  model?: string;
+  /** The reasoning effort the person picked: one of that model's `efforts`. Only ever sent with `model`. */
+  effort?: string;
+}
+
+/** How long the daemon waits for an adapter's answer to `session.models`, ms. */
+export const SESSION_MODELS_TIMEOUT_MS = 10_000;
+
+/** One reasoning effort a model offers. */
+export interface SessionModelEffort {
+  /** The adapter's own id for it: what `session.start` gets back as `effort`. */
+  id: string;
+  /** Its name, as the app shows it. */
+  label: string;
+}
+
+/** A model a new session can run on. */
+export interface SessionModelChoice {
+  /** The adapter's own id for it (at most 200 characters): what `session.start` gets back as `model`. */
+  id: string;
+  /** Its name, as the app shows it. */
+  label: string;
+  /** A heading to list it under (its provider), when the app has more than one. */
+  group?: string;
+  /** The reasoning efforts it offers; left out or empty: none to pick. */
+  efforts?: SessionModelEffort[];
+  /** The effort it uses when none is picked: one of `efforts`. */
+  defaultEffort?: string;
+}
+
+/**
+ * `session.models` result: the models a new session of the app can run on now. `default`: what a new session runs on
+ * when the person picks nothing, which the picker starts on. Left out, the picker starts on "Default model" instead,
+ * which sends no model: the session runs on whatever the app itself would use.
+ */
+export interface SessionModelsResult {
+  models: SessionModelChoice[];
+  default?: { model: string; effort?: string };
+}
+
+/**
+ * `session.start` result. `session`: the new session's id, when the app knows it at once; the daemon then makes it
+ * the artifact's owner. `workspace`: the folder that session works in, when the app knows it.
+ */
+export interface SessionStartResult {
+  started: boolean;
+  session?: string;
+  workspace?: string;
+}
+
 /** `shell.event` params: what the Shell in a top-level view said, as it would have said it to a parent frame. */
 export interface ShellEventParams {
   view: string;
@@ -681,6 +804,18 @@ export interface DaemonToAdapter {
    * `needs_reauth` or `server_unavailable`.
    */
   'mcp.callTool': { params: HarnessMcpCallToolParams; result: PageMcpToolResult };
+  /**
+   * Start a new session of the app, for an adapter whose caps declare `sessions.start` (feature `session.start`). Only
+   * ever sent because the person picked the app in an artifact's page (`artifacts.start`), never by an agent. Answered
+   * within {@link SESSION_START_TIMEOUT_MS}; `started: false`, or an error, is a session that was not started.
+   */
+  'session.start': { params: SessionStartParams; result: SessionStartResult };
+  /**
+   * The models a new session can run on, for an adapter whose caps declare `sessions.models` (feature
+   * `session.models`). Asked when the person is about to pick the app for an artifact; answered within
+   * {@link SESSION_MODELS_TIMEOUT_MS}. An error, or no models, leaves the person with the app's default.
+   */
+  'session.models': { params: Record<string, never>; result: SessionModelsResult };
 }
 
 /** Notifications the daemon sends an adapter (JSON-RPC requests without `id`): name → params. */
@@ -811,6 +946,11 @@ export interface HarnessProfile {
    */
   nudge?: HarnessNudge;
   /**
+   * The command that starts a new session of the app for an artifact the person hands to it. Only read from a profile
+   * file on disk, never from one an adapter reports.
+   */
+  start?: HarnessStart;
+  /**
    * The command that writes text for a page's `sample` call with the harness's own command line. Only read from a
    * profile file on disk, never from one an adapter reports.
    */
@@ -854,4 +994,37 @@ export interface HarnessesResponse {
   harnesses: HarnessInfo[];
   adapters: AdapterInfo[];
   sessions: Array<SessionRef & { key: string; status: OwnerStatus; live: boolean; title?: string }>;
+  /**
+   * The apps with no adapter that starts sessions, which the daemon can start a session of itself now (their
+   * profile's `start`: the program is there and the app runs). Left out by a daemon that knows none.
+   */
+  starters?: SessionStarterInfo[];
+  /**
+   * The sessions that are not attached now but that the daemon can still start a turn in: ones it saw lately
+   * ({@link RECENT_SESSION_WINDOW_MS}) of an app whose profile has a `nudge` that can run now (the program is there
+   * and the app runs). The most recently seen first, at most {@link RECENT_SESSIONS_MAX} an app. The person can hand
+   * an artifact no session owns to one of them (`artifacts.assign`). Left out by a daemon that knows none.
+   */
+  recent?: RecentSessionInfo[];
+}
+
+/** How long ago a session may have been seen to be listed in {@link HarnessesResponse.recent}, ms. */
+export const RECENT_SESSION_WINDOW_MS = 24 * 60 * 60_000;
+/** How many sessions of one app {@link HarnessesResponse.recent} lists. */
+export const RECENT_SESSIONS_MAX = 5;
+
+/** A session in {@link HarnessesResponse.recent}. */
+export interface RecentSessionInfo {
+  /** Its key: what `artifacts.assign` takes as `session`. */
+  key: string;
+  harness: string;
+  /** The app's display name, when its profile gives one. */
+  harnessTitle?: string;
+  session: string;
+  /** The folder it works in, when the daemon knows it. */
+  workspace: string | null;
+  /** Its title, when the app said one. */
+  title?: string;
+  /** When the daemon last heard from it (a hook, a tool call), ISO. */
+  seenAt: string;
 }

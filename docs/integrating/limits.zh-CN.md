@@ -32,7 +32,7 @@
 
 | 限制 | 在此期间 |
 | --- | --- |
-| 在 Windows 上 nudge 只运行 `.exe`；`.cmd` 或 `.bat` 会被跳过并记录日志，因为 Node 只能通过 shell 运行它们。 | 让 nudge 指向 `.exe`，或依靠收件箱和 hook。 |
+| 在 Windows 上 nudge 和 profile 的 `start` 只运行 `.exe`；`.cmd` 或 `.bat` 会被跳过并记录日志，因为 Node 只能通过 shell 运行它们。 | 让命令指向 `.exe`，或依靠收件箱和 hook。 |
 | HTTP 轮询适配器收不到事件，也不能显示页面。 | 用 WebSocket 或 stdio 桥。 |
 | 没有所有者的作品（由没带 caller 的调用创建，或用户在主页新建）的唤醒会一直留着，直到有会话拥有它。 | 始终传 caller；adopt 或写它的会话、或用户选的会话会收到。 |
 

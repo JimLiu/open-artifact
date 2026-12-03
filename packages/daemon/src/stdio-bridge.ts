@@ -16,7 +16,8 @@
  *  - bridge → host: requests `wake.deliver` (when `hello`'s caps say `wake`), `host.open` and `shell.event` (when they
  *    say `open`), `sample.create` (when they say `sample`, with the notification `sample.cancel`; the host's
  *    `sample.delta` notifications go on to the daemon), `mcp.listTools` and `mcp.callTool` (when they say `mcp`, with
- *    the notification `mcp.cancel`) (ids `d1`, `d2`, … the host answers with
+ *    the notification `mcp.cancel`), `session.start` (when they say `sessions.start`) and
+ *    `session.models` (when they say `sessions.models` too) (ids `d1`, `d2`, … the host answers with
  *    `{"jsonrpc":"2.0","id":"d1","result":…}` or `error`); the notification `event` (`params`: a `HarnessEvent`) once
  *    the host said `subscribe {on: true}`.
  *  - bridge → host, the bridge's own notifications: `bridge.state` `{state: "connected" | "disconnected"}` when the
@@ -74,7 +75,7 @@ interface Incoming {
   error?: { code?: number; message?: string; data?: { code?: string; message?: string; fix?: string } };
 }
 
-const DAEMON_CALLS = ['wake.deliver', 'host.open', 'shell.event', 'sample.create', 'mcp.listTools', 'mcp.callTool'] as const satisfies ReadonlyArray<keyof DaemonToAdapter>;
+const DAEMON_CALLS = ['wake.deliver', 'host.open', 'shell.event', 'sample.create', 'mcp.listTools', 'mcp.callTool', 'session.start', 'session.models'] as const satisfies ReadonlyArray<keyof DaemonToAdapter>;
 
 /** Runs the bridge until `input` ends. */
 export async function runStdioBridge(options: StdioBridgeOptions): Promise<void> {
@@ -122,6 +123,10 @@ export async function runStdioBridge(options: StdioBridgeOptions): Promise<void>
       // The app's MCP servers lent to pages, and with them `mcp.cancel` down.
       'mcp.listTools': declared.mcp === true,
       'mcp.callTool': declared.mcp === true,
+      // A new session of the app, which the person picked for an artifact no session owns.
+      'session.start': declared.sessions?.start === true,
+      // The models such a session can run on: asked only of a host that takes `session.start` too.
+      'session.models': declared.sessions?.start === true && declared.sessions.models === true,
     };
     const handlers: DaemonCallHandlers & ClientCallHandlers = {};
     for (const method of DAEMON_CALLS) if (forwards[method]) (handlers as Record<string, (p: unknown) => Promise<unknown>>)[method] = (p) => callHost(method, p);

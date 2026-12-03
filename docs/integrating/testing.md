@@ -39,6 +39,8 @@ await fake.close();
 | `runtimeUpdate(available, installed)` | sends `runtime/update` |
 | `sample(params)` | sends `sample.create` to your `sample.run` ([sampling](sampling.md#test-it)); the round's `result`, its `deltas` (the `sample.delta` texts), `cancel()` (sends `sample.cancel`) and `answers` (0 after a cancel); `sampleDeltas` keeps every delta |
 | `mcpCall(params)` | sends `mcp.callTool` to your `mcp.callTool` ([connectors](connectors.md#test-it)); the call's `result` (rejects your refusal) and `cancel()` (sends `mcp.cancel`) |
+| `startSession(params?)` | sends `session.start` to your `startSession` ([wake](wake.md#starting-a-new-session)); `text` and `artifact` get defaults, `model` and `effort` go as given; answers `{ started, session?, workspace? }` |
+| `sessionModels()` | sends `session.models` to your `sessionModels` ([wake](wake.md#letting-the-person-pick-the-model)); answers `{ models, default? }` as your adapter gave it (the fake does not cut it down as the daemon does) |
 | `calls`, `hellos`, `sessions`, `shellCommands`, `thumbnails`, `connected` | what your adapter did |
 | `waitFor(method)` | resolves with the next call of that method |
 | `drop()` | drops the connection as a daemon that went away |

@@ -3,7 +3,9 @@
 // rather than the empty state with the hand-over prompt; an empty whiteboard made earlier opens on the empty state,
 // and its "Start blank" opens the editor. An empty design's hand-over prompt carries what the person types it should be. A blank Design System's "Start by hand" goes to its Colors section. Design stays
 // in the "make with an agent" group. What is sent from a blank doc no session owns waits, and a session that adopts it
-// later gets it; with a session online, the Ask pane hands the artifact to it and it gets the message at once. A message
+// later gets it; with a session online, the Ask pane hands the artifact to it and it gets the message at once. An empty
+// artifact is handed over on its own page, to a session online or to a connected app that starts a new one, with what
+// the person said it should be; the page shows once it is written, and the Ask pane opens by itself beside it. A message
 // the Ask pane shows as waiting for the session shows as delivered once the session has it. On a blank dashboard, a
 // picked format and file are shown, and Build says its request waits until a session adopts the dashboard.
 //
@@ -13,6 +15,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { createHarness } from '@open-artifact/harness-kit';
 import { findChrome, launch } from './lib/browser.mjs';
 import { until } from './lib/http.mjs';
 import { browserOff, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
@@ -474,7 +477,7 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
       assert.ok(await page.waitFor("!!document.querySelector('aside ol li')", 10000));
       // A session comes online: the pane lists it.
       const { key } = ctx.daemon.harnesses.pollAttach({ harness: ref.harness, session: ref.session, workspace: ref.workspace });
-      assert.ok(await page.waitFor(`document.querySelector('[data-testid=assign-session]')?.value === ${JSON.stringify(key)}`, 10000), 'the online session is offered');
+      assert.ok(await page.waitFor(`document.querySelector('[data-testid=assign-session]')?.value === ${JSON.stringify(`session:${key}`)}`, 10000), 'the online session is offered');
       await clickOn(page, '[data-testid=assign-button]');
       const polled = await ctx.daemon.harnesses.pollWait({ ...ref, timeoutMs: 10000 });
       assert.equal(polled.messages.length, 1);
@@ -488,6 +491,426 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
       ctx.daemon.harnesses.pollDetach(ref);
     } finally {
       await page.close();
+    }
+  });
+
+  /** The Ask pane is open beside the page. */
+  const PANE = "!!document.querySelector('aside form textarea')";
+  /** An empty artifact of `type` made the way the home page's "Start with a prompt" makes one: owned by nobody. */
+  const emptyOf = async (type, title) => {
+    const made = await fetch(`${ctx.daemon.origin}/api/open-artifact.artifacts.create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ctx.daemon.origin },
+      body: JSON.stringify({ type, title }),
+    }).then((r) => r.json());
+    assert.ok(made.id, JSON.stringify(made));
+    assert.equal(ctx.daemon.store.require(made.id).owner, null);
+    return made.id;
+  };
+
+  it('an empty artifact is handed over on its own page: the session picked gets it with what the person said it should be, and the page shows once it is written', T, async () => {
+    const id = await emptyOf('docs', 'Launch notes');
+    const ref = { harness: 'e2e-agent', session: 'builds-it', workspace: ctx.workspace };
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}`, { ready: "!!document.querySelector('[data-testid=empty-no-session]')", ignore: [/favicon\.ico/] });
+    try {
+      assert.deepEqual(page.problems, []);
+      // The Ask pane opened by itself (nobody asked for it on the address), and left the focus on the page.
+      assert.equal(await page.evaluate(PANE), true, 'the Ask pane is not open');
+      assert.equal(await page.evaluate("document.activeElement?.getAttribute('data-testid')"), 'empty-artifact-brief');
+      // Nobody to hand it to yet: the pane has no picker, and leaves the prompt to paste to the page.
+      assert.equal(await page.evaluate("!!document.querySelector('aside [data-testid=assign-box], aside [data-testid=assign-none]')"), false);
+      assert.equal(await page.evaluate("!!document.querySelector('[data-testid=empty-hand-over-box]')"), false, 'nobody to hand it to yet');
+      // A session comes online: the page offers it.
+      const { key } = ctx.daemon.harnesses.pollAttach({ harness: ref.harness, session: ref.session, workspace: ref.workspace });
+      assert.ok(await page.waitFor(`document.querySelector('[data-testid=empty-hand-over-session]')?.value === ${JSON.stringify(`session:${key}`)}`, 10000), 'the online session is not offered on the page');
+      assert.equal(await page.evaluate("!!document.querySelector('[data-testid=empty-no-session]')"), false);
+      await clickOn(page, '[data-testid=empty-artifact-brief]');
+      await page.type('Release notes for version 2');
+      await clickOn(page, '[data-testid=empty-hand-over-button]');
+      // The session gets one message: picked by the person, what they said, and how to take the artifact over.
+      const polled = await ctx.daemon.harnesses.pollWait({ ...ref, timeoutMs: 10000 });
+      assert.equal(polled.messages.length, 1, JSON.stringify(polled.messages));
+      assert.match(polled.messages[0].text, /The person picked this session/);
+      assert.match(polled.messages[0].text, /Release notes for version 2\n\nTake over artifact open-artifact:\/\/artifact\//);
+      assert.deepEqual(ctx.daemon.store.require(id).owner, ref);
+      assert.equal(waitingFor(id).length, 0);
+      // The page says the session has it; the pane's log shows what the person said, not the whole prompt.
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=empty-artifact][data-owned]')", 10000), 'the page does not say a session has it');
+      assert.equal(await page.evaluate("!!document.querySelector('[data-testid=empty-hand-over-box]')"), false);
+      const logged = await page.evaluate("[...document.querySelectorAll('aside ol li')].map(li => li.firstChild.textContent).join('|')");
+      assert.equal(logged, 'Release notes for version 2');
+      // The session writes it (here: the type's starting files): the page takes the empty state's place by itself.
+      const started = await fetch(`${ctx.daemon.origin}/api/open-artifact.artifacts.blank`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: ctx.daemon.origin },
+        body: JSON.stringify({ id }),
+      });
+      assert.equal(started.status, 200, await started.text());
+      assert.ok(await page.waitFor(IN_EDITOR, 30000), 'the page did not show once the artifact was written');
+      assert.equal(await page.evaluate(PANE), true, 'the Ask pane stays open beside the page');
+      ctx.daemon.harnesses.pollDetach(ref);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('a connected app that can start a session is offered on the empty page: New session starts it with what the person said, and it owns the artifact', T, async () => {
+    const id = await emptyOf('design', 'Launch poster');
+    const starts = [];
+    // An agent app on the Harness API, with no session attached: it says it can start one.
+    const app = await createHarness({
+      harness: 'e2e-starter',
+      profile: { title: 'Starter App' },
+      caps: { tools: 'native' },
+      autoStart: false,
+      startSession: (request) => {
+        starts.push(request);
+        return { session: 'started-1', workspace: ctx.workspace };
+      },
+    });
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}`, { ready: "!!document.querySelector('[data-testid=empty-hand-over-box]')", ignore: [/favicon\.ico/] });
+    try {
+      // No session is online: the app is offered as a new session.
+      const option = "document.querySelector('[data-testid=empty-hand-over-session] option')";
+      assert.equal(await page.evaluate(`${option}.textContent`), 'New session in Starter App');
+      assert.match(await page.evaluate("document.querySelector('[data-testid=empty-hand-over-session]').value"), /^app:/);
+      await clickOn(page, '[data-testid=empty-artifact-brief]');
+      await page.type('A poster for the spring launch');
+      await clickOn(page, '[data-testid=empty-hand-over-button]');
+      assert.ok(await until(() => starts.length === 1, 10000), 'the app was not asked to start a session');
+      assert.match(starts[0].text, /^A poster for the spring launch\n\nTake over artifact open-artifact:\/\/artifact\//);
+      assert.equal(starts[0].artifact.id, id);
+      // The new session owns it, and the page says so.
+      assert.ok(await until(() => ctx.daemon.store.require(id).owner?.session === 'started-1', 10000), JSON.stringify(ctx.daemon.store.require(id).owner));
+      assert.equal(ctx.daemon.store.require(id).owner.harness, 'e2e-starter');
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=empty-artifact][data-owned]')", 10000), 'the page does not say a session has it');
+      assert.match(await page.evaluate("document.querySelector('aside form [role=status]').textContent"), /Started a session in Starter App/);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+      await app.close();
+    }
+  });
+
+  it('a new session runs on the model and reasoning effort the person picks from what the app lists, and the choice is kept for the next one', T, async () => {
+    const id = await emptyOf('design', 'Model poster');
+    const starts = [];
+    const app = await createHarness({
+      harness: 'e2e-models',
+      profile: { title: 'Model App' },
+      caps: { tools: 'native' },
+      autoStart: false,
+      startSession: (request) => {
+        starts.push(request);
+        return { session: `picked-${starts.length}`, workspace: ctx.workspace };
+      },
+      sessionModels: () => ({
+        models: [
+          { id: 'acme/fast', label: 'Fast', group: 'Acme' },
+          { id: 'acme/deep', label: 'Deep', group: 'Acme', efforts: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }], defaultEffort: 'low' },
+          { id: 'other/plain', label: 'Plain', group: 'Other' },
+        ],
+        default: { model: 'acme/fast' },
+      }),
+    });
+    const MODEL = "document.querySelector('[data-testid=empty-hand-over-model]')";
+    const EFFORT = "document.querySelector('[data-testid=empty-hand-over-effort]')";
+    const pick = (select, value) =>
+      `(() => { const el = ${select}; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('change', { bubbles: true })); })()`;
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}`, { ready: "!!document.querySelector('[data-testid=empty-hand-over-box]')", ignore: [/favicon\.ico/] });
+    try {
+      // The app's models are listed under their providers, on its default; a model with no efforts shows no effort picker.
+      assert.ok(await page.waitFor(`${MODEL}?.value === 'acme/fast'`, 10000), 'the picker is not on the app\'s default model');
+      assert.deepEqual(await page.evaluate(`[...${MODEL}.querySelectorAll('optgroup')].map(g => g.label + ': ' + [...g.querySelectorAll('option')].map(o => o.textContent).join(', '))`), ['Acme: Fast, Deep', 'Other: Plain']);
+      assert.equal(await page.evaluate(`!!${EFFORT}`), false);
+      // Another model: its efforts are offered, on its default.
+      await page.evaluate(pick(MODEL, 'acme/deep'));
+      assert.ok(await page.waitFor(`${EFFORT}?.value === 'low'`, 5000), 'the model\'s default effort is not picked');
+      await page.evaluate(pick(EFFORT, 'high'));
+      assert.ok(await page.waitFor(`${EFFORT}?.value === 'high'`, 5000));
+      await clickOn(page, '[data-testid=empty-artifact-brief]');
+      await page.type('A poster on the deep model');
+      await clickOn(page, '[data-testid=empty-hand-over-button]');
+      assert.ok(await until(() => starts.length === 1, 10000), 'the app was not asked to start a session');
+      assert.equal(starts[0].model, 'acme/deep');
+      assert.equal(starts[0].effort, 'high');
+      assert.match(starts[0].text, /^A poster on the deep model\n\nTake over artifact /);
+      assert.ok(await until(() => ctx.daemon.store.require(id).owner?.session === 'picked-1', 10000));
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+    // The next artifact handed to the app starts on what the person picked last.
+    const next = await emptyOf('design', 'Second poster');
+    const again = await ctx.browser.load(`${ctx.daemon.origin}/a/${next}`, { ready: "!!document.querySelector('[data-testid=empty-hand-over-box]')", ignore: [/favicon\.ico/] });
+    try {
+      assert.ok(await again.waitFor(`${MODEL}?.value === 'acme/deep' && ${EFFORT}?.value === 'high'`, 10000), 'the last choice was not kept');
+      // A model with no effort to pick sends none.
+      await again.evaluate(pick(MODEL, 'other/plain'));
+      assert.ok(await again.waitFor(`!${EFFORT}`, 5000));
+      await clickOn(again, '[data-testid=empty-hand-over-button]');
+      assert.ok(await until(() => starts.length === 2, 10000), 'the app was not asked to start the second session');
+      assert.equal(starts[1].model, 'other/plain');
+      assert.equal(starts[1].effort, undefined);
+    } finally {
+      await again.close();
+      await app.close();
+    }
+  });
+
+  /**
+   * The person's own profile for an app `name`: its `start` is a script that records its arguments in `ran` and prints
+   * the session id `session`. `remove()` takes the profile away again.
+   */
+  const launcherApp = (name, title, session) => {
+    const ran = path.join(ctx.home, `${name}-ran.json`);
+    const script = path.join(ctx.home, `${name}.mjs`);
+    fs.writeFileSync(
+      script,
+      `import { writeFileSync } from 'node:fs';\nconst args = process.argv.slice(2);\nwriteFileSync(${JSON.stringify(ran)}, JSON.stringify(args));\nconsole.log(JSON.stringify({ response: { newConversation: { conversationId: ${JSON.stringify(session)} } } }));\n`,
+    );
+    const profile = path.join(ctx.home, 'harnesses', `${name}.json`);
+    fs.mkdirSync(path.dirname(profile), { recursive: true });
+    fs.writeFileSync(
+      profile,
+      JSON.stringify({
+        name,
+        title,
+        source: 'user',
+        start: {
+          command: [[process.execPath, script]],
+          args: ['new-conversation', ['--model=${model}'], ['--title=${title}'], '--', '${text}'],
+          session: 'response.newConversation.conversationId',
+          models: [{ id: 'fast', label: 'Fast' }, { id: 'pro', label: 'Pro' }],
+        },
+      }),
+    );
+    return { args: () => JSON.parse(fs.readFileSync(ran, 'utf8')), remove: () => fs.rmSync(profile, { force: true }) };
+  };
+  /** Sets a `<select>` (an expression) to `value`, as the person picking it does. */
+  const pickIn = (select, value) =>
+    `(() => { const el = ${select}; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('change', { bubbles: true })); })()`;
+
+  it('an app with no adapter is offered through the command its profile names: New session runs it with the model picked, and the session it prints owns the artifact', T, async () => {
+    const app = launcherApp('e2e-launcher', 'Launcher App', 'launched-1');
+    const id = await emptyOf('design', 'Launcher poster');
+    const SESSION = "document.querySelector('[data-testid=empty-hand-over-session]')";
+    const MODEL = "document.querySelector('[data-testid=empty-hand-over-model]')";
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}`, { ready: "!!document.querySelector('[data-testid=empty-hand-over-box]')", ignore: [/favicon\.ico/] });
+    try {
+      assert.equal(await page.evaluate(`[...${SESSION}.options].find(o => o.value === 'app:profile:e2e-launcher')?.textContent`), 'New session in Launcher App');
+      await page.evaluate(pickIn(SESSION, 'app:profile:e2e-launcher'));
+      // Its models are the profile's, after the app's own default (the profile names none), with no effort to pick.
+      assert.ok(await page.waitFor(`${MODEL}?.options.length === 3`, 10000), 'the profile\'s models are not listed');
+      assert.deepEqual(await page.evaluate(`[...${MODEL}.options].map(o => o.textContent)`), ['Default model', 'Fast', 'Pro']);
+      assert.equal(await page.evaluate(`${MODEL}.value`), '', 'the picker does not start on the app\'s default');
+      assert.equal(await page.evaluate("!!document.querySelector('[data-testid=empty-hand-over-effort]')"), false);
+      await page.evaluate(pickIn(MODEL, 'pro'));
+      await clickOn(page, '[data-testid=empty-artifact-brief]');
+      await page.type('- a poster, started from a command');
+      await clickOn(page, '[data-testid=empty-hand-over-button]');
+      assert.ok(await until(() => ctx.daemon.store.require(id).owner?.session === 'launched-1', 15000), JSON.stringify(ctx.daemon.store.require(id).owner));
+      assert.equal(ctx.daemon.store.require(id).owner.harness, 'e2e-launcher');
+      // One argument list, never a shell: the model, the title and, after `--`, what the person said with the prompt.
+      const args = app.args();
+      assert.deepEqual(args.slice(0, 4), ['new-conversation', '--model=pro', '--title=Launcher poster', '--']);
+      assert.match(args[4], /^- a poster, started from a command\n\nTake over artifact open-artifact:\/\/artifact\//);
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=empty-artifact][data-owned]')", 10000), 'the page does not say a session has it');
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+      app.remove();
+    }
+  });
+
+  it('the Ask pane hands over too while no session owns the artifact: its box goes with it to the session picked, and Enter starts a new session on the app\'s default model', T, async () => {
+    // A written artifact, a session online: the pane's box hands over instead of sending to nobody.
+    const doc = await blankDoc('Handed from the pane');
+    const ref = { harness: 'e2e-agent', session: 'pane-pick', workspace: ctx.workspace };
+    const { key } = ctx.daemon.harnesses.pollAttach({ harness: ref.harness, session: ref.session, workspace: ref.workspace });
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${doc}?ask=1`, { ready: "!!document.querySelector('aside [data-testid=assign-box]')", ignore: [/favicon\.ico/] });
+    try {
+      assert.equal(await page.evaluate("document.querySelector('[data-testid=assign-session]').value"), `session:${key}`);
+      assert.equal(await page.evaluate("!!document.querySelector('aside button[type=submit]')"), false, 'Send is offered with nobody to send to');
+      await clickOn(page, 'aside form textarea');
+      await page.type('Tighten the opening');
+      await clickOn(page, '[data-testid=assign-button]');
+      const polled = await ctx.daemon.harnesses.pollWait({ ...ref, timeoutMs: 10000 });
+      assert.equal(polled.messages.length, 1, JSON.stringify(polled.messages));
+      assert.match(polled.messages[0].text, /The person picked this session/);
+      assert.match(polled.messages[0].text, /Tighten the opening/);
+      assert.deepEqual(ctx.daemon.store.require(doc).owner, ref);
+      // It has its owner: Send is back, the box is empty, and the log shows what went with it.
+      assert.ok(await page.waitFor("!document.querySelector('[data-testid=assign-box]') && !!document.querySelector('aside button[type=submit]')", 10000), 'the pane did not go back to Send');
+      assert.equal(await page.evaluate("document.querySelector('aside form textarea').value"), '');
+      assert.equal(await page.evaluate("[...document.querySelectorAll('aside ol li')].map(li => li.firstChild.textContent).join('|')"), 'Tighten the opening');
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+      ctx.daemon.harnesses.pollDetach(ref);
+    }
+    // An empty artifact, an app that starts sessions: the pane beside its page offers the same picker.
+    const app = launcherApp('e2e-pane-launcher', 'Pane Launcher', 'launched-from-pane');
+    const id = await emptyOf('design', 'Pane poster');
+    const SESSION = "document.querySelector('aside [data-testid=assign-session]')";
+    const MODEL = "document.querySelector('aside [data-testid=assign-model]')";
+    const empty = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}`, { ready: `!!${SESSION}`, ignore: [/favicon\.ico/] });
+    try {
+      assert.equal(await empty.evaluate("document.querySelector('aside form textarea').placeholder"), 'What should it be?');
+      await empty.evaluate(pickIn(SESSION, 'app:profile:e2e-pane-launcher'));
+      assert.ok(await empty.waitFor(`${MODEL}?.options.length === 3 && ${MODEL}.value === ''`, 10000), 'the pane does not start on the app\'s default model');
+      await clickOn(empty, 'aside form textarea');
+      await empty.type('A poster for the spring sale');
+      await empty.press('Enter');
+      assert.ok(await until(() => ctx.daemon.store.require(id).owner?.session === 'launched-from-pane', 15000), JSON.stringify(ctx.daemon.store.require(id).owner));
+      // No model was picked, so none is passed: the app starts on its own. The text is what the person wrote, then
+      // the empty artifact's prompt.
+      const args = app.args();
+      assert.deepEqual(args.slice(0, 3), ['new-conversation', '--title=Pane poster', '--']);
+      assert.match(args[3], /^A poster for the spring sale\n\nTake over artifact open-artifact:\/\/artifact\//);
+      // The page says the session has it; the pane's picker stays, on that session now (the app can start another).
+      assert.ok(await empty.waitFor(`!!document.querySelector('[data-testid=empty-artifact][data-owned]') && ${SESSION}?.value === 'stay'`, 10000), 'the page does not say a session has it');
+      assert.equal(await empty.evaluate(`${SESSION}.options[0].textContent`), 'Pane Launcher · current session');
+      assert.equal(await empty.evaluate("[...document.querySelectorAll('aside ol li')].map(li => li.firstChild.textContent).join('|')"), 'A poster for the spring sale');
+      assert.deepEqual(empty.problems, []);
+    } finally {
+      await empty.close();
+      app.remove();
+    }
+  });
+
+  it('a session seen lately of an app the daemon can wake is offered under Recent sessions: Hand over wakes it with how to take the artifact over, and it owns the artifact', T, async () => {
+    // The person's own profile for an app with no adapter: its `nudge` is a script that records its arguments.
+    const ran = path.join(ctx.home, 'nudged.json');
+    const script = path.join(ctx.home, 'nudge-app.mjs');
+    fs.writeFileSync(script, `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(ran)}, JSON.stringify(process.argv.slice(2)));\n`);
+    const profile = path.join(ctx.home, 'harnesses', 'e2e-nudgy.json');
+    fs.mkdirSync(path.dirname(profile), { recursive: true });
+    fs.writeFileSync(profile, JSON.stringify({ name: 'e2e-nudgy', title: 'Nudgy App', source: 'user', nudge: { command: [[process.execPath, script]], args: ['send-message', '${session}', '${text}'] } }));
+    // A session of it the daemon heard from a moment ago (a hook), not attached now.
+    const ref = { harness: 'e2e-nudgy', session: 'conv-earlier', workspace: ctx.workspace };
+    ctx.daemon.harnesses.remember(ref);
+    const id = await blankDoc('Picked up later');
+    const SESSION = "document.querySelector('aside [data-testid=assign-session]')";
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}?ask=1`, { ready: `!!${SESSION}`, ignore: [/favicon\.ico/] });
+    try {
+      // Named by the app, the folder it works in and when it was last heard from; with nobody else to pick, no heading.
+      const option = await page.evaluate(`[...${SESSION}.options].map(o => o.value + '|' + o.textContent).join('\\n')`);
+      assert.equal(option, `session:e2e-nudgy:conv-earlier|Nudgy App · ${path.basename(ctx.workspace)} · just now`);
+      assert.equal(await page.evaluate("!!document.querySelector('aside button[type=submit]')"), false, 'Send is offered with nobody to send to');
+      await clickOn(page, 'aside form textarea');
+      await page.type('Add a closing paragraph');
+      await clickOn(page, '[data-testid=assign-button]');
+      assert.ok(await until(() => ctx.daemon.store.require(id).owner?.session === 'conv-earlier', 15000), JSON.stringify(ctx.daemon.store.require(id).owner));
+      assert.deepEqual(ctx.daemon.store.require(id).owner, ref);
+      // The app's command line got the session and one message: the artifact is theirs, and how to take it over.
+      const args = JSON.parse(fs.readFileSync(ran, 'utf8'));
+      assert.deepEqual(args.slice(0, 2), ['send-message', 'conv-earlier']);
+      assert.match(args[2], /^Open Artifact: the person handed you an artifact from its page\. Take over artifact open-artifact:\/\/artifact\/.*the messages sent from its page, then read it before you change it\./);
+      // What the person wrote waits in that session's inbox, for the turn that was started; nothing waits for nobody.
+      const waiting = ctx.daemon.inbox.peek('e2e-nudgy:conv-earlier').filter((m) => m.artifactId === id);
+      assert.equal(waiting.length, 1, JSON.stringify(waiting));
+      assert.match(waiting[0].text, /Add a closing paragraph/);
+      assert.equal(waitingFor(id).length, 0);
+      // The pane shows the owner now: Send is back, the box is empty, the log has what went.
+      assert.ok(await page.waitFor("!document.querySelector('[data-testid=assign-box]') && !!document.querySelector('aside button[type=submit]')", 10000), 'the pane did not go back to Send');
+      assert.equal(await page.evaluate("document.querySelector('aside form textarea').value"), '');
+      assert.equal(await page.evaluate("[...document.querySelectorAll('aside ol li')].map(li => li.firstChild.textContent).join('|')"), 'Add a closing paragraph');
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+      fs.rmSync(profile, { force: true });
+    }
+  });
+
+  it('once a session owns the artifact, the Ask pane picks who gets what is sent: its current session, another one online, or a new session, and the artifact moves with it', T, async () => {
+    const id = await blankDoc('Passed along');
+    const has = { harness: 'e2e-agent', session: 'has-it', workspace: ctx.workspace };
+    const takes = { harness: 'e2e-agent', session: 'takes-it', workspace: ctx.workspace };
+    const hasKey = ctx.daemon.harnesses.pollAttach(has).key;
+    const takesKey = ctx.daemon.harnesses.pollAttach(takes).key;
+    const assigned = await fetch(`${ctx.daemon.origin}/api/open-artifact.artifacts.assign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ctx.daemon.origin },
+      body: JSON.stringify({ id, session: hasKey }),
+    });
+    assert.equal(assigned.status, 200, await assigned.text());
+    const app = launcherApp('e2e-move-launcher', 'Move Launcher', 'launched-by-move');
+    const SESSION = "document.querySelector('aside [data-testid=assign-session]')";
+    const OPTIONS = `[...${SESSION}.options].map(o => o.textContent).join(' | ')`;
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}?ask=1`, { ready: `!!${SESSION}`, ignore: [/favicon\.ico/] });
+    try {
+      // The picker starts on the session that has it, beside Send; the others are a session online and a new one.
+      assert.equal(await page.evaluate(`${SESSION}.value`), 'stay');
+      assert.equal(await page.evaluate(OPTIONS), 'e2e-agent · current session | e2e-agent · takes-it | New session in Move Launcher');
+      await sendFromPane(page, 'For the one that has it');
+      const first = await ctx.daemon.harnesses.pollWait({ ...has, timeoutMs: 10000 });
+      assert.match(first.messages.map((m) => m.text).join('\n'), /For the one that has it/);
+      assert.deepEqual(ctx.daemon.store.require(id).owner, has);
+      // Another session picked: the button hands over, the artifact moves, and what is written goes there only.
+      await page.evaluate(pickIn(SESSION, `session:${takesKey}`));
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=assign-button]') && !document.querySelector('aside button[type=submit]')", 5000), 'the button did not become Hand over');
+      await clickOn(page, 'aside form textarea');
+      await page.type('For the other one');
+      await clickOn(page, '[data-testid=assign-button]');
+      assert.ok(await until(() => ctx.daemon.store.require(id).owner?.session === 'takes-it', 15000), JSON.stringify(ctx.daemon.store.require(id).owner));
+      const second = await ctx.daemon.harnesses.pollWait({ ...takes, timeoutMs: 10000 });
+      assert.match(second.messages.map((m) => m.text).join('\n'), /For the other one/);
+      assert.equal(ctx.daemon.inbox.peek(hasKey).filter((m) => m.artifactId === id).length, 0, 'the session it left got the request');
+      // The picker is back on the owner, now the other session; the one it left is one to pick.
+      assert.ok(await page.waitFor(`${SESSION}?.value === 'stay' && ${OPTIONS}.includes('e2e-agent · has-it')`, 10000), await page.evaluate(OPTIONS));
+      assert.equal(await page.evaluate("document.querySelector('aside form textarea').value"), '');
+      assert.match(await page.evaluate("document.querySelector('aside [data-testid=assign-box] [role=status]').textContent"), /^Moved to e2e-agent · takes-it/);
+      // A new session picked, with nothing written: it starts on the take-over prompt of a written artifact and owns it.
+      await page.evaluate(pickIn(SESSION, 'app:profile:e2e-move-launcher'));
+      assert.ok(await page.waitFor("document.querySelector('aside [data-testid=assign-model]')?.options.length === 3", 10000), 'the app\'s models are not listed');
+      await clickOn(page, '[data-testid=assign-button]');
+      assert.ok(await until(() => ctx.daemon.store.require(id).owner?.session === 'launched-by-move', 15000), JSON.stringify(ctx.daemon.store.require(id).owner));
+      const args = app.args();
+      assert.deepEqual(args.slice(0, 3), ['new-conversation', '--title=Passed along', '--']);
+      assert.match(args[3], /^Take over artifact open-artifact:\/\/artifact\/.*then read it before you change it\./);
+      assert.ok(await page.waitFor(`${SESSION}?.value === 'stay' && ${OPTIONS}.startsWith('Move Launcher · current session')`, 10000), await page.evaluate(OPTIONS));
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+      app.remove();
+      ctx.daemon.harnesses.pollDetach(has);
+      ctx.daemon.harnesses.pollDetach(takes);
+    }
+  });
+
+  it('the Ask pane opens by itself beside an empty artifact no session owns, stays closed once the person closed it, and is not opened once it is written', T, async () => {
+    const EMPTY = "!!document.querySelector('[data-testid=empty-artifact]')";
+    const id = await emptyOf('design', 'Poster');
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}`, { ready: EMPTY, ignore: [/favicon\.ico/] });
+    try {
+      assert.equal(await page.evaluate(PANE), true, 'the Ask pane did not open by itself');
+      assert.equal(await page.evaluate("document.activeElement === document.querySelector('aside form textarea')"), false, 'the pane took the focus from the page');
+      // The person closes it: it stays closed on the next load.
+      await clickOn(page, 'aside button[aria-label="Hide"]');
+      assert.ok(await page.waitFor(`!(${PANE})`, 5000), 'the pane did not close');
+      await page.evaluate('location.reload()');
+      assert.ok(await page.waitFor(EMPTY, 30000));
+      assert.equal(await page.evaluate(PANE), false, 'the pane opened again after the person closed it');
+      // Opened again by the person (the bar's button): the message box takes the focus, and it opens by itself again.
+      await clickOn(page, 'header button[aria-expanded="false"][title^="Message"]');
+      assert.ok(await page.waitFor(`${PANE} && document.activeElement === document.querySelector('aside form textarea')`, 5000), 'the bar\'s button did not open the pane with the focus in it');
+      await page.evaluate('location.reload()');
+      assert.ok(await page.waitFor(`${EMPTY} && ${PANE}`, 30000), 'the pane did not open by itself after the person opened it again');
+      // ?ask=0 keeps it closed (a host with its own conversation beside the page).
+      await page.evaluate(`location.replace(${JSON.stringify(`${ctx.daemon.origin}/a/${id}?ask=0`)})`);
+      assert.ok(await page.waitFor(`${EMPTY} && location.search === '?ask=0'`, 30000));
+      assert.equal(await page.evaluate(PANE), false);
+    } finally {
+      await page.close();
+    }
+    // One that is written keeps its editor's width, with or without a session: the person opens the pane themselves.
+    const written = await blankDoc('Written');
+    const other = await ctx.browser.load(`${ctx.daemon.origin}/a/${written}`, { ready: IN_EDITOR, ignore: [/favicon\.ico/] });
+    try {
+      assert.equal(await other.evaluate(PANE), false, 'the pane opened beside an editor');
+    } finally {
+      await other.close();
     }
   });
 

@@ -2,11 +2,11 @@
 
 import { SHELL_PARAMS } from '@open-artifact/protocol';
 import { LoaderCircle, TriangleAlert } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { EmptyState } from '@open-artifact/ui';
 import { t } from '../lib/i18n.ts';
 import { isCloud, ownsOnSite } from '../lib/cloud.ts';
-import { cloudMayExport, loadLibrary, refreshArtifact, restoreSent, startEvents } from './actions.ts';
+import { cloudMayExport, loadLibrary, openAskByItself, refreshArtifact, restoreSent, startEvents } from './actions.ts';
 import { setAwayDownloads, setCloudPolicy } from './broker.ts';
 import { browserPlatform, savesInBrowser } from './export-place.ts';
 import { editorSample } from './site-sample.ts';
@@ -32,11 +32,18 @@ function Shell() {
   const barHidden = useShell(state => state.barHidden || (!!state.boot && inlineView(state.boot, location.href, embedded)));
   const askOpen = useShell((state) => state.askOpen);
   const inPageNotice = useShell((state) => noticeInPage(state, barHidden) && !!state.boot && state.usageNotice?.artifactId === state.boot.id);
+  // The Ask pane, before the first paint (it does not push the page aside a moment later): asked for on the address
+  // (`?ask=1`), else by itself for an empty artifact no session owns (`askOpensByItself`; `?ask=0` keeps it closed).
+  useLayoutEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const store = useShell.getState();
+    if (params.get('chat') === '1' || params.get('ask') === '1') store.setAskOpen(true, { byPerson: true });
+    else if (params.get('ask') !== '0') openAskByItself(params.get('toolbar') === '0' || (!!store.boot && inlineView(store.boot, location.href, embedded)));
+  }, []);
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const store = useShell.getState();
     if (params.get('toolbar') === '0' || (store.boot && inlineView(store.boot, location.href, embedded))) store.setBarHidden(true);
-    if (params.get('chat') === '1' || params.get('ask') === '1') store.setAskOpen(true);
     // `?panel=share|export` (an agent's open with panel): open it once, and drop it so a reload does not.
     const panel = panelOf(location.href);
     if (panel) {

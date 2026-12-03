@@ -28,6 +28,7 @@ import {
   type HarnessModelList,
   type HarnessModelListOutput,
   type HarnessNudge,
+  type HarnessStart,
   type HarnessPolicy,
   type HarnessProfile,
   type HarnessProfileSource,
@@ -89,7 +90,7 @@ const HOOK_EVENTS = new Set(['SessionStart', 'UserPromptSubmit', 'Stop']);
 const HOOK_DIALECTS = new Set(['claude-code', 'cursor', 'copilot', 'antigravity', 'grok']);
 const ACTION_KINDS = new Set<ActionKind>(['read', 'write', 'ui', 'remove', 'person']);
 /** Fields an adapter may never set. */
-const NEVER_FROM_ADAPTER = new Set(['nudge', 'generate', 'mcp', 'skillsDir', 'sessionWorkspace', 'source', 'name']);
+const NEVER_FROM_ADAPTER = new Set(['nudge', 'start', 'generate', 'mcp', 'skillsDir', 'sessionWorkspace', 'source', 'name']);
 /** At most this many entries in each list an adapter reports. */
 const LIST_MAX = 32;
 
@@ -130,6 +131,12 @@ function validCaps(value: unknown): AdapterCaps | null {
       case 'library':
         if (field !== 'home' && field !== 'cards' && field !== 'own') return null;
         caps.library = field;
+        break;
+      case 'sessions':
+        if (!isObject(field) || (field.start !== undefined && typeof field.start !== 'boolean') || (field.models !== undefined && typeof field.models !== 'boolean')) return null;
+        // `models` says something only next to `start: true` (the models are those of a session the app starts):
+        // without it, it is left out, not refused.
+        caps.sessions = { ...(field.start !== undefined ? { start: field.start as boolean } : {}), ...(field.start === true && field.models !== undefined ? { models: field.models as boolean } : {}) };
         break;
       default:
         return null;
@@ -286,6 +293,97 @@ export function nudgeOf(name: string, log?: (line: string) => void): HarnessNudg
   if (own?.nudge !== undefined) log?.(`harness ${name}: the profile its adapter reported has a nudge, which is never run`);
   const shipped = readProfile(join(shippedProfilesDir(), `${name}.json`));
   return shipped?.nudge === undefined ? null : validNudge(shipped.nudge);
+}
+
+const START_PLACEHOLDER = /\$\{([A-Za-z]+)\}/g;
+/** What a start command's optional groups may name; `${text}` is always there, as one argument of its own. */
+const START_OPTIONAL = new Set(['model', 'title']);
+const START_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/;
+const START_SESSION_PATH = /^[A-Za-z0-9_]{1,64}(\.[A-Za-z0-9_]{1,64}){0,7}$/;
+
+/**
+ * A profile's `start` with the expected shape (see {@link HarnessStart}), or `null`: `command`, `env` and `envFile` as
+ * a nudge's; exactly one argument that is `${text}` alone, outside every group; `${model}` and `${title}` only in a
+ * group; `${model}` only with `models`, whose ids are plain words a command line takes (never one that reads as an
+ * option).
+ */
+export function validStart(value: unknown): HarnessStart | null {
+  if (!isObject(value)) return null;
+  const { command, args, env, envFile, session, models } = value;
+  // The command and environment follow the nudge's rules.
+  const base = validNudge({ command, args: [], ...(env !== undefined ? { env } : {}), ...(envFile !== undefined ? { envFile } : {}) });
+  if (!base) return null;
+  if (!Array.isArray(args) || !args.length || args.length > 64) return null;
+  const kept: Array<string | string[]> = [];
+  const seen = new Set<string>();
+  let texts = 0;
+  for (const arg of args) {
+    const group = Array.isArray(arg);
+    const parts: unknown[] = group ? arg : [arg];
+    if (group && (!parts.length || parts.length > 8)) return null;
+    if (!parts.every((part) => typeof part === 'string' && part.length <= 4096)) return null;
+    for (const part of parts as string[]) {
+      for (const [, name] of part.matchAll(START_PLACEHOLDER)) {
+        if (name === 'text') {
+          // The message is one argument by itself, so nothing can be glued to it and it cannot be read as an option's value.
+          if (group || part !== '${text}') return null;
+          texts += 1;
+        } else if (!START_OPTIONAL.has(name!) || !group) return null;
+        seen.add(name!);
+      }
+    }
+    kept.push(group ? [...(parts as string[])] : (arg as string));
+  }
+  if (texts !== 1) return null;
+  if (session !== undefined && !(typeof session === 'string' && START_SESSION_PATH.test(session))) return null;
+  let listed: HarnessStart['models'];
+  if (models !== undefined) {
+    if (!Array.isArray(models) || !models.length || models.length > LIST_MAX) return null;
+    listed = [];
+    for (const model of models) {
+      if (!isObject(model) || typeof model.id !== 'string' || !START_MODEL_ID.test(model.id) || !shortString(model.label, 100)) return null;
+      if (listed.some((m) => m.id === model.id)) return null;
+      listed.push({ id: model.id, label: model.label });
+    }
+  }
+  if (seen.has('model') !== !!listed) return null;
+  return {
+    command: base.command,
+    args: kept,
+    ...(base.env ? { env: base.env } : {}),
+    ...(base.envFile ? { envFile: base.envFile } : {}),
+    ...(typeof session === 'string' ? { session } : {}),
+    ...(listed ? { models: listed } : {}),
+  };
+}
+
+/**
+ * The command that starts a new session of a harness (`start`): like {@link nudgeOf}, only from the person's own
+ * profile file or the shipped one, never from a profile an adapter reported (one found there is ignored, and said in
+ * `log`). `null` when there is none, or it does not have the expected shape.
+ */
+export function startOf(name: string, log?: (line: string) => void): HarnessStart | null {
+  if (!HARNESS_NAME.test(name)) return null;
+  const own = readProfile(homeProfileFile(name));
+  if (own && own.source !== 'adapter') return own.start === undefined ? null : validStart(own.start);
+  if (own?.start !== undefined) log?.(`harness ${name}: the profile its adapter reported has a start command, which is never run`);
+  const shipped = readProfile(join(shippedProfilesDir(), `${name}.json`));
+  return shipped?.start === undefined ? null : validStart(shipped.start);
+}
+
+/** The harnesses with a profile file on disk, shipped or in the person's home: the ones that may have a `start`. */
+export function profiledHarnesses(): string[] {
+  const names = new Set<string>();
+  for (const dir of [shippedProfilesDir(), files.harnesses()]) {
+    let found: string[] = [];
+    try {
+      found = readdirSync(dir);
+    } catch {
+      // no such folder: none there
+    }
+    for (const file of found) if (file.endsWith('.json') && HARNESS_NAME.test(file.slice(0, -5))) names.add(file.slice(0, -5));
+  }
+  return [...names].sort();
 }
 
 const GENERATE_OUTPUTS = new Set(['text', 'claude-stream-json', 'cursor-stream-json', 'copilot-jsonl', 'codex-jsonl']);
@@ -513,6 +611,12 @@ export function addUserProfile(raw: unknown): { name: string; file: string; repl
   }
   if (raw.nudge !== undefined && !validNudge(raw.nudge)) {
     throw new OpenArtifactError('invalid_argument', '"nudge" is { command, args }: a program (or a list to try) and its arguments, with ${session} and ${text}.');
+  }
+  if (raw.start !== undefined && !validStart(raw.start)) {
+    throw new OpenArtifactError(
+      'invalid_argument',
+      '"start" is { command, args }: a program (or a list to try) and its arguments, one of them ${text} by itself; ${model} (with "models": [{ id, label }]) and ${title} only in an optional group; "session" is the dotted path of the new session\'s id in the JSON printed.',
+    );
   }
   if (raw.generate !== undefined && !validGenerate(raw.generate)) {
     throw new OpenArtifactError(

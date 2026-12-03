@@ -3,14 +3,17 @@
  * their results written to the store and failures shown as toasts.
  */
 
-import { DOC_FRAGMENT, SLIDE_FRAGMENT, artifactIdOf, type ArtifactRequest, type FrameDeniedReason, type GrantAskEvent, type HostDestination, type ShareView, type ShareRequest, type ShellBoot } from '@open-artifact/protocol';
+import { DOC_FRAGMENT, SLIDE_FRAGMENT, artifactIdOf, type ArtifactRequest, type ArtifactView, type FrameDeniedReason, type GrantAskEvent, type HostDestination, type ShareView, type ShareRequest, type ShellBoot } from '@open-artifact/protocol';
 import { toast } from '@open-artifact/ui';
 import { ApiError, answerOf, api, errorText, subscribeLibraryEvents } from '../lib/api.ts';
 import { copyText, fileNameOf } from '../lib/format.ts';
 import { t } from '../lib/i18n.ts';
 import {
+  ASK_BESIDE_MIN,
+  ASK_CLOSED_KEY,
   afterFrameDenied,
   appendSent,
+  askOpensByItself,
   deliveryOf,
   designPageFragment,
   destinationRequest,
@@ -130,6 +133,28 @@ export async function retryBoot(): Promise<void> {
   const pending = pendingBoot(boot);
   useShell.getState().setBoot(pending);
   await finishBoot(pending, true);
+}
+
+/** One look at a time ({@link checkWritten}). */
+let lookingForContent = false;
+
+/**
+ * An empty artifact may have been written since (the session it was handed to wrote its first file): asks for the
+ * boot again, and the page shows in place of the empty state once there is one. Nothing while it is still empty.
+ */
+export async function checkWritten(): Promise<void> {
+  const boot = useShell.getState().boot;
+  if (!boot?.empty || boot.pending || boot.typeServer || lookingForContent) return;
+  lookingForContent = true;
+  try {
+    const next = await api.boot(boot.id);
+    const now = useShell.getState().boot;
+    if (now?.id === boot.id && now.empty && !now.pending && !next.empty) useShell.getState().setBoot(finishedBoot(next, pendingBoot(boot)));
+  } catch {
+    // Still the empty state: the next look asks again.
+  } finally {
+    lookingForContent = false;
+  }
 }
 
 /**
@@ -739,6 +764,107 @@ export async function ask(text: string, agent: string): Promise<boolean> {
   }
 }
 
+// ---- handing the artifact to an agent ------------------------------------------------------------------------------
+
+/**
+ * Who the person hands the artifact to: a session online now, or a connected app that starts a new session, on the
+ * `model` and reasoning `effort` they picked where the app lists its models.
+ */
+export type HandOverTo = { session: string; label: string } | { adapter: string; label: string; model?: string; effort?: string };
+
+/** The request that waits after a hand-over failed past it: the next try does not send it a second time. */
+let waitingRequest: string | null = null;
+
+/** The artifact after a hand-over: its owner shows at once, and the rest of its record is read again. */
+function owned(artifact: ArtifactView): void {
+  useShell.getState().mergeArtifact(artifact);
+  void refreshArtifact();
+}
+
+/** Keeps a request the person handed over with the artifact in the pane's log. */
+function logHandOver(shown: string, delivery: SentMessage['delivery'], id?: string): void {
+  keepSent(appendSent(useShell.getState().sent, { text: shown, at: new Date().toISOString(), delivery, ...(id ? { id } : {}) }));
+}
+
+/**
+ * Hands the artifact to `to`: a session (`artifacts.assign`: one online now, or one the daemon wakes) or an app that
+ * starts a new session for it (`artifacts.start`). `text` reaches the session with the artifact (an empty artifact's
+ * request and take-over prompt): for a session it is sent first, so it waits for the artifact and is delivered as the
+ * session gets it; a new session starts with it. `shown` is what the pane's log says was sent. `move`: the artifact has
+ * an owner session and leaves it; it moves first, so what is written goes to the session picked, not the one it
+ * leaves. The pane then shows the new owner, beside the page where there is room. Resolves an error to show, or `null`.
+ */
+export async function handOver(to: HandOverTo, text: string | null, shown?: string, move = false): Promise<string | null> {
+  const store = useShell.getState();
+  const id = bootOf().id;
+  const body = text?.trim() || null;
+  try {
+    if ('adapter' in to) {
+      const out = await api.start(id, to.adapter, body ?? undefined, { model: to.model, effort: to.effort, move });
+      if (body) logHandOver(shown || body, 'delivered');
+      owned(out.artifact);
+      store.setAskStatus(t(out.session ? 'startedSession' : 'startedSessionAdopts', { app: to.label }));
+    } else if (move) {
+      const out = await api.assign(id, to.session, true);
+      owned(out.artifact);
+      store.setAskStatus(t('movedTo', { session: to.label }));
+      if (body) {
+        try {
+          const sent = await api.ask({ id, text: body });
+          logHandOver(shown || body, deliveryOf(sent.via, sent.status), sent.id);
+        } catch (error) {
+          // It moved; what was written did not go: the box keeps it, to send to the new owner.
+          return t('notSent', { error: errorText(error) });
+        }
+      }
+    } else {
+      if (body && waitingRequest !== body) {
+        const sent = await api.ask({ id, text: body });
+        waitingRequest = body;
+        logHandOver(shown || body, deliveryOf(sent.via, sent.status), sent.id);
+      }
+      const out = await api.assign(id, to.session);
+      waitingRequest = null;
+      owned(out.artifact);
+      store.setAskStatus(t('assigned', { session: to.label }));
+    }
+  } catch (error) {
+    return t('adapter' in to ? 'couldNotStart' : 'couldNotAssign', { app: to.label, error: errorText(error) });
+  }
+  if (!useShell.getState().barHidden && window.innerWidth >= ASK_BESIDE_MIN) useShell.getState().setAskOpen(true);
+  return null;
+}
+
+/**
+ * The person opens or closes the Ask pane. Closing it on an empty artifact no session owns, where it opens by itself,
+ * is remembered: it stays closed on the next one too, until they open it on one again.
+ */
+export function showAsk(open: boolean): void {
+  const state = useShell.getState();
+  state.setAskOpen(open, { byPerson: true });
+  const boot = state.boot;
+  if (!boot?.empty || state.artifact?.owner || boot.cloud || boot.typeServer) return;
+  try {
+    if (open) localStorage.removeItem(ASK_CLOSED_KEY);
+    else localStorage.setItem(ASK_CLOSED_KEY, '1');
+  } catch {
+    // No storage: the choice lasts this page.
+  }
+}
+
+/** The Ask pane as the Shell starts (`barHidden`: it shows no bar): open by itself where {@link askOpensByItself} says. */
+export function openAskByItself(barHidden: boolean): void {
+  const state = useShell.getState();
+  if (!state.boot) return;
+  let closed = false;
+  try {
+    closed = localStorage.getItem(ASK_CLOSED_KEY) === '1';
+  } catch {
+    // No storage: as if never closed.
+  }
+  if (askOpensByItself(state.boot, { width: window.innerWidth, barHidden, closed })) state.setAskOpen(true);
+}
+
 // ---- the consent dialog --------------------------------------------------------------------------------------------
 
 /**
@@ -775,6 +901,8 @@ export function startEvents(): () => void {
         useShell.getState().setLibrary(null);
         if (event.id !== boot.id) return;
         void refreshArtifact();
+        // Handed to a session and written since: the page takes the empty state's place.
+        void checkWritten();
         // Published or unpublished (here, from the command line, or the site removed it).
         void refreshRemotes();
         // A static entry's files changed: the page applies them itself or the frame loads again.

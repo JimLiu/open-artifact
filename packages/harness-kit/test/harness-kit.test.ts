@@ -305,6 +305,98 @@ test('open: host.open goes to the open callback', async () => {
   assert.deepEqual(await daemon.open({ url: artifactUrl('a1'), title: 'no' }), { opened: false });
 });
 
+test('startSession: hello declares caps.sessions.start, and session.start goes to the callback', async () => {
+  const daemon = await fake();
+  const asked: Array<{ text: string; artifact: { id: string; url: string; title: string; type: string; root: string } }> = [];
+  let answer: { session?: string; workspace?: string } | false | void = { session: 's-new', workspace: 'w-new' };
+  await harness(daemon, {
+    startSession: (request) => {
+      asked.push(request);
+      if (request.text === 'throw') throw new Error('the app is busy');
+      return answer;
+    },
+  });
+  assert.deepEqual(daemon.hellos[0]!.caps, { sessions: { start: true } });
+  assert.deepEqual(daemon.hellos[0]!.profile?.caps, { sessions: { start: true } });
+  assert.ok(HARNESS_FEATURES.includes('session.start'));
+
+  const artifact = { id: 'a7', url: artifactUrl('a7'), title: 'Deck', type: 'slides', root: join(daemon.home, 'deck') };
+  assert.deepEqual(await daemon.startSession({ text: 'Make a deck', artifact }), { started: true, session: 's-new', workspace: 'w-new' });
+  assert.deepEqual(asked[0], { text: 'Make a deck', artifact });
+  // No id known at once: started, and the session takes the artifact over itself.
+  answer = undefined;
+  assert.deepEqual(await daemon.startSession(), { started: true });
+  assert.equal(asked[1]!.artifact.id, 'a1', 'the fake fills the artifact in');
+  assert.match(asked[1]!.text, /open-artifact:\/\/artifact\/a1/);
+  answer = { session: '' };
+  assert.deepEqual(await daemon.startSession(), { started: true }, 'an empty id is left out');
+  // Not started: the callback said false, or threw.
+  answer = false;
+  assert.deepEqual(await daemon.startSession(), { started: false });
+  assert.deepEqual(await daemon.startSession({ text: 'throw' }), { started: false });
+});
+
+test('startSession: without the callback the cap is not claimed and session.start is an unknown method', async () => {
+  const daemon = await fake();
+  await harness(daemon, { caps: { sessions: { start: true }, tools: 'native' } });
+  assert.deepEqual(daemon.hellos[0]!.caps, { tools: 'native' });
+  await assert.rejects(daemon.startSession(), (error: Error & { rpcCode?: number }) => error.rpcCode === RPC_ERRORS.methodNotFound);
+});
+
+test('sessionModels: hello declares caps.sessions.models next to start, session.models goes to the callback, and startSession gets the pick', async () => {
+  const daemon = await fake();
+  const listed = { models: [{ id: 'opus', label: 'Opus', group: 'Anthropic', efforts: [{ id: 'high', label: 'High' }], defaultEffort: 'high' }], default: { model: 'opus', effort: 'high' } };
+  let models: unknown = listed;
+  const asked: Array<{ text: string; model?: string; effort?: string }> = [];
+  const logged: string[] = [];
+  await harness(daemon, {
+    log: (line) => void logged.push(line),
+    startSession: ({ text, artifact: _artifact, ...picked }) => {
+      asked.push({ text, ...picked });
+      return { session: 's-new' };
+    },
+    sessionModels: () => {
+      if (models === 'throw') throw new Error('the model list is loading');
+      return models as never;
+    },
+  });
+  assert.deepEqual(daemon.hellos[0]!.caps, { sessions: { start: true, models: true } });
+  assert.deepEqual(daemon.hellos[0]!.profile?.caps, { sessions: { start: true, models: true } });
+  assert.ok(HARNESS_FEATURES.includes('session.models'));
+
+  assert.deepEqual(await daemon.sessionModels(), listed);
+  // A throw, or an answer with no list of models, is no models: the person starts on the app's default.
+  models = 'throw';
+  assert.deepEqual(await daemon.sessionModels(), { models: [] });
+  assert.ok(logged.some((line) => /session\.models: the model list is loading/.test(line)), logged.join('\n'));
+  models = undefined;
+  assert.deepEqual(await daemon.sessionModels(), { models: [] });
+  models = { models: 'opus' };
+  assert.deepEqual(await daemon.sessionModels(), { models: [] });
+
+  // What the person picked reaches startSession; nothing picked (or an empty id) adds no key, and an effort alone is dropped.
+  assert.deepEqual(await daemon.startSession({ text: 'Both', model: 'opus', effort: 'high' }), { started: true, session: 's-new' });
+  await daemon.startSession({ text: 'Model' , model: 'opus' });
+  await daemon.startSession({ text: 'Neither' });
+  await daemon.startSession({ text: 'Empty', model: '', effort: '' });
+  await daemon.startSession({ text: 'Effort alone', effort: 'high' });
+  assert.deepEqual(asked, [{ text: 'Both', model: 'opus', effort: 'high' }, { text: 'Model', model: 'opus' }, { text: 'Neither' }, { text: 'Empty' }, { text: 'Effort alone' }]);
+});
+
+test('sessionModels: without startSession it is ignored: no cap, and session.models is an unknown method', async () => {
+  const daemon = await fake();
+  await harness(daemon, { sessionModels: () => ({ models: [{ id: 'opus', label: 'Opus' }] }), caps: { sessions: { start: true, models: true }, tools: 'native' } });
+  assert.deepEqual(daemon.hellos[0]!.caps, { tools: 'native' });
+  await assert.rejects(daemon.sessionModels(), (error: Error & { rpcCode?: number }) => error.rpcCode === RPC_ERRORS.methodNotFound);
+  await assert.rejects(daemon.startSession(), (error: Error & { rpcCode?: number }) => error.rpcCode === RPC_ERRORS.methodNotFound);
+
+  // startSession alone claims start only (also when options.caps says models), and session.models is not answered.
+  const other = await fake();
+  await harness(other, { startSession: () => undefined, caps: { sessions: { start: true, models: true } } });
+  assert.deepEqual(other.hellos[0]!.caps, { sessions: { start: true } });
+  await assert.rejects(other.sessionModels(), (error: Error & { rpcCode?: number }) => error.rpcCode === RPC_ERRORS.methodNotFound);
+});
+
 test('tools: the daemon’s when connected, the bundled definitions when not', async () => {
   const mine = [{ name: 'Artifact', description: 'mine', inputSchema: { type: 'object' as const, properties: {} } }];
   const daemon = await fake({ tools: mine as never });

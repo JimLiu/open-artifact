@@ -59,6 +59,8 @@ an `### Integrators` section in [CHANGELOG.md](../../CHANGELOG.md) saying what c
 | `wake.request.parts` | may put `userText` (the person's words) and `selectionSnapshot` (what was selected at Send) on a wake's `source.requests` entries |
 | `sample.create` | calls `sample.create` on an adapter whose caps declare `sample`, takes its `sample.delta` notifications and sends `sample.cancel` |
 | `mcp.proxy` | sends a page's call of `host:<name>` to an adapter whose caps declare `mcp`: calls `mcp.listTools` and `mcp.callTool`, and sends `mcp.cancel` |
+| `session.start` | calls `session.start` on an adapter whose caps declare `sessions.start`, when the person picks its app for an artifact no session owns |
+| `session.models` | calls `session.models` on an adapter whose caps declare `sessions.models` too, and `session.start` then carries the `model` and `effort` the person picked from its answer |
 
 `session.*`, `tools.list`, `tools.call`, `agent.wrote`, `artifact.open`, `inbox.take`, `inbox.wait` and `subscribe` are
 the base protocol and need no feature.
@@ -89,6 +91,7 @@ Result: `{ protocol, daemon, connection, features }`.
 | `library` | `'home' \| 'cards' \| 'own'` | where the person finds artifacts; informational only (see below) |
 | `sample` | `{ tiers?, images?, tools?, stream?, inherit? }` | you answer `sample.create`: a page's model round on your app's own model ([below](#samplecreate)) |
 | `mcp` | boolean | you answer `mcp.listTools` and `mcp.callTool`: you lend your app's MCP servers to pages as `host:<name>` ([below](#mcpcalltool)) |
+| `sessions` | `{ start?: boolean, models?: boolean }` | `start`: you take `session.start`: your app can start a new session whose first turn gets a message ([below](#sessionstart)). `models`: you also answer `session.models`: the models such a session can run on, for the person to pick one ([below](#sessionmodels)); it says nothing without `start` |
 
 `library` changes nothing the daemon or the Shell does: the daemon checks the value, records it, writes it in its log
 and in `GET /api/open-artifact.harnesses`, and `doctor --session` prints it (`library (not said)` when it is left out).
@@ -150,13 +153,15 @@ ticketed `embed_url`; any other gets `embed_url` without a ticket. The daemon sh
 | `sample.create` | `id`, `session?`, `workspace?`, `artifactId`, `artifact`, `system`, `turns`, `tier`, `model?`, `effort?`, `maxOutputTokens`, `tools?`, `lastRound?` | `{ text, stop, toolCalls?, model?, usage? }`; feature `sample.create`, [below](#samplecreate) |
 | `mcp.listTools` | `server?`, `artifactId?` | `{ servers: [{ server, tools, authStatus? }] }`; feature `mcp.proxy`, [below](#mcpcalltool) |
 | `mcp.callTool` | `id`, `server`, `tool`, `arguments`, `artifactId` | `{ content, structuredContent?, isError? }`; feature `mcp.proxy`, [below](#mcpcalltool) |
+| `session.start` | `text`, `artifact` (`{ id, url, title, type, root }`), `model?`, `effort?` | `{ started, session?, workspace? }`; feature `session.start`, [below](#sessionstart) |
+| `session.models` | none (`{}`) | `{ models: [{ id, label, group?, efforts?, defaultEffort? }], default? }`; feature `session.models`, [below](#sessionmodels) |
 
 Over stdio the bridge forwards `wake.deliver` only when your caps have `wake`, and `host.open` and `shell.event` only
 when they have `open`. Without them you get no such call;
 the daemon does not send it, and one that came anyway is answered `method_not_found` by the bridge. It forwards
-`sample.create` and `sample.cancel` only when your caps have `sample`, and passes your `sample.delta` on. It forwards `mcp.listTools`, `mcp.callTool` and `mcp.cancel` only when your caps have `mcp`.
+`sample.create` and `sample.cancel` only when your caps have `sample`, and passes your `sample.delta` on. It forwards `mcp.listTools`, `mcp.callTool` and `mcp.cancel` only when your caps have `mcp`, and `session.start` only when they have `sessions.start` (`session.models` only when they have `sessions.models` as well).
 
-The daemon waits 30 seconds for an answer (`sample.create`: longer, below). No answer, an error, `failed` or `held` keeps a
+The daemon waits 30 seconds for an answer (`sample.create`: longer, `session.models`: 10 seconds, below). No answer, an error, `failed` or `held` keeps a
 wake in the inbox ([wake](../integrating/wake.md)); only `held` skips the profile's nudge.
 
 ### `sample.create`
@@ -252,6 +257,68 @@ To refuse, answer a JSON-RPC error whose `data.code` is one of:
 
 Any other error is `upstream_error`. An adapter without `caps.mcp` answers `method_not_found`.
 
+### `session.start`
+
+Start a new session of your app, sent only to a WebSocket adapter whose `hello` caps declare `sessions: { start: true }`
+(an adapter that polls is never asked). It is only ever sent because the person picked your app ("New session") in the
+page of an artifact no session owns (`POST /api/open-artifact.artifacts.start`, [below](#other-http-routes-an-adapter-uses));
+an agent's call of that route is refused. Declaring it is what gets your app offered there, also while none of its
+sessions is attached. A walk-through is in [wake](../integrating/wake.md#starting-a-new-session).
+
+| Param | |
+| --- | --- |
+| `text` | what the new session's first turn gets: what the person asked for, then how to take the artifact over (`Artifact {action: "adopt", url}`). Give it to the agent as it is |
+| `artifact` | the artifact the session is started for: `{ id, url, title, type, root }` (`url` is `open-artifact://artifact/<id>`, `root` its folder) |
+| `model?` | the model the person picked: an `id` from your `session.models` answer ([below](#sessionmodels)). Only sent when your caps declare `sessions.models`; left out, the session runs on your app's default |
+| `effort?` | the reasoning effort the person picked: the `id` of one of that model's `efforts`. Only ever sent with `model` |
+
+Answer `{ started: true }` once the session exists, within `SESSION_START_TIMEOUT_MS` (30 000 ms); do not wait for its
+turn to end. Add `session` (the new session's id, as you will attach it) when you know it at once: the daemon makes
+that session the artifact's owner, and what was sent from the artifact meanwhile goes to it as after
+`artifacts.assign`. Add `workspace` when you know the folder the session works in. Without `session` the owner stays
+empty until the new session adopts the artifact, which `text` tells it to do. `{ started: false }`, an error or no
+answer in time is a session that was not started: the person is told, and nothing changes.
+
+An app with no adapter can be offered for a new session too: the daemon runs the `start` command of its profile
+itself, which only a shipped profile or the person's own may have ([profile](profile.md#start)).
+
+The daemon passes `model` and `effort` on without asking for your list again: check them yourself, and refuse a model
+or an effort your app does not offer now (`{ started: false }` or an error) instead of starting on another one.
+
+### `session.models`
+
+The models a new session of your app can run on, sent only to an adapter that takes `session.start` and whose caps
+also declare `sessions: { start: true, models: true }`. The daemon asks each time the person is about to pick your app
+for an artifact (`GET /api/open-artifact.harnesses.models`, [below](#other-http-routes-an-adapter-uses)); the params are
+`{}`. Answer within `SESSION_MODELS_TIMEOUT_MS` (10 000 ms):
+
+```json
+{
+  "models": [
+    { "id": "opus", "label": "Opus", "group": "Anthropic",
+      "efforts": [{ "id": "low", "label": "Low" }, { "id": "high", "label": "High" }], "defaultEffort": "high" }
+  ],
+  "default": { "model": "opus", "effort": "high" }
+}
+```
+
+| Field | |
+| --- | --- |
+| `models[].id` | your own id for the model: what `session.start` gets back as `model` |
+| `models[].label` | its name, as your app shows it |
+| `models[].group?` | a heading to list it under (its provider), when your app has more than one |
+| `models[].efforts?` | the reasoning efforts it offers, each `{ id, label }`; left out or empty: none to pick. `session.start` gets the `id` back as `effort` |
+| `models[].defaultEffort?` | the effort it uses when none is picked: the `id` of one of its `efforts` |
+| `default?` | `{ model, effort? }`: what a new session runs on when the person picks nothing; the picker starts on it. Left out, the picker starts on **Default model** instead, which sends no `model`: you start on your own default |
+
+The daemon cuts the answer down before the person sees it. It keeps the first 200 models that are objects with an `id`
+of their own: a non-empty string of at most 200 characters with no whitespace at either end; a second model with the
+same `id` is dropped. A `label` or `group` longer than 200 characters is cut, and a missing `label` is the `id`. It
+keeps the first 20 `efforts` of a model by the same rule, `defaultEffort` only when it is one of them, and `default`
+only when its `model` is one of the models kept (its `effort` only when that model offers it). An error, no answer in
+time or an answer with no usable model is no models, not a failure: the person starts the session on your app's
+default, and `session.start` carries no `model`.
+
 ## Events
 
 Besides `event`, the notifications are `sample.delta` and `sample.cancel` ([above](#samplecreate)), and `mcp.cancel` ([above](#mcpcalltool)). The notification
@@ -337,5 +404,7 @@ or `wake.deliver`: their wakes arrive as `session.wait` messages.
 | Route | |
 | --- | --- |
 | `GET /__open-artifact/health` | the daemon is up |
-| `GET /api/open-artifact.harnesses` | adapters, their caps, the sessions (token) |
+| `GET /api/open-artifact.harnesses` | adapters, their caps, the sessions (token). Also `starters`, left out when there are none: the apps the daemon can start a session of itself now, by the `start` command of their profile ([profile](profile.md#start)), each `{ id: "profile:<harness>", harness, title, models }` (`models`: it lists models to pick from). An app with a connected adapter that declares `caps.sessions.start` (not a polling one) is not among them: its adapter is asked And `recent`, left out when there are none: the sessions that are not attached but that the daemon can still start a turn in, each `{ key, harness, harnessTitle?, session, workspace, title?, seenAt }`: ones it heard from in the last 24 hours (a hook, a tool call) of an app whose profile has a `nudge` that can run now ([profile](profile.md#nudge)), the latest first, at most 5 an app. The person can hand an artifact no session owns to one of them: `POST /api/open-artifact.artifacts.assign` `{ id, session: key }`, which also takes the key of a session that is online; the daemon runs the nudge first, with how to take the artifact over as its message, and makes the session the owner only when the command succeeds (502 `unavailable` otherwise, and nothing changes). An artifact that has an owner is refused (`conflict`) unless `move: true` is sent, which moves it: what still waited with the session it leaves follows it |
+| `GET /api/open-artifact.harnesses.models?adapter=<id>` | the models a new session of the app of adapter connection `adapter` (`adapters[].id` of `harnesses`) can run on: your `session.models` answer, cut down as [above](#sessionmodels), `{ models, default? }`. `{ models: [] }` for an adapter that does not declare `caps.sessions.start` and `caps.sessions.models`, is not connected, or did not answer. With `adapter=profile:<harness>` (a `starters[].id`): the `models` of that profile's `start`, each `{ id, label }`, with no efforts and no `default`. From the Shell or the command line only (`not_granted`, 403, from another origin); `invalid_argument` without `adapter`, and for a `POST` (405) |
+| `POST /api/open-artifact.artifacts.start` | the person's call, from the Shell or the command line (never from inside a session, never from another origin): `{ id, adapter, text?, model?, effort? }` has the app of the adapter connection `adapter` (`adapters[].id` of `harnesses`, with `caps.sessions.start`) start a session for artifact `id`, which no session owns. `text`: the first message (trimmed, at most 8,000 UTF-8 bytes); the take-over prompt is added unless the text names the artifact's link already, and is the whole message when `text` is left out. `model` and `effort`: what the person picked from `harnesses.models` (each trimmed, at most 200 characters), handed to `session.start` as they are; `invalid_argument` for `effort` without `model`, and for `model` when the adapter does not declare `caps.sessions.models`. Answers `{ artifact, started: true, session? }`; `not_found` when no such adapter can start a session, `conflict` when the artifact has an owner, unless `move: true` is sent: the person picked a new session for an artifact a session has, and the artifact leaves that one (`artifacts.assign` takes `move` the same way). `unavailable` (502) when the app did not start one, `timeout` (504) when it did not answer. `adapter` may also be a `starters[].id` (`profile:<harness>`): the daemon then runs that profile's `start` command itself, and the session id it prints, when it prints one, is the `session`. There `effort` is `invalid_argument` (the app takes a model, not a reasoning effort), and so is a `model` the profile does not list; `not_found` when the profile has no `start`; `unavailable` (502) when the app is not running or its program is not found (the fix: open the app and try again), and when the command fails or runs longer than 30 seconds |
 | `GET /api/open-artifact.embed` | the declared host origins (`hosts`) and `embed.origins` |

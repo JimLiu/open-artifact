@@ -53,6 +53,8 @@
 | `wake.request.parts` | 可能在唤醒的 `source.requests` 各项上放 `userText`（用户打的字）和 `selectionSnapshot`（按发送时选中的内容） |
 | `sample.create` | 对 caps 声明了 `sample` 的适配器调用 `sample.create`，接收它的 `sample.delta` 通知，并发送 `sample.cancel` |
 | `mcp.proxy` | 把页面对 `host:<名字>` 的调用交给 caps 声明了 `mcp` 的适配器：调用 `mcp.listTools` 和 `mcp.callTool`，并发送 `mcp.cancel` |
+| `session.start` | 用户为没有会话拥有的作品选了某个应用时，对 caps 声明了 `sessions.start` 的适配器调用 `session.start` |
+| `session.models` | 对 caps 还声明了 `sessions.models` 的适配器调用 `session.models`，之后的 `session.start` 带上用户从它的回答里选的 `model` 和 `effort` |
 
 `session.*`、`tools.list`、`tools.call`、`agent.wrote`、`artifact.open`、`inbox.take`、`inbox.wait` 和 `subscribe` 是基础协议，不需要功能名。
 
@@ -82,6 +84,7 @@
 | `library` | `'home' \| 'cards' \| 'own'` | 人在哪里找到作品；只是声明（见下文） |
 | `sample` | `{ tiers?, images?, tools?, stream?, inherit? }` | 你回答 `sample.create`：用你应用自己的模型答页面的一轮模型调用（[见下文](#samplecreate)） |
 | `mcp` | boolean | 你回答 `mcp.listTools` 和 `mcp.callTool`：把你应用的 MCP 服务器以 `host:<名字>` 借给页面（[见下文](#mcpcalltool)） |
+| `sessions` | `{ start?: boolean, models?: boolean }` | `start`：你接收 `session.start`，你的应用能新开一个会话，并把一条消息交给它的第一个回合（[见下文](#sessionstart)）。`models`：你还回答 `session.models`，列出这样的会话能用哪些模型，供用户挑选（[见下文](#sessionmodels)）；没有 `start` 时它不起作用 |
 
 `library` 不改变 daemon 或 Shell 的任何行为：daemon 检查这个值、记下它、写进日志和 `GET /api/open-artifact.harnesses`，`doctor --session` 会把它打印出来（不写时显示 `library (not said)`）。不管写哪个值或不写，作品事件、首页和 `embedLibrary` 都一样工作。你的应用没有列出作品的地方时就不写它；没有专门表示这种情况的值。
 
@@ -128,10 +131,12 @@
 | `sample.create` | `id`、`session?`、`workspace?`、`artifactId`、`artifact`、`system`、`turns`、`tier`、`model?`、`effort?`、`maxOutputTokens`、`tools?`、`lastRound?` | `{ text, stop, toolCalls?, model?, usage? }`；功能名 `sample.create`，[见下文](#samplecreate) |
 | `mcp.listTools` | `server?`、`artifactId?` | `{ servers: [{ server, tools, authStatus? }] }`；功能名 `mcp.proxy`，[见下文](#mcpcalltool) |
 | `mcp.callTool` | `id`、`server`、`tool`、`arguments`、`artifactId` | `{ content, structuredContent?, isError? }`；功能名 `mcp.proxy`，[见下文](#mcpcalltool) |
+| `session.start` | `text`、`artifact`（`{ id, url, title, type, root }`）、`model?`、`effort?` | `{ started, session?, workspace? }`；功能名 `session.start`，[见下文](#sessionstart) |
+| `session.models` | 无（`{}`） | `{ models: [{ id, label, group?, efforts?, defaultEffort? }], default? }`；功能名 `session.models`，[见下文](#sessionmodels) |
 
-在 stdio 上，桥只在你的 caps 有 `wake` 时转发 `wake.deliver`，只在有 `open` 时转发 `host.open` 和 `shell.event`。没有就收不到这些调用；守护进程不会发，万一来了，桥会回答 `method_not_found`。只在你的 caps 有 `sample` 时转发 `sample.create` 和 `sample.cancel`，并把你发的 `sample.delta` 传给 daemon。只在你的 caps 有 `mcp` 时转发 `mcp.listTools`、`mcp.callTool` 和 `mcp.cancel`。
+在 stdio 上，桥只在你的 caps 有 `wake` 时转发 `wake.deliver`，只在有 `open` 时转发 `host.open` 和 `shell.event`。没有就收不到这些调用；守护进程不会发，万一来了，桥会回答 `method_not_found`。只在你的 caps 有 `sample` 时转发 `sample.create` 和 `sample.cancel`，并把你发的 `sample.delta` 传给 daemon。只在你的 caps 有 `mcp` 时转发 `mcp.listTools`、`mcp.callTool` 和 `mcp.cancel`。只在你的 caps 有 `sessions.start` 时转发 `session.start`（还有 `sessions.models` 时才转发 `session.models`）。
 
-daemon 等待回答 30 秒（`sample.create` 更长，见下文）。没有回答、出错、`failed` 或 `held` 都会让唤醒留在收件箱里（[唤醒](../integrating/wake.zh-CN.md)）；只有 `held` 不运行 profile 的 nudge。
+daemon 等待回答 30 秒（`sample.create` 更长，`session.models` 是 10 秒，见下文）。没有回答、出错、`failed` 或 `held` 都会让唤醒留在收件箱里（[唤醒](../integrating/wake.zh-CN.md)）；只有 `held` 不运行 profile 的 nudge。
 
 ### `sample.create`
 
@@ -204,6 +209,48 @@ daemon 为回答最多等 `SAMPLE_ROUND_TIMEOUT_MS`（295 000 毫秒），之后
 | `timeout` | `upstream_error`，可重试 |
 
 其他任何错误都是 `upstream_error`。没有 `caps.mcp` 的适配器回答 `method_not_found`。
+
+### `session.start`
+
+让你的应用新开一个会话。只发给 `hello` 的 caps 声明了 `sessions: { start: true }` 的 WebSocket 适配器（轮询的适配器不会被问到）。只有一种情况会发：用户在一份没有会话拥有的作品的页面里选了你的应用（“新会话”），也就是 `POST /api/open-artifact.artifacts.start`（[见下文](#适配器用到的其他-http-路由)）；Agent 调这个路由会被拒绝。声明了这项能力，你的应用才会出现在那里供用户选，即使它当时一个会话都没挂上。完整讲解见[唤醒](../integrating/wake.zh-CN.md#新开一个会话)。
+
+| 参数 | |
+| --- | --- |
+| `text` | 新会话第一个回合收到的内容：先是用户的要求，再是怎么接手这份作品（`Artifact {action: "adopt", url}`）。原样交给 Agent |
+| `artifact` | 为哪份作品开的会话：`{ id, url, title, type, root }`（`url` 是 `open-artifact://artifact/<id>`，`root` 是它的文件夹） |
+| `model?` | 用户选的模型：你的 `session.models` 回答里的某个 `id`（[见下文](#sessionmodels)）。只在你的 caps 声明了 `sessions.models` 时才会发；不带时，会话用你应用的默认模型 |
+| `effort?` | 用户选的推理强度：该模型 `efforts` 里某一项的 `id`。只会和 `model` 一起发 |
+
+会话建好就回答 `{ started: true }`，要在 `SESSION_START_TIMEOUT_MS`（30 000 毫秒）内，不用等它的回合结束。马上就知道新会话的 id（也就是之后挂上它时用的那个）时带上 `session`：daemon 会把这个会话设为作品的所有者，作品之前发出、还在等的消息会像 `artifacts.assign` 之后那样交给它。知道会话的工作文件夹时带上 `workspace`。不带 `session` 时，作品暂时仍没有所有者，等新会话按 `text` 里说的调 `adopt` 接手。回答 `{ started: false }`、出错，或者超时没回答，都算没开成：用户会看到提示，其他什么都不变。
+
+没有适配器的应用也能出现在那里供用户新开会话：daemon 自己运行它 profile 里的 `start` 命令，这个字段只有随附的 profile 或用户自己的 profile 才能有（[profile](profile.zh-CN.md#start)）。
+
+daemon 原样转交 `model` 和 `effort`，不会再问一遍你的列表：请你自己核对，遇到应用此刻不提供的模型或推理强度就拒绝（`{ started: false }` 或报错），不要换一个模型照开。
+
+### `session.models`
+
+你的应用新开的会话能用哪些模型。只发给接收 `session.start`、并且 caps 还声明了 `sessions: { start: true, models: true }` 的适配器。用户每次准备为作品选你的应用时，daemon 都会问一次（`GET /api/open-artifact.harnesses.models`，[见下文](#适配器用到的其他-http-路由)）；参数是 `{}`。要在 `SESSION_MODELS_TIMEOUT_MS`（10 000 毫秒）内回答：
+
+```json
+{
+  "models": [
+    { "id": "opus", "label": "Opus", "group": "Anthropic",
+      "efforts": [{ "id": "low", "label": "Low" }, { "id": "high", "label": "High" }], "defaultEffort": "high" }
+  ],
+  "default": { "model": "opus", "effort": "high" }
+}
+```
+
+| 字段 | |
+| --- | --- |
+| `models[].id` | 你自己给这个模型定的 id：`session.start` 的 `model` 传回来的就是它 |
+| `models[].label` | 它的名字，和你的应用里显示的一样 |
+| `models[].group?` | 把它列在哪个标题下（它的提供方），你的应用有不止一个时才需要 |
+| `models[].efforts?` | 它提供的推理强度，每项是 `{ id, label }`；不写或为空表示没有可选的。`session.start` 的 `effort` 传回来的是这里的 `id` |
+| `models[].defaultEffort?` | 用户不选时它用的推理强度：`efforts` 里某一项的 `id` |
+| `default?` | `{ model, effort? }`：用户什么都不选时新会话用什么；选择器一开始停在它上面。不写时，选择器一开始停在「默认模型」上，这一项不发 `model`：由你用自己的默认模型开 |
+
+daemon 会先整理这个回答，再给用户看。只保留前 200 个带有自己 `id` 的模型对象：`id` 必须是非空字符串，最多 200 个字符，首尾不能有空白；`id` 重复的，后一个丢弃。`label` 和 `group` 超过 200 个字符会被截断，没有 `label` 时用 `id` 代替。每个模型按同样的规则保留前 20 个 `efforts`；`defaultEffort` 只有在这些强度当中才保留；`default` 只有它的 `model` 在保留下来的模型当中才保留（它的 `effort` 只有该模型提供才保留）。出错、超时没回答，或者回答里没有可用的模型，都算没有模型可选，不算失败：用户用你应用的默认模型开会话，`session.start` 不带 `model`。
 
 ## 事件
 
@@ -284,5 +331,7 @@ WebSocket 和 stdio 桥用同一套数字回答（`@open-artifact/protocol` 里�
 | 路由 | |
 | --- | --- |
 | `GET /__open-artifact/health` | daemon 在运行 |
-| `GET /api/open-artifact.harnesses` | 适配器、它们的 caps、会话（需令牌） |
+| `GET /api/open-artifact.harnesses` | 适配器、它们的 caps、会话（需令牌）。还有 `starters`，一个都没有时不带：daemon 此刻能自己用 profile 的 `start` 命令新开会话的应用（[profile](profile.zh-CN.md#start)），每项是 `{ id: "profile:<harness>", harness, title, models }`（`models`：它列出可选的模型）。应用有已连接的适配器并声明了 `caps.sessions.start`（轮询的不算）时不在其中：问的是它的适配器 还有 `recent`，一个都没有时不带：没有挂上、但 daemon 仍然能在里面开始一个回合的会话，每项是 `{ key, harness, harnessTitle?, session, workspace, title?, seenAt }`：最近 24 小时内有过动静（hook、工具调用），并且所属应用的 profile 有此刻能运行的 `nudge`（[profile](profile.zh-CN.md#nudge)），最近的在前，每个应用最多 5 个。用户可以把没有会话拥有的作品交给其中一个：`POST /api/open-artifact.artifacts.assign` `{ id, session: key }`（这条路由也接受在线会话的 key）；daemon 先运行 nudge，消息内容是怎么接手这份作品，命令成功了才把这个会话设为所有者（否则回 502 `unavailable`，什么都不变）。作品已有所有者时会被拒绝（`conflict`），除非带了 `move: true`，这时作品转过去，原来那个会话里还在等的消息也跟着走 |
+| `GET /api/open-artifact.harnesses.models?adapter=<id>` | 适配器连接 `adapter`（`harnesses` 里的 `adapters[].id`）所属的应用新开的会话能用哪些模型：你的 `session.models` 回答，按[上文](#sessionmodels)整理后的 `{ models, default? }`。适配器没有同时声明 `caps.sessions.start` 和 `caps.sessions.models`、没连上或者没回答时，是 `{ models: [] }`。`adapter=profile:<harness>`（`starters[].id`）时：这个 profile 的 `start` 里的 `models`，每项是 `{ id, label }`，没有推理强度，也没有 `default`。只能来自 Shell 或命令行（来自其他源是 `not_granted`，403）；不带 `adapter`，或者用 `POST`（405），是 `invalid_argument` |
+| `POST /api/open-artifact.artifacts.start` | 只能由用户发起，来自 Shell 或命令行（会话内部和其他源都不行）：`{ id, adapter, text?, model?, effort? }` 让适配器连接 `adapter`（`harnesses` 里的 `adapters[].id`，要有 `caps.sessions.start`）所属的应用为没有会话拥有的作品 `id` 新开一个会话。`text` 是第一条消息（去掉首尾空白，按 UTF-8 最多 8,000 个字节）；除非文本里已经写了作品的链接，后面会接上接手提示；不传 `text` 时整条消息就是接手提示。`model` 和 `effort` 是用户从 `harnesses.models` 里选的（各自去掉首尾空白，最多 200 个字符），原样交给 `session.start`；只有 `effort` 没有 `model`，或者适配器没有声明 `caps.sessions.models` 却带了 `model`，是 `invalid_argument`。回答 `{ artifact, started: true, session? }`；没有能开会话的这个适配器时是 `not_found`，作品已有所有者时是 `conflict`，除非带了 `move: true`：用户为一份已有会话拥有的作品选了新会话，作品就离开原来的会话（`artifacts.assign` 的 `move` 也是这个意思）。应用没开成时是 `unavailable`（502），应用没回答时是 `timeout`（504）。`adapter` 也可以是 `starters[].id`（`profile:<harness>`）：这时 daemon 自己运行这个 profile 的 `start` 命令，命令打印了会话 id 的话，它就是 `session`。这种情况下带 `effort` 是 `invalid_argument`（这个应用只接受模型，不接受推理强度），`model` 不在 profile 列出的模型里也是；profile 没有 `start` 时是 `not_found`；应用没在运行或找不到它的程序时是 `unavailable`（502，解决办法：打开应用再试一次），命令失败或运行超过 30 秒时也是 |
 | `GET /api/open-artifact.embed` | 已声明宿主的源（`hosts`）和 `embed.origins` |

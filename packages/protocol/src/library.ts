@@ -435,8 +435,16 @@ export interface RelocateArtifactRequest {
  */
 export interface AssignArtifactRequest {
   id: string;
-  /** The session's key, as `GET harnesses` lists it in `sessions[].key`; it must be online (`live`). */
+  /**
+   * The session's key, as `GET harnesses` lists it: in `sessions[].key`, where it must be online (`live`), or in
+   * `recent[].key`, a session the daemon wakes through its app's own command line.
+   */
   session: string;
+  /**
+   * `true`: the artifact may have an owner session, which it leaves for this one (the person picked another session
+   * in the Ask pane). Without it an artifact that has an owner is refused (`conflict`).
+   */
+  move?: boolean;
 }
 
 /** `GET /api/open-artifact.types.servers`: the local type servers that run now. */
@@ -460,6 +468,34 @@ export interface AssignArtifactResult {
   artifact: ArtifactView;
   /** One entry per message handed over: `live` (the session has it now), else `inbox` or `wait`. */
   delivered: Array<{ via: string; status?: string }>;
+}
+
+/**
+ * `POST /api/open-artifact.artifacts.start`: the person has a connected app start a new session for an artifact no
+ * session owns. The person's call only, as `artifacts.assign`.
+ */
+export interface StartSessionRequest {
+  id: string;
+  /**
+   * The adapter connection, as `GET harnesses` lists it in `adapters[].id` (its caps must say `sessions.start`), or an
+   * app the daemon starts itself, as `starters[].id` lists it.
+   */
+  adapter: string;
+  /** The new session's first message (trimmed, at most `MAX_ASK_BYTES`); left out: the artifact's take-over prompt. */
+  text?: string;
+  /** The model the session runs on: an id `harnesses.models` listed for the adapter; left out: the app's default. */
+  model?: string;
+  /** That model's reasoning effort: one of its `efforts`. Only with `model`. */
+  effort?: string;
+  /** `true`: the artifact may have an owner session, which it leaves for the new one. As `artifacts.assign`'s. */
+  move?: boolean;
+}
+
+/** {@link StartSessionRequest}'s answer. `session`: the new session, now the artifact's owner, when the app said its id. */
+export interface StartSessionResult {
+  artifact: ArtifactView;
+  started: boolean;
+  session?: string;
 }
 
 /**
@@ -595,9 +631,21 @@ export const LIBRARY_ROUTES = {
   relocate: 'artifacts.relocate',
   /**
    * `POST { id, session }` ({@link AssignArtifactRequest}): an artifact no session owns goes to that online session,
-   * which gets what was sent from it meanwhile. The person's call only.
+   * which gets what was sent from it meanwhile, or to a session `GET harnesses` lists as `recent`, which is woken for
+   * it first. With `move: true` the artifact may have an owner, which it leaves. The person's call only.
    */
   assign: 'artifacts.assign',
+  /**
+   * `POST { id, adapter, text?, model?, effort? }` ({@link StartSessionRequest}): a connected app whose adapter declares
+   * `caps.sessions.start` starts a new session for an artifact no session owns (`session.start`). The person's call only.
+   */
+  start: 'artifacts.start',
+  /**
+   * `GET ?adapter=<id>`: the models a new session of that connected app can run on (`SessionModelsResult`, from the
+   * adapter's `session.models`). `{ models: [] }` for an adapter whose caps do not declare `sessions.models`, or that
+   * did not answer: the person then starts the session on the app's default.
+   */
+  sessionModels: 'harnesses.models',
   update: 'artifacts.update',
   duplicate: 'artifacts.duplicate',
   delete: 'artifacts.delete',

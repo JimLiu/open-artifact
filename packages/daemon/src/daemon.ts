@@ -44,6 +44,8 @@ import {
   type AddArtifactRequest,
   type AssignArtifactRequest,
   type AssignArtifactResult,
+  type StartSessionRequest,
+  type StartSessionResult,
   type TypeServerRestartRequest,
   type TypeServerRestartResult,
   type TypeServersResponse,
@@ -93,18 +95,23 @@ import {
   type TypeApiSampleRequest,
   type TypeApiSampleToolRequest,
   SAMPLE_ROUND_TIMEOUT_MS,
+  SESSION_START_TIMEOUT_MS,
+  type SessionModelsResult,
+  type SessionStartResult,
   type AdapterSampleCaps,
   TAKE_OVER_OTHER_HOME,
 } from '@open-artifact/protocol';
 import { archiveEntries, sendArchive as sendFolderArchive, zipBytes } from '@open-artifact/server-sdk/zip';
 import { DATA_TYPE, DataRefresher } from './data-refresh.ts';
-import { HarnessHub, systemBrowse, systemLaunchDesktop, type PollParams } from './harness.ts';
+import { HarnessHub, SESSION_MODEL_TEXT_MAX, systemBrowse, systemLaunchDesktop, type PollParams } from './harness.ts';
 import { embedOrigins, remoteOf, type ViewSink } from './harness-embed.ts';
 import { Inbox } from './inbox.ts';
 import { RequestLedger } from './requests.ts';
 import { LinkHub } from './link.ts';
 import { callerFromRequest, handleMcp, uiFromRequest, type McpMessage, type McpReply } from './mcp.ts';
-import { nudgeSession } from './nudge.ts';
+import { nudgeReady, nudgeSession } from './nudge.ts';
+import { startOf } from './harness-profiles.ts';
+import { profileSessionModels, profileStarterHarness, profileStarters, startProfileSession } from './session-starter.ts';
 import { HOME_HARNESS, Ownership, ownerGoneMs } from './ownership.ts';
 import { ensureDir, expandHome, files, inside, openArtifactHome, readJson, realInside, writeJson } from './paths.ts';
 import { ACTION_CALL_MS, TypeServers } from './servers.ts';
@@ -398,6 +405,17 @@ function listenOn(server: Server, port: number, host: string): Promise<number> {
 export function takeOverPrompt(record: Pick<ArtifactRecord, 'id' | 'title' | 'root'>, typeTitle: string): string {
   const url = artifactUrl(record.id);
   return `Take over artifact ${url} (${typeTitle} "${record.title}", folder ${record.root}): call Artifact {action: "adopt", url: "${url}"} for the type's instructions, then build it as they say. What goes in it is what this message asks for; if neither this message nor the title says, ask the person in one short question what it should be, and build it once they answer. ${TAKE_OVER_OTHER_HOME}`;
+}
+
+/**
+ * What a session is told when the person hands it an artifact from its page: {@link takeOverPrompt} for an empty one;
+ * for one that is written, to adopt it, which also gives it what the person sent from the page, and to read it before
+ * changing it (the words of the Shell's own take-over prompt).
+ */
+export function handOverPrompt(record: Pick<ArtifactRecord, 'id' | 'title' | 'root'>, typeTitle: string, empty: boolean): string {
+  if (empty) return takeOverPrompt(record, typeTitle);
+  const url = artifactUrl(record.id);
+  return `Take over artifact ${url} (${typeTitle} "${record.title}", folder ${record.root}): call Artifact {action: "adopt", url: "${url}"} for the type's instructions and the messages sent from its page, then read it before you change it. ${TAKE_OVER_OTHER_HOME}`;
 }
 
 /** The Shell used when the built one is missing: the artifact page, framed full-screen. */
@@ -1325,6 +1343,23 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     if (this.hasToken(req)) return true;
     if (!isLoopback(req.socket.remoteAddress)) return false;
     return req.headers.origin !== undefined && this.originOk(req) && String(req.headers['content-type'] ?? '').startsWith('application/json');
+  }
+
+  /**
+   * Starts a session of an app with the command its profile names (`start`), for `artifacts.start`: what an adapter's
+   * `session.start` would answer, or the error the person can act on (the app is not running, the command failed).
+   */
+  private async startByProfile(harness: string, app: string, request: { text: string; model?: string; title?: string }): Promise<{ harness: string; result: SessionStartResult }> {
+    const out = await startProfileSession(harness, request, { log: (line) => this.log(line) });
+    if (out.started) return { harness, result: { started: true, ...(out.session ? { session: out.session } : {}) } };
+    if (out.reason === 'invalid_model') throw new OpenArtifactError('invalid_argument', `${app}: ${out.message}.`);
+    if (out.reason === 'unavailable') {
+      throw new OpenArtifactError('unavailable', `${app} cannot start a session now: ${out.message}.`, { fix: `Open ${app} and try again.`, status: 502 });
+    }
+    throw new OpenArtifactError('unavailable', `${app} could not start a session: ${out.message}`, {
+      fix: 'Look in the app: a session that did start takes the artifact over by itself. Otherwise try again.',
+      status: 502,
+    });
   }
 
   /**
@@ -2798,8 +2833,32 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       case R.grantsRevoke:
       case R.usageSummary:
         return this.modelsCall(req, res, name, url, get);
-      case R.harnesses:
-        return sendJson(res, 200, this.harnesses.info());
+      case R.harnesses: {
+        // With the apps the daemon can start a session of itself (a profile's `start`), unless an adapter of the app
+        // is connected that starts sessions: that one is asked instead.
+        const info = this.harnesses.info();
+        const own = new Set(info.adapters.filter((a) => a.caps.sessions?.start === true && !a.polling).map((a) => a.harness));
+        const starters = profileStarters(own);
+        // And the sessions seen lately that it can still wake through their app's own command line (a profile's
+        // `nudge`), though none is attached: the person can hand an artifact to one of those too.
+        const recent = this.harnesses.recentSessions((harness) => nudgeReady(harness));
+        return sendJson(res, 200, { ...info, ...(starters.length ? { starters } : {}), ...(recent.length ? { recent } : {}) });
+      }
+      case R.sessionModels: {
+        // The models a new session of a connected app can run on, for the person to pick before "New session": the
+        // adapter is asked now (`session.models`), and its answer is cut to what is safe to show. A read, but it calls
+        // the app: from the command line or this daemon's own pages only, as types.sites. No models is an answer too
+        // (an adapter without `caps.sessions.models`, one that is gone or did not answer), never an error.
+        if (!get) throw new OpenArtifactError('invalid_argument', `${R.sessionModels} is a read (GET).`, { status: 405 });
+        const refusal = this.originRefusal(req, name);
+        if (refusal) return sendJson(res, 403, { code: 'not_granted', message: refusal });
+        const adapter = url.searchParams.get('adapter') ?? '';
+        if (!adapter) throw new OpenArtifactError('invalid_argument', `adapter: the id of a connected adapter, as ${R.harnesses} lists it in adapters[].id.`);
+        // An app the daemon starts itself lists its models in its profile.
+        const profiled = profileStarterHarness(adapter);
+        const answer: SessionModelsResult = profiled ? profileSessionModels(profiled) : await this.harnesses.sessionModels(adapter);
+        return sendJson(res, 200, answer);
+      }
       case R.desktopSettings: {
         // The Open Artifact Desktop app's settings this daemon acts on: GET reads them; POST is the person's (the app's
         // settings dialog), so not from another origin and not from inside an agent's session, as cloud.settings.
@@ -3032,22 +3091,167 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         }
         const body = await readJsonBody<AssignArtifactRequest & { url?: string }>(req);
         const record = this.store.require(body.id ?? body.url);
-        if (record.owner && sessionKeyOf(record.owner)) {
-          throw new OpenArtifactError('conflict', `${record.id} belongs to the session ${sessionKeyOf(record.owner)} already.`, {
-            fix: 'Only an artifact no session owns is assigned. To move it, ask the session you want to call Artifact {action: "adopt", url}.',
+        // The session that has it now, if any: it leaves that one only when the person said so (`move`).
+        const had = sessionKeyOf(record.owner);
+        if (had && body.move !== true) {
+          throw new OpenArtifactError('conflict', `${record.id} belongs to the session ${had} already.`, {
+            fix: 'Only an artifact no session owns is assigned. The person moves it by picking another session in the Ask pane of its page (move: true); a session takes it with Artifact {action: "adopt", url}.',
           });
         }
         const key = typeof body.session === 'string' ? body.session : '';
+        // Picked the session that has it: nothing to move.
+        if (had && key === had) return sendJson(res, 200, { artifact: this.artifactView(record), delivered: [] } satisfies AssignArtifactResult);
+        const from = had ? `, moved from ${had}` : '';
         const live = key ? this.harnesses.sessions.get(key) : undefined;
         if (!live?.conn || !live.ref.session) {
-          throw new OpenArtifactError('not_found', `No session ${key || '(none given)'} is online now.`, { fix: `Pick one of the sessions ${R.harnesses} lists with live: true (its key).` });
+          // Not attached: one seen lately whose app the daemon can ask to start a turn in it (`recent`).
+          const recent = key ? this.harnesses.recentSessions((harness) => nudgeReady(harness)).find((s) => s.key === key) : undefined;
+          if (!recent) {
+            throw new OpenArtifactError('not_found', `No session ${key || '(none given)'} is online now.`, {
+              fix: `Pick one of the sessions ${R.harnesses} lists with live: true, or one it lists as recent (its key).`,
+            });
+          }
+          const owner: SessionRef = { harness: recent.harness, session: recent.session, workspace: recent.workspace ?? this.harnesses.workspaceOf({ harness: recent.harness, session: recent.session, workspace: null }) };
+          const app = recent.harnessTitle ?? recent.harness;
+          const view = this.artifactView(record);
+          // Its turn is started first, with how to take the artifact over: a session that is gone, or an app that
+          // refuses, leaves the artifact as it was, for the person to pick another. What waited is in its inbox right
+          // after, where the turn's hook (or its first tool call, the adopt it is told to make) finds it.
+          const woke = await nudgeSession(owner, view.url, {
+            log: (line) => this.log(line),
+            text: `Open Artifact: the person handed you an artifact from its page. ${handOverPrompt(record, view.typeTitle, this.bootOf(record).empty)}`,
+          });
+          if (!woke) {
+            throw new OpenArtifactError('unavailable', `${app} did not take the message for that session, so the artifact was not handed over.`, {
+              fix: `Open ${app} and try again, pick another session, or start a new one.`,
+              status: 502,
+            });
+          }
+          // Meanwhile another session may have taken it: it stays with that one.
+          const now = this.store.require(record.id);
+          if ((sessionKeyOf(now.owner) ?? null) !== (had ?? null)) return sendJson(res, 200, { artifact: this.artifactView(now), delivered: [] } satisfies AssignArtifactResult);
+          this.harnesses.remember(owner);
+          // The turn that was just started takes what waits: no second nudge for it.
+          this.wake.nudgedNow(owner);
+          // From another session, what still waited there follows the artifact (the store's `owner` event).
+          const next = this.store.update(record.id, { owner });
+          this.log(`audit: assigned ${record.id} to the session ${key}, woken through ${app}'s command line${from}, asked by ${this.askedBy(req, name)}`);
+          const moved = this.wake.handOff(record.id, owner, 'assign');
+          const answer: AssignArtifactResult = { artifact: this.artifactView(next), delivered: moved.map(() => ({ via: 'inbox' })) };
+          return sendJson(res, 200, answer);
         }
         const owner: SessionRef = { harness: live.ref.harness, session: live.ref.session, workspace: live.ref.workspace ?? this.harnesses.workspaceOf(live.ref) };
         const next = this.store.update(record.id, { owner });
-        this.log(`audit: assigned ${record.id} to the session ${key}, asked by ${this.askedBy(req, name)}`);
+        this.log(`audit: assigned ${record.id} to the session ${key}${from}, asked by ${this.askedBy(req, name)}`);
         this.wake.handOff(record.id, owner, 'assign');
         const delivered = (await this.wake.deliverWaiting(record.id, owner)).map((r) => ({ via: r.via, ...(r.status ? { status: r.status } : {}) }));
         const answer: AssignArtifactResult = { artifact: this.artifactView(next), delivered };
+        return sendJson(res, 200, answer);
+      }
+      case R.start: {
+        // The person has a connected app start a new session for an artifact nobody owns (the Ask pane's "New session
+        // in <App>"). Theirs to decide, as artifacts.assign: not from another origin, not from inside a session.
+        const refusal =
+          this.originRefusal(req, name) ??
+          (req.headers['x-open-artifact-agent'] ? 'Starting a session for an artifact is for the person to decide: they pick the app in the Ask pane of its page.' : null);
+        if (refusal) {
+          req.resume();
+          return sendJson(res, 403, { code: 'not_granted', message: refusal });
+        }
+        const body = await readJsonBody<StartSessionRequest & { url?: string }>(req);
+        const record = this.store.require(body.id ?? body.url);
+        // The session that has it now, if any: it leaves that one only when the person said so (`move`).
+        const had = sessionKeyOf(record.owner);
+        if (had && body.move !== true) {
+          throw new OpenArtifactError('conflict', `${record.id} belongs to the session ${had} already.`, {
+            fix: 'A session is only started for an artifact no session owns. The person moves it by picking a new session in the Ask pane of its page (move: true); a session takes it with Artifact {action: "adopt", url}.',
+          });
+        }
+        const from = had ? `, moved from ${had}` : '';
+        const adapterId = typeof body.adapter === 'string' ? body.adapter : '';
+        const noStarter = (): OpenArtifactError =>
+          new OpenArtifactError('not_found', `No connected app ${adapterId || '(none given)'} can start a session now.`, {
+            fix: `Pick one of the adapters ${R.harnesses} lists with caps.sessions.start (its id).`,
+          });
+        // Either a connected adapter that starts sessions (`session.start`), or an app the daemon starts itself with
+        // the command its profile names (`profile:<harness>`, session-starter.ts).
+        const profiled = profileStarterHarness(adapterId);
+        const starter = adapterId && !profiled ? this.harnesses.sessionStarter(adapterId) : null;
+        const profileStart = profiled ? startOf(profiled, (line) => this.log(line)) : null;
+        const startHarness = profiled ? (profileStart ? profiled : null) : (starter?.harness ?? null);
+        if (!startHarness) throw noStarter();
+        const app = this.harnesses.titleOf(startHarness) ?? startHarness;
+        // The model and the reasoning effort the person picked from `harnesses.models`. Only their shape is checked
+        // here. Whether the app still offers that model is the adapter's to check, which refuses one it does not know
+        // (`started: false` or an error): the daemon does not ask it for its list a second time.
+        const picked = (field: 'model' | 'effort'): string => {
+          const value = body[field];
+          if (value === undefined || value === null) return '';
+          if (typeof value !== 'string' || value.trim().length > SESSION_MODEL_TEXT_MAX) {
+            throw new OpenArtifactError('invalid_argument', `${field}: an id ${R.sessionModels} lists, at most ${SESSION_MODEL_TEXT_MAX} characters.`);
+          }
+          return value.trim();
+        };
+        const model = picked('model');
+        const effort = picked('effort');
+        if (effort && !model) throw new OpenArtifactError('invalid_argument', 'effort goes with model: it is one of the efforts that model offers.', { fix: 'Send model too, or leave effort out.' });
+        if (profileStart && (effort || (model && !profileStart.models?.some((m) => m.id === model)))) {
+          throw new OpenArtifactError('invalid_argument', effort ? `${app} takes a model, not a reasoning effort.` : `${model} is not a model ${app} offers here.`, {
+            fix: `Pick a model ${R.sessionModels}?adapter=${adapterId} lists, without an effort, or leave both out: the session then runs on the app's default.`,
+          });
+        }
+        if (model && starter && starter.caps.sessions?.models !== true) {
+          throw new OpenArtifactError('invalid_argument', `${app} does not offer a choice of model (its adapter does not declare caps.sessions.models).`, {
+            fix: `Leave model and effort out: the session then runs on the app's default. A model is one ${R.sessionModels}?adapter=${adapterId} lists.`,
+          });
+        }
+        const on = model ? `, on the model ${JSON.stringify(model)}${effort ? ` with the effort ${JSON.stringify(effort)}` : ''}` : '';
+        const view = this.artifactView(record);
+        const takeOver = handOverPrompt(record, view.typeTitle, this.bootOf(record).empty);
+        // What the person typed, then how to take the artifact over (unless their text names the artifact already,
+        // as the prompt of an empty artifact does); nothing typed: the take-over prompt alone.
+        const asked = body.text === undefined || body.text === null ? '' : askRequestText(body.text);
+        const text = !asked ? takeOver : asked.includes(view.url) ? asked : `${asked}\n\n${takeOver}`;
+        const started = profileStart
+          ? await this.startByProfile(startHarness, app, { text, ...(model ? { model } : {}), title: record.title })
+          : await this.harnesses.startSession(adapterId, { text, artifact: { id: record.id, url: view.url, title: record.title, type: record.type, root: record.root }, ...(model ? { model } : {}), ...(model && effort ? { effort } : {}) }).catch((error: unknown) => {
+          // No answer in time, the app went away, or its adapter answered an error: said as what the person can act on.
+          const { code, message } = errorBody(error);
+          this.log(`start ${record.id}: session.start on ${startHarness} failed (${code}): ${message}`);
+          if (code === 'timeout') {
+            throw new OpenArtifactError('timeout', `${app} did not answer in ${Math.round(SESSION_START_TIMEOUT_MS / 1000)} seconds, so it is not known whether it started a session.`, {
+              fix: 'Look in the app: a session that did start takes the artifact over by itself. Otherwise try again.',
+              status: 504,
+            });
+          }
+          if (code === 'disconnected') throw new OpenArtifactError('disconnected', `${app} disconnected before it started a session.`, { fix: 'Open the app and try again.', status: 502 });
+          throw new OpenArtifactError('unavailable', `${app} could not start a session: ${message}`, { status: 502 });
+        });
+        // The adapter went away between the check and the call.
+        if (!started) throw noStarter();
+        const { harness, result } = started;
+        if (!result.started) {
+          throw new OpenArtifactError('unavailable', `${app} did not start a session.`, { fix: 'Try again, or start a session in the app yourself and hand the artifact to it.', status: 502 });
+        }
+        // Meanwhile a session may have taken it (it adopted or wrote it, perhaps the new one itself): it stays with that one.
+        const now = this.store.require(record.id);
+        const taken = now.owner && sessionKeyOf(now.owner) && sessionKeyOf(now.owner) !== had ? now.owner : null;
+        if (!result.session || taken) {
+          // No id yet: the new session takes the artifact over itself (its first message says to call adopt).
+          const mine = !!taken && taken.harness === harness && taken.session === result.session;
+          this.log(`audit: started a session of ${harness} for ${record.id}${result.session ? ` (${result.session})` : ''}${on}, asked by ${this.askedBy(req, name)}`);
+          const answer: StartSessionResult = { artifact: this.artifactView(now), started: true, ...(mine && result.session ? { session: result.session } : {}) };
+          return sendJson(res, 200, answer);
+        }
+        const ref: SessionRef = { harness, session: result.session, workspace: result.workspace ?? null };
+        const owner: SessionRef = { ...ref, workspace: ref.workspace ?? this.harnesses.workspaceOf(ref) };
+        // Seen now: until the app attaches it, the session counts as there, not as gone.
+        this.harnesses.remember(owner);
+        const next = this.store.update(record.id, { owner });
+        this.log(`audit: started the session ${sessionKeyOf(owner)} for ${record.id}, now its owner${on}${from}, asked by ${this.askedBy(req, name)}`);
+        this.wake.handOff(record.id, owner, 'assign');
+        await this.wake.deliverWaiting(record.id, owner);
+        const answer: StartSessionResult = { artifact: this.artifactView(next), started: true, session: result.session };
         return sendJson(res, 200, answer);
       }
       case R.update: {

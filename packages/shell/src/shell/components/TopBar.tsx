@@ -10,7 +10,7 @@ import { Button, IconButton, cn } from '@open-artifact/ui';
 import { StatusDot } from '../../components/OwnerBadge.tsx';
 import { t } from '../../lib/i18n.ts';
 import { command, runAction } from '../bridge.ts';
-import { closeShell, openSession } from '../actions.ts';
+import { closeShell, openSession, showAsk } from '../actions.ts';
 import { Account } from '../../components/Account.tsx';
 import { SiteBrand } from '../../components/SiteBrand.tsx';
 import { mayComment } from '../../lib/cloud.ts';
@@ -120,7 +120,7 @@ function AskButton() {
           <StatusDot state={status} className="absolute -right-0.5 -top-0.5 size-1.5" />
         </span>
       }
-      onClick={() => (canOpen && !open ? openSession() : useShell.getState().setAskOpen(!open))}
+      onClick={() => (canOpen && !open ? openSession() : showAsk(!open))}
     >
       <span className="max-sm:hidden">{t('ask', { agent })}</span>
     </Button>

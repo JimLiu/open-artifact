@@ -26,7 +26,7 @@ Shell 的 **Ask** 面板会去掉消息首尾的空白，按 UTF-8 最多接受 
 2. **收件箱。** 否则消息在会话的收件箱里等着。会话挂上时交出（`session.attach` 返回 `inbox`；kit 会把它交给你的 `wake` 回调），或在该会话下一次工具调用结果的 `messages` 里，或通过 `inbox.take`、`inbox.wait`，或通过 harness 的 hook，或通过 `ArtifactComments {action: "wait"}`。所有者会话取走后（或者它正挂着的 wait 在消息到达时直接拿走，或者用户把作品指派给它、等着的消息实时交给了它），daemon 为该作品发一条 `via: "taken"` 的 `wake/state`，页面的 Ask 面板就把用户在那里发的消息显示为已送达，不再是等待中。适配器用 `inbox.return` 放回时，`wake/state` 写 `via: "inbox"`：消息又在收件箱里等着了。编辑器从自己的 Ask 输入框发出的请求（白板的就是），按发送时拿到的 id 读它现在在哪（`AgentStatus.requests`，见[下文](#每条请求现在在哪)）。
 3. **nudge。** 消息进了收件箱、且该 harness 的 profile 有 `nudge` 时，daemon 运行这个命令，在空闲会话里开启一个回合（Codex：`codex queue`；Antigravity：`agentapi send-message`）。然后由这个回合的 hook 交出消息。
 
-没有所有者的作品（主页新建的、用户打开的文件夹），唤醒存在 daemon 的 `unowned` 收件箱里，每条带着 `artifactId`，这时不交给任何会话。等有会话成为它的所有者（调了 `adopt`、通过工具写了这份作品，或者用户在 Ask 面板里选了它：`artifacts.assign`），这份作品的唤醒就移到该会话的收件箱，按上面的方式送达，只送一次。每条前面加一行以 `[Open Artifact] ` 开头的说明，讲清会话为什么收到它：用户新建的作品、用户选了这个会话，或者做它的会话已经不是所有者了；前两种会让它先调 `adopt` 取类型说明，刚调过就不用。这一行还写明消息是什么时候发的（`It was sent at 2026-11-24 11:40 UTC.`，超过一小时还会说是多久以前），不知道发送时间时也会直说，好让会话先确认旧请求是否仍然有效。存的时候不带这一行，因为那时还不知道谁会收到。等着的消息不管有多少条都会全部移过去：每分钟的唤醒上限和合并窗口只管新的唤醒。
+没有所有者的作品（主页新建的、用户打开的文件夹），唤醒存在 daemon 的 `unowned` 收件箱里，每条带着 `artifactId`，这时不交给任何会话。等有会话成为它的所有者（调了 `adopt`、通过工具写了这份作品，用户在 Ask 面板里选了它：`artifacts.assign`（在线的会话，或者 daemon 最近见过、能用 nudge 唤醒的会话），或者用户在那里让某个应用为它新开了一个会话：`artifacts.start`，见[下文](#新开一个会话)），这份作品的唤醒就移到该会话的收件箱，按上面的方式送达，只送一次。每条前面加一行以 `[Open Artifact] ` 开头的说明，讲清会话为什么收到它：用户新建的作品、用户选了这个会话，或者做它的会话已经不是所有者了；前两种会让它先调 `adopt` 取类型说明，刚调过就不用。这一行还写明消息是什么时候发的（`It was sent at 2026-11-24 11:40 UTC.`，超过一小时还会说是多久以前），不知道发送时间时也会直说，好让会话先确认旧请求是否仍然有效。存的时候不带这一行，因为那时还不知道谁会收到。等着的消息不管有多少条都会全部移过去：每分钟的唤醒上限和合并窗口只管新的唤醒。
 
 之后所有者再变，等着的消息也跟着作品走。另一个会话调 `adopt` 接手、在原所有者不在时通过写入接手，或者适配器的回答点了另一个会话（见[归属怎么转移](tools.zh-CN.md#归属怎么转移)），这份作品还留在原所有者收件箱里的唤醒会移到新所有者的收件箱，每条前面加一行，说明它原本发给之前拥有这份作品的会话、一直没被取走；作品变成没有所有者时，它们回到 `unowned` 收件箱等着。所以用户发出的请求总是由当前拥有作品的会话读到。所有者变了以后才进来等的消息也一样（适配器把它放回来，或者当时正在送达）：它会接着移到现在拥有这份作品的会话那里。会话自己发起的事（长任务结束的通知）留在它自己的收件箱里。
 
@@ -177,11 +177,68 @@ export function routeOf(params) {
 
 有些应用从不在没有人参与的情况下开启回合。声明 `caps.wake.mode: 'draft'`，把文本放进会话的输入框，回答 `drafted`。skill 会告诉 Agent，评论会出现在人的草稿里。
 
+## 新开一个会话
+
+没有会话拥有的作品（主页新建的、用户打开的文件夹）没有可以发消息的对象。它的 Ask 面板让用户把它交给一个此刻在线的会话，这要求你的应用有会话挂着。传入 `startSession` 后，你的应用也会出现在那里，显示为“新会话”，即使它当时一个会话都没挂上：
+
+```ts
+const harness = await createHarness({
+  harness: 'my-app',
+  wake,
+  startSession: async ({ text, artifact }) => {
+    const session = await myApp.newSession({ title: artifact.title, firstMessage: text });
+    return { session: session.id, workspace: session.cwd };
+  },
+});
+```
+
+kit 据此声明 `caps.sessions.start`（daemon 的功能名是 `session.start`）。用户选了你的应用后，daemon 调用 `session.start`，你的回调拿到：
+
+- `text`：新会话的第一条消息，原样交给 Agent。先是用户输入的内容，再是怎么接手这份作品（`Artifact {action: "adopt", url}`）；用户什么都没输入时，只有接手提示。
+- `artifact`：`{ id, url, title, type, root }`，可以用来给会话起标题或定工作文件夹。
+
+开好会话后在 30 秒内返回，不用等它的回合结束。你返回什么，决定了作品归谁：
+
+| 你返回 | daemon |
+| --- | --- |
+| `{ session, workspace? }` | 立刻把这个会话设为作品的所有者，并把作品之前发出、还在等的消息交给它，和 `artifacts.assign` 之后一样。id 要用你挂上这个会话时用的那个 |
+| 什么都不返回 | 作品暂时仍没有所有者；新会话按 `text` 里说的调 `adopt` 后成为所有者 |
+| `false`，或者抛出异常 | 告诉用户这个应用没有开成会话；其他什么都不变 |
+
+新会话和其他会话一样要挂上（`harness.attach`），它的唤醒才能实时送到。这个调用只会因为用户在页面里选了你的应用而发生：它背后的路由（`POST /api/open-artifact.artifacts.start`）在 Agent 的会话里和从其他源调用都会被拒绝。不用 kit 时，在 `hello` 里声明 `caps: { sessions: { start: true } }`，并回答 `session.start`（[Harness API](../spec/harness-api.zh-CN.md#sessionstart)）。轮询适配器不会被问到。`open-artifact doctor --harness <名字> --session <id>` 会把这项 caps 列为 `sessions start (starts new sessions)`，daemon 没有这个功能时会给出警告；doctor 自己不会发这个调用。
+
+没有适配器的应用，profile 里有 `start` 命令时，也会作为“新会话”出现在那里（[见下文](#hook-和-nudgemcp-harness)）。
+
+### 让用户挑模型
+
+在 `startSession` 旁边再传入 `sessionModels`，用户就能在会话开始前挑模型和它的推理强度：
+
+```ts
+sessionModels: async () => ({
+  models: [
+    { id: 'opus', label: 'Opus', group: 'Anthropic', efforts: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }], defaultEffort: 'high' },
+    { id: 'haiku', label: 'Haiku', group: 'Anthropic' },
+  ],
+  default: { model: 'opus', effort: 'high' },   // 用户什么都不选时，新会话用什么
+}),
+startSession: async ({ text, artifact, model, effort }) => {
+  if (model && !myApp.hasModel(model, effort)) return false;   // 应用已经不提供的，拒绝
+  const session = await myApp.newSession({ title: artifact.title, firstMessage: text, model, effort });
+  return { session: session.id, workspace: session.cwd };
+},
+```
+
+kit 据此声明 `caps.sessions.models`（daemon 的功能名是 `session.models`）；没有 `startSession` 时它会被忽略。用户每次准备选你的应用时，daemon 都会调用 `session.models`，最多等 10 秒。每个模型是 `{ id, label, group?, efforts?, defaultEffort? }`，每个推理强度是 `{ id, label }`；id 由你自己定，会作为 `model` 和 `effort` 传回 `startSession`（用户什么都没选时两个都不带：这时用你的默认模型开）。能给出 `default` 就给：选择器一开始停在它上面；没给时停在「默认模型」上，这一项不发 `model`。抛出异常、超时没回答或者列表为空，用户就只能用你应用的默认模型。
+
+daemon 会先整理这份列表再显示：最多 200 个模型、每个模型最多 20 个推理强度，id 最多 200 个字符，id 重复的模型只留第一个，`defaultEffort` 和 `default` 只有指向列表里有的东西才保留（[Harness API](../spec/harness-api.zh-CN.md#sessionmodels)）。会话开始时，它不会再拿用户选的 `model` 去对一遍你的列表：这由 `startSession` 来做，遇到不认识的模型或推理强度就拒绝（返回 `false` 或抛出异常）。不用 kit 时，在 `hello` 里声明 `caps: { sessions: { start: true, models: true } }`，并回答 `session.models`。声明之后，doctor 把这项 caps 列为 `sessions start models (starts new sessions, lists its models)`。
+
 ## Hook 和 nudge（MCP harness）
 
 没有适配器的 harness 通过 hook 接收唤醒：`open-artifact hook <event> --harness <name>`，事件 `SessionStart`、`UserPromptSubmit` 和 `Stop` 由 profile 的 `hookDialect` 映射。回合运行期间有消息到达时，`Stop` 会让回合继续。
 
 harness 无法在空闲会话里运行 hook 时，profile 可以给出 `nudge`：一个程序及其参数，填入 `${session}` 和 `${text}`，不经过 shell 运行。daemon 只从随 Open Artifact 发布的 profile 文件或人自己添加的文件里读 `nudge`，绝不从适配器报告的内容里读。在 Windows 上 nudge 只运行 `.exe`：`.cmd` 或 `.bat` 会被跳过并记录日志，因为 Node 只能通过 shell 运行它们（[已知限制](limits.zh-CN.md)）。profile 里写 `"wakesIdle": false` 表示没有任何办法在空闲会话里开启回合：消息等人的下一个回合。
+
+没有适配器的 harness 回答不了 `session.start`，但它的 profile 可以给出 `start`：应用自己的、带着第一条消息新开会话的命令行。人为没有会话拥有的作品选了这个应用的“新会话”时（[见上文](#新开一个会话)），daemon 运行它，第一条消息单独作为一个参数。里面的 `models` 列表让人挑模型（没有推理强度）；`session` 路径从命令打印的 JSON 里读出新会话的 id，这个会话就立刻成为作品的所有者；没有的话，新会话按第一条消息说的自己接手作品。和 `nudge` 一样，`start` 只从随 Open Artifact 发布的 profile 文件或人自己添加的文件里读，不经过 shell 运行，在 Windows 上只运行 `.exe`。只有找得到它的程序、并且（命令要用到运行中的应用写的文件时）应用正在运行，才会提供这个应用。Antigravity 的 profile 随附了一个（[Profile 参考](../spec/profile.zh-CN.md#start)）。
 
 ## 轮询适配器
 
@@ -190,5 +247,5 @@ harness 无法在空闲会话里运行 hook 时，profile 可以给出 `nudge`�
 ## 检查
 
 - `node examples/harness-node/main.mjs --workspace /tmp/demo --once`，然后在页面上发一条评论：出现 `wake turn …`。
-- 用假 daemon：`await fake.wake({ session: 's1', text: 'hi' })` 返回你的回调的回答，形式是 `{ status }` 或 `{ status, session }`（[测试](testing.zh-CN.md)）。
+- 用假 daemon：`await fake.wake({ session: 's1', text: 'hi' })` 返回你的回调的回答，形式是 `{ status }` 或 `{ status, session }`（[测试](testing.zh-CN.md)）；`await fake.startSession({ text: 'Make a deck' })` 返回你的 `startSession` 的回答，形式是 `{ started, session? }`；`await fake.sessionModels()` 返回你的 `sessionModels` 的回答。
 - `GET /api/open-artifact.harnesses`（带令牌）列出适配器和会话；`open-artifact doctor --harness <name>` 说明你的适配器是否已连接。

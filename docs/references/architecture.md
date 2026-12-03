@@ -416,12 +416,99 @@ in a tabbed stage and plays the replay of the one on show. See `website/README.m
   (live, else back to the inbox with its own `at`, and a nudge); it takes each out of the inbox (`Inbox.takeFirst`) just
   before sending it, so the session taking its inbox meanwhile gets each once, and a process killed during a send loses
   at most that one. `artifacts.assign { id, session }` takes a session key that `harnesses` lists as live, with a
-  session id, refuses an artifact that has an owner (`conflict`) and a session not online (`not_found`),
+  session id, or one it lists in `recent`: a session seen in the last 24 hours (`sessions.json`) that is not attached,
+  of an app whose profile `nudge` can run now (`HarnessHub.recentSessions` with `nudgeReady` in `nudge.ts`, at most 5
+  an app, the latest first). For a recent one the nudge command is run and awaited first, with `handOverPrompt` as its
+  text (`takeOverPrompt` for an empty artifact, else adopt and read it first); only when it succeeds is the session
+  made the owner and `handOff` run, so what waited is in its inbox for the turn that was started; a failed command
+  answers 502 `unavailable` and changes nothing. It refuses an artifact that has an owner (`conflict`) unless the
+  request says `move: true` (the person picked another session in the Ask pane): the owner changes, and the store's
+  `owner` event has `WakeRouter.ownerChanged` move what still waited with the session it leaves; picking the session
+  that has it changes nothing. It refuses a session that is neither live nor recent (`not_found`),
   and is the person's only: `originRefusal` (the check `types.*` routes use) and any `X-Open-Artifact-Agent` header
-  answer 403 `not_granted`; it logs an `audit:` line. The Shell's Ask pane (`AssignBox` in `AskPane.tsx`, with
-  `assignableSessions` and `takeOverText` in `shell/model.ts`) lists the live sessions for an artifact no session
-  owns, or, with none online, the prompt to copy. Opening, editing or commenting from the Shell or the home page never
-  changes an owner.
+  answer 403 `not_granted`; it logs an `audit:` line. The Shell offers the hand-over in one picker (`HandOver.tsx`: `HandOverPicker`, with
+  `handOverChoices` in `shell/model.ts`, which reads `harnesses`): the live sessions (`artifacts.assign`), then the
+  connected apps whose adapter says `caps.sessions.start` and the apps `harnesses` lists in `starters` (`artifacts.start`, one entry per app), then the `recent` sessions (`recentSessions` in `shell/model.ts`: named by the app, then the session's title, else its folder, else the start of its id, with when it was last seen; `artifacts.assign`), under a heading each when more than one kind is offered; the picker starts on the first live session, else the first app, else the latest recent session. It names the
+  connected agent apps that offer neither (an adapter with `caps.tools` and no live session), for the prompt to be
+  pasted there. For an app whose adapter also says `caps.sessions.models`, the picker reads `harnesses.models`
+  once the app is picked and adds a model picker and, for a model with efforts, an effort picker (`modelPick` and
+  `modelGroups` in `shell/model.ts`: the person's last choice for that app, kept in `localStorage` under
+  `START_MODEL_KEY`, while still listed, else the app's default; an app that names none gets a **Default model**
+  option, `offersAppDefault`, which sends no model); what is picked goes out as the
+  `model` and `effort` of `artifacts.start`, and **Hand over** waits for the list. The Ask pane shows the picker
+  under its message box for any artifact no session owns, in place of **Send** (`AskPane.tsx`): what is in the box
+  goes with the artifact, and Enter hands over too (`submitRef`); with nobody to pick, **Send** stays, what is sent
+  waits, and a written artifact's pane offers `takeOverText` to copy (`TakeOverPrompt`). An empty artifact shows the
+  picker on its own page as well. Once a session owns the artifact, the pane keeps the picker beside Send whenever
+  there is someone else to pick (`stay` of `HandOverPicker`): it starts on the owner ("current session"), where the
+  button is the form's Send, and any other choice hands over with `move` (`handOver` in `shell/actions.ts`: the
+  artifact moves first, then what is in the box is sent, so it goes to the session picked). The empty page is `EmptyArtifact` in
+  `Stage.tsx`): `handOver` in `shell/actions.ts` sends what the person wrote before the boot's `prompt` (`withBrief`)
+  with the artifact, as `artifacts.ask` first, so it waits in `unowned` and is handed over by the assign, or as the
+  `text` of `artifacts.start`; the pane's log keeps only what the person wrote. Once a session owns the empty artifact
+  the page says so and looks for its first file (`checkWritten`: on `artifacts/changed` and every 2 s while the tab
+  shows, it asks `artifacts.boot` again and shows the page when the boot is no longer `empty`). The Ask pane opens by
+  itself, before the first paint, only beside an empty artifact no session owns in a view at least 768 px wide
+  (`askOpensByItself`); the person closing it there is kept in `localStorage` (`open-artifact-ask-closed`) until they
+  open it on one again, `?ask=1` opens it and `?ask=0` keeps it closed. A pane the Shell opened leaves the focus on the
+  page. Opening, editing or commenting from the Shell or the home page never changes an owner.
+
+- **A new session for an artifact no session owns** (`daemon.ts` `R.start`, `HarnessHub.sessionStarter`/`startSession`):
+  an adapter that says `caps.sessions.start` in `hello` (the kit: a `startSession` callback; kept in a reported
+  profile by `validCaps`) is listed by `harnesses` in `adapters[]` like any other, also with `sessions: []`.
+  `artifacts.start { id, adapter, text?, model?, effort? }` (`StartSessionRequest`) is the person's only, with the same two refusals
+  as `artifacts.assign`; it refuses an artifact that has an owner (`conflict`, unless `move: true`, as there) and an adapter id that is not a
+  connected WebSocket adapter with the cap (`not_found`). The daemon calls `session.start { text, artifact }` on that
+  connection (feature `session.start`, `SESSION_START_TIMEOUT_MS`): `text` is the person's text (`askRequestText`)
+  followed by `takeOverPrompt` unless it names the artifact's link already, or the prompt alone. `started: false`, an
+  adapter error or a dropped connection answers `unavailable`/`disconnected` (502), no answer `timeout` (504), and
+  nothing changes. With a `session` in the answer the daemon remembers that session (`HarnessHub.remember`, so it is
+  not gone before the app attaches it), makes it the owner and hands over what waited as `artifacts.assign` does
+  (`handOff(…, 'assign')`, `deliverWaiting`); without one the owner stays empty until the new session calls `adopt`,
+  as the text tells it to. An artifact a session took while the app was starting stays with that session. The stdio
+  bridge forwards `session.start` when the host's caps declare `sessions.start`; `doctor --session` lists the cap and
+  warns when the daemon lacks the feature.
+
+- **The model of that new session** (`daemon.ts` `R.sessionModels`, `HarnessHub.sessionModels`, `sessionModelsOf` in
+  `harness.ts`): an adapter that also says `caps.sessions.models` (the kit: a `sessionModels` callback next to
+  `startSession`; `validCaps` keeps `models` only next to `start: true`) answers `session.models {}` (feature
+  `session.models`, `SESSION_MODELS_TIMEOUT_MS`, 10 s). `GET harnesses.models?adapter=<id>` asks it and answers
+  `SessionModelsResult` (`{ models, default? }`) after `sessionModelsOf` cut it down: at most 200 models with a
+  non-empty `id` of at most 200 characters (no whitespace at its ends, no second one with the same id), `label` and
+  `group` cut to 200 characters (a missing label is the id), at most 20 `efforts` a model by the same rule,
+  `defaultEffort` only when it is one of them, `default` only when it names a model kept (and an effort that model
+  offers). An adapter without both caps, a poller, an unknown id, an error or no answer is `{ models: [] }` (200), so
+  the person starts on the app's default; the route refuses another origin (`originRefusal`, 403 `not_granted`), a
+  `POST` (405) and a missing `adapter` (`invalid_argument`). `artifacts.start` takes `model` and `effort` (trimmed,
+  at most 200 characters each): `invalid_argument` for `effort` without `model` and for `model` when the adapter does
+  not say `caps.sessions.models`; they go into `session.start` only when given, and into the `audit:` line. The daemon
+  does not check them against the adapter's list again: the adapter refuses a model it does not know. The stdio bridge
+  forwards `session.models` when the host's caps declare `sessions.start` and `sessions.models`; `doctor --session`
+  lists the cap and warns when it is declared without `sessions.start` or the daemon lacks the feature.
+
+- **A new session of an app that has no adapter** (`packages/daemon/src/session-starter.ts`, `startOf` and
+  `validStart` in `harness-profiles.ts`, `startByProfile` in `daemon.ts`): a profile's `start` (`HarnessStart`:
+  `{ command, args, env?, envFile?, session?, models? }`) is the app's own command line, read like `nudge` only from a
+  shipped profile or the person's own (`NEVER_FROM_ADAPTER`; `addUserProfile` checks it). `GET harnesses` adds
+  `starters` (`profileStarters`: `{ id: "profile:<harness>", harness, title, models }`, `PROFILE_STARTER_PREFIX`; left
+  out when empty) for each profiled harness (`profiledHarnesses`) whose `start` can run now: its program is found
+  (`nudgeProgram`) and its environment can be made (`commandEnv`: with an `envFile`, a live file, so the app runs). A
+  harness with a connected, non-polling adapter that says `caps.sessions.start` is skipped: the adapter is asked. The
+  Shell's `handOverChoices` merges `starters` into the same list of apps (one entry per app, and an app offered this
+  way is not also named as one to paste the prompt into). `harnesses.models?adapter=profile:<harness>` answers the
+  profile's `models` (`profileSessionModels`: no efforts, no default). `artifacts.start` with such an id has the same
+  refusals as for an adapter, then: `not_found` for a profile with no `start`, `invalid_argument` for an `effort` and
+  for a `model` the profile does not list, and `startProfileSession` runs the command without a shell (`execFile`,
+  `PROFILE_START_TIMEOUT_MS`, 30 s; on Windows only an `.exe`, as a nudge). `startArgs` fills `${text}` (the person's
+  text and `takeOverPrompt`) in as one argument and keeps a group with `${model}` or `${title}` (the title made one
+  line, at most 200 characters) only when its value is there and would not begin an argument with `-`. An app that is
+  not running, a missing program or a failed command answers `unavailable` (502). `startedSession` reads the new
+  session's id at the profile's `session` path in the JSON printed: with one, that session becomes the owner as after
+  an adapter's `session.start`; without, the session adopts the artifact itself. Shipped: `antigravity`
+  (`agentapi new-conversation`, models `flash_lite`, `flash`, `pro`). `appHome` in `nudge.ts` is the folder `~/`
+  stands for in a profile's `nudge` and `start`: `OPEN_ARTIFACT_APP_HOME`, else the person's home; the tests point it
+  at an empty folder (`scripts/test-env.mjs`, `e2e/run.mjs`), so a daemon under test never offers, wakes or starts a
+  session of an app it would find there (a running Antigravity, by its hub file).
 
 - **Where a new artifact goes** (`Tools.place` in `packages/daemon/src/tools.ts`, `project.ts`, `settings.ts`,
   `config.ts`): a `publish` that names no `folder` is placed by `artifactsLocation`, `home`
@@ -718,7 +805,7 @@ Agent apps integrate through the Harness API, JSON-RPC 2.0 over the WebSocket `/
 | `harness.ts` | The WebSocket and polling endpoints, `hello`, sessions, tool calls, `host.open`, `wake.deliver`, events. |
 | `harness-features.ts` | The feature names `hello` lists and the protocol versions (`PROTOCOL_MIN`/`PROTOCOL_MAX`). Within a version, only additions. |
 | `stdio-bridge.ts` | `harness --stdio`: JSON lines on stdin/stdout; starts the daemon, says `hello` with the token, reconnects and attaches sessions again. |
-| `harness-profiles.ts`, `hook-dialects.ts`, `nudge.ts` | Shipped (`packages/daemon/harnesses/*.json`), adapter-reported and person-added profiles; hook input/output formats; waking idle sessions. |
+| `harness-profiles.ts`, `hook-dialects.ts`, `nudge.ts`, `session-starter.ts` | Shipped (`packages/daemon/harnesses/*.json`), adapter-reported and person-added profiles; hook input/output formats; waking idle sessions; starting a session of an app by its profile's `start` command. |
 | `harness-skill.ts` | `skill.get` and `commands.list`: the skill and the per-type commands rendered for a harness. |
 | `harness-embed.ts`, `harness-view.ts` | Declared host origins and view tickets for top-level views; `view.open` (this daemon's own artifacts only, `localArtifactIdOf`; no session); `view.context` for the owner session. |
 | `ownership.ts`, `release-guard.ts` | Which session owns an artifact (and when that moves); artifacts written by a newer type release are read-only. |

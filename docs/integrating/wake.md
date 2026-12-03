@@ -47,7 +47,9 @@ The daemon tries, in order:
 
 An artifact without an owner (made on the home page, a folder the person opened) has its wakes kept in the daemon's
 `unowned` inbox, each with its `artifactId`, and nothing hands them to anyone yet. When a session becomes its owner (it
-calls `adopt`, it writes the artifact through the tools, or the person picks it in the Ask pane: `artifacts.assign`),
+calls `adopt`, it writes the artifact through the tools, the person picks it in the Ask pane: `artifacts.assign`, for a session that is online or one the daemon saw lately
+and can nudge, or
+the person has an app start a new session for it there: `artifacts.start`, [below](#starting-a-new-session)),
 that artifact's wakes move to the session's inbox and go the ways above, once. Each gets a first line, starting
 `[Open Artifact] `, that says why the session has it: the person made the artifact, the person picked this session, or
 the session that made it is no longer its owner; the first two tell it to call `adopt` for the type's instructions
@@ -283,6 +285,83 @@ count the owner as gone while your adapter is connected. Answer `resumed` when y
 Some apps never start a turn without the person. Declare `caps.wake.mode: 'draft'` and put the text into the session's
 input box; answer `drafted`. The skill tells the agent that comments arrive in the person's draft.
 
+## Starting a new session
+
+An artifact no session owns (made on the home page, a folder the person opened) has nobody to send to. Its Ask pane
+lets the person hand it to a session that is online now, which needs one of your sessions to be attached. Pass
+`startSession` and your app is offered as well, as "New session", also while none of its sessions is attached:
+
+```ts
+const harness = await createHarness({
+  harness: 'my-app',
+  wake,
+  startSession: async ({ text, artifact }) => {
+    const session = await myApp.newSession({ title: artifact.title, firstMessage: text });
+    return { session: session.id, workspace: session.cwd };
+  },
+});
+```
+
+The kit declares `caps.sessions.start` from it (daemon feature `session.start`). When the person picks your app, the
+daemon calls `session.start` and your callback gets:
+
+- `text`: the new session's first message, to give to the agent as it is. It is what the person typed, then how to take
+  the artifact over (`Artifact {action: "adopt", url}`); with nothing typed, the take-over prompt alone.
+- `artifact`: `{ id, url, title, type, root }`, for the session's title or its working folder.
+
+Start the session and return within 30 seconds; do not wait for its turn to end. What you return decides who owns the
+artifact:
+
+| You return | The daemon |
+| --- | --- |
+| `{ session, workspace? }` | makes that session the artifact's owner at once, and hands it what was sent from the artifact meanwhile, as after `artifacts.assign`. Use the id you attach the session with |
+| nothing | leaves the owner empty; the new session becomes the owner when it calls `adopt`, as `text` tells it to |
+| `false`, or a throw | tells the person the app did not start a session; nothing changes |
+
+Attach the new session (`harness.attach`) as you do any other, so its wakes reach it live. The call only ever comes
+because the person picked your app in the page: the route behind it (`POST /api/open-artifact.artifacts.start`) is
+refused inside an agent's session and from another origin. Without the kit, declare `caps: { sessions: { start: true } }`
+in `hello` and answer `session.start` ([Harness API](../spec/harness-api.md#sessionstart)). A polling adapter is never
+asked. `open-artifact doctor --harness <name> --session <id>` lists the cap as `sessions start (starts new sessions)`
+and warns when the daemon does not list the feature; it never sends the call itself.
+
+An app with no adapter can be offered as "New session" too, when its profile has a `start` command
+([below](#hooks-and-nudges-mcp-harnesses)).
+
+### Letting the person pick the model
+
+Pass `sessionModels` next to `startSession` and the person picks a model, and its reasoning effort, before the session
+starts:
+
+```ts
+sessionModels: async () => ({
+  models: [
+    { id: 'opus', label: 'Opus', group: 'Anthropic', efforts: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }], defaultEffort: 'high' },
+    { id: 'haiku', label: 'Haiku', group: 'Anthropic' },
+  ],
+  default: { model: 'opus', effort: 'high' },   // what a new session runs on when nothing is picked
+}),
+startSession: async ({ text, artifact, model, effort }) => {
+  if (model && !myApp.hasModel(model, effort)) return false;   // refuse what the app no longer offers
+  const session = await myApp.newSession({ title: artifact.title, firstMessage: text, model, effort });
+  return { session: session.id, workspace: session.cwd };
+},
+```
+
+The kit declares `caps.sessions.models` from it (daemon feature `session.models`); without `startSession` it is
+ignored. The daemon calls `session.models` each time the person is about to pick your app and waits 10 seconds. Each
+model is `{ id, label, group?, efforts?, defaultEffort? }` and each effort `{ id, label }`; the ids are your own, and
+come back to `startSession` as `model` and `effort` (both left out when the person picked nothing: start on your
+default then). Name your `default` when you can: the picker starts on it; without one it starts on **Default model**,
+which sends no `model`. A throw, no answer in time or an empty list leaves the person with your app's default.
+
+The daemon cuts the list down before showing it: at most 200 models and 20 efforts a model, ids of at most 200
+characters, no second model with the same id, and a `defaultEffort` or `default` only when it names something listed
+([Harness API](../spec/harness-api.md#sessionmodels)). It does not check a picked `model` against your list again
+when the session starts: `startSession` does, and refuses a model or an effort it does not know (`false` or a throw).
+Without the kit, declare `caps: { sessions: { start: true, models: true } }` and answer `session.models`. With the cap
+declared, doctor lists it as `sessions start models (starts new sessions, lists its models)`.
+
 ## Hooks and nudges (MCP harnesses)
 
 A harness without an adapter gets wakes through its hooks: `open-artifact hook <event> --harness <name>`, with the
@@ -296,6 +375,16 @@ a `.cmd` or `.bat` is skipped and logged, because Node runs those only through a
 A profile with `"wakesIdle": false` says nothing can start a turn in an idle session: messages wait for the person's next
 turn.
 
+A harness without an adapter cannot answer `session.start`, but its profile may give a `start`: the app's own command
+line that starts a session with a first message. The daemon runs it when the person picks the app as "New session" for
+an artifact no session owns ([above](#starting-a-new-session)), with that first message as one argument by itself. A
+`models` list in it gives the person a model to pick (no reasoning effort), and a `session` path reads the new
+session's id from the JSON the command prints, so that session owns the artifact at once; without one the session
+adopts the artifact as its first message says. Like `nudge`, `start` is read only from a profile file that ships with
+Open Artifact or that the person added, runs without a shell, and on Windows runs only an `.exe`. The app is offered
+only while its program is found and, when the command needs a file the running app writes, while the app is running.
+Antigravity's profile ships one ([profile reference](../spec/profile.md#start)).
+
 ## Polling adapters
 
 An adapter that cannot hold a WebSocket can long-poll over HTTP: `POST /api/open-artifact.session.attach`, then
@@ -307,6 +396,8 @@ events ([Harness API](../spec/harness-api.md#http-polling)).
 
 - `node examples/harness-node/main.mjs --workspace /tmp/demo --once`, then send a comment from the page: `wake turn …`.
 - With the fake daemon: `await fake.wake({ session: 's1', text: 'hi' })` returns what your callback answered, as
-  `{ status }` or `{ status, session }` ([testing](testing.md)).
+  `{ status }` or `{ status, session }` ([testing](testing.md)); `await fake.startSession({ text: 'Make a deck' })`
+  returns what your `startSession` answered, as `{ started, session? }`, and `await fake.sessionModels()` what your
+  `sessionModels` answered.
 - `GET /api/open-artifact.harnesses` (with the token) lists adapters and sessions; `open-artifact doctor --harness <name>`
   says whether your adapter is connected.

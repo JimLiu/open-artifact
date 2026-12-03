@@ -63,6 +63,8 @@ export type { AdapterSampleCaps, HarnessSampleCancel, HarnessSampleCreateParams,
 export type { RuntimeStatus, RuntimeUpdateResult } from '@open-artifact/protocol';
 export { MCP_REFUSAL_CODES, type McpCallContext, type McpOptions } from './mcp.ts';
 export type { HarnessMcpCallToolParams, HarnessMcpListToolsParams, HarnessMcpListToolsResult, HarnessMcpServer, PageMcpToolResult } from '@open-artifact/protocol';
+/** The shapes of `session.start` and `session.models` (a new session of the app, and the models it can run on). */
+export type { SessionModelChoice, SessionModelEffort, SessionModelsResult, SessionStartParams, SessionStartResult } from '@open-artifact/protocol';
 /** A wake's structured copy: `source.requests[]` carry `userText` and `selectionSnapshot` (`wake.request.parts`). */
 export type { SelectionSnapshot, SelectionSnapshotItem, WakeSource, WakeSourceRequest } from '@open-artifact/protocol';
 export { remoteGate, remotePolicyOf, type AllowRemote, type RemotePage, type RemotePagePolicy, type RemotePageRequest } from './embed/remote.ts';

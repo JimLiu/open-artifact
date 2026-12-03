@@ -11,6 +11,8 @@ import {
   type ArtifactView,
   type AskRequest,
   type AssignArtifactResult,
+  type SessionModelsResult,
+  type StartSessionResult,
   type HarnessesResponse,
   type CreateArtifactRequest,
   type GrantsAnswerRequest,
@@ -139,8 +141,20 @@ export interface LibraryApi {
   ask(request: AskRequest): Promise<AskResult>;
   /** `GET harnesses`: the agent apps and the sessions the daemon knows (`sessions[].live`: online now). */
   harnesses(): Promise<HarnessesResponse>;
-  /** `POST artifacts.assign`: the person hands an artifact no session owns to a session online now. */
-  assign(id: string, session: string): Promise<AssignArtifactResult>;
+  /** `POST artifacts.assign`: the person hands an artifact no session owns to a session online now, or to one the daemon lists as `recent` and wakes. */
+  assign(id: string, session: string, move?: boolean): Promise<AssignArtifactResult>;
+  /**
+   * `POST artifacts.start`: the person has a connected app (`adapter`: its connection, `caps.sessions.start`) start a
+   * new session for an artifact no session owns; `text` is the session's first message, `on` the model and reasoning
+   * effort the person picked from {@link Api.sessionModels}. `on.move` (and `assign`'s `move`): the artifact has an
+   * owner session, which it leaves.
+   */
+  start(id: string, adapter: string, text?: string, on?: { model?: string; effort?: string; move?: boolean }): Promise<StartSessionResult>;
+  /**
+   * `GET harnesses.models?adapter=`: the models a new session of that connected app can run on, with the reasoning
+   * efforts each offers. None listed (also by a daemon without the route): the session starts on the app's default.
+   */
+  sessionModels(adapter: string): Promise<SessionModelsResult>;
   /** `POST artifacts.open`: starts the page without telling a harness. */
   open(id: string): Promise<OpenResult>;
   /**
@@ -310,9 +324,27 @@ export function createLibraryApi(options: LibraryApiOptions = {}): LibraryApi {
     ask: (request) => call<AskResult>(LIBRARY_ROUTES.ask, { body: request }),
     async harnesses() {
       const out = await call<Partial<HarnessesResponse>>(LIBRARY_ROUTES.harnesses);
-      return { harnesses: Array.isArray(out.harnesses) ? out.harnesses : [], adapters: Array.isArray(out.adapters) ? out.adapters : [], sessions: Array.isArray(out.sessions) ? out.sessions : [] };
+      return {
+        harnesses: Array.isArray(out.harnesses) ? out.harnesses : [],
+        adapters: Array.isArray(out.adapters) ? out.adapters : [],
+        sessions: Array.isArray(out.sessions) ? out.sessions : [],
+        ...(Array.isArray(out.starters) ? { starters: out.starters } : {}),
+        ...(Array.isArray(out.recent) ? { recent: out.recent } : {}),
+      };
     },
-    assign: (id, session) => call<AssignArtifactResult>(LIBRARY_ROUTES.assign, { body: { id, session } }),
+    assign: (id, session, move) => call<AssignArtifactResult>(LIBRARY_ROUTES.assign, { body: { id, session, ...(move ? { move: true } : {}) } }),
+    start: (id, adapter, text, on) =>
+      call<StartSessionResult>(LIBRARY_ROUTES.start, {
+        body: { id, adapter, ...(text ? { text } : {}), ...(on?.model ? { model: on.model, ...(on.effort ? { effort: on.effort } : {}) } : {}), ...(on?.move ? { move: true } : {}) },
+      }),
+    async sessionModels(adapter) {
+      try {
+        const out = await call<Partial<SessionModelsResult>>(LIBRARY_ROUTES.sessionModels, { query: { adapter } });
+        return { models: Array.isArray(out.models) ? out.models : [], ...(out.default ? { default: out.default } : {}) };
+      } catch {
+        return { models: [] };
+      }
+    },
     open: (id) => call<OpenResult>(LIBRARY_ROUTES.open, { body: { id, host: false } }),
     boot: (id, options) => call<ShellBoot>(LIBRARY_ROUTES.boot, { query: options?.fresh ? { id, fresh: '1' } : { id }, timeoutMs: BOOT_TIMEOUT_MS }),
     async remotes() {

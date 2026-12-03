@@ -234,6 +234,21 @@ Only the owner's words become a user turn. A comment from someone the artifact w
 task, is a notice the agent sees with the next turn. Answer `failed` when you could not take it: the daemon keeps the
 message in the inbox. [Wake](integrating/wake.md) explains every answer and why the routing matters.
 
+An artifact the person made on the home page has no session to wake. Pass `startSession` and its page offers
+"New session" in your app, also while none of your sessions is attached: the kit declares `caps.sessions.start`, and
+your callback starts a session whose first message is `text`
+([starting a new session](integrating/wake.md#starting-a-new-session)):
+
+```js
+startSession: async ({ text, artifact }) => {
+  const session = await myApp.newSession({ title: artifact.title, firstMessage: text });
+  return { session: session.id }; // the daemon makes it the artifact's owner
+},
+```
+
+Pass `sessionModels` as well and the person picks the model and its reasoning effort first; they reach `startSession`
+as `model` and `effort` ([letting the person pick the model](integrating/wake.md#letting-the-person-pick-the-model)).
+
 ### Check it
 
 ```bash
@@ -411,10 +426,13 @@ session variable, its hook format, and more. Profiles come from three places:
 | `adapter` | the same file, `"source": "adapter"` | your adapter, in `hello` (`profile`) | the shipped one, field by field |
 | `shipped` | `packages/daemon/harnesses/<name>.json` in the runtime | Open Artifact's release | the defaults |
 
-Your adapter may report almost everything about itself. It may never set `nudge`, `mcp`, `skillsDir`,
-`sessionWorkspace`, `source` or `name`: `nudge` and `sessionWorkspace` make the daemon run a program or read files, so
-only a file on disk that ships with Open Artifact or that the person added may say them. A reported profile never
-overwrites the person's own file. [Profile reference](spec/profile.md) lists every field.
+Your adapter may report almost everything about itself. It may never set `nudge`, `start`, `mcp`, `skillsDir`,
+`sessionWorkspace`, `source` or `name`: `nudge`, `start` and `sessionWorkspace` make the daemon run a program or read
+files, so only a file on disk that ships with Open Artifact or that the person added may say them. A reported profile
+never overwrites the person's own file. [Profile reference](spec/profile.md) lists every field.
+
+An app with no adapter can still be offered as "New session" for an artifact no session owns: its profile's `start`
+names the command line the daemon runs to start one ([profile reference](spec/profile.md#start)).
 
 Give your app's display name as the profile `title`; with the kit, `createHarness({ profile: { title: 'My App' } })`
 reports it in `hello`. The Shell uses it wherever it names the harness to a person: the Ask pane ("Messages go to the
@@ -442,7 +460,7 @@ Shell shows your harness name as it is.
 | Topic | Page |
 | --- | --- |
 | The three tools, action kinds, session permissions, ownership | [integrating/tools.md](integrating/tools.md) |
-| Wake routing, answers, resume, nudges | [integrating/wake.md](integrating/wake.md) |
+| Wake routing, answers, resume, starting a new session, nudges | [integrating/wake.md](integrating/wake.md) |
 | Frames, top-level views, origins, thumbnails, theming | [integrating/embedding.md](integrating/embedding.md) |
 | Types whose pages live on another computer | [integrating/remote-types.md](integrating/remote-types.md) |
 | Which runtime runs, updates, pins | [integrating/runtime.md](integrating/runtime.md) |

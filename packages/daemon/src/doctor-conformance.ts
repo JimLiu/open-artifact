@@ -162,6 +162,7 @@ export function describeCaps(caps: AdapterCaps): string {
     `library ${caps.library ?? '(not said)'}`,
     caps.sample && typeof caps.sample === 'object' ? `sample${caps.sample.stream ? ' stream' : ''}${caps.sample.tools ? ' tools' : ''}${caps.sample.images ? ' images' : ''}` : 'no sample',
     caps.mcp === true ? 'mcp (lends its servers)' : 'no mcp',
+    caps.sessions?.start === true ? `sessions start${caps.sessions.models === true ? ' models' : ''} (starts new sessions${caps.sessions.models === true ? ', lists its models' : ''})` : 'no session start',
   ];
   return parts.join('; ');
 }
@@ -231,6 +232,22 @@ const profileStep: DoctorCheck = {
     }
     if (run.caps.mcp === true && !run.hello?.features.includes('mcp.proxy')) {
       found.push({ status: 'warn', message: 'Conformance profile: the adapter declares caps.mcp, but the daemon does not list the feature mcp.proxy', fix: 'Update the Open Artifact runtime this computer runs.' });
+    }
+    if (run.caps.sessions?.start !== true) {
+      found.push(na('profile', 'the host does not take session.start (caps.sessions.start)', 'The person hands an artifact no session owns to one of its sessions that is online, or its agent adopts it.'));
+    } else if (!run.hello?.features.includes('session.start')) {
+      found.push({ status: 'warn', message: 'Conformance profile: the adapter declares caps.sessions.start, but the daemon does not list the feature session.start', fix: 'Update the Open Artifact runtime this computer runs.' });
+    } else {
+      found.push(na('profile', 'the host starts a new session when the person picks it for an artifact no session owns (session.start)', 'Needs a person picking the app in an artifact\'s page; it is never sent by an agent or by doctor.'));
+    }
+    if (run.caps.sessions?.models === true) {
+      if (run.caps.sessions.start !== true) {
+        found.push({ status: 'warn', message: 'Conformance profile: the adapter declares caps.sessions.models without caps.sessions.start, so it is never asked for its models', fix: 'Declare caps.sessions.start and answer session.start too, or leave sessions.models out.' });
+      } else if (!run.hello?.features.includes('session.models')) {
+        found.push({ status: 'warn', message: 'Conformance profile: the adapter declares caps.sessions.models, but the daemon does not list the feature session.models', fix: 'Update the Open Artifact runtime this computer runs.' });
+      } else {
+        found.push(na('profile', 'the host lists the models a new session can run on, for the person to pick one (session.models)', 'Asked when a person is about to pick the app in an artifact\'s page; doctor does not send it.'));
+      }
     }
     if (!run.caps.tools) found.push({ status: 'warn', message: 'Conformance profile: the adapter did not say how its agent reaches the tools (caps.tools)', fix: 'Say caps.tools: "native", "mcp" or "cli" in hello.' });
     const markers = profile.markers ?? [];

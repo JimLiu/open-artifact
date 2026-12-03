@@ -35,7 +35,10 @@ import {
   type RuntimeStatus,
   type RuntimeUpdateResult,
   type SampleRoundStop,
+  type SessionModelsResult,
   type SessionParams,
+  type SessionStartParams,
+  type SessionStartResult,
   type SessionStatus,
   type ToolCallResult,
   type ToolDefinition,
@@ -196,6 +199,31 @@ export interface HarnessOptions {
    * The daemon asks the person before any call reaches `callTool`.
    */
   mcp?: McpOptions;
+  /**
+   * Starts a new session of the app whose first turn is `text` (`session.start`, feature `session.start`); `hello`
+   * declares `caps.sessions.start` from it, and the person is then offered the app ("New session") for an artifact no
+   * session owns, also while none of its sessions is attached. Only ever called because the person picked the app in
+   * the artifact's page. Return the new session's id (and its `workspace`) when the app knows it at once: the daemon
+   * makes that session the artifact's owner; without an id, the session takes the artifact over itself, as `text`
+   * tells it to. `false`, or a throw: no session was started. Answer within 30 s. `model` and `effort` are what the
+   * person picked from {@link HarnessOptions.sessionModels} (an id of a model it listed, and one of that model's
+   * efforts); both are left out when they picked nothing, and the session then runs on the app's default. Check them
+   * against what the app offers now, and return `false` or throw for a model it does not know: the daemon does not.
+   */
+  startSession?: (request: {
+    text: string;
+    artifact: SessionStartParams['artifact'];
+    model?: string;
+    effort?: string;
+  }) => Promise<{ session?: string; workspace?: string } | false | void> | { session?: string; workspace?: string } | false | void;
+  /**
+   * The models a session started by {@link HarnessOptions.startSession} can run on, and the reasoning efforts each
+   * offers (`session.models`, feature `session.models`); `hello` declares `caps.sessions.models` from it, and the
+   * person picks one before the session starts. Asked each time the person is about to pick the app; answer within
+   * 10 s. A throw is answered as no models: the person starts the session on the app's default. Without
+   * `startSession` it is ignored: nothing is declared and nothing is asked.
+   */
+  sessionModels?: () => SessionModelsResult | Promise<SessionModelsResult>;
   /** How long `wake` may take before the daemon is told it failed (and keeps the message), ms. Default 25 s. */
   wakeTimeoutMs?: number;
   /** Reconnect delays, ms: from `minMs` (default 1 s) doubling to `maxMs` (default 30 s). */
@@ -393,6 +421,9 @@ function capsOf(options: HarnessOptions): AdapterCaps {
   else delete caps.sample;
   if (options.mcp) caps.mcp = true;
   else delete caps.mcp;
+  // The models are those of a session `startSession` starts: without it, `sessionModels` declares nothing.
+  if (options.startSession) caps.sessions = options.sessionModels ? { start: true, models: true } : { start: true };
+  else delete caps.sessions;
   return caps;
 }
 
@@ -465,7 +496,8 @@ function inboxWake(message: InboxMessage, ref: SessionParams): WakeDeliverParams
  *
  * What `hello` says follows from the options: `caps.wake` when there is a `wake` callback, `caps.open` when there is
  * an `open` callback (`{ embed, origins }` with `embed`), `caps.commands` from `commands`, `caps.agentName` from
- * `agentName`; `options.caps` adds the rest (`tools`, `library`, `wake.resume`, `wake.mode`). The profile carries
+ * `agentName`, `caps.sample` from `sample`, `caps.mcp` from `mcp`, `caps.sessions.start` when there is a `startSession`
+ * callback (and `caps.sessions.models` when there is a `sessionModels` one too); `options.caps` adds the rest (`tools`, `library`, `wake.resume`, `wake.mode`). The profile carries
  * `agentName`, `commands`, `policy`, `rules`, the caps and `options.profile`.
  *
  * `wake` answers how it handed the message over: `resumed` (started a turn), `delivered` (put it into the running
@@ -603,6 +635,36 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
     }
   };
 
+  /** Answers `session.start`: asks the `startSession` callback; never throws. */
+  const startSession = async (params: SessionStartParams): Promise<SessionStartResult> => {
+    const artifact = params?.artifact;
+    try {
+      const picked = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
+      const model = picked(params?.model);
+      // An effort is one of a model's: without a model there is none to pass on.
+      const effort = model ? picked(params?.effort) : undefined;
+      const answer = await options.startSession!({ text: String(params?.text ?? ''), artifact, ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
+      if (answer === false) return { started: false };
+      const session = answer && typeof answer.session === 'string' && answer.session ? answer.session : undefined;
+      const workspace = answer && typeof answer.workspace === 'string' && answer.workspace ? answer.workspace : undefined;
+      return { started: true, ...(session ? { session } : {}), ...(workspace ? { workspace } : {}) };
+    } catch (error) {
+      log(`open-artifact session.start for ${artifact?.url ?? 'an artifact'}: ${(error as Error)?.message ?? error}`);
+      return { started: false };
+    }
+  };
+
+  /** Answers `session.models`: asks the `sessionModels` callback; never throws (no models: the app's default). */
+  const sessionModels = async (): Promise<SessionModelsResult> => {
+    try {
+      const answer = await options.sessionModels!();
+      return answer && typeof answer === 'object' && Array.isArray(answer.models) ? answer : { models: [] };
+    } catch (error) {
+      log(`open-artifact session.models: ${(error as Error)?.message ?? error}`);
+      return { models: [] };
+    }
+  };
+
   // ---- lent MCP servers ----
 
   const lender = options.mcp ? mcpLender(options.mcp, log) : null;
@@ -720,6 +782,8 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
       ...(options.wake ? { 'wake.deliver': (params: WakeDeliverParams) => wake(params) } : {}),
       ...(options.sample ? { 'sample.create': sampleCreate } : {}),
       ...(lender ? lender.handlers : {}),
+      ...(options.startSession ? { 'session.start': startSession } : {}),
+      ...(options.startSession && options.sessionModels ? { 'session.models': sessionModels } : {}),
       'shell.event': (params: ShellEventParams) => {
         emit('shell', params);
         return { ok: true } as const;

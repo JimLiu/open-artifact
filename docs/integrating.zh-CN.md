@@ -187,6 +187,17 @@ export function wakeHandler(sessions, { onWake = () => undefined } = {}) {
 
 只有所有者的话才变成用户回合。作品分享对象写的评论、后台任务完成的通知，都是 Agent 在下一回合看到的提示。接不住时回答 `failed`：daemon 会把消息留在收件箱里。[唤醒](integrating/wake.zh-CN.md) 解释每种回答，以及为什么要这样分流。
 
+用户在主页新建的作品没有可以唤醒的会话。传入 `startSession` 后，它的页面会提供在你的应用里开“新会话”，即使你的应用当时一个会话都没挂上：kit 会声明 `caps.sessions.start`，你的回调负责新开一个会话，并把 `text` 作为它的第一条消息（[新开一个会话](integrating/wake.zh-CN.md#新开一个会话)）：
+
+```js
+startSession: async ({ text, artifact }) => {
+  const session = await myApp.newSession({ title: artifact.title, firstMessage: text });
+  return { session: session.id }; // daemon 会把它设为作品的所有者
+},
+```
+
+再传入 `sessionModels`，用户就能先挑模型和它的推理强度；它们作为 `model` 和 `effort` 传给 `startSession`（[让用户挑模型](integrating/wake.zh-CN.md#让用户挑模型)）。
+
 ### 检查
 
 ```bash
@@ -316,7 +327,9 @@ daemon 通过 profile 认识每个 harness：标题、Agent 名字、层级、�
 | `adapter` | 同一个文件，`"source": "adapter"` | 你的适配器，在 `hello` 里（`profile`） | 随附的 profile，逐字段覆盖 |
 | `shipped` | 运行时里的 `packages/daemon/harnesses/<name>.json` | Open Artifact 的发布版本 | 默认值 |
 
-适配器几乎可以报告关于自己的一切，但永远不能设置 `nudge`、`mcp`、`skillsDir`、`sessionWorkspace`、`source` 或 `name`：`nudge` 和 `sessionWorkspace` 会让 daemon 运行程序或读取文件，所以只有随 Open Artifact 发布的文件或人自己添加的文件才能写它们。报告的 profile 永远不会覆盖人自己的文件。[Profile 参考](spec/profile.zh-CN.md) 列出每个字段。
+适配器几乎可以报告关于自己的一切，但永远不能设置 `nudge`、`start`、`mcp`、`skillsDir`、`sessionWorkspace`、`source` 或 `name`：`nudge`、`start` 和 `sessionWorkspace` 会让 daemon 运行程序或读取文件，所以只有随 Open Artifact 发布的文件或人自己添加的文件才能写它们。报告的 profile 永远不会覆盖人自己的文件。[Profile 参考](spec/profile.zh-CN.md) 列出每个字段。
+
+没有适配器的应用，也能作为“新会话”提供给没有会话拥有的作品：它 profile 里的 `start` 写明 daemon 用哪条命令行去新开会话（[Profile 参考](spec/profile.zh-CN.md#start)）。
 
 把应用给人看的名字写在 profile 的 `title` 里；用 kit 时，`createHarness({ profile: { title: 'My App' } })` 会在 `hello` 里报告它。Shell 在所有给人看 harness 名字的地方都用它：提问面板（“消息会发给做这个作品的 My App 会话”）、打开会话的按钮和菜单项，以及首页上的所有者标记。没有标题时，Shell 原样显示你的 harness 名字。
 
@@ -340,7 +353,7 @@ daemon 通过 profile 认识每个 harness：标题、Agent 名字、层级、�
 | 主题 | 页面 |
 | --- | --- |
 | 三个工具、操作类别、会话权限、归属 | [integrating/tools.zh-CN.md](integrating/tools.zh-CN.md) |
-| 唤醒的路由、回答、恢复、nudge | [integrating/wake.zh-CN.md](integrating/wake.zh-CN.md) |
+| 唤醒的路由、回答、恢复、新开会话、nudge | [integrating/wake.zh-CN.md](integrating/wake.zh-CN.md) |
 | 框架、顶层视图、源、缩略图、主题 | [integrating/embedding.zh-CN.md](integrating/embedding.zh-CN.md) |
 | 页面在另一台电脑上的类型 | [integrating/remote-types.zh-CN.md](integrating/remote-types.zh-CN.md) |
 | 哪个运行时会启动、更新、锁定版本 | [integrating/runtime.zh-CN.md](integrating/runtime.zh-CN.md) |

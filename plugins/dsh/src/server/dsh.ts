@@ -93,9 +93,53 @@ export interface DshAgents {
   get?(id: string): DshAgent | undefined;
 }
 
-/** `ctx.get('sessionController')`: resumes a session with no live agent. */
+/** What `resolveAgent` answers: the agent, or (in current DSH) the agent or why there is none. */
+export type DshResolvedAgent = DshAgent | { agent?: DshAgent; error?: unknown } | undefined;
+
+/** One part of what the person sends a session (`sessionController.prompt`). */
+export interface DshPromptPart {
+  type: 'text';
+  text: string;
+}
+
+/** A model of a provider, as the model catalog lists it. */
+export interface DshCatalogModel {
+  id: string;
+  name?: string;
+  reasoning?: { efforts?: readonly { id: string; name?: string }[]; defaultEffort?: string };
+}
+
+/** `sessionController.modelCatalog()`: the models DSH can route to now, by provider, and the one new sessions use. */
+export interface DshModelCatalog {
+  default?: DshModelSelection;
+  groups?: readonly { id: string; name?: string; models?: readonly DshCatalogModel[] }[];
+}
+
+/**
+ * `ctx.get('sessionController')`: resumes a session with no live agent, and does for a plugin what the app does for
+ * the person: start a session, pick its model, send it a message.
+ */
 export interface DshSessionController {
-  resolveAgent?(id: string): Promise<DshAgent | undefined> | DshAgent | undefined;
+  resolveAgent?(id: string): Promise<DshResolvedAgent> | DshResolvedAgent;
+  /** A session for a new conversation, in a workspace or (no workspace named) a folder; DSH's default folder else. */
+  create?(request: { workspaceId?: string; cwd?: string }): Promise<{ sessionId: string }>;
+  /** The session's model, checked by DSH; DSH also keeps it as the default of its next new sessions. */
+  selectModel?(request: DshModelSelection & { sessionId: string }): Promise<unknown>;
+  modelCatalog?(): Promise<DshModelCatalog>;
+  /** A message of the person's: `queue` starts a turn with it once the agent is idle. `requestId` makes a retry safe. */
+  prompt?(request: { requestId: string; sessionId: string; mode: 'queue' | 'steer'; content: readonly DshPromptPart[] }, signal: AbortSignal): Promise<unknown>;
+}
+
+/** A workspace: a folder DSH lists sessions under. */
+export interface DshWorkspace {
+  id: string;
+  /** Its folder. */
+  path: string;
+}
+
+/** `ctx.get('workspaceRegistry')`: the workspaces, in the order the app lists them. */
+export interface DshWorkspaceRegistry {
+  list?(): readonly DshWorkspace[];
 }
 
 /** `ctx.get('userQuestions')`. */

@@ -23,7 +23,9 @@
  * `caps.open.embed: 'view'` gets a ticket that `shell.command` then takes), `runtime.status`, `runtime.update`; any other method is `methodNotFound` unless `handle` answers it. The Library API answers
  * `GET artifact?id=` from {@link FakeDaemon.setArtifact}, `POST artifacts.thumbnail?id=` (kept in
  * {@link FakeDaemon.thumbnails}), and health. {@link FakeDaemon.open} with `view` set plays a top-level view; then
- * {@link FakeDaemon.shellEvent} sends the adapter what its Shell said. `Harness.daemon.restart()` is refused against a
+ * {@link FakeDaemon.shellEvent} sends the adapter what its Shell said. {@link FakeDaemon.startSession} sends
+ * `session.start`, as the daemon does when the person picks the app for an artifact no session owns, and
+ * {@link FakeDaemon.sessionModels} sends `session.models` (the answer as the adapter gave it: the fake does not cut it down as the daemon does). `Harness.daemon.restart()` is refused against a
  * fake (`invalid_argument`): its `daemon.json` names this very process.
  *
  * {@link FakeDaemon.sample} plays the daemon's side of a page's model round: it sends `sample.create`, collects the
@@ -80,6 +82,9 @@ import {
   type RuntimeSource,
   type RuntimeStatus,
   type RuntimeUpdateResult,
+  type SessionModelsResult,
+  type SessionStartParams,
+  type SessionStartResult,
   type ToolCallResult,
   type ToolDefinition,
   type WakeDeliverParams,
@@ -186,6 +191,18 @@ export interface FakeDaemon {
   wake(params: Partial<WakeDeliverParams> & { text: string }): Promise<WakeDeliverResult>;
   /** Sends `host.open` to the connected adapter. */
   open(params: Partial<HostOpenParams> & { url: string }): Promise<{ opened: boolean }>;
+  /**
+   * Sends `session.start` to the connected adapter, as the daemon does when the person picks the app for an artifact
+   * no session owns (missing params get defaults: artifact `a1`, a `slides` deck named `Untitled`, and a first message
+   * that names it). `model` and `effort` go as given, as what the person picked. Answers what the adapter answered:
+   * `{ started, session?, workspace? }`.
+   */
+  startSession(params?: { text?: string; artifact?: Partial<SessionStartParams['artifact']>; model?: string; effort?: string }): Promise<SessionStartResult>;
+  /**
+   * Sends `session.models` to the connected adapter, as the daemon does when the person is about to pick the app.
+   * Answers what the adapter answered, as it is: the daemon would drop what is malformed before showing it.
+   */
+  sessionModels(): Promise<SessionModelsResult>;
   /**
    * Sends `sample.create` to the connected adapter (missing params get defaults: a fresh `id`, artifact `a1`, an empty
    * system prompt, one user turn, tier `default`, 16000 output tokens). `onDelta` sees each `sample.delta` text.
@@ -486,7 +503,7 @@ export async function startFakeDaemon(options: FakeDaemonOptions = {}): Promise<
     if (req.headers.authorization !== `Bearer ${token}`) return sendJson(res, 401, { code: 'not_granted', message: 'Token required.' });
     if (url.pathname === `/api/open-artifact.${LIBRARY_ROUTES.harnesses}`) {
       // The one adapter it serves (a new connection replaces the old one), as the daemon lists connections.
-      const adapters = socket && said && harness ? [{ id: `c${connections}`, harness, caps: {}, sessions: [...sessions.keys()], polling: false }] : [];
+      const adapters = socket && said && harness ? [{ id: `c${connections}`, harness, caps: hellos.at(-1)?.caps ?? {}, sessions: [...sessions.keys()], polling: false }] : [];
       return sendJson(res, 200, { harnesses: adapters.map((a) => ({ name: a.harness, title: a.harness, agentName: a.harness, connected: true, sessions: [] })), adapters, sessions: [] });
     }
     if (url.pathname === `/api/open-artifact.${LIBRARY_ROUTES.artifact}`) {
@@ -636,6 +653,15 @@ export async function startFakeDaemon(options: FakeDaemonOptions = {}): Promise<
       const id = params.url.replace(/^open-artifact:\/\/artifact\//, '');
       if (params.view) views.add(params.view);
       return request('host.open', { ...params, session: params.session ?? null, view_url: params.view_url ?? `${server.url}/a/${id}` });
+    },
+    startSession(params = {}) {
+      const id = params.artifact?.id ?? 'a1';
+      const url = params.artifact?.url ?? artifactUrl(id);
+      const artifact: SessionStartParams['artifact'] = { id, url, title: 'Untitled', type: 'slides', root: join(home, 'artifacts', id), ...params.artifact };
+      return request('session.start', { text: params.text ?? `Take over artifact ${url}.`, artifact, ...(params.model !== undefined ? { model: params.model } : {}), ...(params.effort !== undefined ? { effort: params.effort } : {}) });
+    },
+    sessionModels() {
+      return request('session.models', {});
     },
     request,
     sample,

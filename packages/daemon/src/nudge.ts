@@ -29,7 +29,7 @@ export type NudgeRun = (command: string, args: string[], env: NodeJS.ProcessEnv)
 
 /** Options of {@link nudgeSession}. */
 export interface NudgeOptions {
-  /** The home folder `~/` stands for (default: the person's). */
+  /** The home folder `~/` stands for (default: {@link appHome}). */
   home?: string;
   /** Whether a process is alive (default: `process.kill(pid, 0)`). */
   alive?: (pid: number) => boolean;
@@ -37,6 +37,8 @@ export interface NudgeOptions {
   log?: (line: string) => void;
   /** The nudge of a harness (default: its profile's, {@link nudgeOf}). */
   nudgeOf?: (harness: string) => HarnessNudge | null;
+  /** The message the turn starts with (default: {@link nudgeText}). */
+  text?: string;
 }
 
 const defaultRun: NudgeRun = (command, args, env) =>
@@ -52,6 +54,15 @@ const defaultAlive = (pid: number): boolean => {
     return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 };
+
+/**
+ * The home folder `~/` stands for in a profile's `nudge` and `start`, where agent apps keep their programs and the
+ * files they write while they run: `$OPEN_ARTIFACT_APP_HOME`, else the person's. Tests set the variable, so a daemon
+ * under test never finds, wakes or starts a session of an app that runs on the computer the tests run on.
+ */
+export function appHome(): string {
+  return process.env.OPEN_ARTIFACT_APP_HOME || homedir();
+}
 
 /** `~/…` in the home folder. */
 function expandHome(path: string, home: string): string {
@@ -177,6 +188,28 @@ export function liveEnvFile(
   return null;
 }
 
+/**
+ * The environment a profile's command runs in: the daemon's, with `spec.env` filled in from the live `spec.envFile`
+ * and the daemon's own variables. `missing`: why it cannot run (the app is not running, or a variable is not set).
+ */
+export function commandEnv(
+  spec: Pick<HarnessNudge, 'env' | 'envFile'>,
+  home: string,
+  alive: (pid: number) => boolean = defaultAlive,
+): { env: NodeJS.ProcessEnv } | { missing: string } {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const needs = [...new Set(Object.values(spec.env ?? {}).flatMap((value) => [...String(value).matchAll(/\$\{file\.([A-Za-z0-9_]+)\}/g)].map((m) => m[1]!)))];
+  if (!spec.env) return { env };
+  const file = spec.envFile ? liveEnvFile(spec.envFile, needs, home, alive) : needs.length ? null : {};
+  if (!file) return { missing: `the app is not running (no live ${spec.envFile?.dir ?? 'file'})` };
+  for (const [name, template] of Object.entries(spec.env)) {
+    const value = fillEnv(String(template).replace(/\$\{file\.([A-Za-z0-9_]+)\}/g, (_, field: string) => String(file[field] ?? '')));
+    if (value === null) return { missing: `${name} names a variable that is not set` };
+    env[name] = value;
+  }
+  return { env };
+}
+
 /** Fills `${session}` and `${text}` into one argument, in one pass (what is filled in is never read again). */
 export function fillArg(arg: string, values: { session: string; text: string }): string {
   return arg.replace(/\$\{(session|text)\}/g, (_, name: 'session' | 'text') => values[name]);
@@ -189,6 +222,20 @@ export function nudgeText(artifact: string): string {
 
 /** A session id a nudge passes on: no control characters, and never one an argument parser could take for an option. */
 const SAFE_SESSION = /^[^\s\x00-\x1f\x7f-][^\x00-\x1f\x7f]{0,255}$/;
+
+/** Whether `session` is an id a nudge can pass to a command. */
+export const nudgeableSession = (session: string | null | undefined): session is string => !!session && SAFE_SESSION.test(session);
+
+/**
+ * Whether a session of `harness` can be nudged now: its profile has a nudge, the program is found and (with an
+ * `envFile` that `env` reads) its app runs. It says nothing of any one session: the command may still fail for it.
+ */
+export function nudgeReady(harness: string, options: NudgeOptions = {}): boolean {
+  const nudge = (options.nudgeOf ?? nudgeOf)(harness);
+  if (!nudge) return false;
+  const home = options.home ?? appHome();
+  return !('missing' in commandEnv(nudge, home, options.alive)) && !!nudgeProgram(nudge.command, home);
+}
 
 /**
  * Wakes `ref`'s session when its harness's profile has a nudge; `false` when it was not (no nudge, no session, the
@@ -204,30 +251,19 @@ export async function nudgeSession(ref: SessionRef, artifact: string, options: N
     log(`nudge ${who}: not a session id a command takes`);
     return false;
   }
-  const home = options.home ?? homedir();
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  if (nudge.env) {
-    const needs = [...new Set(Object.values(nudge.env).flatMap((value) => [...String(value).matchAll(/\$\{file\.([A-Za-z0-9_]+)\}/g)].map((m) => m[1]!)))];
-    const file = nudge.envFile ? liveEnvFile(nudge.envFile, needs, home, options.alive) : needs.length ? null : {};
-    if (!file) {
-      log(`nudge ${who}: the app is not running (no live ${nudge.envFile?.dir ?? 'file'})`);
-      return false;
-    }
-    for (const [name, template] of Object.entries(nudge.env)) {
-      const value = fillEnv(String(template).replace(/\$\{file\.([A-Za-z0-9_]+)\}/g, (_, field: string) => String(file[field] ?? '')));
-      if (value === null) {
-        log(`nudge ${who}: ${name} names a variable that is not set`);
-        return false;
-      }
-      env[name] = value;
-    }
+  const home = options.home ?? appHome();
+  const made = commandEnv(nudge, home, options.alive);
+  if ('missing' in made) {
+    log(`nudge ${who}: ${made.missing}`);
+    return false;
   }
+  const env = made.env;
   const program = nudgeProgram(nudge.command, home, { log });
   if (!program) {
     log(`nudge ${who}: no command`);
     return false;
   }
-  const values = { session: ref.session, text: nudgeText(artifact) };
+  const values = { session: ref.session, text: options.text ?? nudgeText(artifact) };
   const error = await (options.run ?? defaultRun)(program.command, [...program.args, ...nudge.args.map((arg) => fillArg(String(arg), values))], env);
   log(`nudge ${who}: ${error ? `failed: ${error.message}` : 'sent'}`);
   return !error;

@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BUILTIN_START, NO_PROJECT, TAKE_OVER_OTHER_HOME, projectChoices, projectName, type ArtifactView, type ShareView, type TypeView } from '@open-artifact/protocol';
+import { BUILTIN_START, NO_PROJECT, TAKE_OVER_OTHER_HOME, projectChoices, projectName, type AdapterInfo, type ArtifactView, type ShareView, type TypeView } from '@open-artifact/protocol';
 import {
   addressWithout,
   addressWithoutThread,
+  ASK_BESIDE_MIN,
   agentNameOf,
   appendSent,
+  askOpensByItself,
   assignableSessions,
+  handOverChoices,
+  handOverPick,
+  modelGroups,
+  modelPick,
+  recentSessions,
+  offersAppDefault,
   canOpenSession,
   countText,
   deliveryOf,
@@ -581,6 +589,143 @@ describe('the Ask pane for an artifact no session owns', () => {
     ]);
     assert.deepEqual(assignableSessions(null), []);
     assert.deepEqual(assignableSessions({ harnesses: [], sessions: [] }), []);
+  });
+
+  it('offers the sessions online, the apps that start a session, and names the agent apps that offer neither', () => {
+    const adapter = (id: string, harness: string, caps: AdapterInfo['caps'], polling = false): AdapterInfo => ({ id, harness, caps, sessions: [], polling });
+    const choices = handOverChoices({
+      harnesses: [
+        { name: 'dsh', title: 'DeepSeek Harness', agentName: 'Agent', connected: true, sessions: [] },
+        { name: 'cursor', title: 'Cursor', agentName: 'Cursor', connected: true, sessions: [] },
+        { name: 'copilot', title: 'GitHub Copilot', agentName: 'Copilot', connected: true, sessions: [] },
+        { name: 'viewer', title: 'Viewer', agentName: 'Agent', connected: true, sessions: [] },
+      ],
+      adapters: [
+        // Two windows of one app: offered once.
+        adapter('c2', 'dsh', { tools: 'native', sessions: { start: true, models: true } }),
+        adapter('c3', 'dsh', { tools: 'native', sessions: { start: true } }),
+        // An agent app with no session online and no way to start one: named, for the prompt to be pasted there.
+        adapter('c4', 'cursor', { tools: 'mcp' }),
+        // One with a session online is picked by its session.
+        adapter('c5', 'copilot', { tools: 'mcp' }),
+        // A host that only shows pages is no agent app.
+        adapter('c6', 'viewer', { open: true }),
+        // A polling adapter cannot be called.
+        adapter('c7', 'poller', { tools: 'cli', sessions: { start: true } }, true),
+      ],
+      sessions: [{ key: 'copilot:a', harness: 'copilot', session: 'a', workspace: null, live: true, status: 'idle', title: 'Landing page' }],
+    });
+    assert.deepEqual(choices, {
+      sessions: [{ key: 'copilot:a', label: 'GitHub Copilot · Landing page', running: false }],
+      apps: [{ adapter: 'c2', harness: 'dsh', label: 'DeepSeek Harness', models: true }],
+      recent: [],
+      idle: ['Cursor', 'poller'],
+    });
+    // Apps the daemon starts itself are offered too, once, and not also named for the prompt to be pasted into.
+    const withStarters = handOverChoices({
+      harnesses: [{ name: 'cursor', title: 'Cursor', agentName: 'Cursor', connected: true, sessions: [] }],
+      adapters: [adapter('c2', 'dsh', { tools: 'native', sessions: { start: true } }), adapter('c4', 'cursor', { tools: 'mcp' })],
+      sessions: [],
+      starters: [
+        { id: 'profile:antigravity', harness: 'antigravity', title: 'Antigravity', models: true },
+        { id: 'profile:cursor', harness: 'cursor', title: 'Cursor', models: false },
+        { id: 'profile:dsh', harness: 'dsh', title: 'DSH', models: false },
+      ],
+    });
+    assert.deepEqual(withStarters.apps, [
+      { adapter: 'profile:antigravity', harness: 'antigravity', label: 'Antigravity', models: true },
+      { adapter: 'profile:cursor', harness: 'cursor', label: 'Cursor', models: false },
+      { adapter: 'c2', harness: 'dsh', label: 'dsh', models: false },
+    ]);
+    assert.deepEqual(withStarters.idle, []);
+    assert.deepEqual(handOverChoices(null), { sessions: [], apps: [], recent: [], idle: [] });
+    // An older daemon lists no adapters.
+    assert.deepEqual(handOverChoices({ harnesses: [], sessions: [] } as never), { sessions: [], apps: [], recent: [], idle: [] });
+    // Sessions seen lately that the daemon can wake, in its order: named by the app, then the session's title, else
+    // the folder it works in, else the start of its id.
+    const withRecent = handOverChoices({
+      harnesses: [{ name: 'codex', title: 'Codex', agentName: 'Codex', connected: false, sessions: [] }],
+      adapters: [],
+      sessions: [],
+      recent: [
+        { key: 'antigravity:c1', harness: 'antigravity', harnessTitle: 'Antigravity', session: 'c1', workspace: '/Users/me/site', seenAt: '2026-12-03T10:00:00.000Z' },
+        { key: 'antigravity:0123456789ab', harness: 'antigravity', harnessTitle: 'Antigravity', session: '0123456789ab', workspace: null, seenAt: '2026-12-03T09:00:00.000Z' },
+        { key: 'codex:t1', harness: 'codex', session: 't1', workspace: 'C:\\work\\app', title: 'Fix the header', seenAt: '2026-12-03T08:00:00.000Z' },
+        { key: '', harness: 'codex', session: 't2', workspace: null, seenAt: '2026-12-03T07:00:00.000Z' },
+      ],
+    });
+    assert.deepEqual(withRecent.recent, [
+      { key: 'antigravity:c1', label: 'Antigravity · site', running: false, seenAt: '2026-12-03T10:00:00.000Z' },
+      { key: 'antigravity:0123456789ab', label: 'Antigravity · 01234567', running: false, seenAt: '2026-12-03T09:00:00.000Z' },
+      { key: 'codex:t1', label: 'Codex · Fix the header', running: false, seenAt: '2026-12-03T08:00:00.000Z' },
+    ]);
+    assert.deepEqual(recentSessions({ harnesses: [], recent: [{ key: 'x:1', harness: 'x', session: '1', workspace: 'C:\\work\\app', seenAt: '' }] })[0]!.label, 'x · app');
+
+    // The picker holds the first session online, else the first app, else the session seen last, and keeps the
+    // person's choice while it is offered.
+    assert.equal(handOverPick(choices, ''), 'session:copilot:a');
+    assert.equal(handOverPick(choices, 'app:c2'), 'app:c2');
+    assert.equal(handOverPick(choices, 'session:gone'), 'session:copilot:a');
+    assert.equal(handOverPick({ sessions: [], apps: choices.apps, recent: withRecent.recent, idle: [] }, ''), 'app:c2');
+    assert.equal(handOverPick({ sessions: [], apps: choices.apps, recent: withRecent.recent, idle: [] }, 'session:codex:t1'), 'session:codex:t1');
+    assert.equal(handOverPick({ sessions: [], apps: [], recent: withRecent.recent, idle: [] }, ''), 'session:antigravity:c1');
+    assert.equal(handOverPick({ sessions: [], apps: [], recent: [], idle: [] }, 'app:c2'), '');
+  });
+
+  it('picks a new session\'s model and effort: the person\'s while still listed, else the app\'s default, else the first', () => {
+    const list = {
+      models: [
+        { id: 'a/chat', label: 'Chat', group: 'A' },
+        { id: 'a/think', label: 'Think', group: 'A', efforts: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }, { id: 'max', label: 'Max' }], defaultEffort: 'high' },
+        { id: 'b/plain', label: 'Plain', group: 'B', efforts: [{ id: 'on', label: 'On' }] },
+      ],
+      default: { model: 'a/think', effort: 'max' },
+    };
+    // Nothing chosen: the app's default model and the effort it said for it.
+    assert.deepEqual(modelPick(list), { model: 'a/think', effort: 'max' });
+    // The person's choice holds while it is listed; an effort the model does not offer falls back to the default's.
+    assert.deepEqual(modelPick(list, { model: 'a/think', effort: 'low' }), { model: 'a/think', effort: 'low' });
+    assert.deepEqual(modelPick(list, { model: 'a/think', effort: 'gone' }), { model: 'a/think', effort: 'max' });
+    // Another model: its own default effort, else its first; none for a model that offers none.
+    assert.deepEqual(modelPick({ ...list, default: { model: 'a/chat' } }, { model: 'a/think' }), { model: 'a/think', effort: 'high' });
+    assert.deepEqual(modelPick(list, { model: 'b/plain', effort: 'low' }), { model: 'b/plain', effort: 'on' });
+    assert.deepEqual(modelPick(list, { model: 'a/chat', effort: 'low' }), { model: 'a/chat', effort: '' });
+    // A model no longer listed: back to the default; a default that is not listed: the first.
+    assert.deepEqual(modelPick(list, { model: 'gone', effort: 'low' }), { model: 'a/think', effort: 'max' });
+    assert.deepEqual(modelPick({ models: list.models, default: { model: 'gone' } }), { model: 'a/chat', effort: '' });
+    // An app that names no default: the picker offers the app's own, which sends no model, and starts on it; the
+    // person's choice of a listed model still holds, and so does going back to the app's own.
+    assert.equal(offersAppDefault(list), false);
+    assert.equal(offersAppDefault({ models: list.models }), true);
+    assert.equal(offersAppDefault({ models: [] }), false);
+    assert.equal(offersAppDefault(null), false);
+    assert.deepEqual(modelPick({ models: list.models }), { model: '', effort: '' });
+    assert.deepEqual(modelPick({ models: list.models }, { model: 'a/think', effort: 'low' }), { model: 'a/think', effort: 'low' });
+    assert.deepEqual(modelPick({ models: list.models }, { model: '', effort: '' }), { model: '', effort: '' });
+    // Nothing listed (still asked, or an app that lists none): nothing to say.
+    assert.deepEqual(modelPick(null), { model: '', effort: '' });
+    assert.deepEqual(modelPick({ models: [] }, { model: 'a/chat' }), { model: '', effort: '' });
+
+    assert.deepEqual(
+      modelGroups(list).map((g) => [g.group, g.models.map((m) => m.id)]),
+      [['A', ['a/chat', 'a/think']], ['B', ['b/plain']]],
+    );
+    assert.deepEqual(modelGroups({ models: [{ id: 'x', label: 'X' }, { id: 'y', label: 'Y' }] }).map((g) => [g.group, g.models.length]), [['', 2]]);
+    assert.deepEqual(modelGroups(null), []);
+  });
+
+  it('opens the Ask pane by itself only for an empty artifact no session owns, beside the page, until the person closed it', () => {
+    const wide = { width: 1280, barHidden: false, closed: false };
+    const empty = { empty: true, owner: null };
+    assert.equal(askOpensByItself(empty, wide), true);
+    assert.equal(askOpensByItself({ empty: false, owner: null }, wide), false, 'written: the editor keeps the width');
+    assert.equal(askOpensByItself({ ...empty, owner: { harness: 'dsh', key: 'dsh:s1' } }, wide), false, 'it has its session');
+    assert.equal(askOpensByItself({ ...empty, cloud: {} as never }, wide), false, 'a site has no session to hand it to');
+    assert.equal(askOpensByItself({ ...empty, typeServer: { role: 'owner' } }, wide), false, 'a type server has no Ask pane');
+    assert.equal(askOpensByItself(empty, { ...wide, width: ASK_BESIDE_MIN - 1 }), false, 'it would cover the page');
+    assert.equal(askOpensByItself(empty, { ...wide, width: ASK_BESIDE_MIN }), true);
+    assert.equal(askOpensByItself(empty, { ...wide, barHidden: true }), false, 'no bar, no pane');
+    assert.equal(askOpensByItself(empty, { ...wide, closed: true }), false, 'the person closed it');
   });
 
   it('the take-over prompt names the artifact and says to adopt it first', () => {

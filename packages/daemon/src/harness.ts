@@ -6,8 +6,8 @@
  * - adapter → daemon: `hello`, `session.attach`, `session.status`,
  *   `session.detach`, `session.rename`, `tools.list`, `tools.call`,
  *   `agent.wrote`, `artifact.open`, `inbox.take`, `inbox.wait`, `subscribe`;
- * - daemon → adapter: `wake.deliver`, `host.open`, and `event`
- *   notifications after `subscribe`.
+ * - daemon → adapter: `wake.deliver`, `host.open`, `session.start`,
+ *   `session.models`, and `event` notifications after `subscribe`.
  *
  * The hub also keeps the harness profiles (`harnesses/<name>.json`): what the
  * daemon knows about a harness before its adapter connects.
@@ -22,7 +22,11 @@ import {
   INBOX_RETURN_MAX,
   OpenArtifactError,
   PendingCalls,
+  RECENT_SESSIONS_MAX,
+  RECENT_SESSION_WINDOW_MS,
   RPC_ERRORS,
+  SESSION_MODELS_TIMEOUT_MS,
+  SESSION_START_TIMEOUT_MS,
   rpcErrorCode,
   errorBody,
   hasScreen,
@@ -34,6 +38,7 @@ import {
   type HarnessEvent,
   type HarnessMcpCallToolParams,
   type PageMcpToolResult,
+  type RecentSessionInfo,
   type HarnessSampleCreateParams,
   type HarnessSampleCreateResult,
   type HarnessInfo,
@@ -46,7 +51,12 @@ import {
   type RpcResponse,
   type SessionParams,
   type SessionMay,
+  type SessionModelChoice,
+  type SessionModelEffort,
+  type SessionModelsResult,
   type SessionRef,
+  type SessionStartParams,
+  type SessionStartResult,
   type SessionStatus,
   type ToolCallResult,
   type ToolDefinition,
@@ -56,6 +66,7 @@ import {
 } from '@open-artifact/protocol';
 import type { Inbox } from './inbox.ts';
 import { files, readJson, samePath, writeJson } from './paths.ts';
+import { nudgeableSession } from './nudge.ts';
 import { HARNESS_FEATURES, negotiateProtocol } from './harness-features.ts';
 import { harnessProfile, saveAdapterProfile, sessionWorkspaceOf } from './harness-profiles.ts';
 import { EMBED_METHODS, EmbedViews, handleEmbedCall } from './harness-embed.ts';
@@ -94,6 +105,62 @@ function returnedMessages(raw: unknown): InboxMessage[] {
   }
   return kept;
 }
+/** The longest session id and workspace path a `session.start` answer may name; a longer one is left out. */
+const STARTED_SESSION_MAX = 512;
+const STARTED_WORKSPACE_MAX = 4096;
+
+/** What a `session.models` answer is cut to: this many models, this many efforts a model, ids and names this long. */
+const SESSION_MODELS_MAX = 200;
+const SESSION_MODEL_EFFORTS_MAX = 20;
+export const SESSION_MODEL_TEXT_MAX = 200;
+
+/**
+ * A `session.models` answer as the person's picker may show it, whatever the adapter said. Kept: the first
+ * {@link SESSION_MODELS_MAX} models that are objects with an `id` of their own (a non-empty string of at most
+ * {@link SESSION_MODEL_TEXT_MAX} characters with no space at either end, as `artifacts.start` hands it back; a second
+ * model with an id already seen is dropped). `label` and `group` are cut to that length, and a missing or empty label
+ * is the id. `efforts`: the first {@link SESSION_MODEL_EFFORTS_MAX} read by the same rule, left out when there are
+ * none; `defaultEffort` only when it is one of them. `default` only when its `model` is one of the models kept, its
+ * `effort` only when that model offers it. Anything else is left out, so an answer that is no object has no models.
+ */
+export function sessionModelsOf(raw: unknown): SessionModelsResult {
+  const record = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
+  const idOf = (value: unknown): string | null => (typeof value === 'string' && value.length > 0 && value.length <= SESSION_MODEL_TEXT_MAX && value === value.trim() ? value : null);
+  const name = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim().slice(0, SESSION_MODEL_TEXT_MAX) : null);
+  const said = record(raw) ?? {};
+  const models: SessionModelChoice[] = [];
+  const efforts = new Map<string, Set<string>>();
+  for (const item of Array.isArray(said.models) ? said.models : []) {
+    if (models.length >= SESSION_MODELS_MAX) break;
+    const entry = record(item);
+    const id = idOf(entry?.id);
+    if (!entry || !id || efforts.has(id)) continue;
+    const offered: SessionModelEffort[] = [];
+    const ids = new Set<string>();
+    for (const one of Array.isArray(entry.efforts) ? entry.efforts : []) {
+      if (offered.length >= SESSION_MODEL_EFFORTS_MAX) break;
+      const effort = record(one);
+      const effortId = idOf(effort?.id);
+      if (!effort || !effortId || ids.has(effortId)) continue;
+      ids.add(effortId);
+      offered.push({ id: effortId, label: name(effort.label) ?? effortId });
+    }
+    efforts.set(id, ids);
+    const group = name(entry.group);
+    models.push({
+      id,
+      label: name(entry.label) ?? id,
+      ...(group ? { group } : {}),
+      ...(offered.length ? { efforts: offered } : {}),
+      ...(typeof entry.defaultEffort === 'string' && ids.has(entry.defaultEffort) ? { defaultEffort: entry.defaultEffort } : {}),
+    });
+  }
+  const first = record(said.default);
+  const model = typeof first?.model === 'string' && efforts.has(first.model) ? first.model : null;
+  if (!model) return { models };
+  return { models, default: { model, ...(typeof first!.effort === 'string' && efforts.get(model)!.has(first!.effort) ? { effort: first!.effort } : {}) } };
+}
+
 /** How recently a hook or attach must have seen a session for a session-less MCP bridge to fall back to it, ms. */
 const RECENT_SESSION_MS = 2 * 60 * 60_000;
 
@@ -730,6 +797,31 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
     return title && title !== harness ? title : undefined;
   }
 
+  /**
+   * The sessions seen lately (`sessions.json`, {@link RECENT_SESSION_WINDOW_MS}) that are not attached now, of the
+   * harnesses `ready` says can be nudged now: the most recently seen first, at most {@link RECENT_SESSIONS_MAX} a
+   * harness. `ready` is asked once a harness.
+   */
+  recentSessions(ready: (harness: string) => boolean, now = Date.now()): RecentSessionInfo[] {
+    const can = new Map<string, boolean>();
+    const count = new Map<string, number>();
+    const out: RecentSessionInfo[] = [];
+    const seen = Object.entries(this.known)
+      .map(([key, s]) => ({ key, s, at: Date.parse(s.seenAt) }))
+      .filter(({ at }) => Number.isFinite(at) && at >= now - RECENT_SESSION_WINDOW_MS)
+      .sort((a, b) => b.at - a.at);
+    for (const { key, s } of seen) {
+      if (!nudgeableSession(s.session) || s.harness === 'mcp' || s.harness === 'unknown' || this.sessions.get(key)?.conn) continue;
+      if (!can.has(s.harness)) can.set(s.harness, ready(s.harness));
+      const listed = count.get(s.harness) ?? 0;
+      if (!can.get(s.harness) || listed >= RECENT_SESSIONS_MAX) continue;
+      count.set(s.harness, listed + 1);
+      const harnessTitle = this.titleOf(s.harness);
+      out.push({ key, harness: s.harness, ...(harnessTitle ? { harnessTitle } : {}), session: s.session, workspace: s.workspace || null, ...(s.title ? { title: s.title } : {}), seenAt: s.seenAt });
+    }
+    return out;
+  }
+
   /** The folders known sessions worked in (`sessions.json`), the most recently seen first. */
   workspaces(limit = 20): string[] {
     const seen = Object.values(this.known)
@@ -932,6 +1024,53 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
       throw error;
     } finally {
       signal.removeEventListener('abort', cancel);
+    }
+  }
+
+  /**
+   * The connection `id` (as {@link info} lists it in `adapters[].id`) when its app can start a session: a WebSocket
+   * adapter that said hello with `caps.sessions.start` (a poller cannot be called). `null` when there is none.
+   */
+  sessionStarter(id: string): AdapterConnection | null {
+    for (const conn of this.connections) if (conn.id === id && conn.authed && !!conn.harness && !conn.polling && conn.caps.sessions?.start === true) return conn;
+    return null;
+  }
+
+  /**
+   * Has the app of adapter `adapterId` start a new session (`session.start`). `null` when no such adapter is
+   * connected or it does not declare `caps.sessions.start`. The answer is read strictly: `started` only when the
+   * adapter said `true`, `session` and `workspace` only when they are non-empty strings of a sane length. A call that
+   * fails (no answer in {@link SESSION_START_TIMEOUT_MS}, the adapter disconnected, or it answered an error) rejects.
+   */
+  async startSession(adapterId: string, params: SessionStartParams): Promise<{ harness: string; result: SessionStartResult } | null> {
+    const conn = this.sessionStarter(adapterId);
+    if (!conn) return null;
+    const harness = conn.harness!;
+    const raw = (await conn.call('session.start', params, { timeoutMs: SESSION_START_TIMEOUT_MS })) as unknown;
+    const said = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+    const text = (value: unknown, max: number): string | null => (typeof value === 'string' && value.trim() && value.length <= max ? value : null);
+    const session = text(said.session, STARTED_SESSION_MAX);
+    const workspace = text(said.workspace, STARTED_WORKSPACE_MAX);
+    const started = said.started === true;
+    return { harness, result: { started, ...(started && session ? { session } : {}), ...(started && workspace ? { workspace } : {}) } };
+  }
+
+  /**
+   * The models a new session of adapter `adapterId`'s app can run on (`session.models`), read by
+   * {@link sessionModelsOf} before anyone sees them. Only an adapter {@link sessionStarter} finds, whose caps also say
+   * `sessions.models`, is asked. `{ models: [] }`, never a throw, for any other adapter and for a call that fails (no
+   * answer in {@link SESSION_MODELS_TIMEOUT_MS}, the adapter disconnected, or it answered an error): the person then
+   * starts the session on the app's default.
+   */
+  async sessionModels(adapterId: string): Promise<SessionModelsResult> {
+    const conn = this.sessionStarter(adapterId);
+    if (!conn || conn.caps.sessions?.models !== true) return { models: [] };
+    try {
+      return sessionModelsOf(await conn.call('session.models', {}, { timeoutMs: SESSION_MODELS_TIMEOUT_MS }));
+    } catch (error) {
+      const { code, message } = errorBody(error);
+      this.options.log(`session.models on ${conn.harness} failed (${code}): ${message}`);
+      return { models: [] };
     }
   }
 

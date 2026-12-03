@@ -22,6 +22,9 @@
  * - Skill: `/open-artifact <type> …` makes an artifact of that type (skill.ts), rendered by the daemon for DSH.
  * - Routes: the Open Artifact page's (routes.ts), with its update check (updates.ts) and release notes (changelog.ts).
  *   The page itself is the browser half (`lib/client.js`, from src/client).
+ * - New sessions: the person picks DSH for an artifact no session owns, on its page, with a model and reasoning effort
+ *   from DSH's catalog (`session.models`); DSH starts a session whose first message is what they asked for
+ *   (`session.start`, sessions.ts).
  * - Models: a page asking a model for text (`sample.create`) is answered by DSH's model runtime, as a request of its
  *   own outside every session (sample.ts).
  *
@@ -42,6 +45,7 @@ import {
   type DshParameters,
   type DshSessionController,
   type DshSessions,
+  type DshWorkspaceRegistry,
   type DshSystemPrompt,
   type DshToolExecution,
   type DshUserQuestions,
@@ -52,6 +56,7 @@ import { HostOpens } from './host-open.ts';
 import { HARNESS, libraryApi, registerRoutes } from './routes.ts';
 import { dshSample } from './sample.ts';
 import { updateChecker, type PluginManager } from './updates.ts';
+import { sessionModelsOf, startSession, startsSessions } from './sessions.ts';
 import { skillProvider, SKILL_NAME, SKILL_RENDER } from './skill.ts';
 import { daemonOptions, PACKAGE_NAME, packageRoot, runtimeOf } from './vendor.ts';
 import { deliverNotice, deliverWake, fromOwner, QuestionTracker, timedWaits, wakeMessage } from './wake.ts';
@@ -175,7 +180,13 @@ export function setup(ctx: DshContext, config: Config = {}, deps: SetupDeps = {}
     const live = service<DshAgents>(ctx, 'agents')?.get?.(session);
     if (live) return live;
     const controller = service<DshSessionController>(ctx, 'sessionController');
-    return typeof controller?.resolveAgent === 'function' ? await controller.resolveAgent(session) : undefined;
+    if (typeof controller?.resolveAgent !== 'function') return undefined;
+    // The agent itself, or (current DSH) `{ agent }`, or `{ error }` for a session that cannot be resumed.
+    const found = await controller.resolveAgent(session);
+    if (!found) return undefined;
+    if ('followup' in found) return found;
+    if (!found.agent) log('warn', `the session ${session} cannot be resumed: ${found.error instanceof Error ? found.error.message : String(found.error ?? 'no agent')}`);
+    return found.agent;
   };
 
   const questions = new QuestionTracker();
@@ -222,9 +233,39 @@ export function setup(ctx: DshContext, config: Config = {}, deps: SetupDeps = {}
     return fromOwner(params.source) ? deliverWake(agent, message, waitingOf(agent)) : deliverNotice(agent, message);
   };
 
+  /**
+   * Starts a session for an artifact the person handed to DSH on its page (sessions.ts). The session is attached at
+   * once, so the Shell shows it live and working; `false` when this DSH cannot start one.
+   */
+  const onStartSession: NonNullable<HarnessOptions['startSession']> = async (request) => {
+    const controller = service<DshSessionController>(ctx, 'sessionController');
+    if (!startsSessions(controller)) {
+      log('warn', 'this DSH has no way to start a session for an artifact');
+      return false;
+    }
+    const session = await startSession(
+      { controller, workspaces: service<DshWorkspaceRegistry>(ctx, 'workspaceRegistry')?.list?.() ?? [], ...(config.workspace ? { cwd: config.workspace } : {}) },
+      { text: request.text, root: request.artifact?.root ?? '', ...(request.model ? { model: request.model, ...(request.effort ? { effort: request.effort } : {}) } : {}) },
+    );
+    const status = service<DshAgents>(ctx, 'agents')?.get?.(session)?.status ?? 'running';
+    const workspace = await cwdOf({ agent: { id: session, status } });
+    queueMicrotask(() => void track(session, workspace, status).catch((e: Error) => log('warn', `session.attach: ${e.message}`)));
+    return { session, ...(workspace ? { workspace } : {}) };
+  };
+
+  /** The models a new session can run on, from DSH's catalog; none when this DSH has no catalog to read. */
+  const onSessionModels: NonNullable<HarnessOptions['sessionModels']> = async () => {
+    const controller = service<DshSessionController>(ctx, 'sessionController');
+    return sessionModelsOf(typeof controller?.modelCatalog === 'function' ? await controller.modelCatalog() : null);
+  };
+
   const connect = (): Promise<Harness> => {
     // Pages may ask DSH's model for text, as requests of their own outside every session (sample.ts).
     const sample = dshSample(ctx);
+    // "New session in DSH", offered on an artifact no session owns. Not by a DSH whose session controller is there
+    // and cannot start one; one that is not there yet (it may come after this plugin) is asked when the person picks.
+    const controller = service<DshSessionController>(ctx, 'sessionController');
+    const starts = !controller || startsSessions(controller);
     const made = createHarness({
       harness: HARNESS,
       agentName,
@@ -242,6 +283,7 @@ export function setup(ctx: DshContext, config: Config = {}, deps: SetupDeps = {}
       wake: onWake,
       open: (request) => hostOpens.open(request.session, request.embedUrl, request.title ?? '', { ...(request.view ? { view: request.view } : {}), agentName }),
       ...(sample ? { sample } : {}),
+      ...(starts ? { startSession: onStartSession, sessionModels: onSessionModels } : {}),
       ...deps.harness,
     });
     made.then(

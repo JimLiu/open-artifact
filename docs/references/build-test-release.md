@@ -62,6 +62,14 @@ folder, and `e2e/run.mjs` does the same for the suites: a test that makes an art
 writes into the real `~/OpenArtifact`. Running one test file by hand, pass the same flag
 (`node --import ./scripts/test-env.mjs --test <file>`), or use `packages/daemon/test/helpers.ts`, which sets it too.
 
+Both also point `OPEN_ARTIFACT_APP_HOME` at an empty temporary folder (unless it is set): the home folder `~/` stands
+for in a profile's `nudge` and `start` (`appHome` in `packages/daemon/src/nudge.ts`; default: the person's home), where
+agent apps keep their programs and the files they write while they run. A daemon under test therefore never offers,
+wakes or starts a session of an agent app it would find there, such as an Antigravity that happens to be running on the
+machine (its hub file is looked for under `~/.gemini`). A command a profile names by an absolute path or on `PATH`
+(Codex's `nudge`) is not looked for under it. `helpers.ts` does not set this one, so pass the preload when running a
+daemon test file by hand.
+
 The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` and `npm run check` on Node 24 (the
 release workflows' version), on Ubuntu, for every pull request and every push to
 `main`. Check (Windows) (`.github/workflows/ci-windows.yml`) runs the same steps on Windows. It is a workflow of its

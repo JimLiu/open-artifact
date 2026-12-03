@@ -10,12 +10,13 @@ import { Button, cn } from '@open-artifact/ui';
 import { copyText } from '../../lib/format.ts';
 import { t } from '../../lib/i18n.ts';
 import { attachFrame, embedded, frameLoaded } from '../bridge.ts';
-import { ask, frameShown, markPhase, newSession, retryBoot, startBlank } from '../actions.ts';
-import { useAgentName, useCloud, useMayAsk } from '../hooks.ts';
+import { ask, checkWritten, frameShown, markPhase, newSession, retryBoot, startBlank } from '../actions.ts';
+import { useAgentName, useCloud, useMayAsk, useRole } from '../hooks.ts';
 import { COVER_FADE_MS, addressWithoutThread, pageAddress, pageOriginOf, withBrief } from '../model.ts';
 import { alignSpin } from '../preboot.ts';
 import { pageBehindDialog } from '../page-inert.ts';
 import { useBoot, useShell } from '../store.ts';
+import { HandOverPicker, IdleApps, offersHandOver, useHandOverChoices } from './HandOver.tsx';
 
 /**
  * The page is on its way: the spinner of the page's skeleton (`index.html`), on the same clock, so one spinner turns
@@ -101,22 +102,105 @@ export function PageFrame() {
   );
 }
 
+/** How often an empty artifact that has its session looks for its first file, ms. */
+const WRITTEN_POLL_MS = 2000;
+
+/** The empty artifact's prompt, to copy by hand, under `label`. */
+function PromptToCopy({ label, prompt, onCopied }: { label: string; prompt: string; onCopied(): void }) {
+  return (
+    <>
+      <p className="mb-1.5 mt-5 text-xs text-fg-muted">{label}</p>
+      <textarea
+        readOnly
+        data-testid="empty-artifact-prompt"
+        value={prompt}
+        aria-label={t('emptyPrompt')}
+        className="block min-h-24 w-full resize-y rounded-lg border border-line bg-surface-2 px-3 py-2.5 font-mono text-xs leading-relaxed text-fg outline-none focus:border-accent"
+      />
+      <div className="mt-2.5 flex flex-wrap gap-2">
+        <Button
+          size="lg"
+          icon={<Copy className="size-3.5" />}
+          onClick={async () => {
+            await copyText(prompt);
+            onCopied();
+          }}
+        >
+          {t('copy')}
+        </Button>
+      </div>
+    </>
+  );
+}
+
 /**
- * Made but not written yet: hand it to an agent (a new session through the host, or by copying the prompt), or, for a
- * type people start by hand (`BUILTIN_START.blank`), start it blank and open its editor.
+ * Made but not written yet. The person says what it should be and hands it to an agent here: a session online now or
+ * an app that starts one (`HandOver.tsx`: it gets the request and the take-over prompt), a new session through the
+ * host, or by copying the prompt. Once a session has it, the page says so and shows the artifact as soon as its first
+ * file is written. A type people start by hand (`BUILTIN_START.blank`) can also be started blank, in its editor.
  */
 export function EmptyArtifact() {
   const boot = useBoot();
   const agent = useAgentName();
   // A cloud host has no folder to name and no session to start here.
   const cloud = !!useCloud();
-  const sessions = useShell((state) => !!state.host?.caps.sessions) && !cloud;
+  const role = useRole();
+  const hostSessions = useShell((state) => !!state.host?.caps.sessions) && !cloud;
   const blank = !cloud && !boot.read_only && builtinStartOf(boot.type) === 'blank';
+  // The library's record once it is read (it follows a hand-over), the boot's until then.
+  const owner = useShell((state) => (state.artifact ? state.artifact.owner : state.boot?.owner) ?? null);
+  const ownerLive = useShell((state) => state.artifact?.owner?.live ?? true);
+  const harness = useShell((state) => state.artifact?.owner?.harnessTitle) ?? owner?.harness ?? '';
+  // Handing over is the owner's, on this computer.
+  const choices = useHandOverChoices(!cloud && !owner && role === 'owner');
   const [status, setStatus] = useState('');
   const [starting, setStarting] = useState(false);
   // What the person says it should be goes before the hand-over prompt, so the agent has something to build.
   const [brief, setBrief] = useState('');
   const prompt = withBrief(brief, boot.prompt ?? '');
+  // A session has it: its first file may land at any moment, and the page then takes this state's place.
+  useEffect(() => {
+    if (!owner || cloud) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void checkWritten();
+    }, WRITTEN_POLL_MS);
+    return () => clearInterval(timer);
+  }, [owner, cloud]);
+  const startBlankButton = blank ? (
+    <Button
+      size="lg"
+      data-testid="start-blank"
+      icon={<FilePlus className="size-3.5" />}
+      disabled={starting}
+      onClick={async () => {
+        setStarting(true);
+        setStatus(t('startingBlank'));
+        const failure = await startBlank();
+        setStarting(false);
+        setStatus(failure ?? '');
+      }}
+    >
+      {t('startBlank')}
+    </Button>
+  ) : null;
+  const said = (
+    <p role="status" className="mt-2 text-xs text-fg-muted">
+      {status}
+    </p>
+  );
+  if (owner) {
+    return (
+      <div data-testid="empty-artifact" data-owned="" className="max-w-2xl px-8 py-10">
+        <h2 className="mb-2 mt-0 text-base font-semibold">{t('emptyOwnedTitle', { agent })}</h2>
+        <p className="mb-0 mt-0 text-fg-muted">{t(ownerLive ? 'emptyOwnedBody' : 'emptyOwnedOffline', { agent, harness })}</p>
+        <PromptToCopy label={t('emptyOtherSession')} prompt={prompt} onCopied={() => setStatus(t('promptCopied'))} />
+        {startBlankButton ? <div className="mt-2.5 flex flex-wrap gap-2">{startBlankButton}</div> : null}
+        {blank ? <p className="mb-0 mt-2 text-xs text-fg-muted">{t('emptyOrBlank')}</p> : null}
+        {said}
+      </div>
+    );
+  }
+  const offered = offersHandOver(choices);
   return (
     <div data-testid="empty-artifact" className="max-w-2xl px-8 py-10">
       <h2 className="mb-2 mt-0 text-base font-semibold">{t('emptyTitle')}</h2>
@@ -127,64 +211,44 @@ export function EmptyArtifact() {
       <textarea
         id="empty-artifact-brief"
         data-testid="empty-artifact-brief"
+        autoFocus
         value={brief}
         onChange={(event) => setBrief(event.target.value)}
         placeholder={t('emptyBriefPlaceholder')}
         className="mb-3 block min-h-20 w-full resize-y rounded-lg border border-line bg-surface px-3 py-2.5 text-sm leading-relaxed text-fg outline-none placeholder:text-fg-muted focus:border-accent"
       />
-      <textarea
-        readOnly
-        data-testid="empty-artifact-prompt"
-        value={prompt}
-        aria-label={t('emptyPrompt')}
-        className="block min-h-28 w-full resize-y rounded-lg border border-line bg-surface-2 px-3 py-2.5 font-mono text-xs leading-relaxed text-fg outline-none focus:border-accent"
-      />
-      <div className="mt-2.5 flex flex-wrap gap-2">
-        {sessions ? (
-          <Button
-            size="lg"
-            variant="primary"
-            icon={<Play className="size-3.5" />}
-            onClick={() => {
-              newSession(prompt);
-              setStatus(t('sentToSession'));
-            }}
-          >
-            {t('startSession', { agent })}
-          </Button>
-        ) : null}
-        <Button
-          size="lg"
-          icon={<Copy className="size-3.5" />}
-          onClick={async () => {
-            await copyText(prompt);
-            setStatus(t('promptCopied'));
-          }}
-        >
-          {t('copy')}
-        </Button>
-        {blank ? (
-          <Button
-            size="lg"
-            data-testid="start-blank"
-            icon={<FilePlus className="size-3.5" />}
-            disabled={starting}
-            onClick={async () => {
-              setStarting(true);
-              setStatus(t('startingBlank'));
-              const failure = await startBlank();
-              setStarting(false);
-              setStatus(failure ?? '');
-            }}
-          >
-            {t('startBlank')}
-          </Button>
-        ) : null}
-      </div>
+      {offered ? (
+        <>
+          <p className="mb-1.5 mt-0 text-sm font-medium">{t('assignTo')}</p>
+          <HandOverPicker choices={choices} testid="empty-hand-over" size="lg" request={() => ({ text: prompt, shown: brief.trim() || t('emptyHandOverShown') })} />
+        </>
+      ) : choices ? (
+        <p data-testid="empty-no-session" className="mb-0 mt-0 text-xs text-fg-muted">
+          {t(hostSessions ? 'emptyNoSessionsHost' : 'emptyNoSessions')}
+        </p>
+      ) : null}
+      <IdleApps choices={choices} />
+      {hostSessions || startBlankButton ? (
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          {hostSessions ? (
+            <Button
+              size="lg"
+              variant={offered ? 'secondary' : 'primary'}
+              icon={<Play className="size-3.5" />}
+              onClick={() => {
+                newSession(prompt);
+                setStatus(t('sentToSession'));
+              }}
+            >
+              {t('startSession', { agent })}
+            </Button>
+          ) : null}
+          {startBlankButton}
+        </div>
+      ) : null}
       {blank ? <p className="mb-0 mt-2 text-xs text-fg-muted">{t('emptyOrBlank')}</p> : null}
-      <p role="status" className="mt-2 text-xs text-fg-muted">
-        {status}
-      </p>
+      <PromptToCopy label={t(cloud ? 'emptyPasteCloud' : 'emptyOrPaste')} prompt={prompt} onCopied={() => setStatus(t('promptCopied'))} />
+      {said}
     </div>
   );
 }
