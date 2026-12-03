@@ -74,6 +74,7 @@ Sheets 帮你写公式），用的是你选定并允许的来源：你自己的 
 | [GitHub Copilot](plugins/copilot/README.md) CLI | 把解压目录添加为插件市场，再安装 `open-artifact@open-artifact`。 |
 | VS Code 里的 [GitHub Copilot](plugins/copilot/README.md) | 运行 **Chat: Install Plugin from Source**，选择解压出的 `copilot/`。 |
 | [Antigravity](plugins/antigravity/README.md) | 运行 `agy plugin install https://github.com/JimLiu/open-artifact-agy`（或把解压出的 `antigravity/` 复制到 `~/.gemini/config/plugins/open-artifact`），然后重启应用。 |
+| [Grok Build](plugins/grok/README.md) | 运行 `grok plugin install JimLiu/open-artifact-grok --trust`（或用 `grok plugin install` 安装解压出的 `grok/`），再开一个新的 `grok` 会话。 |
 | [ZCode](plugins/zcode/README.md) | 在插件市场里把解压出的 `zcode/` 添加为插件市场，再从列表安装 **Open Artifact**。 |
 | [Devin](plugins/devin/README.md)（CLI、Devin Desktop） | 运行 `devin plugins install --local "/path/to/open-artifact-plugins/devin"`，再开一个新会话。 |
 | [Orca](plugins/orca/README.zh-CN.md)（1.4.276+） | 与各 agent 自己的插件一起用：运行 `orca plugin install https://github.com/JimLiu/open-artifact-orca`，核对它列出的权限后，带上它打印的 `--approve <fingerprint>` 再运行一次。 |

@@ -102,6 +102,18 @@ jobs:
           fi
           node scripts/publish-antigravity-repo.mjs --version "$GITHUB_REF_NAME"
 
+      - name: Sync Grok Build plugin repo
+        if: github.ref_type == 'tag' && !inputs.dry-run
+        env:
+          GROK_PLUGIN_DEPLOY_KEY: ${{ secrets.GROK_PLUGIN_DEPLOY_KEY }}
+          GROK_PLUGIN_REPO_TOKEN: ${{ secrets.GROK_PLUGIN_REPO_TOKEN }}
+        run: |
+          if [[ -z "$GROK_PLUGIN_DEPLOY_KEY" && -z "$GROK_PLUGIN_REPO_TOKEN" ]]; then
+            echo "::notice::Neither GROK_PLUGIN_DEPLOY_KEY nor GROK_PLUGIN_REPO_TOKEN is set; skipping sync to JimLiu/open-artifact-grok."
+            exit 0
+          fi
+          node scripts/publish-grok-repo.mjs --version "$GITHUB_REF_NAME"
+
       - name: Sync Orca plugin repo
         if: github.ref_type == 'tag' && !inputs.dry-run
         env:

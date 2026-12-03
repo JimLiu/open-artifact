@@ -152,6 +152,7 @@ harness profile 是 daemon 在适配器开口之前（以及之外）对一个 A
 | `cursor` | Cursor |
 | `copilot` | GitHub Copilot |
 | `antigravity` | Antigravity |
+| `grok` | Grok Build（Claude Code 的格式；消息由 `PostToolUse` 带上，`SessionStart` 和会话关闭时发的 Stop 只登记会话） |
 
 或者一个映射：`{ events: { <their event>: "SessionStart" | "UserPromptSubmit" | "Stop" }, answer: { <their event>: { field, wrap? } }, session?: [<input field names>], workspace?: [<input field names>] }`。
 
@@ -187,6 +188,7 @@ harness profile 是 daemon 在适配器开口之前（以及之外）对一个 A
 | `cursor` | L2 | mcp | inbox（`wakesIdle: false`） | `cursor` | — | — |
 | `devin` | L2 | mcp | inbox（`wakesIdle: false`） | `claude-code` | — | — |
 | `dsh` | L3 | harness-api | live、inbox | — | — | — |
+| `grok` | L2 | mcp | inbox（`wakesIdle: false`） | `grok` | — | `GROK_SESSION_ID` |
 | `hermes` | L3 | harness-api | live、inbox | — | — | `HERMES_SESSION_KEY` |
 | `omp` | L3 | harness-api | live、inbox | — | — | `OMP_BASH_SESSION` |
 | `orca` | L1 | mcp | live、inbox | — | — | —（`--session-env ORCA_PANE_KEY`） |
