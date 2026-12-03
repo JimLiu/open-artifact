@@ -982,6 +982,52 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       });
     }
 
+    // 2026-12-03: a design with several pages opened fitted to every page at once (a small launch page at a few
+    // percent), and a `#play-` link fitted its artboard, then snapped back to that view.
+    it('opens fitted to the launch page, and a link fitted to its artboard stays there', T, async () => {
+      const { url } = await ctx.openNew('launch-fit', (_ctx, root) => {
+        copyFixture('design', root);
+        const main = fs.readFileSync(path.join(root, BOARD), 'utf8');
+        fs.writeFileSync(path.join(root, 'project/Map.dc.html'), main.replaceAll('880', '6000').replaceAll('560', '4000').replaceAll('Smoke canvas', 'Map'));
+        const canvas = canvasOf(root);
+        canvas.launch = { view: 'canvas', page: 'start' };
+        canvas.pages = [{ id: 'start', name: 'Start' }, { id: 'map', name: 'Map' }];
+        canvas.boards['Main.dc.html'].page = 'start';
+        canvas.boards['Map.dc.html'] = { x: 0, y: 0, w: 6000, h: 4000, page: 'map' };
+        canvas.order.push('Map.dc.html');
+        fs.writeFileSync(path.join(root, 'project/canvas.json'), JSON.stringify(canvas));
+      });
+      const zoom = 'window.__openArtifactCanvas()?.zoom';
+      const resting = `!document.querySelector('[data-canvas-surface]').hasAttribute('data-moving')`;
+      const ready = `Boolean(window.__openArtifactCanvas && document.querySelector('[data-board-title="Main.dc.html"]'))`;
+      const steady = async (page) => {
+        assert.ok(await page.waitFor(resting));
+        const first = await page.evaluate(zoom);
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        assert.equal(await page.evaluate(zoom), first, 'the camera stays where it opened');
+        return first;
+      };
+
+      const page = await (await ctx.browser()).load(new URL('index.html', url).href, { ready });
+      try {
+        const opened = await steady(page);
+        // ⇧1 fits the page shown: opening did the same.
+        await page.cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: '!', code: 'Digit1', windowsVirtualKeyCode: 49, modifiers: 8 });
+        await page.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: '!', code: 'Digit1', windowsVirtualKeyCode: 49, modifiers: 8 });
+        assert.ok(await page.waitFor(resting));
+        assert.ok(Math.abs(await page.evaluate(zoom) - opened) < 0.001, `opened at ${opened}, not fitted to the launch page`);
+        assert.deepEqual(page.problems, []);
+      } finally { await page.close(); }
+
+      const linked = await (await ctx.browser()).load(`${new URL('index.html', url).href}#play-main`, { ready });
+      try {
+        const opened = await steady(linked);
+        const fitted = await linked.evaluate(`(() => { const s = document.querySelector('[data-canvas-surface]'); return Math.min(2, (s.clientWidth - 160) / 880, (s.clientHeight - 160) / 560); })()`);
+        assert.ok(Math.abs(opened - fitted) < 0.001, `the link opened at ${opened}, not fitted to its artboard (${fitted})`);
+        assert.deepEqual(linked.problems, []);
+      } finally { await linked.close(); }
+    });
+
     it('keeps the WebGL artboard frame through zoom, then rests and reuses it in the overview', T, async () => {
       const { url } = await ctx.openNew('webgl-zoom-artboard', (_ctx, root) => webFontBoard(root));
       const page = await (await ctx.browser()).load(new URL('index.html', url).href, { ready: 'window.__openArtifactCanvas', settle: 0 });

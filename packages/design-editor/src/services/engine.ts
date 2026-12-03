@@ -233,7 +233,11 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
   });
   let stopped = false;
   const dpr = () => (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
-  engine.setCamera(toEngineCamera(view.camera));
+  // The camera and tool as they are now: they may have changed (a link fitting its artboard) while the engine started.
+  const now = useView.getState();
+  const startCamera = now.camera;
+  engine.setCamera(toEngineCamera(startCamera));
+  if (now.tool !== view.tool || now.spacePan !== view.spacePan) engine.setTool(engineTool(now.tool, now.spacePan));
 
   /* ---- the mirror ---- */
 
@@ -249,7 +253,7 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
   const sources = new Map<string, { url: string; path?: string; width?: number }>();
   const loading = new Set<string>();
   let moving = false;
-  let lastZoom = view.camera.zoom;
+  let lastZoom = startCamera.zoom;
   let syncQueued = false;
   /** A marquee is being drawn (its selection commit arrives before it ends). */
   let marqueeing = false;

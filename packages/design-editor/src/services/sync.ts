@@ -79,8 +79,12 @@ const sync = createProjectSync<SentBatch, RemoteRun>({
   },
 });
 
-/** Loads the project into the document store. */
-export async function loadProject(): Promise<void> {
+/**
+ * Loads the project into the document store. `loaded` runs right after, in the
+ * same task: the canvas renders once that task ends, so what it sets (the
+ * launch page) is there for the canvas's first fit.
+ */
+export async function loadProject(loaded?: () => void): Promise<void> {
   const { artifact, canEdit } = session();
   const store = useDocument.getState();
   try {
@@ -94,6 +98,7 @@ export async function loadProject(): Promise<void> {
     store.fail(error instanceof Error ? error.message : String(error));
     return;
   }
+  if (useDocument.getState().status === 'ready') loaded?.();
   sync.start();
 }
 

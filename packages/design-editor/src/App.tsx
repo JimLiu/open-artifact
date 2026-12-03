@@ -44,16 +44,12 @@ import { Announcer } from '@open-artifact/editor-kit/react';
 import { FindBar } from './components/FindBar.tsx';
 import { RecoveryBanner } from './components/RecoveryBanner.tsx';
 
-/** Connects, loads and applies the launch view. Runs once. */
-async function boot(): Promise<void> {
-  try {
-    await startSession();
-  } catch (error) {
-    useDocument.getState().fail(error instanceof Error ? error.message : String(error));
-    return;
-  }
-  await loadProject();
-  if (useDocument.getState().status !== 'ready') return;
+/**
+ * Turns to the page (or artboard) the design opens on. Runs as soon as the
+ * project is loaded, before the canvas first renders, so its first fit frames
+ * that page and not every page at once.
+ */
+function openLaunchView(): void {
   const { canvas } = useDocument.getState();
   const view = useView.getState();
   const launch = canvas.launch;
@@ -64,6 +60,18 @@ async function boot(): Promise<void> {
     view.setPage(linked ?? (launch?.view === 'canvas' && launch.page && canvas.pages.some((p) => p.id === launch.page) ? launch.page : firstPage));
     if (!linked && launch?.view === 'focused' && canvas.boards[launch.file]) view.focus(launch.file);
   }
+}
+
+/** Connects, loads and applies the launch view. Runs once. */
+async function boot(): Promise<void> {
+  try {
+    await startSession();
+  } catch (error) {
+    useDocument.getState().fail(error instanceof Error ? error.message : String(error));
+    return;
+  }
+  await loadProject(openLaunchView);
+  if (useDocument.getState().status !== 'ready') return;
   startPrototype();
   startPageHistory();
   startDesignSystems();
