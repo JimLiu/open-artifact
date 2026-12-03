@@ -30,6 +30,7 @@ import {
   type AgentDelivery,
   type CapabilityName,
   type CapabilityProvider,
+  validByteLimit,
 } from '@open-artifact/runtime';
 import { awayProvider, cloudProvider, type CloudPolicy } from './cloud-provider.ts';
 
@@ -181,6 +182,8 @@ export async function want(message: Extract<CapToShell, { openArtifact: 'cap_wan
   if (cap === 'artifact') config.id = ns.id;
   // A Shell that saves in the browser (cloud-provider.ts) says so: the page then sends its files here for every role.
   if (cap === 'downloads' && ns.browser === true) config.browser = true;
+  // How large an upload the page's server takes, so the page knows what to shrink first.
+  if (cap === 'assets' && validByteLimit(ns.maxBytes)) config.maxBytes = ns.maxBytes;
   if (cap === 'user') {
     try {
       config.me = await (ns.me as () => Promise<unknown>)();

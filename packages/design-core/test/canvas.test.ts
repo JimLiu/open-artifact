@@ -243,7 +243,7 @@ describe('project check', () => {
     for (let i = 0; i <= MAX_PROJECT_FILES; i++) sizes.set(`f${i}.txt`, 1);
     assert.ok(of(checkDesignProject(project(), { sizes }), 'error').some((d) => d.file === '.' && d.message.includes(`at most ${MAX_PROJECT_FILES}`)));
     const big = new Map([['Main.dc.html', 10]]);
-    assert.ok(of(checkDesignProject(project(), { sizes: big, blobBytes: MAX_PROJECT_BYTES }), 'error').some((d) => d.message.includes('256 MB')));
+    assert.ok(of(checkDesignProject(project(), { sizes: big, blobBytes: MAX_PROJECT_BYTES }), 'error').some((d) => d.message.includes('1 GB')));
     assert.ok(of(checkDesignProject(project(), { symlinks: ['link.css'] }), 'error').some((d) => d.file === 'link.css'));
     const id = 'abcdefabcdefabcdefabcdefabcdefab';
     const files = project([['styles.css', `body { background: url(/_blob/${id}); }`]]);

@@ -20,7 +20,6 @@ import {
   coverSize,
   DARK_FRAME,
   isMp4Container,
-  MAX_VIDEO_BYTES,
   meanLuminance,
   uploadRefusal,
   VIDEO_MESSAGES,
@@ -42,6 +41,7 @@ import {
   shrinkCancelled,
   ShrinkFailed,
   shrinkFailureMessage,
+  videoLimit,
   type ShrinkTicket,
 } from '@open-artifact/editor-kit/video-shrink';
 
@@ -63,7 +63,7 @@ export async function checkVideoFile(file: File): Promise<VideoRefusal | null> {
     const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
     if (!isMp4Container(head)) return 'quicktime';
   }
-  return file.size > MAX_VIDEO_BYTES ? 'size' : null;
+  return file.size > videoLimit() ? 'size' : null;
 }
 
 /** What the browser reads from a video: its pixel size and length, and a cover frame as JPEG. */

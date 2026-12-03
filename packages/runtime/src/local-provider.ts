@@ -32,6 +32,7 @@ import {
   type SheetCapability,
   type RoomMessage,
   type UserCapability,
+  validByteLimit,
 } from './capabilities.ts';
 import type { CapabilityProvider } from './client.ts';
 import { createHttpSampleTransport, createSampleFunction, withTransport } from './sample.ts';
@@ -333,7 +334,7 @@ export function createLocalProvider(options: LocalProviderOptions = {}): Capabil
     },
 
     async assets() {
-      const { viewer } = await getSession();
+      const { viewer, uploadMaxBytes } = await getSession();
       if (!canEdit(viewer.role)) return null;
       const capability: AssetsCapability = {
         upload: async (data, opts) =>
@@ -342,6 +343,7 @@ export function createLocalProvider(options: LocalProviderOptions = {}): Capabil
             { method: 'POST', headers: { 'content-type': data.type || 'application/octet-stream' }, body: data },
             opts?.name ? { name: opts.name } : undefined,
           ),
+        ...(validByteLimit(uploadMaxBytes) ? { maxBytes: uploadMaxBytes } : {}),
       };
       return capability;
     },

@@ -49,6 +49,7 @@ import {
   type RoomCapability,
   type SheetCapability,
   type UserCapability,
+  validByteLimit,
   type Viewer,
 } from './capabilities.ts';
 import type { CapabilityProvider } from './client.ts';
@@ -319,7 +320,7 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
         return ns;
       }
       case 'assets': {
-        const ns: AssetsCapability = { upload: (data, opts) => c('upload', opts ? [data, opts] : [data]) };
+        const ns: AssetsCapability = { upload: (data, opts) => c('upload', opts ? [data, opts] : [data]), ...(validByteLimit(config.maxBytes) ? { maxBytes: config.maxBytes } : {}) };
         return ns;
       }
       case 'user': {

@@ -294,9 +294,9 @@ describe('importArchive', () => {
     await refused(three, 'too_large', /3 files, more than 2/, { limits: { maxFiles: 2 } });
     await refused(three, 'too_large', /more than 20 bytes/, { limits: { maxBytes: 20 } });
     await refused(three, 'too_large', /more than 4/, { limits: { maxFileBytes: 4 } });
-    // The default cap of a project/ file is the store's 16 MB; under _blobs/ it is the upload limit, 25 MB. Declared sizes are refused before anything is inflated.
+    // The default cap of a project/ file is the store's 16 MB; under _blobs/ it is the largest upload, a local design's 200 MB. Declared sizes are refused before anything is inflated.
     await refused(hostile({ name: 'A/project/huge.bin', data: Buffer.alloc(1), size: 16 * 1024 * 1024 + 1 }), 'too_large', /project\/huge\.bin/);
-    await refused(hostile({ name: 'A/_blobs/0123456789abcdef0123456789abcdef.png', data: Buffer.alloc(1), size: 25 * 1024 * 1024 + 1 }), 'too_large', /_blobs/);
+    await refused(hostile({ name: 'A/_blobs/0123456789abcdef0123456789abcdef.png', data: Buffer.alloc(1), size: 200 * 1024 * 1024 + 1 }), 'too_large', /_blobs/);
     const blob = Buffer.alloc(20 * 1024 * 1024, 7);
     const dest = join(dir, 'big-blob');
     assert.equal((await importArchive(hostile({ name: 'A/_blobs/0123456789abcdef0123456789abcdef.png', data: blob, method: 8 }), dest)).files, 3);

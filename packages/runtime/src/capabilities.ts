@@ -42,7 +42,7 @@ import type { SampleCapability } from './sample.ts';
 export type { SelectionSnapshot, SelectionSnapshotItem };
 
 /** Version of the capability contract described in this file. */
-export const CONTRACT_VERSION = '1.7.0';
+export const CONTRACT_VERSION = '1.8.0';
 
 /* -------------------------------------------------------------------------- */
 /* Errors                                                                     */
@@ -210,6 +210,13 @@ export interface AssetRecord {
 export interface AssetsCapability {
   /** Uploads bytes; identical bytes always produce the same record. */
   upload(data: Blob, options?: { name?: string }): Promise<AssetRecord>;
+  /** The largest file `upload` takes here, in bytes (since 1.8.0). Left out: 20 MB. */
+  readonly maxBytes?: number;
+}
+
+/** A byte count a host may give as an upload limit (`maxBytes`): a positive whole number. */
+export function validByteLimit(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
 /* -------------------------------------------------------------------------- */

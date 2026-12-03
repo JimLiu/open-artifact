@@ -8,10 +8,11 @@
 import { create } from 'zustand';
 import {
   firstShrinkPlan,
-  MAX_VIDEO_BYTES,
   SHRINK_ATTEMPTS,
   SHRINK_WORDS,
+  shrinkTarget,
   smallerShrinkPlan,
+  videoLimit,
   type ShrinkFailure,
   type ShrinkPlan,
   type ShrinkProbe,
@@ -252,7 +253,9 @@ async function shrink(job: Queued): Promise<ShrunkVideo> {
   }
   if (probed.kind !== 'probed') throw new ShrinkFailed('too-large');
   const probe: ShrinkProbe = probed.probe;
-  const first = firstShrinkPlan(probe);
+  const limit = videoLimit();
+  const target = shrinkTarget(limit);
+  const first = firstShrinkPlan(probe, target);
   if (first === 'too-long') throw new ShrinkFailed('too-long');
   if (typeof first === 'string') throw new ShrinkFailed('too-large');
   let plan: ShrinkPlan | null = first;
@@ -267,11 +270,11 @@ async function shrink(job: Queued): Promise<ShrunkVideo> {
     }
     if (written.kind !== 'encoded') throw new ShrinkFailed('failed');
     if (written.baseline) useBaseline = true;
-    if (written.bytes.byteLength <= MAX_VIDEO_BYTES) {
+    if (written.bytes.byteLength <= limit) {
       const file = new File([written.bytes], `${baseName(job.file.name)}.${extension(written.type)}`, { type: written.type });
       return { file, sound: written.sound };
     }
-    plan = smallerShrinkPlan(probe, plan, written.bytes.byteLength);
+    plan = smallerShrinkPlan(probe, plan, written.bytes.byteLength, target);
   }
   throw new ShrinkFailed('too-big');
 }

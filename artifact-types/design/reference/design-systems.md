@@ -62,7 +62,7 @@ An open canvas takes the new files in at once.
 
 - Icons, logos and images the system keeps as uploads are not copied: use its icon component, and `open-artifact upload`
   a logo the design needs from `<its root>/_blobs/`.
-- A canvas holds 512 files and 256 MB, these included; what does not fit is not installed: say so.
+- A canvas holds 512 files and 1 GB, these included; what does not fit is not installed: say so.
 
 ## First: where a design system keeps itself
 

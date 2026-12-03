@@ -19,8 +19,8 @@ import type { ListedType, TypeRegistry } from './types.ts';
 
 /** What an import takes: the zip's bytes (also the body cap of the route), its files, and what they unpack to. */
 export const ARTIFACT_IMPORT_LIMITS = {
-  /** The zip itself, bytes. */
-  zipBytes: 512 * 1024 * 1024,
+  /** The zip itself, bytes: room for a design's 1 GB and its history. */
+  zipBytes: 1536 * 1024 * 1024,
   /** Files, at most (what a plain zip holds). */
   files: 0xffff,
   /** Everything unpacked, bytes. */

@@ -4540,10 +4540,10 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       const notes = () => Object.entries(canvasOf(root).notes).filter(([, n]) => n.video);
       const switchOf = label => `document.querySelector('[data-properties-panel] [role=switch][aria-label="${label}"]')`;
       try {
-        // A one-second webm made in the page; then one file over 20 MB and five at once.
+        // A one-second webm made in the page; then one file over the 200 MB a design on this computer takes, and five at once.
         await page.evaluate(VIDEO_KIT);
-        await page.evaluate(`window.__drop([new File([new Uint8Array(25 * 1024 * 1024)], 'big.mp4', { type: 'video/mp4' })])`);
-        assert.ok(await page.waitFor(textIn('Videos over 20 MB can’t be added. Trim or compress it first.'), 5000), 'a file over 20 MB is refused');
+        await page.evaluate(`window.__drop([new File([new Uint8Array(201 * 1024 * 1024)], 'big.mp4', { type: 'video/mp4' })])`);
+        assert.ok(await page.waitFor(textIn('Videos over 200 MB can’t be added. Trim or compress it first.'), 15000), 'a file over 200 MB is refused');
         await page.evaluate(`window.__drop([window.__clip])`);
         assert.ok(await until(() => notes().length === 1, 30000), `a video note: ${JSON.stringify(canvasOf(root).notes)}`);
         const [id, note] = notes()[0];
@@ -4917,16 +4917,25 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       } finally { await shell.close(); }
     });
 
-    it('a 20 MB video uploads to the type server, alone and under the daemon', T, async () => {
-      // Sent from here: the browser under test reports each request body to the harness, and 20 MB is more than that link carries.
-      const post = async page => (await fetch(new URL('_api/assets?name=big.mp4', page), { method: 'POST', headers: { 'content-type': 'video/mp4' }, body: new Uint8Array(20 * 1024 * 1024) })).status;
+    it('a 200 MB video uploads to the type server, alone and under the daemon, and the page knows that limit', T, async () => {
+      // Sent from here: the browser under test reports each request body to the harness, and 200 MB is more than that link carries.
+      const limit = 200 * 1024 * 1024;
+      const post = async (page, bytes) => (await fetch(new URL('_api/assets?name=big.mp4', page), { method: 'POST', headers: { 'content-type': 'video/mp4' }, body: new Uint8Array(bytes) })).status;
       const { url, root } = await ctx.openNew('video-upload-size');
-      assert.equal(await post(new URL('index.html', url)), 200, 'the type server takes it');
+      assert.equal(await post(new URL('index.html', url), limit), 200, 'the type server takes it');
+      assert.equal(await post(new URL('index.html', url), limit + 1), 413, 'one byte more is refused');
+      const editor = await (await ctx.browser()).load(new URL('index.html', url).href, { ready: textIn('Smoke canvas'), settle: 300 });
+      try {
+        assert.equal(await editor.evaluate(`window.openartifact.use('assets').then((assets) => assets?.maxBytes)`), limit, 'the page is told the limit');
+      } finally { await editor.close(); }
       await withDesignShell(ctx, root, `document.querySelector('[data-board-title="Main.dc.html"]')`, async shell => {
         const pages = (await shell.evaluateAll(`document.querySelector('[data-canvas-surface]') ? location.href : null`)).filter(Boolean);
         assert.equal(pages.length, 1, 'the editor runs in one frame of the shell');
         // The editor posts its uploads next to its own page: under the daemon, that is the type server it started.
-        assert.equal(await post(new URL(pages[0])), 200, 'the type server the daemon started takes it');
+        assert.equal(await post(new URL(pages[0]), limit), 200, 'the type server the daemon started takes it');
+        // Through the Shell's broker too, the grant carries the limit.
+        const limits = (await shell.evaluateAll(`document.querySelector('[data-canvas-surface]') ? window.openartifact.use('assets').then((assets) => assets?.maxBytes) : null`)).filter((value) => value !== null);
+        assert.deepEqual(limits, [limit], 'the framed page is told the limit');
       });
     });
 

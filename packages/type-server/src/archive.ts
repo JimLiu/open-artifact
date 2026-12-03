@@ -83,14 +83,14 @@ export interface ImportedArchive {
   bytes: number;
 }
 
-/** Largest upload under `_blobs/`, as the type server takes one (its `MAX_UPLOAD`). */
-const IMPORT_MAX_BLOB_BYTES = 25 * 1024 * 1024;
+/** Largest upload under `_blobs/`, as the type server takes one (the most any type takes: a design's on this computer). */
+const IMPORT_MAX_BLOB_BYTES = 200 * 1024 * 1024;
 /** Largest other file outside `project/` (history, comments, a sheet's imported workbook of up to 50 MB, a db document). */
 const IMPORT_MAX_OTHER_BYTES = 64 * 1024 * 1024;
 
 /**
  * The most one imported file may unpack to: a `project/` file what a page may write ({@link MAX_FILE_BYTES},
- * 16 MB), an upload under `_blobs/` what the server takes (25 MB), anything else 64 MB.
+ * 16 MB), an upload under `_blobs/` what the server takes (up to 200 MB), anything else 64 MB.
  */
 export function importFileLimit(path: string): number {
   if (path.startsWith('project/')) return MAX_FILE_BYTES;

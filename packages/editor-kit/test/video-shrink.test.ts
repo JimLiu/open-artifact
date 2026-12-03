@@ -4,6 +4,10 @@ import {
   baselineCodec,
   MAX_VIDEO_BYTES,
   firstShrinkPlan,
+  longestFittingLength,
+  setVideoLimit,
+  shrinkTarget,
+  videoLimit,
   shrinkFailureMessage,
   SHRINK_SOUND_BITRATE,
   SHRINK_TARGET_BYTES,
@@ -33,6 +37,15 @@ describe('first shrink plan', () => {
     assert.deepEqual([small.width, small.height, small.step, small.fps], [640, 360, 2, undefined]);
     const capped = firstShrinkPlan(probe({ largestShort: 720 })) as ShrinkPlan;
     assert.equal(capped.step, 1);
+  });
+
+  it('aims at a larger target the same way', () => {
+    // Ten minutes fit no step under 20 MB, and 720p under 200 MB.
+    const target = shrinkTarget(200 * 1024 * 1024);
+    assert.equal(firstShrinkPlan(probe({ duration: 600 })), 'too-long');
+    const plan = firstShrinkPlan(probe({ duration: 600 }), target) as ShrinkPlan;
+    assert.deepEqual([plan.step, plan.height], [1, 720]);
+    assert.equal(smallerShrinkPlan(probe({ duration: 600 }), plan, target * 1.2, target)!.step, 1, 'a little over: the same step at a lower bitrate');
   });
 
   it('refuses what it cannot read, write or fit', () => {
@@ -67,6 +80,25 @@ describe('shrink words', () => {
     assert.match(shrinkFailureMessage('too-long'), /fit in 20 MB/);
     assert.equal(shrinkFailureMessage('too-large'), 'Videos over 20 MB can’t be added. Trim or compress it first.');
     assert.equal(shrinkFailureMessage('failed'), 'Couldn’t shrink this video. Trim or compress it first.');
+    assert.match(shrinkFailureMessage('too-long'), /about two and a half minutes or less/);
+  });
+
+  it('follows the limit the host gives, and goes back to 20 MB without one', () => {
+    const local = 200 * 1024 * 1024;
+    try {
+      setVideoLimit(local);
+      assert.equal(videoLimit(), local);
+      assert.equal(shrinkFailureMessage('too-large'), 'Videos over 200 MB can’t be added. Trim or compress it first.');
+      assert.equal(shrinkFailureMessage('too-long'), 'This video is too long to fit in 200 MB. Trim it to about 25 minutes or less.');
+      for (const nonsense of [0, -1, 1.5, Number.NaN]) {
+        setVideoLimit(nonsense);
+        assert.equal(videoLimit(), MAX_VIDEO_BYTES);
+      }
+    } finally {
+      setVideoLimit(undefined);
+    }
+    assert.equal(videoLimit(), MAX_VIDEO_BYTES);
+    assert.deepEqual([10, 50, 100].map((mb) => longestFittingLength(mb * 1024 * 1024)), ['a minute', '6 minutes', '12 minutes']);
   });
   it('holds H.264 High and Main to Baseline at the same level', () => {
     assert.equal(baselineCodec('avc1.640028'), 'avc1.420028');
@@ -113,6 +145,21 @@ describe('shrink queue', () => {
     assert.equal(useVideoShrink.getState().jobs[0]?.phase, 'placing');
     ticket.placed();
     assert.equal(useVideoShrink.getState().jobs.length, 0);
+  });
+
+  it('keeps a result that fits under a larger limit the host gives', async () => {
+    let encodes = 0;
+    fakeWorkers((job) => (job.kind === 'probe' ? [{ kind: 'probed', probe: probe({ duration: 600 }) }] : (encodes++, [encoded(MAX_VIDEO_BYTES + 1)])));
+    setVideoLimit(200 * 1024 * 1024);
+    try {
+      const ticket = queueShrink(source());
+      const video = await ticket.result;
+      assert.equal(video.file.size, MAX_VIDEO_BYTES + 1);
+      assert.equal(encodes, 1);
+      ticket.placed();
+    } finally {
+      setVideoLimit(undefined);
+    }
   });
 
   it('tries smaller and gives up as too big after three tries', async () => {

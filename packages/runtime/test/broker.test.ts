@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createShellProvider } from '../src/broker.ts';
-import type { McpCapability, RoomCapability } from '../src/capabilities.ts';
+import { validByteLimit, type AssetsCapability, type McpCapability, type RoomCapability } from '../src/capabilities.ts';
 import type { CapabilityProvider } from '../src/client.ts';
 
 function withFakeWindow<T>(fn: (env: {
@@ -124,4 +124,21 @@ test('room.self retries after a failed attempt and caches once resolved', async 
     assert.equal(await room.self(), 'peer-42');
     assert.equal(posted.filter((m) => m.openArtifact === 'cap' && m.method === 'self').length, 2);
   });
+});
+
+test('assets carries the upload limit the Shell grants with it', async () => {
+  await withFakeWindow(async ({ answer, provider }) => {
+    const pending = provider.get('assets') as Promise<AssetsCapability | null>;
+    answer({ openArtifact: 'cap_grant', cap: 'assets', ok: true, gen: 0, config: { maxBytes: 200 * 1024 * 1024 } });
+    assert.equal((await pending)?.maxBytes, 200 * 1024 * 1024);
+  });
+  await withFakeWindow(async ({ answer, provider }) => {
+    const pending = provider.get('assets') as Promise<AssetsCapability | null>;
+    answer({ openArtifact: 'cap_grant', cap: 'assets', ok: true, gen: 0, config: { maxBytes: -1 } });
+    assert.equal((await pending)?.maxBytes, undefined, 'a limit that is no positive whole number is left out');
+  });
+});
+
+test('validByteLimit takes positive whole numbers only', () => {
+  assert.deepEqual([1, 200 * 1024 * 1024, 0, -5, 1.5, Number.NaN, '20', undefined].map(validByteLimit), [true, true, false, false, false, false, false, false]);
 });

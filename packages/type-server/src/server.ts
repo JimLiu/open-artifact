@@ -113,6 +113,15 @@ const BUSY_MS = 8_000;
 
 /** Largest upload, bytes. */
 const MAX_UPLOAD = 25 * 1024 * 1024;
+/** Largest upload of a design served on this computer (not hosted), bytes: its videos are stored as they are up to this size. */
+export const LOCAL_DESIGN_MAX_UPLOAD = 200 * 1024 * 1024;
+
+/** The largest upload an artifact of `type` takes, bytes; `hosted`: served by a cloud host. */
+export function uploadLimitOf(type: string, hosted: boolean): number {
+  return type === 'design' && !hosted ? LOCAL_DESIGN_MAX_UPLOAD : MAX_UPLOAD;
+}
+
+const megabytes = (bytes: number): number => Math.round(bytes / (1024 * 1024));
 
 /** Largest `_api/mcp/call` body, bytes. */
 const MAX_MCP_ARGS = 8 * 1024 * 1024;
@@ -148,7 +157,7 @@ export const SERVER_ACTIONS = [
     name: 'upload',
     title: 'Store a file as an upload (args.file: an absolute path); returns its /_blob/<id> url',
     effect: 'write',
-    schema: { type: 'object', properties: { file: { type: 'string', description: 'Absolute path of the file, at most 25 MB.' }, group: { type: 'string', description: 'Required asset group for a design system.' } }, required: ['file'] },
+    schema: { type: 'object', properties: { file: { type: 'string', description: 'Absolute path of the file, at most 25 MB (200 MB for a design).' }, group: { type: 'string', description: 'Required asset group for a design system.' } }, required: ['file'] },
   },
   {
     name: 'context',
@@ -1429,6 +1438,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
           artifact: { id: artifact.id, title: artifact.title, type: artifact.type },
           viewer: who,
           agent,
+          uploadMaxBytes: uploadLimitOf(artifact.type, hosting !== null),
           stores: {
             ...(artifact.type === 'design' && who.role === 'owner' && !hosting ? { systemCopy: true } : {}),
             ...(artifact.db ? { db: artifact.db.documents, comments: TYPES[artifact.type].comments === true } : {}),
@@ -1481,7 +1491,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         const name = url.searchParams.get('name') ?? '';
         const declared = String(req.headers['content-type'] ?? '');
         const type = declared && declared !== 'application/octet-stream' ? declared : mimeOf(name);
-        const bytes = await readBody(req, artifact.type === 'design-system' ? systemUploadLimit(name, type) : MAX_UPLOAD);
+        const bytes = await readBody(req, artifact.type === 'design-system' ? systemUploadLimit(name, type) : uploadLimitOf(artifact.type, hosting !== null));
         if (!bytes.length) throw new HttpError(400, 'invalid', 'Empty upload.');
         const blob = await artifact.store.putBlob(bytes, type);
         return sendJson(res, 200, { id: blob.id, url: `${BLOB_PREFIX}${blob.id}`, sizeBytes: blob.size, contentType: blob.contentType });
@@ -2000,7 +2010,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     } catch {
       throw new HttpError(404, 'not_found', `upload: cannot read ${file}.`);
     }
-    if (bytes.length === 0 || bytes.length > MAX_UPLOAD) throw new HttpError(400, 'invalid_argument', 'upload: the file is empty or larger than 25 MB.');
+    const limit = uploadLimitOf(type, false);
+    if (bytes.length === 0 || bytes.length > limit) throw new HttpError(400, 'invalid_argument', `upload: the file is empty or larger than ${megabytes(limit)} MB.`);
     if (type === 'design-system') {
       const name = basename(file);
       const group = args.group;

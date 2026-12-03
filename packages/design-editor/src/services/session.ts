@@ -5,6 +5,7 @@
 
 import type { AgentCapability, ArtifactCapability, AssetsCapability, DownloadsCapability, RoomCapability, ShellConnection, Viewer } from '@open-artifact/runtime';
 import { connectHost, sessionSlot } from '@open-artifact/editor-kit';
+import { setVideoLimit } from '@open-artifact/editor-kit/video-shrink';
 
 export { artifactPath, projectPath } from '@open-artifact/editor-kit';
 
@@ -34,5 +35,7 @@ export async function startSession(): Promise<Session> {
   const { caps, viewer, abilities, shell } = await connectHost(['artifact', 'assets', 'agent', 'room', 'downloads']);
   const { artifact, assets, agent, room, downloads } = caps;
   if (!artifact) throw new Error('This page could not reach its artifact. Open it again from your agent.');
+  // Videos up to what the host stores go in as they are; larger ones are shrunk to fit first.
+  setVideoLimit(assets?.maxBytes);
   return slot.set({ artifact, assets, agent, room, downloads, viewer, canEdit: abilities.canEdit, shell });
 }

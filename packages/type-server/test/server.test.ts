@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, rename, stat, writeFile, rm } from 'node:fs/p
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { createTypeServer, pending, sha256, type TypeServer } from '../src/index.ts';
+import { createTypeServer, LOCAL_DESIGN_MAX_UPLOAD, pending, sha256, uploadLimitOf, type TypeServer } from '../src/index.ts';
 import { findChrome } from '../src/snapshot.ts';
 import { WorkspaceDirectory } from '@open-artifact/protocol/workspace-files';
 
@@ -272,6 +272,16 @@ describe('type server', () => {
       body: JSON.stringify({ client: 'x', files: {} }),
     });
     assert.equal(refused.status, 403);
+  });
+
+  it('takes uploads up to 200 MB for a design on this computer, and says so in the session', async () => {
+    const session = (await (await fetch(new URL('_api/session', page))).json()) as { uploadMaxBytes?: number };
+    assert.equal(session.uploadMaxBytes, LOCAL_DESIGN_MAX_UPLOAD);
+    const res = await fetch(new URL('_api/assets?name=big.mp4', page), { method: 'POST', headers: { 'content-type': 'video/mp4' }, body: new Uint8Array(26 * 1024 * 1024) });
+    assert.equal(res.status, 200, 'over the 25 MB other types take');
+    assert.equal(uploadLimitOf('design', false), 200 * 1024 * 1024);
+    assert.equal(uploadLimitOf('design', true), 25 * 1024 * 1024, 'a cloud host keeps its own limit');
+    assert.equal(uploadLimitOf('slides', false), 25 * 1024 * 1024);
   });
 
   it('stores uploads content-addressed', async () => {

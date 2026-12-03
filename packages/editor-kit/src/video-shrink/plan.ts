@@ -5,8 +5,18 @@
  */
 
 
-/** Largest video that can be stored (20 MB); larger ones are shrunk first. */
+/** Largest video that can be stored where the host gives no limit of its own (20 MB); larger ones are shrunk first. */
 export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
+
+let limitBytes = MAX_VIDEO_BYTES;
+
+/** Sets the largest video the host stores (its `assets.maxBytes`); left out, {@link MAX_VIDEO_BYTES}. */
+export function setVideoLimit(bytes: number | undefined): void {
+  limitBytes = bytes !== undefined && Number.isSafeInteger(bytes) && bytes > 0 ? bytes : MAX_VIDEO_BYTES;
+}
+
+/** The largest video the host stores, bytes: larger ones are shrunk first. */
+export const videoLimit = (): number => limitBytes;
 
 export type ShrinkCodec = 'avc' | 'vp9';
 
@@ -56,8 +66,10 @@ export type ShrinkRefusal = 'unreadable' | 'no-encoder' | 'too-long';
  */
 export type ShrinkFailure = 'too-large' | 'too-long' | 'too-big' | 'failed' | 'sound-dropped';
 
-/** The size the result aims at, under the limit with room to spare. */
-export const SHRINK_TARGET_BYTES = Math.floor(MAX_VIDEO_BYTES * 0.92);
+/** The size a shrunk video aims at under a limit of `limit` bytes, with room to spare. */
+export const shrinkTarget = (limit: number): number => Math.floor(limit * 0.92);
+/** The size the result aims at under {@link MAX_VIDEO_BYTES}. */
+export const SHRINK_TARGET_BYTES = shrinkTarget(MAX_VIDEO_BYTES);
 export const SHRINK_ATTEMPTS = 3;
 export const SHRINK_SOUND_BITRATE = 132_000;
 export const SHRINK_FPS = 30;
@@ -89,10 +101,10 @@ export function planAtStep(probe: ShrinkProbe, step: number, bitrate: number, wi
  * The first try: the largest step no bigger than the source (and than the
  * encoder takes) whose lowest bitrate the byte budget pays for.
  */
-export function firstShrinkPlan(probe: ShrinkProbe): ShrinkPlan | ShrinkRefusal {
+export function firstShrinkPlan(probe: ShrinkProbe, target = SHRINK_TARGET_BYTES): ShrinkPlan | ShrinkRefusal {
   if (!probe.decodable || !(probe.width > 0 && probe.height > 0 && probe.duration > 0)) return 'unreadable';
   if (probe.codec === null) return 'no-encoder';
-  const budget = (SHRINK_TARGET_BYTES * 8) / probe.duration;
+  const budget = (target * 8) / probe.duration;
   const short = Math.min(probe.width, probe.height);
   let from = 0;
   SHRINK_STEPS.forEach((step, index) => {
@@ -113,8 +125,8 @@ export function firstShrinkPlan(probe: ShrinkProbe): ShrinkPlan | ShrinkRefusal 
  * how far over it was, else a smaller step, else the same without sound;
  * null when nothing smaller is left.
  */
-export function smallerShrinkPlan(probe: ShrinkProbe, plan: ShrinkPlan, bytes: number): ShrinkPlan | null {
-  const scaled = plan.bitrate * (SHRINK_TARGET_BYTES / bytes) * 0.95;
+export function smallerShrinkPlan(probe: ShrinkProbe, plan: ShrinkPlan, bytes: number, target = SHRINK_TARGET_BYTES): ShrinkPlan | null {
+  const scaled = plan.bitrate * (target / bytes) * 0.95;
   const floor = (SHRINK_STEPS[plan.step]?.minBitrate ?? Infinity) - (plan.withSound ? SHRINK_SOUND_BITRATE : 0);
   if (scaled >= floor) return { ...plan, bitrate: Math.floor(scaled) };
   for (let step = plan.step + 1; step < SHRINK_STEPS.length; step++) {
@@ -132,7 +144,17 @@ export function baselineCodec(codec: string): string {
   return match ? `avc1.4200${match[2]}` : codec;
 }
 
-const limitMb = (): number => Math.round(MAX_VIDEO_BYTES / (1024 * 1024));
+const limitMb = (): number => Math.round(limitBytes / (1024 * 1024));
+
+/** The longest video that fits under `limit` at the smallest step's lowest bitrate, in words. */
+export function longestFittingLength(limit: number): string {
+  const seconds = (shrinkTarget(limit) * 8) / SHRINK_STEPS[SHRINK_STEPS.length - 1]!.minBitrate;
+  const halves = Math.floor(seconds / 30);
+  if (halves < 2) return 'under a minute';
+  if (halves < 3) return 'a minute';
+  if (halves < 20) return halves === 5 ? 'two and a half minutes' : `${halves / 2} minutes`;
+  return `${Math.floor(seconds / 60)} minutes`;
+}
 
 export function shrinkFailureMessage(failure: ShrinkFailure): string {
   const cap = limitMb();
@@ -140,7 +162,7 @@ export function shrinkFailureMessage(failure: ShrinkFailure): string {
     case 'too-large':
       return `Videos over ${cap} MB can’t be added. Trim or compress it first.`;
     case 'too-long':
-      return `This video is too long to fit in ${cap} MB. Trim it to about two and a half minutes or less.`;
+      return `This video is too long to fit in ${cap} MB. Trim it to about ${longestFittingLength(limitBytes)} or less.`;
     case 'too-big':
       return `Couldn’t get this video under ${cap} MB. Trim it first.`;
     case 'sound-dropped':

@@ -28,7 +28,7 @@ export interface ProjectDiagnostic extends Diagnostic {
 /** Most files a design holds (under `project/`). */
 export const MAX_PROJECT_FILES = 512;
 /** Most bytes a design holds: its files and uploads together. */
-export const MAX_PROJECT_BYTES = 256 * 1024 * 1024;
+export const MAX_PROJECT_BYTES = 1024 * 1024 * 1024;
 
 /** What the host knows of the folder beyond the text files (all optional). */
 export interface DesignCheckOptions {
@@ -220,7 +220,7 @@ export function checkDesignProject(files: ReadonlyMap<string, string>, options: 
     }
     let total = options.blobBytes ?? 0;
     for (const size of options.sizes.values()) total += size;
-    if (total > MAX_PROJECT_BYTES) add('.', 'error', `Files and uploads add up to ${total} bytes; a design holds at most ${MAX_PROJECT_BYTES} (256 MB).`);
+    if (total > MAX_PROJECT_BYTES) add('.', 'error', `Files and uploads add up to ${total} bytes; a design holds at most ${MAX_PROJECT_BYTES} (1 GB).`);
   }
   for (const link of options.symlinks ?? []) {
     add(link, 'error', 'Is a symbolic link; the editor ignores symbolic links. Replace it with a regular file or folder.');

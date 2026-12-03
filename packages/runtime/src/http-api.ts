@@ -185,6 +185,8 @@ export interface SessionResponse {
   artifact: { id: string; title: string; type: string };
   viewer: Viewer;
   agent: AgentStatus;
+  /** The largest upload (`POST _api/assets`) this server takes for the artifact, in bytes. Left out: 20 MB. */
+  uploadMaxBytes?: number;
   /** Stores the type keeps beside its files; absent ones are not offered (`db` / `comments` resolve `null`). */
   stores?: {
     systemCopy?: boolean;

@@ -5,7 +5,8 @@
  * one is refused.
  */
 
-export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
+import { shrinkFailureMessage } from '@open-artifact/editor-kit/video-shrink';
+
 /** Videos one drop or paste adds. */
 export const VIDEOS_PER_DROP = 4;
 /** How long reading a video's size and length may take. */
@@ -103,7 +104,7 @@ export function videoRefusalMessage(reason: VideoRefusal, replacing = false): st
     case 'quicktime':
       return `This .mov is in an older QuickTime format that can’t be ${replacing ? 'used' : 'added'}. Convert it to .mp4 (H.264) first.`;
     case 'size':
-      return 'Videos over 20 MB can’t be added. Trim or compress it first.';
+      return shrinkFailureMessage('too-large');
     case 'unplayable':
       return 'This browser can’t play that video, so it wasn’t added. Try an H.264 .mp4.';
     case 'unreadable':
