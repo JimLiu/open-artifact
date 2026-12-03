@@ -315,6 +315,13 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`) 
 - On the cloud page, the owner comments with "Send to <agent>" on. `open-artifact wait` in the agent's session gets the comment.
 - A file written in the local folder shows on the open cloud page without a reload. The daemon's folder watcher pushes it (the periodic rescan is off), the host's type server sees an outside change, and the page hears it over its event stream.
 
+**The cloud home page** (`host-home.test.mjs`, Chrome only)
+
+- The owner signs in on the real host and uploads a whiteboard zip through the page's file input: the page uploads it and opens the new artifact. A zip that is no artifact is refused in plain words.
+- The card's menu moves it to the trash; the Trash tab lists it with its type, Restore brings it back, and "Delete forever" asks first (the Node host answers 501: the action then goes, and the artifact stays in the trash).
+- Opening the Trash tab, the Artifacts panel it leaves takes no room while it goes: a MutationObserver measures every tab panel marked `data-ending-style`, and each is 0 px high. Before, the panel stayed in the page above the Trash panel for a frame or two (longer under load), so the Trash panel showed lower and then moved up: a press on "Delete forever" aimed while it was low hit the empty page (the full e2e run's "no confirmation").
+- The Trash tab opened while a move to the trash is still on its way: the page's own requests are held so the list the tab reads before the move answers after the list read once the move is done. The artifact stays listed in the trash, both with the trash not yet loaded on the page and with it loaded, and "Delete forever" on it asks first. Before, the older list answered last and took it out of the view.
+
 **A whiteboard reloads on a slow cloud host** (`host-refresh.test.mjs`, Chrome only)
 
 - The same host with an imported whiteboard, behind a small proxy that holds `_api/db` and `_api/session` requests for 800 ms. Every load gets a new page token in its path (`/whiteboard/v1.<token>/`).

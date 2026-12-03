@@ -28,7 +28,7 @@ import {
   switchPool,
   type Owner,
 } from '../src/shell/model.ts';
-import { createGroupOf, createGroups, defaultCreatable, inProject, isCreatable, ownerBadge, shownProject, sortArtifacts, thumbnailSrc } from '../src/home/model.ts';
+import { createGroupOf, createGroups, defaultCreatable, inProject, isCreatable, latestLoads, ownerBadge, shownProject, sortArtifacts, thumbnailSrc } from '../src/home/model.ts';
 import { useShell } from '../src/shell/store.ts';
 
 const owner = (patch: Partial<Owner> = {}): Owner => ({ harness: 'dsh', session: 's1', workspace: null, live: true, status: 'idle', ...patch });
@@ -634,5 +634,62 @@ describe('home page projects', () => {
     assert.equal(shownProject(choices, null), null);
     assert.equal(shownProject(choices, '/gone'), null);
     assert.equal(shownProject(projectChoices([list[0]!], 'en'), NO_PROJECT), null);
+  });
+});
+
+describe('latestLoads', () => {
+  /** A load whose answer comes when the test says. */
+  function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (error: unknown) => void } {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((yes, no) => {
+      resolve = yes;
+      reject = no;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it('drops an older answer that arrives after a later load started (the trash read before a move, then after it)', async () => {
+    const loads = latestLoads();
+    const shown: string[][] = [];
+    const before = deferred<string[]>();
+    const after = deferred<string[]>();
+    const first = loads.run(() => before.promise, (list) => shown.push(list), () => assert.fail('no failure'));
+    const second = loads.run(() => after.promise, (list) => shown.push(list), () => assert.fail('no failure'));
+    after.resolve(['art_1']);
+    await second;
+    before.resolve([]);
+    await first;
+    assert.deepEqual(shown, [['art_1']]);
+  });
+
+  it('shows answers in turn when each load ends before the next starts', async () => {
+    const loads = latestLoads();
+    const shown: number[] = [];
+    await loads.run(async () => 1, (n) => shown.push(n), () => {});
+    await loads.run(async () => 2, (n) => shown.push(n), () => {});
+    assert.deepEqual(shown, [1, 2]);
+  });
+
+  it("reports only the latest load's failure, not an older one's", async () => {
+    const loads = latestLoads();
+    const failed: unknown[] = [];
+    const shown: number[] = [];
+    const older = deferred<number>();
+    const first = loads.run(() => older.promise, (n) => shown.push(n), (error) => failed.push(error));
+    await loads.run(async () => 2, (n) => shown.push(n), (error) => failed.push(error));
+    older.reject(new Error('offline'));
+    await first;
+    assert.deepEqual(shown, [2]);
+    assert.equal(failed.length, 0);
+    await loads.run(() => Promise.reject<number>(new Error('down')), (n) => shown.push(n), (error) => failed.push((error as Error).message));
+    assert.deepEqual(failed, ['down']);
+  });
+
+  it('says the list was asked for as soon as a load starts, before any answer', () => {
+    const loads = latestLoads();
+    assert.equal(loads.asked, false);
+    void loads.run(() => new Promise<never>(() => {}), () => {}, () => {});
+    assert.equal(loads.asked, true);
   });
 });

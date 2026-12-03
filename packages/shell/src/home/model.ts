@@ -113,6 +113,38 @@ export function withoutArtifact(list: readonly ArtifactView[], id: string): Arti
   return list.filter((a) => a.id !== id);
 }
 
+/**
+ * The loads of one list (the artifacts, the trash), of which only the one started last is shown. Two can be under way
+ * at once (the Trash tab opening while a move to the trash is still on its way, then the move's own reload): an answer
+ * that arrives after a later load started is dropped, so a list read before a change never replaces one read after it.
+ */
+export interface LatestLoads {
+  /** Whether a load was ever started: the list has been asked for, even if no answer has come yet. */
+  readonly asked: boolean;
+  /** Loads; `apply` (or `fail`) runs only if no other load started since. */
+  run<T>(load: () => Promise<T>, apply: (value: T) => void, fail: (error: unknown) => void): Promise<void>;
+}
+
+export function latestLoads(): LatestLoads {
+  let started = 0;
+  return {
+    get asked() {
+      return started > 0;
+    },
+    async run<T>(load: () => Promise<T>, apply: (value: T) => void, fail: (error: unknown) => void): Promise<void> {
+      const mine = ++started;
+      let value: T;
+      try {
+        value = await load();
+      } catch (error) {
+        if (mine === started) fail(error);
+        return;
+      }
+      if (mine === started) apply(value);
+    },
+  };
+}
+
 /** The host a `host_hello` makes; `null` for anything else (pure, for tests). */
 export function homeHostOf(message: unknown, origin: string, declared: boolean): HomeHost | null {
   const hello = hostToShellOf(message);

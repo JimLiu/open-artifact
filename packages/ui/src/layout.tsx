@@ -55,12 +55,14 @@ export function Tabs<T extends string>({ value, onChange, items, className, trai
         <div className="ml-auto flex items-center gap-1">{trailing}</div>
       </div>
       {items.map((item) => (
-        // The open panel takes the focus after its tab (Tab from the strip), so it shows the focus ring then.
+        // The open panel takes the focus after its tab (Tab from the strip), so it shows the focus ring then. The panel
+        // being left stays in the page until its exit is over (a frame or two, longer on a busy machine): hidden at once,
+        // it never pushes the new one down for that moment (a press aimed at the new panel then lands under it).
         <BaseTabs.Panel
           key={item.value}
           value={item.value}
           keepMounted={item.keepMounted}
-          className="min-h-0 flex-1 overflow-auto outline-none focus-visible:rounded focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-accent"
+          className="min-h-0 flex-1 overflow-auto outline-none focus-visible:rounded focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-accent data-[ending-style]:hidden"
         >
           {item.content}
         </BaseTabs.Panel>

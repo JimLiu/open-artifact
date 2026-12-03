@@ -7,7 +7,7 @@ import { copyText } from '../lib/format.ts';
 import { t } from '../lib/i18n.ts';
 import { homeBoot, toHost } from './host.ts';
 import { typesSitesOf, type TypesSite } from '../lib/connected-site-types.ts';
-import { replaceArtifact, withoutArtifact } from './model.ts';
+import { latestLoads, replaceArtifact, withoutArtifact } from './model.ts';
 import { useHome } from './store.ts';
 import { purgeOutcome } from './trash.ts';
 import { failureOfAnswer, importedId, pickZip, tooLargeToSend, uploadBusy, uploadFailure } from './upload.ts';
@@ -26,15 +26,19 @@ export function openArtifact(artifact: Pick<ArtifactView, 'id' | 'url' | 'title'
   else location.href = shellHref(artifact.id);
 }
 
+const artifactLoads = latestLoads();
+
 /** Loads the artifact list (locally, each says where it is published to the web). */
 export async function loadArtifacts(): Promise<void> {
-  try {
-    // Each artifact says where it is published (`remote`): no `GET remotes` just for the cards' web marks.
-    useHome.getState().setArtifacts(await api.artifacts());
-    useHome.getState().setError(null);
-  } catch (error) {
-    useHome.getState().setError(t('couldNotLoad', { error: errorText(error) }));
-  }
+  // Each artifact says where it is published (`remote`): no `GET remotes` just for the cards' web marks.
+  await artifactLoads.run(
+    () => api.artifacts(),
+    (artifacts) => {
+      useHome.getState().setArtifacts(artifacts);
+      useHome.getState().setError(null);
+    },
+    (error) => useHome.getState().setError(t('couldNotLoad', { error: errorText(error) })),
+  );
 }
 
 /** Opens a published artifact's web address in a new tab. */
@@ -207,6 +211,9 @@ export async function duplicateArtifact(artifact: ArtifactView): Promise<void> {
 
 let undoTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** The trash's loads. Once it has been asked for (its tab opened, even with no answer yet), a delete reads it again. */
+const trashLoads = latestLoads();
+
 /** Deletes an artifact's record (the folder stays), offering Undo for a few seconds. */
 export async function deleteArtifact(artifact: ArtifactView): Promise<void> {
   const store = useHome.getState();
@@ -215,7 +222,7 @@ export async function deleteArtifact(artifact: ArtifactView): Promise<void> {
   try {
     await api.remove(artifact.id);
     store.setUndo({ id: artifact.id, title: artifact.title, ...(homeBoot.cloud ? { trash: true } : {}) });
-    if (useHome.getState().trash) void loadTrash();
+    if (trashLoads.asked) void loadTrash();
     if (undoTimer) clearTimeout(undoTimer);
     undoTimer = setTimeout(() => {
       if (useHome.getState().undo?.id === artifact.id) useHome.getState().setUndo(null);
@@ -235,7 +242,7 @@ export async function undoDelete(): Promise<void> {
     await api.restore(undo.id);
     notify(t('restored'));
     await loadArtifacts();
-    if (useHome.getState().trash) void loadTrash();
+    if (trashLoads.asked) void loadTrash();
   } catch (error) {
     notify(t('couldNotRestore', { error: errorText(error) }));
   }
@@ -245,11 +252,11 @@ export async function undoDelete(): Promise<void> {
 
 /** Loads the trash (a cloud host). */
 export async function loadTrash(): Promise<void> {
-  try {
-    useHome.getState().setTrash(await api.trashed());
-  } catch (error) {
-    useHome.getState().setError(t('couldNotLoad', { error: errorText(error) }));
-  }
+  await trashLoads.run(
+    () => api.trashed(),
+    (trash) => useHome.getState().setTrash(trash),
+    (error) => useHome.getState().setError(t('couldNotLoad', { error: errorText(error) })),
+  );
 }
 
 /** Takes an artifact out of the trash; it is back in the list. */

@@ -7,10 +7,14 @@
 // with DevTools' `DOM.setFileInputFiles`, as a person picking it would), the page uploads it and opens the new
 // artifact, whose framed page draws. A zip that is not an artifact gets the plain-words refusal.
 //
-// Then the trash: the card's menu moves the artifact to the trash; the Trash tab lists it with its type; Restore brings
-// it back to the list; it goes to the trash again and "Delete forever" asks first. The Node host answers that with 501
+// Then the trash: the card's menu moves the artifact to the trash; the Trash tab lists it with its type (the Artifacts
+// panel it leaves takes no room while it goes); Restore brings it back to the list; it goes to the trash again and
+// "Delete forever" asks first. The Node host answers that with 501
 // until `removeArtifact` is wired there: the page then stops offering it and the artifact stays in the trash. A host
 // that deletes it takes it out of the trash for good. The test accepts both and logs which it saw.
+//
+// Last, the Trash tab opened while a move to the trash is still on its way: the page's requests are held so that the
+// trash list read before the move answers after the one read once it is done. The artifact stays in the trash view.
 //
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -168,9 +172,20 @@ describe('cloud home page in Chrome', { skip: skip() }, () => {
     assert.ok(await home.waitFor(`!document.querySelector('a[href="/a/${id}"]')`, 10000), 'the card is still listed');
     assert.ok(await home.waitFor(`document.querySelector('[role=status]')?.innerText.includes('to the trash')`, 5000), 'no "moved to the trash" bar');
 
-    // 2. Trash: listed with its type.
+    // 2. Trash: listed with its type. The Artifacts panel it leaves never stays in the page above it while it goes
+    // (it did for a frame or two, longer under load: the Trash panel showed lower, then moved up under the mouse).
+    await home.evaluate(`(() => {
+      window.__leaving = [];
+      const seen = () => document.querySelectorAll('[role=tabpanel][data-ending-style]').forEach(p => window.__leaving.push(p.getBoundingClientRect().height));
+      window.__leavingWatch = new MutationObserver(seen);
+      window.__leavingWatch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-ending-style'] });
+      return true;
+    })()`);
     await clickOn(home, byText('Trash'), 'the Trash tab');
     assert.ok(await home.waitFor(`!!document.querySelector('[data-home-trashed="${id}"]')`, 10000), 'the Trash tab does not list it');
+    const leaving = await home.evaluate('window.__leavingWatch.disconnect(), window.__leaving');
+    assert.ok(leaving.length > 0, 'the Artifacts panel was not seen leaving');
+    assert.deepEqual(leaving.filter(h => h > 0), [], 'the Artifacts panel took room above the Trash panel while it went');
     const row = await home.evaluate(`document.querySelector('[data-home-trashed="${id}"]').innerText`);
     assert.match(row, new RegExp(TITLE));
     assert.match(row, /Whiteboard/);
@@ -219,5 +234,66 @@ describe('cloud home page in Chrome', { skip: skip() }, () => {
       assert.ok(await home.evaluate(`[...document.querySelector('[data-home-trashed="${id}"]').querySelectorAll('button')].some(b => b.textContent.includes('Restore'))`));
     }
     assert.deepEqual(home.problems, []);
+  });
+
+  it('keeps an artifact just moved to the trash listed there when an older trash list answers last', T, async () => {
+    const { browser, app } = ctx;
+    assert.ok(ctx.home, 'the upload case did not run');
+    await upload(ctx.home, ctx.zip);
+    assert.ok(await ctx.home.waitFor("/^\\/a\\/art_[0-9a-z]+$/.test(location.pathname)", 30000), 'the upload did not open the artifact');
+    const id = await ctx.home.evaluate('location.pathname.slice(3)');
+    const home = await browser.load(`${app}/`, { ready: `!!document.querySelector('a[href="/a/${id}"]')`, ignore: IGNORE });
+
+    // The page's requests, held until the test lets them go: the move to the trash before it is sent, and the trash
+    // lists answered while the move is held (read before the move) once their answer is in. So the Trash tab's own
+    // list, read before the move, arrives after the lists read once the move is done (a person on a slow link; under
+    // load, the full e2e run). Library events may read the trash too: whatever is read after the move goes through.
+    await home.evaluate(`(() => {
+      const gate = (window.__gate = { moves: [], lists: [], holdMoves: false, holdLists: false, after: 0 });
+      const real = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const url = typeof input === 'string' ? input : input.url;
+        if (gate.holdMoves && url.includes('artifacts.delete')) await new Promise(go => gate.moves.push(go));
+        const held = gate.holdLists && url.includes('trashed=1');
+        const answer = await real(input, init);
+        if (held) await new Promise(go => gate.lists.push(go));
+        else if (url.includes('trashed=1')) gate.after++;
+        return answer;
+      };
+      return true;
+    })()`);
+    const ROW = `document.querySelector('[data-home-trashed="${id}"]')`;
+
+    /** Move to trash, open Trash while the move is on its way, and let the trash read before the move answer last. */
+    const trashWhileListsCross = async round => {
+      await home.evaluate('Object.assign(window.__gate, { moves: [], lists: [], holdMoves: true, holdLists: true, after: 0 }), true');
+      await clickOn(home, `${cardOf(id)}?.querySelector('button[aria-label="More actions"]')`, "the card's menu");
+      await clickOn(home, byText('Move to trash'), 'Move to trash');
+      assert.ok(await home.waitFor('window.__gate.moves.length === 1', 10000), `${round}: the move was not sent`);
+      await clickOn(home, byText('Trash'), 'the Trash tab');
+      assert.ok(await home.waitFor('window.__gate.lists.length >= 1', 10000), `${round}: the Trash tab read no list`);
+      await home.evaluate('window.__gate.holdLists = false, window.__gate.moves[0](), true');
+      assert.ok(await home.waitFor('window.__gate.after >= 1', 10000), `${round}: the move did not read the trash again`);
+      assert.ok(await home.waitFor(`!!${ROW}`, 10000), `${round}: the list read after the move does not show it`);
+      // The lists read before the move answer last: they must not take the row away.
+      await home.evaluate('window.__gate.holdMoves = false, window.__gate.lists.forEach(go => go()), true');
+      assert.equal(await home.waitFor(`!${ROW}`, 1500), false, `${round}: the older trash list took it out of the trash view`);
+    };
+
+    // 1. The trash never shown on this page before: the move still reads it again.
+    await trashWhileListsCross('trash not yet loaded');
+    // 2. Restored, then the same with the trash already loaded (two trash lists under way at once).
+    await clickOn(home, byText('Restore', ROW), 'Restore');
+    assert.ok(await home.waitFor(`!${ROW}`, 10000), 'still in the trash after Restore');
+    await clickOn(home, byText('Artifacts'), 'the Artifacts tab');
+    assert.ok(await home.waitFor(`!!document.querySelector('a[href="/a/${id}"]')`, 10000), 'not back in the list after Restore');
+    await trashWhileListsCross('trash loaded');
+    // And "Delete forever" on it asks first, as a person would press it now.
+    await clickOn(home, byText('Delete forever', ROW), 'Delete forever');
+    const CONFIRM = "[...document.querySelectorAll('[role=dialog]')].find(d => [...d.querySelectorAll('button')].some(b => b.textContent.trim() === 'Delete forever'))";
+    assert.ok(await home.waitFor(`!!${CONFIRM}`, 5000), 'no confirmation');
+    await clickOn(home, byText('Cancel', CONFIRM), 'Cancel');
+    assert.deepEqual(home.problems, []);
+    await home.close();
   });
 });
