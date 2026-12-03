@@ -1,6 +1,7 @@
 /**
- * Marks a film written in the older format as current (`"prompt":"2"` in `scenes.json`) and lists what in it is still
- * written the older way, for whoever changes it next. Everything is read as text: no film code runs.
+ * Marks a film written in the older format as current (`"prompt":"2"` in `scenes.json`) and notes, for whoever changes
+ * it next, what in it is still written the older way and what it holds that stays as it is. Everything is read as text:
+ * no film code runs.
  */
 
 import type { FilmModule } from './documents.ts';
@@ -21,11 +22,18 @@ import {
 } from './names.ts';
 import { FILM_PROMPT, withFilmPrompt } from './scenes-file.ts';
 
-/** One thing in a film still written the older way. `code` is stable; `message` is for people and agents. */
+/**
+ * One thing to know about a film before changing it. `code` is stable; `message` is for people and agents. `kind` says
+ * what to do about it: `older` is written the older way, to change when the film is next worked on; `keep` is something
+ * the film holds that stays as it is.
+ */
 export interface UpgradeNote {
   code: UpgradeNoteCode;
   message: string;
+  kind: UpgradeNoteKind;
 }
+
+export type UpgradeNoteKind = 'older' | 'keep';
 
 export type UpgradeNoteCode =
   | 'shared-whole-w'
@@ -38,6 +46,8 @@ export type UpgradeNoteCode =
   | 'long-film'
   | 'page-records'
   | 'versions';
+
+const KEPT: ReadonlySet<UpgradeNoteCode> = new Set(['narration', 'narration-from', 'long-film', 'page-records', 'versions']);
 
 /**
  * What an upgrade does to a film. `already`: it is current, nothing to write. `no-scenes`: it sets `window.CUT` itself
@@ -80,10 +90,10 @@ function scoreBuilderName(code: string): string {
   return found?.[1] ?? 'S';
 }
 
-/** The older ways a film is written in, read from its modules' text. */
-export function olderWays(files: ReadonlyMap<string, string>): UpgradeNote[] {
+/** What to know about a film before changing it, read from its modules' text: what is written the older way, and what stays. */
+export function filmUpgradeNotes(files: ReadonlyMap<string, string>): UpgradeNote[] {
   const modules = filmModules(files);
-  const notes: UpgradeNote[] = [];
+  const notes: Array<Omit<UpgradeNote, 'kind'>> = [];
   const text = (name: string): string => modules.get(name)?.text ?? '';
   const shared = text(SHARED_MODULE);
   const parts = [...modules.keys()].filter((name) => /^shared-\d+-.+\.js$/.test(name)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
@@ -144,12 +154,12 @@ export function olderWays(files: ReadonlyMap<string, string>): UpgradeNote[] {
       code: 'versions',
       message: `The film has ${versions} other ${versions === 1 ? 'version' : 'versions'}; only the first version is marked. Each other version's ${SCENES_MODULE} (version-modules/<id>.${SCENES_MODULE}) keeps the format it was written in.`,
     });
-  return notes;
+  return notes.map((note) => ({ ...note, kind: KEPT.has(note.code) ? 'keep' : 'older' }));
 }
 
 /** What upgrading a film's documents (path → raw JSON text, as on disk) would do. Pure: the caller writes. */
 export function planFilmUpgrade(files: ReadonlyMap<string, string>): FilmUpgrade {
-  const notes = olderWays(files);
+  const notes = filmUpgradeNotes(files);
   const path = moduleDocumentPath(SCENES_MODULE);
   const raw = files.get(path);
   if (raw === undefined) {

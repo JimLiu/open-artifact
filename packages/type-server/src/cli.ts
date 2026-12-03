@@ -744,7 +744,8 @@ const USAGE = `open-artifact-type-server <command>
   upgrade <dir> [--dry-run] [--json]
                                 Mark a motion film written in the older format as current ("prompt":"2" in
                                 scenes.json, as one write kept in its history), check it and list what is still
-                                written the older way. A folder of films upgrades each; --dry-run writes nothing.
+                                written the older way, apart from what it holds that stays as it is. A folder of
+                                films upgrades each; --dry-run writes nothing.
   share <dir> [--off] [--enable R] [--disable R] [--reset R] [--role G=R] [--remove G] [--json]
       Share on the local network (alone: turn it on) and print a link per
       role: editor, commenter, viewer (R: one, a comma list, or all). --off

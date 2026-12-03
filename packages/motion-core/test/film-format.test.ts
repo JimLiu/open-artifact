@@ -11,11 +11,11 @@ import {
   enterLook,
   enterProgress,
   enterSeconds,
+  filmUpgradeNotes,
   isCurrentFormat,
   isPageOnlyPath,
   isReplaceOnlyPath,
   isUnsplitModule,
-  olderWays,
   parseSceneBuilds,
   parseScenesFile,
   planFilmUpgrade,
@@ -230,8 +230,8 @@ describe('upgrade', () => {
     assert.equal(planFilmUpgrade(film(null, [['modules/scenes.json~1', module('{', 'json')]])).kind, 'unreadable');
   });
 
-  it('lists what is written the older way', () => {
-    const notes = olderWays(
+  it('notes what is written the older way, and what the film holds that stays', () => {
+    const notes = filmUpgradeNotes(
       film({ v: 1, stage: 'final', scenes: [{ id: 'a', dur: 200 }, { id: 'b', dur: 150 }] }, [
         ['modules/shared.js', module('window.W = { ink: "#222" };')],
         ['modules/scene-a.js', module("W.card = (kit) => kit.el('div');\nkit.scene('a', { render() {} });")],
@@ -251,10 +251,13 @@ describe('upgrade', () => {
     assert.ok(byCode.has('narration-from'));
     assert.match(byCode.get('long-film') ?? '', /350 s, over 300 s/);
     assert.match(byCode.get('page-records') ?? '', /recut\.json/);
+    const codesOf = (kind: 'older' | 'keep'): string[] => notes.filter((note) => note.kind === kind).map((note) => note.code);
+    assert.deepEqual(codesOf('older'), ['shared-whole-w', 'scene-adds-to-w', 'no-plan', 'no-shared-parts', 'old-score']);
+    assert.deepEqual(codesOf('keep'), ['narration', 'narration-from', 'long-film', 'page-records']);
   });
 
   it('notes nothing of a film written the current way', () => {
-    const notes = olderWays(
+    const notes = filmUpgradeNotes(
       film({ v: 1, stage: 'final', prompt: '2', scenes: [{ id: 'a', dur: 4 }] }, [
         ['modules/shared.js', module('window.W ||= {};\nW.plan = { scenes: {} };\nW.layer = () => null;')],
         ['modules/shared-1-kit.js', module('window.W ||= {};\nW.ink = "#111";')],

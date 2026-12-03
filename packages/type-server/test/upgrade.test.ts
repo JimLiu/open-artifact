@@ -1,6 +1,7 @@
 /**
  * `upgrade`: a film written in the older format is marked current in one write its history keeps; a current film, a
- * film with no scenes.json and a folder of films each answer as they should.
+ * film with no scenes.json and a folder of films each answer as they should, and what to change is told apart from
+ * what stays.
  */
 
 import assert from 'node:assert/strict';
@@ -10,7 +11,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { actionsOfType, createTypeServer } from '../src/index.ts';
 import { History } from '../src/history.ts';
-import { cmdUpgrade, filmsUnder, upgradeFilm } from '../src/upgrade-cli.ts';
+import { cmdUpgrade, filmsUnder, upgradeFilm, upgradeText } from '../src/upgrade-cli.ts';
 
 const OLD_SCENES = '{\n  "v": 1,\n  "stage": "final",\n  "scenes": [\n    { "id": "a", "name": "Dawn", "dur": 2 },\n    { "id": "b", "name": "Dusk", "dur": 2, "enter": "fade" }\n  ]\n}\n';
 
@@ -60,6 +61,7 @@ describe('upgrade', () => {
       assert.ok(!report.findings.some((finding) => /"prompt":"2"/.test(finding.message)));
       const codes = report.notes.map((note) => note.code);
       for (const code of ['shared-whole-w', 'no-plan', 'no-shared-parts', 'old-score'] as const) assert.ok(codes.includes(code), code);
+      assert.ok(report.notes.every((note) => note.kind === 'older'));
       // The version before the upgrade is kept: restoring it gives the scenes back without the prompt.
       const history = new History(root);
       const versions = history.versions();
@@ -90,6 +92,44 @@ describe('upgrade', () => {
       assert.equal(await scenesText(root), OLD_SCENES);
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('prints what to change under one heading and what stays under another', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'oa-upgrade-'));
+    const narration = "kit.narration(() => ({ lines: [{ at: 0, dur: 2, text: 'Hi' }] }));";
+    try {
+      const older = await upgradeFilm(await film(join(base, 'older'), OLD_SCENES, { 'shared.js': 'window.W = { fox: 1 };', 'narration.js': narration }), { dryRun: true });
+      assert.deepEqual(
+        older.notes.map((note) => [note.code, note.kind]),
+        [
+          ['shared-whole-w', 'older'],
+          ['no-plan', 'older'],
+          ['no-shared-parts', 'older'],
+          ['narration', 'keep'],
+        ],
+      );
+      const text = upgradeText(older, true);
+      const change = text.indexOf('  Still written the older way (change these as you next work on it):');
+      const stays = text.indexOf('  Also in this film (nothing to change):');
+      assert.ok(change > 0 && stays > change, text);
+      const said = (note: { message: string }): number => text.indexOf(`    - ${note.message}`);
+      assert.ok(older.notes.every((note) => (note.kind === 'keep' ? said(note) > stays : said(note) > change && said(note) < stays)), text);
+
+      const current = await upgradeFilm(
+        await film(join(base, 'current'), OLD_SCENES.replace('"stage": "final",', '"stage": "final",\n  "prompt": "2",'), {
+          'shared.js': 'window.W ||= {};\nW.plan = { scenes: {} };\nW.layer = () => null;',
+          'shared-1-kit.js': 'window.W ||= {};\nW.ink = "#111";',
+          'narration.js': narration,
+        }),
+      );
+      assert.equal(current.already, true);
+      assert.deepEqual(current.notes.map((note) => [note.code, note.kind]), [['narration', 'keep']]);
+      const kept = upgradeText(current, false);
+      assert.ok(!kept.includes('Still written the older way'), kept);
+      assert.match(kept, /\n  Also in this film \(nothing to change\):\n    - /);
+    } finally {
+      await rm(base, { recursive: true, force: true });
     }
   });
 

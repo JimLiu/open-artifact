@@ -1,7 +1,7 @@
 /**
  * `upgrade <dir> [--dry-run] [--json]`: marks a motion film written in the older format as current (`"prompt":"2"` in
- * its `scenes.json`, every other key as it was) and prints what in it is still written the older way. The write is
- * one all-or-nothing db write, recorded in the version history like any agent's edit, so it can be restored. A folder
+ * its `scenes.json`, every other key as it was) and prints what in it is still written the older way, apart from what
+ * it holds that stays as it is. The write is one all-or-nothing db write, recorded in the version history like any agent's edit, so it can be restored. A folder
  * that holds films in its subfolders (and no `db/` of its own) has each of them upgraded in turn.
  *
  * The plan is `planFilmUpgrade` (`@open-artifact/motion-core`): it reads the film's text and runs none of its code.
@@ -124,9 +124,15 @@ export function upgradeText(report: UpgradeReport, dryRun: boolean): string {
   const warnings = report.findings.length - errors.length;
   if (report.findings.length > 0 || report.upgraded || report.already) lines.push(`  check: ${errors.length} error(s), ${warnings} warning(s)`);
   for (const finding of report.findings) lines.push(`    ${finding.level}: ${finding.file ? `${finding.file}: ` : ''}${finding.message}`);
-  if (report.notes.length > 0) {
+  const older = report.notes.filter((note) => note.kind === 'older');
+  const kept = report.notes.filter((note) => note.kind === 'keep');
+  if (older.length > 0) {
     lines.push('  Still written the older way (change these as you next work on it):');
-    for (const note of report.notes) lines.push(`    - ${note.message}`);
+    for (const note of older) lines.push(`    - ${note.message}`);
+  }
+  if (kept.length > 0) {
+    lines.push('  Also in this film (nothing to change):');
+    for (const note of kept) lines.push(`    - ${note.message}`);
   }
   return lines.join('\n');
 }

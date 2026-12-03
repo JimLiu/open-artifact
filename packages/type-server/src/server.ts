@@ -191,7 +191,7 @@ export const MOTION_ACTIONS = [
   {
     name: 'upgrade',
     title:
-      'Mark a film written in the older format as current ("prompt":"2" in scenes.json, one write kept in its history); returns {upgraded, already, wrote, findings, notes}: the check and what is still written the older way',
+      'Mark a film written in the older format as current ("prompt":"2" in scenes.json, one write kept in its history); returns {upgraded, already, wrote, findings, notes}: the check, and per note whether it is still written the older way (kind "older") or stays as it is (kind "keep")',
     effect: 'write',
     schema: { type: 'object', properties: { dry_run: { type: 'boolean', description: 'true: say what it would do, and write nothing.' } } },
   },
