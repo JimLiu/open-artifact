@@ -59,6 +59,9 @@ function tableDecorations(doc: PMNode, lock: Lock | null): DecorationSet {
   return DecorationSet.create(doc, decorations);
 }
 
+/** Lets go of the widths a table's columns keep, as a change that sets them anew must. */
+export const releaseTableLock = (tr: Transaction): Transaction => tr.setMeta(key, { lock: null });
+
 /** The lock after a change: moved with its table, and let go when the table is gone or its columns changed. */
 function mapLock(lock: Lock | null, tr: Transaction): Lock | null {
   if (!lock || !tr.docChanged) return lock;

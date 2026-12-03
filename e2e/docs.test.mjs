@@ -928,7 +928,7 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
     })()`;
     try {
       const page = await browser.load(url, { ready: textIn('An opening line.'), settle: 1500, ignore: [/\/favicon\.ico$/] });
-      // The heading's own button folds it (the block handle shown on hover lies over it, and folding is not what's tested).
+      // The heading's own button folds it (folding is not what's tested here).
       const fold = name => inEditor(page, `(() => { const button = ${buttonNamed(`Collapse section, ${name}`)}; button?.click(); return button ? true : null; })()`);
       assert.ok(await page.waitFor("document.querySelectorAll('[data-suggest-card]').length === 2", 10000), 'no cards for the two suggestions');
 
@@ -986,6 +986,344 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
       assert.ok(await until(async () => (await inEditor(page, placed))?.gap <= 24, 5000), `the card is not by the words in sight: ${JSON.stringify(await inEditor(page, placed))}`);
       assert.equal((await inEditor(page, placed)).cards, 1);
       assert.equal(await inEditor(page, "document.querySelector('[data-folded-suggestions]') ? true : null"), null);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await Promise.all([browser.close(), ctx.cli.run(['stop', root])]);
+    }
+  });
+
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  /** Where `element` (in the editor's frame) is in the top page: its left edge plus `dx` (its middle when null), and its middle. */
+  const placeOf = (element, dx = null) => `(() => {
+    const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+    const rect = (document => (${element})?.getBoundingClientRect())(frame.contentDocument);
+    const outer = frame.getBoundingClientRect();
+    return rect?.width ? [outer.x + rect.x + ${dx ?? 'rect.width / 2'}, outer.y + rect.y + rect.height / 2] : null;
+  })()`;
+
+  it("a heading has no block handle and its fold chevron is in the middle of its first line; a check item's box is level with its first line", T, async () => {
+    // 2026-12-03: every block had a handle, which covered a heading's fold button; the fold chevron sat on the text's
+    // baseline; and a check item's text sat a paragraph margin below its box.
+    const root = path.join(tmpDir('docs-gutter'), 'gutter');
+    const source = path.join(tmpDir('docs-gutter-src'), 'gutter.md');
+    fs.writeFileSync(source, ['# Meeting notes', '', 'An opening line.', '', '## Action items', '',
+      '- [ ] Check the roast date with the roastery before the launch, and tell support what to say when people ask about it', '- [x] Book the room', ''].join('\n'));
+    const tab = (await ctx.cli.json(['create', root, '--markdown', source, '--name', 'Gutter'])).lids.f;
+    const { url } = await ctx.cli.json(['open', root, '--json']);
+    const browser = await launch();
+    const heading = "[...document.querySelectorAll('.doc-text h2')].find(h => h.textContent === 'Action items')";
+    try {
+      const page = await browser.load(url, { ready: textIn('An opening line.'), settle: 1500, ignore: [/\/favicon\.ico$/] });
+      assert.ok(await page.waitFor(`document.querySelectorAll('.doc-check-item').length === 2`, 10000), 'no check items');
+
+      // Each box is in the middle of its item's first line, and the item's text starts at the item's top.
+      const level = await inEditor(page, `(items => items.length ? items.map(item => {
+        const box = item.querySelector('.doc-check').getBoundingClientRect();
+        const text = item.querySelector('.doc-check-body > p');
+        const top = text.getBoundingClientRect().top;
+        return { middles: Math.abs(box.top + box.height / 2 - (top + parseFloat(getComputedStyle(text).lineHeight) / 2)) < 1, textAtTop: Math.abs(top - item.getBoundingClientRect().top) < 1 };
+      }) : null)([...document.querySelectorAll('.doc-check-item')])`);
+      assert.deepEqual(level, [{ middles: true, textAtTop: true }, { middles: true, textAtTop: true }]);
+
+      // Over the heading and over the list: no handle (only tables have one). The heading's fold button shows, one
+      // line high, in the middle of the heading's first line.
+      for (const over of [placeOf(heading, '20'), placeOf("document.querySelector('.doc-check-item')", '40')]) {
+        await page.hover(...await page.evaluate(over));
+        await sleep(300);
+        assert.equal(await inEditor(page, "document.querySelector('[data-table-handle], [data-block-handle]') ? true : null"), null, 'a handle beside a block that is not a table');
+      }
+      await page.hover(...await page.evaluate(placeOf(heading, '20')));
+      const fold = await inEditor(page, `(() => {
+        const button = (${heading})?.querySelector('.doc-fold-button');
+        if (!button) return null;
+        const box = button.getBoundingClientRect();
+        const head = (${heading}).getBoundingClientRect();
+        const line = parseFloat(getComputedStyle(${heading}).lineHeight);
+        return { onFirstLine: Math.abs(box.top + box.height / 2 - (head.top + line / 2)) < 1 && Math.abs(box.height - line) < 1, besideText: Math.abs(box.right - head.left) < 1 };
+      })()`);
+      assert.deepEqual(fold, { onFirstLine: true, besideText: true });
+      // The chevron as drawn: the rows it inks are centered in the button (before, it sat on the text's baseline).
+      const clip = await page.evaluate(`(() => {
+        const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+        const rect = (${heading.replaceAll('document', 'frame.contentDocument')}).querySelector('.doc-fold-button').getBoundingClientRect();
+        const outer = frame.getBoundingClientRect();
+        return { x: outer.x + rect.x, y: outer.y + rect.y, width: rect.width, height: rect.height, scale: 1 };
+      })()`);
+      const { data } = await page.cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false, clip });
+      const rows = await page.evaluate(`(async () => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,${data}';
+        await image.decode();
+        const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d');
+        ctx.drawImage(image, 0, 0);
+        const { data: rgba } = ctx.getImageData(0, 0, image.width, image.height);
+        const inked = [];
+        for (let y = 0; y < image.height; y++)
+          for (let x = 0; x < image.width; x++) {
+            const i = (y * image.width + x) * 4;
+            if (rgba[i] + rgba[i + 1] + rgba[i + 2] < 600) { inked.push(y); break; }
+          }
+        return { height: image.height, top: inked[0] ?? null, bottom: inked.at(-1) ?? null };
+      })()`);
+      assert.ok(rows.top !== null, 'the fold button draws no chevron');
+      assert.ok(Math.abs((rows.top + rows.bottom) / 2 - (rows.height - 1) / 2) <= 1.5, `the chevron is not in the middle of its line: ${JSON.stringify(rows)}`);
+
+      // Hovered, the heading shows a button 8 px after its last word, level with its line, that copies a link to it.
+      const link = "document.querySelector('[data-heading-link]')";
+      await page.hover(...await page.evaluate(placeOf(heading, '20')));
+      assert.ok(await page.waitFor(link, 5000), 'no link button beside the heading');
+      const linked = await inEditor(page, `(() => {
+        const button = ${link}?.getBoundingClientRect();
+        if (!button) return null;
+        const range = document.createRange();
+        range.selectNodeContents(${heading});
+        const words = [...range.getClientRects()].at(-1);
+        return { label: ${link}.getAttribute('aria-label'), gap: Math.round(button.left - words.right), level: Math.abs(button.top + button.height / 2 - (words.top + words.height / 2)) <= 1, size: button.width };
+      })()`);
+      assert.deepEqual(linked, { label: 'Copy link to heading, Action items', gap: 8, level: true, size: 24 });
+      await page.cdp('Browser.grantPermissions', { origin: new URL(url).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+      await page.click(...await page.evaluate(placeOf(link)));
+      assert.ok(await page.waitFor(textIn('Link copied'), 5000), 'the heading link was not copied');
+      const copied = (await page.evaluateAll(`document.querySelector('.doc-text') ? navigator.clipboard.readText() : null`)).find(text => typeof text === 'string');
+      assert.match(copied, new RegExp(`#${tab}\\.\\S+~[^~]*action`, 'i'), copied);
+      // Away from a heading, no button.
+      await page.hover(...await page.evaluate(placeOf("document.querySelector('.doc-check-item')", '40')));
+      assert.ok(await until(async () => (await inEditor(page, `${link} ? true : null`)) === null, 5000), 'the link button stayed beside a list item');
+
+      // The real mouse on the fold button folds the section, and no menu opens.
+      await page.click(...await page.evaluate(placeOf(`(${heading})?.querySelector('.doc-fold-button')`)));
+      assert.ok(await page.waitFor("document.querySelector('[aria-label=\"Expand section, Action items\"]')", 5000), 'the fold button did not fold the section');
+      assert.equal(await inEditor(page, "document.querySelector('[role=menu]') ? true : null"), null, 'a menu opened');
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await Promise.all([browser.close(), ctx.cli.run(['stop', root])]);
+    }
+  });
+
+  it("a table's handle, left of its top edge, selects the table when clicked and moves it when dragged, never into a table", T, async () => {
+    // 2026-12-03: every block had a handle that opened a menu (copy, duplicate, delete) and did not drag. Now only a
+    // table has one: a click selects its cells, a drag moves it.
+    const root = path.join(tmpDir('docs-handle'), 'handle');
+    const source = path.join(tmpDir('docs-handle-src'), 'handle.md');
+    fs.writeFileSync(source, ['# Tables', '', 'Above the table.', '', '| Layer | From |', '| --- | --- |', '| Rules | The prompt |', '| Types | The list |', '',
+      'Below the table.', '', 'The last line of the doc.', ''].join('\n'));
+    const tab = (await ctx.cli.json(['create', root, '--markdown', source, '--name', 'Handle'])).lids.f;
+    const { url } = await ctx.cli.json(['open', root, '--json']);
+    const browser = await launch();
+    const handle = "document.querySelector('[data-table-handle] button')";
+    const paragraph = text => `[...document.querySelectorAll('.doc-text p')].find(p => p.textContent === ${JSON.stringify(text)})`;
+    const cell = text => `[...document.querySelectorAll('.doc-text td p, .doc-text th p')].find(p => p.textContent === ${JSON.stringify(text)})`;
+    const order = `(blocks => blocks.length ? blocks.map(block => block.querySelector('table') || block.matches('table') ? 'table' : block.textContent) : null)([...document.querySelectorAll('.doc-text > *')].filter(block => block.offsetHeight))`;
+    try {
+      const page = await browser.load(url, { ready: textIn('Above the table.'), settle: 1500, ignore: [/\/favicon\.ico$/] });
+      const before = ['Tables', 'Above the table.', 'table', 'Below the table.', 'The last line of the doc.'];
+      assert.deepEqual(await inEditor(page, order), before);
+
+      // Over a paragraph: no handle. Over the table: one, its top level with the table's, 18 px left of the table.
+      await page.hover(...await page.evaluate(placeOf(paragraph('Above the table.'))));
+      await sleep(300);
+      assert.equal(await inEditor(page, `${handle} ? true : null`), null, 'a handle beside a paragraph');
+      await page.hover(...await page.evaluate(placeOf(cell('The prompt'))));
+      assert.ok(await page.waitFor(handle, 5000), 'no handle beside the table');
+      const placed = await inEditor(page, `(() => {
+        const grip = ${handle}?.getBoundingClientRect();
+        const table = document.querySelector('.doc-text table').getBoundingClientRect();
+        const page = document.querySelector('.doc-page').getBoundingClientRect();
+        return grip ? { label: ${handle}.getAttribute('aria-label'), gap: Math.round(table.left - grip.right), top: Math.round(grip.top - table.top), inPage: grip.left >= page.left } : null;
+      })()`);
+      assert.deepEqual(placed, { label: 'Drag to move table', gap: 18, top: 0, inPage: true });
+
+      // A click selects every cell of the table, and opens no menu.
+      await page.click(...await page.evaluate(placeOf(handle)));
+      assert.ok(await page.waitFor("document.querySelectorAll('.doc-text .selectedCell').length === 6", 5000),
+        `the click did not select the table: ${await inEditor(page, "document.querySelectorAll('.doc-text .selectedCell').length")} cells selected`);
+      assert.equal(await inEditor(page, "document.querySelector('[role=menu]') ? true : null"), null, 'a menu opened');
+
+      // Dropped into the table: refused, nothing moves.
+      await page.hover(...await page.evaluate(placeOf(cell('The prompt'))));
+      assert.ok(await page.waitFor(handle, 5000), 'no handle beside the table');
+      await page.dragDrop(await page.evaluate(placeOf(handle)), await page.evaluate(placeOf(cell('The list'))));
+      await sleep(300);
+      assert.deepEqual(await inEditor(page, order), before);
+
+      // Dropped at the end of the last line: the table moves there, once.
+      await page.hover(...await page.evaluate(placeOf(cell('The prompt'))));
+      assert.ok(await page.waitFor(handle, 5000), 'no handle beside the table');
+      const end = await page.evaluate(placeOf(paragraph('The last line of the doc.')));
+      // Over the drop point, before the drop: a 4 px rounded bar, the accent at half strength, marks where it lands.
+      let bar = null;
+      await page.dragDrop(await page.evaluate(placeOf(handle)), [end[0] + 150, end[1]], {
+        over: async () => {
+          await sleep(100);
+          bar = await inEditor(page, `(bar => bar ? (style => ({ height: bar.getBoundingClientRect().height, radius: parseFloat(style.borderTopLeftRadius) >= 2,
+            color: style.backgroundColor, below: bar.getBoundingClientRect().top >= ${paragraph('The last line of the doc.')}.getBoundingClientRect().bottom - 4 }))(getComputedStyle(bar)) : null)(document.querySelector('.prosemirror-dropcursor-block'))`);
+        },
+      });
+      assert.ok(bar, 'no bar where the table would land');
+      assert.equal(bar.height, 4);
+      assert.ok(bar.radius, 'the bar has square ends');
+      assert.ok(bar.below, 'the bar is not after the last line');
+      assert.match(bar.color, /^(color\(srgb 0\.14\d* 0\.49\d* 0\.87\d* \/ 0\.5\)|rgba\(37, 125, 224, 0\.5\))$/);
+      const after = ['Tables', 'Above the table.', 'Below the table.', 'The last line of the doc.', 'table'];
+      assert.ok(await until(async () => JSON.stringify(await inEditor(page, order)) === JSON.stringify(after), 5000),
+        `the table did not move to the end: ${JSON.stringify(await inEditor(page, order))}`);
+      assert.equal(await inEditor(page, "document.querySelectorAll('.doc-text table').length || null"), 1);
+      // Saved so: the file has the table once, after the last line.
+      const saved = async () => (await ctx.cli.run(['read', root, tab, '--markdown'])).stdout;
+      assert.ok(await until(async () => /The last line of the doc\.\s*\n\s*\| Layer \| From \|/.test(await saved()), 10000), `the move was not saved: ${await saved()}`);
+      assert.equal((await saved()).match(/\| Layer \|/g).length, 1);
+
+      // Dragged up beside the text, where the pointer is when the table hangs from its handle: the bar shows between
+      // the blocks level with it, and the table lands there.
+      await page.hover(...await page.evaluate(placeOf(cell('The prompt'))));
+      assert.ok(await page.waitFor(handle, 5000), 'no handle beside the moved table');
+      const [gutter] = await page.evaluate(placeOf(handle));
+      const above = await page.evaluate(placeOf(paragraph('Above the table.'), '2'));
+      let between = null;
+      await page.dragDrop(await page.evaluate(placeOf(handle)), [gutter, above[1]], {
+        over: async () => {
+          await sleep(100);
+          between = await inEditor(page, `(bar => bar ? Math.abs(bar.getBoundingClientRect().top + 2 - (${paragraph('Tables')} ?? document.querySelector('.doc-text h1')).getBoundingClientRect().bottom) < 40 : null)(document.querySelector('.prosemirror-dropcursor-block'))`);
+        },
+      });
+      assert.equal(between, true, 'no bar between the heading and the paragraph beside the text');
+      const back = ['Tables', 'table', 'Above the table.', 'Below the table.', 'The last line of the doc.'];
+      assert.ok(await until(async () => JSON.stringify(await inEditor(page, order)) === JSON.stringify(back), 5000),
+        `the table did not move up: ${JSON.stringify(await inEditor(page, order))}`);
+      assert.equal(await inEditor(page, "document.querySelectorAll('.doc-text table').length || null"), 1);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await Promise.all([browser.close(), ctx.cli.run(['stop', root])]);
+    }
+  });
+
+  it("a table's grips are thin pills that fill out and show their dots on hover, and its corner handle resizes every column in proportion", T, async () => {
+    // 2026-12-03: the grips were always drawn full with an icon, and a table had no handle at its corner: its width
+    // could only be changed one column at a time.
+    const root = path.join(tmpDir('docs-resize'), 'resize');
+    const source = path.join(tmpDir('docs-resize-src'), 'resize.md');
+    fs.writeFileSync(source, ['# Widths', '', 'Above the table.', '', '| Layer | Where it comes from | Decides |', '| --- | --- | --- |',
+      '| Rules | The system prompt and the tool guide | Whether to make an artifact |', '| Types | The list the tool gives back | Which type fits |', '',
+      'Below the table.', ''].join('\n'));
+    const tab = (await ctx.cli.json(['create', root, '--markdown', source, '--name', 'Resize'])).lids.f;
+    const { url } = await ctx.cli.json(['open', root, '--json']);
+    const browser = await launch();
+    const grip = kind => `document.querySelector('[data-table-grip][data-kind=${kind}]')`;
+    const corner = "document.querySelector('[data-table-resize]')";
+    const cell = text => `[...document.querySelectorAll('.doc-text td p, .doc-text th p')].find(p => p.textContent === ${JSON.stringify(text)})`;
+    const paragraph = text => `[...document.querySelectorAll('.doc-text p')].find(p => p.textContent === ${JSON.stringify(text)})`;
+    const pseudo = (element, which) => `(el => el ? (style => ({ width: style.width, height: style.height, shown: style.display !== 'none' }))(getComputedStyle(el, '${which}')) : null)(${element})`;
+    // The table's width, the room beside the text, and the width each column is set to (none: null).
+    const sizes = `(table => table ? (wrapper => (style => ({
+      width: Math.round(table.getBoundingClientRect().width),
+      room: Math.floor(wrapper.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)),
+      set: [...table.rows[0].cells].map(c => c.getAttribute('data-colwidth') && Number(c.getAttribute('data-colwidth'))),
+      drawn: [...table.rows[0].cells].map(c => Math.round(c.getBoundingClientRect().width)),
+    }))(getComputedStyle(wrapper)))(table.parentElement) : null)(document.querySelector('.doc-text table'))`;
+    const mod = process.platform === 'darwin' ? { meta: true } : { ctrl: true };
+    try {
+      const page = await browser.load(url, { ready: textIn('Above the table.'), settle: 1500, ignore: [/\/favicon\.ico$/] });
+
+      // At rest, a grip is a thin pill with no dots, and the table's handle shows its dots.
+      await page.hover(...await page.evaluate(placeOf(cell('Rules'))));
+      assert.ok(await page.waitFor(`${grip('col')} && ${grip('row')} && ${corner}`, 5000), 'no grips or corner handle over the table');
+      await sleep(300);
+      assert.deepEqual(await inEditor(page, pseudo(grip('col'), '::before')), { width: '24px', height: '8px', shown: true });
+      assert.equal((await inEditor(page, pseudo(grip('col'), '::after'))).shown, false, 'a resting grip shows its dots');
+      assert.deepEqual(await inEditor(page, pseudo(grip('row'), '::before')), { width: '8px', height: '24px', shown: true });
+      assert.deepEqual(await inEditor(page, pseudo("document.querySelector('[data-table-handle] button')", '::after')), { width: '8px', height: '12px', shown: true });
+
+      // Hovered, the pill fills the grip's box and shows its dots.
+      await page.hover(...await page.evaluate(placeOf(grip('col'))));
+      await sleep(400);
+      assert.deepEqual(await inEditor(page, pseudo(grip('col'), '::before')), { width: '24px', height: '14px', shown: true });
+      assert.deepEqual(await inEditor(page, pseudo(grip('col'), '::after')), { width: '12px', height: '8px', shown: true });
+
+      // The corner handle sits just past the table's bottom-right corner.
+      await page.hover(...await page.evaluate(placeOf(cell('Which type fits'))));
+      assert.ok(await page.waitFor(corner, 5000), 'no corner handle');
+      const placed = await inEditor(page, `(() => {
+        const handle = ${corner}?.getBoundingClientRect();
+        const table = document.querySelector('.doc-text table').getBoundingClientRect();
+        return handle ? { label: ${corner}.getAttribute('aria-label'), dx: Math.round(handle.left - table.right), dy: Math.round(handle.top - table.bottom), size: handle.width } : null;
+      })()`);
+      assert.deepEqual(placed, { label: 'Resize table', dx: 0, dy: 0, size: 24 });
+
+      // Dragged 150 px left: the table is 150 px narrower, each column set, in the order of their widths before, and
+      // drawn at the widths set.
+      const before = await inEditor(page, sizes);
+      assert.deepEqual(before.set, [null, null, null]);
+      const [x, y] = await page.evaluate(placeOf(corner));
+      await page.dragMouse([x, y], [x - 150, y], { steps: 8 });
+      assert.ok(await until(async () => (await inEditor(page, sizes)).set.every(Boolean), 5000), `no width set: ${JSON.stringify(await inEditor(page, sizes))}`);
+      const narrower = await inEditor(page, sizes);
+      assert.ok(Math.abs(narrower.width - (before.width - 150)) <= 2, `${before.width} → ${narrower.width}, not 150 px narrower`);
+      assert.ok(Math.abs(narrower.set.reduce((all, w) => all + w, 0) - narrower.width) <= 1, `set ${narrower.set}, drawn ${narrower.width} wide`);
+      const rank = widths => widths.map((w, i) => i).sort((a, b) => widths[a] - widths[b]).join();
+      assert.equal(rank(narrower.set), rank(before.drawn), `${before.drawn} scaled to ${narrower.set}`);
+      narrower.set.forEach((w, i) => assert.ok(Math.abs(narrower.drawn[i] - w) <= 1, `column ${i} set to ${w} but drawn ${narrower.drawn[i]} wide`));
+      assert.equal(await inEditor(page, "document.querySelector('.doc-text table[data-resizing]') ? true : null"), null, 'still drawn as dragged');
+
+      // One undo takes it back.
+      await page.click(...await page.evaluate(placeOf(paragraph('Below the table.'))));
+      await page.press('z', mod);
+      assert.ok(await until(async () => (await inEditor(page, sizes)).set.every(w => w === null), 5000), `the undo left ${JSON.stringify(await inEditor(page, sizes))}`);
+      assert.ok(Math.abs((await inEditor(page, sizes)).width - before.width) <= 1);
+
+      // Dragged far right: no wider than the room beside the text.
+      await page.hover(...await page.evaluate(placeOf(cell('Which type fits'))));
+      assert.ok(await page.waitFor(corner, 5000), 'no corner handle');
+      const [x2, y2] = await page.evaluate(placeOf(corner));
+      await page.dragMouse([x2, y2], [x2 + 2000, y2], { steps: 8 });
+      assert.ok(await until(async () => (await inEditor(page, sizes)).set.every(Boolean), 5000), 'no width set');
+      const widest = await inEditor(page, sizes);
+      assert.ok(Math.abs(widest.width - widest.room) <= 1, `${widest.width} px wide, the room is ${widest.room}`);
+      // Saved: the file's cells have the widths.
+      const html = path.join(tmpDir('docs-resize-out'), 'out.html');
+      const exported = async () => (await ctx.cli.run(['export', root, '--tab', tab, '--format', 'html', '--out', html]), fs.readFileSync(html, 'utf8'));
+      const share = widest.set.map(w => (w / widest.set.reduce((all, each) => all + each, 0)) * 100);
+      const savedShares = async () => [...((await exported()).match(/<colgroup>([\s\S]*?)<\/colgroup>/)?.[1] ?? '').matchAll(/width:([\d.]+)%/g)].map(m => Number(m[1]));
+      assert.ok(await until(async () => (shares => shares.length === 3 && shares.every((pct, i) => Math.abs(pct - share[i]) < 0.1))(await savedShares()), 10000),
+        `saved ${await savedShares()}, set ${share}`);
+
+      // As wide as the room, past the text: with the pointer in its last column it still has its handle, and the bar
+      // that adds a column, beside the table, its strip level with the corner handle's square.
+      const append = kind => `document.querySelector('[data-table-append=${kind}]')`;
+      await page.hover(...await page.evaluate(placeOf(cell('Which type fits'))));
+      assert.ok(await page.waitFor(`document.querySelector('[data-table-handle]') && ${append('col')} && ${append('row')} && ${corner}`, 5000),
+        `over the last cell: ${await inEditor(page, `JSON.stringify({ handle: !!document.querySelector('[data-table-handle]'), col: !!${append('col')}, row: !!${append('row')} })`)}`);
+      const bars = await inEditor(page, `(() => {
+        const table = document.querySelector('.doc-text table').getBoundingClientRect();
+        const col = ${append('col')}.getBoundingClientRect(), row = ${append('row')}.getBoundingClientRect(), resize = ${corner}.getBoundingClientRect();
+        const strip = el => (style => ({ left: parseFloat(style.left), width: parseFloat(style.width) }))(getComputedStyle(el, '::before'));
+        return {
+          labels: [${append('col')}.getAttribute('aria-label'), ${append('row')}.getAttribute('aria-label')],
+          col: { dx: Math.round(col.left - table.right), top: Math.round(col.top - table.top), height: Math.round(col.height - table.height), width: col.width },
+          row: { dy: Math.round(row.top - table.bottom), left: Math.round(row.left - table.left), width: Math.round(row.width - table.width), height: row.height },
+          level: Math.round(col.left + strip(${append('col')}).left) === Math.round(resize.left + strip(${corner}).left) && strip(${append('col')}).width === strip(${corner}).width,
+        };
+      })()`);
+      assert.deepEqual(bars, { labels: ['Add column', 'Add row'], col: { dx: 0, top: 0, height: 0, width: 18 }, row: { dy: 0, left: 0, width: 0, height: 18 }, level: true });
+      // Over a cell that is in neither the last column nor the last row: neither bar.
+      await page.hover(...await page.evaluate(placeOf(cell('Layer'))));
+      assert.ok(await until(async () => (await inEditor(page, `${append('col')} || ${append('row')} ? true : null`)) === null, 5000), 'a bar beside a first cell');
+
+      // Clicked, each adds one, the caret in the new cell level with the click.
+      const shape = `(t => t ? { rows: t.rows.length, cols: t.rows[0].cells.length, caret: (cell => cell ? [cell.parentElement.rowIndex, cell.cellIndex] : null)(getSelection().anchorNode?.parentElement?.closest('td, th')) } : null)(document.querySelector('.doc-text table'))`;
+      await page.hover(...await page.evaluate(placeOf(cell('Which type fits'))));
+      assert.ok(await page.waitFor(append('col'), 5000), 'no bar to add a column');
+      const [cx] = await page.evaluate(placeOf(append('col')));
+      const [, ry] = await page.evaluate(placeOf(cell('Which type fits')));
+      await page.click(cx, ry);
+      assert.ok(await until(async () => (await inEditor(page, shape))?.cols === 4, 5000), `no column added: ${JSON.stringify(await inEditor(page, shape))}`);
+      assert.deepEqual(await inEditor(page, shape), { rows: 3, cols: 4, caret: [2, 3] });
+      await page.hover(...await page.evaluate(placeOf(cell('Types'))));
+      assert.ok(await page.waitFor(append('row'), 5000), 'no bar to add a row');
+      const [, by] = await page.evaluate(placeOf(append('row')));
+      const [tx] = await page.evaluate(placeOf(cell('Types')));
+      await page.click(tx, by);
+      assert.ok(await until(async () => (await inEditor(page, shape))?.rows === 4, 5000), `no row added: ${JSON.stringify(await inEditor(page, shape))}`);
+      assert.deepEqual(await inEditor(page, shape), { rows: 4, cols: 4, caret: [3, 0] });
       assert.deepEqual(page.problems, []);
     } finally {
       await Promise.all([browser.close(), ctx.cli.run(['stop', root])]);

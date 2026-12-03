@@ -1,10 +1,15 @@
-/** The selection toolbar and the link box: drawn over the text, answering Mod-k, Alt-Enter and Mod-Alt-l. */
+/**
+ * The selection toolbar, the link box and the button that copies a link to a heading: drawn over the text, answering
+ * Mod-k, Alt-Enter and Mod-Alt-l.
+ */
 import { Link } from 'lucide-react';
 import { provideAction } from '../app/actions.ts';
 import { provideSelectionAction } from '../app/selection-actions.ts';
 import { fillSlot } from '../app/slots.ts';
 import { addEditorExtension } from '../editor/DocEditor.tsx';
 import { useEditor } from '../editor/format.ts';
+import { HeadingLink } from './HeadingLink.tsx';
+import './heading-link.css';
 import { LinkPopover } from './LinkPopover.tsx';
 import { closeLink, handleLinkClick, openLinkAtCursor, startLinkEdit } from './links.ts';
 import { followAddressOnce } from './navigate.ts';
@@ -18,6 +23,7 @@ addEditorExtension({ plugins: () => [watchPlugin({ onLinkClick: handleLinkClick 
 
 fillSlot('layer', 'selection-toolbar', SelectionToolbar, 10);
 fillSlot('layer', 'link-box', LinkPopover, 11);
+fillSlot('layer', 'heading-link', HeadingLink, 9);
 
 provideAction('link', startLinkEdit);
 provideAction('openLink', openLinkAtCursor);

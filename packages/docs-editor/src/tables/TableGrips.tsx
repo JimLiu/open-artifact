@@ -4,7 +4,6 @@
  */
 import { announce } from '@open-artifact/editor-kit';
 import { Tip } from '@open-artifact/editor-kit/react';
-import { GripHorizontal, GripVertical } from 'lucide-react';
 import { cellAround } from 'prosemirror-tables';
 import type { EditorView } from 'prosemirror-view';
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
@@ -147,13 +146,15 @@ export function TableGrips(): ReactNode {
     const wide = kind === 'col';
     return (
       <Tip label={TIPS[kind]} side={wide ? 'top' : 'left'} disabled={menu !== null || drag !== null}>
+        {/* A pill at rest; hovered, held or dragged, it fills its box and shows its dots (tables.css). */}
         <button
           type="button"
           tabIndex={-1}
           aria-label={kind === 'col' ? 'Column options' : 'Row options'}
           data-table-grip=""
           data-active={menu?.kind === kind || drag?.kind === kind ? '' : undefined}
-          className="table-grip absolute z-20 flex cursor-grab items-center justify-center rounded-[5px] border border-chrome-line bg-chrome text-chrome-muted shadow-chrome hover:bg-chrome-hover hover:text-chrome-fg data-[active]:bg-chrome-accent data-[active]:text-white"
+          data-kind={kind}
+          className="table-grip absolute z-20"
           style={{
             left: at.left - (wide ? GRIP_LONG : GRIP_SHORT) / 2,
             top: at.top - (wide ? GRIP_SHORT : GRIP_LONG) / 2,
@@ -162,7 +163,6 @@ export function TableGrips(): ReactNode {
           }}
           onPointerDown={event => press(event, kind)}
         >
-          {wide ? <GripHorizontal className="size-3.5" strokeWidth={2} /> : <GripVertical className="size-3.5" strokeWidth={2} />}
         </button>
       </Tip>
     );

@@ -14,7 +14,7 @@
 // …`); a call on a tab that is gone fails with what became of it (closed by the test, crashed, let go of, Chrome gone).
 // Input goes through the DevTools protocol as real events: `page.click`, `page.clickTimes` (2 = a word, 3 = a
 // paragraph), `page.rightClick` (a context menu), `page.hover` (the mouse over a point, nothing pressed),
-// `page.dragMouse` (pressed, moved, let go), `page.type` (keys, to whatever has focus), `page.press` (a named key or a
+// `page.dragMouse` (pressed, moved, let go), `page.dragDrop` (a drag of something `draggable`, dropped), `page.type` (keys, to whatever has focus), `page.press` (a named key or a
 // shortcut) and `page.typeIme` (composed text, as pinyin sends it). Over a frame of another origin the mouse waits
 // for the tab to draw what its document holds first (`drawn` below): Chrome sends a press to an out-of-process frame by
 // the last frame it drew, so a press sent right after a dialog or menu was added over a frame, or right after the tab
@@ -707,6 +707,46 @@ export async function launch({ chrome = findChrome(), width = 1440, height = 900
       }
       await onTop('Input.dispatchMouseEvent', { type: 'mouseReleased', x: toX, y: toY, button, buttons: 0, clickCount: 1 });
     }
+    /** The params of the next `method` event on the tab's own session, within `ms`. */
+    const nextEvent = (method, ms) => new Promise((resolve, reject) => {
+      const on = msg => {
+        if (msg.sessionId !== top || msg.method !== method) return;
+        clearTimeout(timer);
+        listeners.delete(on);
+        resolve(msg.params);
+      };
+      const timer = setTimeout(() => {
+        listeners.delete(on);
+        reject(new Error(`no ${method} within ${ms} ms`));
+      }, ms);
+      listeners.add(on);
+    });
+    /**
+     * Drag with the real mouse something the page marks `draggable`, from `[x, y]` and dropped at `[toX, toY]`: Chrome's
+     * own drag and drop (dragstart, then dragenter, dragover and drop where it is let go), which `dragMouse`'s moves never
+     * start. Chrome hands the drag over (`Input.setInterceptDrags`), and the drop is sent with the data the page put in it.
+     * `over`, when given, runs once the drag is over the drop point and before the drop: to see what the page shows there.
+     */
+    async function dragDrop([x, y], [toX, toY], { steps = 5, over = null } = {}) {
+      [x, y] = await drawn(x, y);
+      await onTop('Input.setInterceptDrags', { enabled: true });
+      try {
+        const intercepted = nextEvent('Input.dragIntercepted', 5000);
+        await onTop('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+        await onTop('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+        for (let n = 1; n <= steps; n++) {
+          await onTop('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + ((toX - x) * n) / steps, y: y + ((toY - y) * n) / steps, button: 'left', buttons: 1 });
+          await sleep(16);
+        }
+        const { data } = await intercepted;
+        for (const type of ['dragEnter', 'dragOver']) await onTop('Input.dispatchDragEvent', { type, x: toX, y: toY, data });
+        if (over) await over();
+        await onTop('Input.dispatchDragEvent', { type: 'drop', x: toX, y: toY, data });
+        await onTop('Input.dispatchMouseEvent', { type: 'mouseReleased', x: toX, y: toY, button: 'left', buttons: 0, clickCount: 1 });
+      } finally {
+        await onTop('Input.setInterceptDrags', { enabled: false });
+      }
+    }
     /** Click with the real mouse's right button at (x, y): the page gets a contextmenu event, as from a person. */
     async function rightClick(x, y) {
       [x, y] = await drawn(x, y);
@@ -769,7 +809,7 @@ export async function launch({ chrome = findChrome(), width = 1440, height = 900
     }
     /** The `prefers-color-scheme` the tab's pages see ('light' or 'dark'; '' for the system's). */
     const colorScheme = scheme => onTop('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
-    const page = { problems, crashedFrames, urls, evaluate, evaluateAll, evaluateFrames, crashed, waitFor, click, clickTimes, rightClick, hover, dragMouse, type, typeIme, press, close, cdp, screenshot, colorScheme };
+    const page = { problems, crashedFrames, urls, evaluate, evaluateAll, evaluateFrames, crashed, waitFor, click, clickTimes, rightClick, hover, dragMouse, dragDrop, type, typeIme, press, close, cdp, screenshot, colorScheme };
     async function close() {
       closedAt ??= Date.now();
       pagesOpen.delete(page);

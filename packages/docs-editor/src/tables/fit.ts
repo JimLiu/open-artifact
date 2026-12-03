@@ -185,3 +185,36 @@ export function measureColumns(cells: readonly DrawnCell[], count: number): numb
   }
   return widths.every(width => width > 0) ? widths.map(width => Math.max(AUTO_COLUMN, Math.ceil(width * 1000) / 1000)) : null;
 }
+
+/**
+ * The columns `widths` scaled together to `total` pixels in all, each kept at {@link AUTO_COLUMN} or more, in whole
+ * pixels: a column at its least stays there while the others take the rest in proportion.
+ */
+export function scaleColumns(widths: readonly number[], total: number): number[] {
+  const count = widths.length;
+  if (!count) return [];
+  const goal = Math.max(Math.round(total), count * AUTO_COLUMN);
+  const sum = (scale: number) => widths.reduce((all, width) => all + Math.max(AUTO_COLUMN, width * scale), 0);
+  let low = 0;
+  let high = 1;
+  while (sum(high) < goal) high *= 2;
+  for (let step = 0; step < 50; step++) {
+    const mid = (low + high) / 2;
+    if (sum(mid) < goal) low = mid;
+    else high = mid;
+  }
+  const scaled = widths.map(width => Math.max(AUTO_COLUMN, Math.round(width * high)));
+  // Rounding leaves a pixel or two over or short: the widest column takes it.
+  const widest = scaled.indexOf(Math.max(...scaled));
+  scaled[widest] = Math.max(AUTO_COLUMN, scaled[widest]! + goal - scaled.reduce((all, width) => all + width, 0));
+  return scaled;
+}
+
+/** How close, in pixels, a table's new width must come to a stop to land on it. */
+export const WIDTH_SNAP = 6;
+
+/** `width`, or the stop it is within {@link WIDTH_SNAP} of. */
+export function snapWidth(width: number, stops: readonly number[]): number {
+  for (const stop of stops) if (stop > 0 && Math.abs(width - stop) <= WIDTH_SNAP) return stop;
+  return width;
+}

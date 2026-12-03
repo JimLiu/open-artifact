@@ -399,35 +399,6 @@ export function setNodeAttrs(pos: number, attrs: Attrs): Command {
   };
 }
 
-export function deleteNodeAt(pos: number): Command {
-  return (state, dispatch) => {
-    const node = state.doc.nodeAt(pos);
-    if (!node) return false;
-    if (dispatch) dispatch(state.tr.delete(pos, pos + node.nodeSize).scrollIntoView());
-    return true;
-  };
-}
-
-/** The top-level block holding a position: its node and where it starts. */
-export function topBlockAt(doc: PMNode, pos: number): { node: PMNode; pos: number } | null {
-  const $pos = doc.resolve(Math.min(Math.max(pos, 0), doc.content.size));
-  if ($pos.depth === 0) {
-    const node = $pos.nodeAfter;
-    return node ? { node, pos } : null;
-  }
-  return { node: $pos.node(1), pos: $pos.before(1) };
-}
-
-/** Copies a node right after itself, without its ids (the diff gives the copy new ones). */
-export function duplicateNodeAt(pos: number): Command {
-  return (state, dispatch) => {
-    const node = state.doc.nodeAt(pos);
-    if (!node) return false;
-    if (dispatch) dispatch(state.tr.insert(pos + node.nodeSize, stripIds(node)).scrollIntoView());
-    return true;
-  };
-}
-
 /** A copy of a node without block ids or suggestion attrs. */
 export function stripIds(node: PMNode): PMNode {
   if (node.isText) return node;

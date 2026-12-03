@@ -159,7 +159,7 @@ export function docPlugins(actions: EditorActions, options: { writable: boolean 
     keymap(baseKeymap),
     keymap({ Escape: (_state, _dispatch, view) => !!view && leaveText(view) }),
     history(),
-    dropCursor({ color: 'var(--doc-accent)', width: 2 }),
+    dropCursor({ color: 'color-mix(in srgb, var(--doc-accent) 50%, transparent)', width: 4 }),
     gapCursor(),
     foldPlugin(),
     checkBoxes(),

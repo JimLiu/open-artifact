@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { schema } from '../src/editor/schema.ts';
-import { LEFT_GUTTER, SIDE_GUTTER, TABLE_LEAD, cellFit, columnWidths, fitStyle, fitTable, longestLine, longestWord, measureColumns, tableLead, tableRoom } from '../src/tables/fit.ts';
+import { LEFT_GUTTER, SIDE_GUTTER, TABLE_LEAD, cellFit, columnWidths, fitStyle, fitTable, longestLine, longestWord, measureColumns, scaleColumns, snapWidth, tableLead, tableRoom } from '../src/tables/fit.ts';
 
 const cell = (text: string, attrs: Record<string, unknown> = {}) => schema.nodes.cell!.create(attrs, schema.nodes.paragraph!.create(null, text ? schema.text(text) : null));
 const row = (...cells: ReturnType<typeof cell>[]) => schema.nodes.tableRow!.create(null, cells);
@@ -103,5 +103,29 @@ describe('the widths a table keeps while the caret is in it', () => {
 
   it('measures nothing when a cell is not drawn', () => {
     assert.equal(measureColumns([{ left: 0, right: 1, width: null }], 1), null);
+  });
+});
+
+describe('a table resized from its corner', () => {
+  const sum = (widths: number[]) => widths.reduce((all, width) => all + width, 0);
+
+  it('scales every column in proportion, in whole pixels, to the width asked for', () => {
+    assert.deepEqual(scaleColumns([100, 200, 100], 800), [200, 400, 200]);
+    const narrower = scaleColumns([150, 351, 120, 195], 560);
+    assert.equal(sum(narrower), 560);
+    assert.ok(narrower.every(width => Number.isInteger(width)));
+    assert.ok(narrower[1]! > narrower[3]! && narrower[3]! > narrower[0]! && narrower[0]! > narrower[2]!);
+  });
+
+  it('keeps every column at 48 px or more, the others taking the rest', () => {
+    const widths = scaleColumns([60, 400], 200);
+    assert.deepEqual(widths, [48, 152]);
+    assert.deepEqual(scaleColumns([100, 100, 100], 50), [48, 48, 48]);
+  });
+
+  it('lands on a stop within 6 px of it', () => {
+    assert.equal(snapWidth(655, [660, 900]), 660);
+    assert.equal(snapWidth(906, [660, 900]), 900);
+    assert.equal(snapWidth(640, [660, 900]), 640);
   });
 });

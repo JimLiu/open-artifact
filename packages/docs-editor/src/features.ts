@@ -1,6 +1,5 @@
 /** Loads every feature of the page, each of which fills its slots and answers its keys. */
 import './selbar/index.ts';
-import './blockmenu/index.ts';
 import './history/index.ts';
 import './presence/index.ts';
 import './tabs/index.ts';

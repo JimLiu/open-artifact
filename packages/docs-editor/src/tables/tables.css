@@ -54,6 +54,221 @@
 [data-cell-swatch="#e7f1fb"] { background: var(--table-cell-blue); }
 [data-cell-swatch="#efedff"] { background: var(--table-cell-purple); }
 
+/* The handles drawn by a table (TableGrips.tsx, TableHandle.tsx, TableResize.tsx): their dots, and the pill a grip draws. */
+:root {
+  --table-grip-bg: #ffffff;
+  --table-grip-ring: rgb(31 30 29 / 0.32);
+  --table-grip-dots: rgb(31 30 29 / 0.55);
+  --table-handle-hover: #f5f4ed;
+}
+
+:root[data-theme="dark"] {
+  --table-grip-bg: #0b0b0b;
+  --table-grip-ring: rgb(250 249 245 / 0.32);
+  --table-grip-dots: var(--doc-muted);
+  --table-handle-hover: rgb(255 255 255 / 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --table-grip-bg: #0b0b0b;
+    --table-grip-ring: rgb(250 249 245 / 0.32);
+    --table-grip-dots: var(--doc-muted);
+    --table-handle-hover: rgb(255 255 255 / 0.1);
+  }
+}
+
+.table-grip,
+.table-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: grab;
+  user-select: none;
+}
+
+.table-grip::after,
+.table-handle::after {
+  content: "";
+  display: block;
+  background-image: radial-gradient(var(--table-grip-dots) 0.75px, transparent 0.85px);
+  background-size: 4px 4px;
+}
+
+/* A grip is a thin pill at rest; hovered, open or dragged, it fills its box and shows its dots. */
+.table-grip {
+  border-radius: 7px;
+}
+
+.table-grip::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--table-grip-bg);
+  border: 1px solid var(--table-grip-ring);
+  transition: width 120ms ease, height 120ms ease;
+}
+
+.table-grip[data-kind="col"]::before { width: 24px; height: 8px; }
+.table-grip[data-kind="col"]::after { width: 12px; height: 8px; }
+.table-grip[data-kind="row"]::before { width: 8px; height: 24px; }
+.table-grip[data-kind="row"]::after { width: 8px; height: 12px; }
+
+.table-grip:is(:hover, [data-active])::before {
+  width: 100%;
+  height: 100%;
+}
+
+.table-grip::after {
+  position: relative;
+}
+
+.table-grip:not(:hover):not([data-active])::after {
+  display: none;
+}
+
+/* The handle that drags the whole table: its dots, on a tint when hovered or dragged. */
+.table-handle {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  transition: background-color 100ms ease;
+}
+
+.table-handle::after {
+  width: 8px;
+  height: 12px;
+}
+
+.table-handle:is(:hover, [data-dragging]) {
+  background: var(--table-handle-hover);
+}
+
+/* The handle that resizes a table, beside its bottom-right corner: an arrow on a light square. */
+.table-resize {
+  cursor: ew-resize;
+  touch-action: none;
+  outline: 0;
+  color: var(--doc-muted);
+  user-select: none;
+  animation: table-resize-in 120ms ease;
+}
+
+@keyframes table-resize-in {
+  from { opacity: 0; }
+}
+
+.table-resize::before,
+.table-resize > svg {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+}
+
+.table-resize::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--doc-hover);
+  transition: background-color 100ms ease;
+}
+
+.table-resize > svg {
+  width: 12px;
+  height: 12px;
+  margin: 1px;
+}
+
+.table-resize:is(:hover, [data-dragging]) {
+  color: var(--doc-text);
+}
+
+.table-resize:hover::before {
+  background: rgb(31 30 29 / 0.1);
+}
+
+.table-resize[data-dragging]::before {
+  background: rgb(31 30 29 / 0.2);
+}
+
+/* The bars beside the table's last column and below its last row that add one more (TableAppend.tsx). */
+.table-append {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--doc-muted);
+  cursor: pointer;
+  user-select: none;
+  animation: table-resize-in 120ms ease;
+}
+
+.table-append::before {
+  content: "";
+  position: absolute;
+  border-radius: 4px;
+  background: var(--doc-hover);
+  transition: background-color 100ms ease;
+}
+
+.table-append[data-table-append="col"] {
+  padding-left: 4px;
+}
+
+.table-append[data-table-append="col"]::before {
+  inset: 0 0 0 4px;
+}
+
+.table-append[data-table-append="row"] {
+  padding-top: 4px;
+}
+
+.table-append[data-table-append="row"]::before {
+  inset: 4px 0 0 0;
+}
+
+.table-append > svg {
+  position: relative;
+  width: 12px;
+  height: 12px;
+}
+
+.table-append:hover {
+  color: var(--doc-text);
+}
+
+.table-append:hover::before {
+  background: rgb(31 30 29 / 0.1);
+}
+
+.table-append:active::before {
+  background: rgb(31 30 29 / 0.2);
+}
+
+/* A table whose corner is dragged is drawn as it will be once saved: every column at its set width (TableResize.tsx). */
+.doc-text table[data-resizing] {
+  max-width: none !important;
+}
+
+.doc-text table[data-resizing] > tbody > tr > :is(td, th) {
+  min-width: 48px !important;
+  max-width: none !important;
+}
+
+.doc-text table[data-resizing] > tbody > tr > [data-fit-cell] > * {
+  white-space: normal !important;
+}
+
 .table-drop-line {
   background: var(--doc-muted);
 }

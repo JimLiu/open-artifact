@@ -225,11 +225,18 @@
   min-width: 0;
 }
 
+/* The item's text starts on the box's line, as in any other list item. */
+.doc-text .doc-check-body > p {
+  margin: 0;
+}
+
+/* The box sits in the middle of the item's first line. */
 .doc-text .doc-check {
   flex: none;
   width: 1em;
   height: 1em;
-  margin-top: 0.32em;
+  line-height: inherit;
+  margin-top: calc((1lh - 1em) / 2);
   border-radius: 4px;
   border: 1.5px solid var(--doc-faint);
   background: var(--doc-page);
@@ -648,24 +655,35 @@
 
 .doc-fold-button {
   position: absolute;
-  inset-inline-start: -1.45rem;
+  inset-inline-start: -1.25rem;
   top: 0;
-  width: 1.45rem;
-  height: 100%;
+  width: 1.25rem;
+  /* The heading's first line, with the chevron in its middle. */
+  height: 1lh;
+  font: inherit;
+  line-height: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   opacity: 0;
   cursor: pointer;
   color: var(--doc-muted);
 }
+/*
+ * Two sides of a 7px square turned a quarter: the V lies in the half of the square it points to, so it is moved back by
+ * a quarter of the square's diagonal (2.5px) to sit in the middle.
+ */
 .doc-fold-button::before {
   content: '';
-  display: inline-block;
+  flex: none;
   width: 7px;
   height: 7px;
   border-right: 1.5px solid currentColor;
   border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg);
+  transform: translateY(-2.5px) rotate(45deg);
 }
-.doc-fold-button[aria-expanded="false"]::before { transform: rotate(-45deg); }
+.doc-fold-button[aria-expanded="false"]::before { transform: translateX(-2.5px) rotate(-45deg); }
 .doc-heading:hover > .doc-fold-button,
 .doc-fold-button:focus-visible,
 .doc-fold-button[aria-expanded="false"] { opacity: 1; }
@@ -740,6 +758,11 @@
 
 .ProseMirror-hideselection {
   caret-color: transparent;
+}
+
+/* Where a dragged block would land: a rounded bar between blocks. */
+.prosemirror-dropcursor-block {
+  border-radius: 999px;
 }
 
 .ProseMirror [draggable][contenteditable="false"] {

@@ -6,6 +6,7 @@
 import { type DOMOutputSpec, type Mark, type Node as PMNode, type NodeSpec, type MarkSpec, Schema } from 'prosemirror-model';
 import { DEVICE_FONTS, type DocFont, isDeviceFont, isDocFont, isFontSize, PARAGRAPH_STYLES, type ParagraphStyle, storedBlockStyle, TABLE_STYLES } from '@open-artifact/docs-core';
 import { isAllowedHref, normalizeHref } from '../selbar/link-url.ts';
+import type { EditorView } from 'prosemirror-view';
 import { MEDIA_ATTRS } from '../sync/page.ts';
 
 const blockAttrs = { bid: { default: null }, suggestId: { default: null }, suggestOp: { default: null } };
@@ -386,6 +387,20 @@ const marks: Record<string, MarkSpec> = {
     toDOM: (mark: Mark) => ['del', { class: 'doc-suggest doc-suggest-del', 'data-suggest-id': mark.attrs.suggestId }, 0],
   },
 };
+
+export const isTable = (node: PMNode): boolean => node.type.spec.tableRole === 'table';
+
+/** Whether the table being dragged would land in a table at `pos`: such a drop is refused. */
+export function droppingTableInTable(view: EditorView, pos: number): boolean {
+  const content = view.dragging?.slice.content;
+  if (!content || content.childCount !== 1 || !isTable(content.firstChild!)) return false;
+  const $pos = view.state.doc.resolve(Math.min(Math.max(pos, 0), view.state.doc.content.size));
+  for (let depth = $pos.depth; depth > 0; depth--) if (isTable($pos.node(depth))) return true;
+  return false;
+}
+
+// No drop cursor in a table while a table is dragged.
+for (const spec of Object.values(nodes)) spec.disableDropCursor ??= (view: EditorView, pos: { pos: number }) => droppingTableInTable(view, pos.pos);
 
 export const schema = new Schema({ nodes, marks });
 
