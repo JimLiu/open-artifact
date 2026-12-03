@@ -149,7 +149,7 @@ button[hidden]{display:none}
 .stage{position:relative;flex:1;min-height:560px}
 body.full .stage,body.library .stage{min-height:0}
 .stage>p{position:absolute;inset:0;margin:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--muted)}
-iframe{position:relative;display:block;border:0;width:100%;height:100%;background:transparent}
+iframe{position:absolute;inset:0;display:block;border:0;width:100%;height:100%;background:transparent}
 iframe:not([src]){display:none}
 .notice{position:absolute;left:12px;right:12px;top:12px;z-index:1;display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);box-shadow:0 4px 18px rgba(0,0,0,.14)}
 .notice[hidden],.notice .row[hidden]{display:none}

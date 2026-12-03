@@ -128,6 +128,19 @@ async function viewState(page) {
   return (await page.evaluateAll(expression)).find(v => v !== undefined) ?? null;
 }
 
+/** The heights of the view's page frame and of the stage it should fill, in the view. */
+async function frameHeights(page) {
+  const expression = `${IN_VIEW} ? [document.getElementById('page').getBoundingClientRect().height, document.getElementById('stage').getBoundingClientRect().height] : undefined`;
+  return (await page.evaluateAll(expression)).find(v => v !== undefined) ?? null;
+}
+
+/** Asserts the page's frame fills the stage under the bar (an inline view once framed it at the browser's 150px). */
+async function assertFrameFills(page, what) {
+  const [frame, stage] = await frameHeights(page);
+  assert.ok(stage >= 400, `${what}: the stage is ${stage}px tall`);
+  assert.equal(frame, stage, `${what}: the page's frame is ${frame}px tall in a ${stage}px stage`);
+}
+
 /** Whether the static page shows inside the view. */
 async function pageShows(page) {
   return (await page.evaluateAll(`${IN_PAGE} ? true : undefined`)).includes(true);
@@ -257,6 +270,7 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
     const page = await openHost('ok', IN_PAGE);
     try {
       assert.ok(await pageShows(page), `the page did not show in the view: ${page.problems.join('; ')}`);
+      await assertFrameFills(page, 'inline card');
       await sleep(HELLO_MS + 1000);
       const state = await viewState(page);
       assert.equal(state.notice, false, `the view says the page did not show: ${state.why}`);
@@ -363,6 +377,7 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
       assert.ok(await page.waitFor(IN_PAGE, 20000), `the artifact did not show in the view: ${page.problems.join('; ')}`);
       bar = await viewBar(page);
       assert.deepEqual([bar.bar, bar.title, bar.back], [true, 'Shown in the chat', true]);
+      await assertFrameFills(page, 'an artifact opened from the library');
 
       await page.evaluateAll(`${IN_VIEW} ? (document.getElementById('back').click(), true) : undefined`);
       assert.ok(await page.waitFor(IN_LIBRARY, 20000), 'Library did not go back to the library page');
