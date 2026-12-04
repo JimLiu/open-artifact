@@ -63,7 +63,7 @@ and the command ends with the link.
 | Option | Means |
 | --- | --- |
 | `--no-copy` / `--copy` | Whether viewers may copy it into their own Open Artifact. |
-| `--auto on` / `--auto off` | Update the share by itself 30 seconds after you stop changing the artifact. Off by default. |
+| `--auto on` / `--auto off` | Update the share by itself 30 seconds after you stop changing the artifact, at most once a minute. Off by default. |
 | `--update` | Send a new revision now. Only files that changed are uploaded; the service keeps the rest. |
 | `--status` | Show the link, when it was last updated, and its settings. |
 | `--refresh` | Read the share again from the service. |
@@ -74,9 +74,12 @@ Every update sends the artifact's current title. If a file changes while it is b
 once; a second change ends it with `conflict`, and you run it again.
 
 With `--auto on`, the daemon watches the folder and sends one update at a time. It skips an update when nothing that
-is shared changed, waits longer after each failure (up to 30 minutes), and stops trying on a failure that waiting will
-not fix (signed out, the share stopped at the service, too large, out of quota): `share <id> --status` says why. When
-the daemon starts again, a share whose files changed while it was off is updated.
+is shared changed, starts at most one update a minute for each artifact however often it changes, waits longer after
+each failure (up to 30 minutes), and stops trying on a failure that waiting will not fix (signed out, the share stopped
+at the service, too large, out of quota): `share <id> --status` says why. When the service says there were too many
+updates (`rate_limited`), the next try waits at least as long as its `retry-after`; this shows in `--status` and the
+Share panel, with when the next try is, only when it happens several times in a row (a manual Update now shows it at
+once). When the daemon starts again, a share whose files changed while it was off is updated.
 
 ## Settings
 

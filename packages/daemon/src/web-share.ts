@@ -56,6 +56,15 @@ import { listSharedFiles, listingDigest, manifestFiles, readShared, type HashCac
 /** How long after the folder goes quiet an automatic update runs (`OPEN_ARTIFACT_SHARE_AUTO_MS` in tests). */
 export const SHARE_AUTO_DELAY_MS = 30_000;
 
+/**
+ * The least time between the starts of two automatic updates of one artifact, however often its files change: the
+ * service limits new revisions per account (`rate_limited`), and an artifact edited all day must not use them all.
+ */
+export const SHARE_AUTO_MIN_INTERVAL_MS = 60_000;
+
+/** Automatic tries the service answers `rate_limited` in a row before the share's status shows it as a failure. */
+const AUTO_RATE_LIMITS_QUIET = 3;
+
 /** The longest wait between automatic tries after failures. */
 const AUTO_BACKOFF_MAX_MS = 30 * 60_000;
 
@@ -120,6 +129,12 @@ interface AutoState {
   failures: number;
   lastError: string | null;
   code: string | null;
+  /** When the last automatic update started (ms), for {@link SHARE_AUTO_MIN_INTERVAL_MS}. */
+  startedAt: number | null;
+  /** No automatic try before this (ms): the service's `retry-after`. */
+  notBefore: number;
+  /** `rate_limited` answers in a row. */
+  limited: number;
 }
 
 /** Options of {@link WebShareHub}. */
@@ -141,6 +156,8 @@ export interface WebShareHubOptions {
   emit?: (event: Extract<LibraryEvent, { type: 'webshare/progress' | 'webshare/account' }>) => void;
   /** Ms after the folder goes quiet before an automatic update. Default {@link SHARE_AUTO_DELAY_MS}. */
   autoDelayMs?: number;
+  /** Least ms between the starts of two automatic updates of one artifact. Default {@link SHARE_AUTO_MIN_INTERVAL_MS}. */
+  autoMinIntervalMs?: number;
   /** Ms of the first wait after a failure (an automatic update's, an upload's); doubled each time. Default 1000. */
   retryMs?: number;
   /** Watches shared folders for automatic updates (tests call {@link WebShareHub.touched} instead). Default true. */
@@ -867,7 +884,7 @@ export class WebShareHub {
     if (!record?.share?.auto || this.closed) return;
     let state = this.autos.get(id);
     if (!state) {
-      state = { watcher: null, timer: undefined, nextAt: null, failures: 0, lastError: null, code: null };
+      state = { watcher: null, timer: undefined, nextAt: null, failures: 0, lastError: null, code: null, startedAt: null, notBefore: 0, limited: 0 };
       this.autos.set(id, state);
       if (this.o.watch !== false) {
         try {
@@ -900,6 +917,15 @@ export class WebShareHub {
     return this.o.autoDelayMs ?? SHARE_AUTO_DELAY_MS;
   }
 
+  private minInterval(): number {
+    return this.o.autoMinIntervalMs ?? SHARE_AUTO_MIN_INTERVAL_MS;
+  }
+
+  /** The soonest an automatic update of `state`'s artifact may start: a minute after the last start, after `retry-after`. */
+  private earliest(state: AutoState): number {
+    return Math.max(state.notBefore, state.startedAt === null ? 0 : state.startedAt + this.minInterval());
+  }
+
   /**
    * Whether the shared files of the folder are not those of the live revision: their digest differs from the one kept
    * with the share (a share kept without one counts as changed, once). File times and the service's clock are never
@@ -924,7 +950,9 @@ export class WebShareHub {
     const state = this.autos.get(id);
     if (!state || this.closed) return;
     clearTimeout(state.timer);
-    state.nextAt = Date.now() + ms;
+    const at = Math.max(Date.now() + ms, this.earliest(state));
+    ms = at - Date.now();
+    state.nextAt = at;
     state.timer = setTimeout(() => {
       state.timer = undefined;
       if (!this.queue.includes(id)) this.queue.push(id);
@@ -956,21 +984,36 @@ export class WebShareHub {
       return;
     }
     if (this.ops.has(id)) return this.schedule(id, this.delay());
+    // Too soon (a minute since the last start, or the service's retry-after): later, not now.
+    if (Date.now() < this.earliest(state)) return this.schedule(id, 0);
     try {
       if (!this.changedSince(record)) return;
+      state.startedAt = Date.now();
       await this.run(record, 'update', {});
-      Object.assign(state, { failures: 0, lastError: null, code: null });
+      Object.assign(state, { failures: 0, lastError: null, code: null, notBefore: 0, limited: 0 });
     } catch (error) {
       const failure = error instanceof OpenArtifactError ? error : new OpenArtifactError('error', message(error));
       state.failures++;
-      Object.assign(state, { lastError: failure.message, code: failure.code });
       if (failure.code === 'cancelled' || AUTO_STOPS.has(failure.code)) {
+        Object.assign(state, { lastError: failure.message, code: failure.code });
         await this.gone(id, failure);
         return;
       }
       const retryAfter = webShareDetail(failure).retry_after;
-      const wait = retryAfter !== undefined ? retryAfter * 1000 : Math.min(AUTO_BACKOFF_MAX_MS, (this.o.retryMs ?? 1000) * 2 ** Math.min(state.failures, 16));
-      this.schedule(id, Math.max(wait, this.delay()));
+      const backoff = Math.min(AUTO_BACKOFF_MAX_MS, (this.o.retryMs ?? 1000) * 2 ** Math.min(state.failures, 16));
+      if (failure.code === 'rate_limited') {
+        // The service's limit on revisions: wait as long as it says (else back off), and say nothing until it keeps
+        // happening; then the status names it, and next_at says when the next try is.
+        state.limited++;
+        state.notBefore = Date.now() + (retryAfter !== undefined ? retryAfter * 1000 : backoff);
+        const quiet = state.limited < AUTO_RATE_LIMITS_QUIET;
+        Object.assign(state, { lastError: quiet ? null : failure.message, code: quiet ? null : failure.code });
+        this.o.log(`share: automatic update of ${id} is rate limited; next try ${new Date(this.earliest(state)).toISOString()}`);
+        this.schedule(id, this.delay());
+        return;
+      }
+      Object.assign(state, { lastError: failure.message, code: failure.code, limited: 0 });
+      this.schedule(id, Math.max(retryAfter !== undefined ? retryAfter * 1000 : backoff, this.delay()));
     }
   }
 }

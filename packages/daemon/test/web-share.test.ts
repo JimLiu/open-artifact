@@ -45,7 +45,7 @@ async function rig(fakeOptions: FakeShareOptions = {}, hubOptions: Partial<WebSh
   const logs: string[] = [];
   const events: LibraryEvent[] = [];
   const settings = (): OpenArtifactSettings => ({ ...DEFAULT_SETTINGS, share });
-  const hub = new WebShareHub({ store, settings, version: VERSION, browse: null, log: (line) => logs.push(line), emit: (e) => events.push(e), watch: false, retryMs: 5, autoDelayMs: 60, ...hubOptions });
+  const hub = new WebShareHub({ store, settings, version: VERSION, browse: null, log: (line) => logs.push(line), emit: (e) => events.push(e), watch: false, retryMs: 5, autoDelayMs: 60, autoMinIntervalMs: 0, ...hubOptions });
   hubs.push(hub);
   return { fake, hub, share, logs, events, said: () => JSON.stringify({ logs, events }) };
 }
@@ -370,6 +370,100 @@ test('an automatic update that fails backs off and tries again; one the person m
   await until(() => r.hub.status(id).auto.code === 'unauthorized', 3000);
   assert.equal(r.hub.status(id).auto.next_at, null);
   assert.equal((await r.hub.account()).signedIn, false);
+});
+
+test('automatic updates start at most once per interval per artifact, however often the files change', async () => {
+  const r = await rig({}, { autoDelayMs: 20, autoMinIntervalMs: 600 });
+  await signIn(r);
+  const id = artifact({ 'a.json': '1' });
+  await r.hub.share(id);
+  await r.hub.settings(id, { auto: true });
+  await until(() => !r.hub.busy() && r.hub.status(id).auto.next_at === null, 3000);
+  const content = (): string => store.require(id).share!.content_id;
+  const root = store.require(id).root;
+  const first = content();
+  const t0 = Date.now();
+  writeFileSync(join(root, 'a.json'), '2');
+  r.hub.touched(id);
+  await until(() => content() !== first, 3000);
+  const startedBy = Date.now();
+  const second = content();
+  // Edits all the while: none starts an update before the interval is up.
+  for (let i = 3; i < 10; i++) {
+    writeFileSync(join(root, 'a.json'), String(i));
+    r.hub.touched(id);
+    const next = Date.parse(r.hub.status(id).auto.next_at!);
+    assert.ok(next >= t0 + 600, `next try ${next - t0} ms after the first change, not before the interval`);
+    await new Promise((done) => setTimeout(done, 30));
+  }
+  if (Date.now() - t0 < 550) assert.equal(content(), second, 'not yet');
+  await until(() => content() !== second, 3000);
+  assert.ok(Date.now() - t0 >= 600, 'the second automatic update came after the interval');
+  assert.ok(startedBy - t0 < 600);
+  await until(() => !r.hub.busy(), 3000);
+  assert.equal(r.fake.shares.get(store.require(id).share!.id)!.live!.files[0]!.sha256, createHash('sha256').update('9').digest('hex'));
+});
+
+test('rate_limited: an automatic update waits for retry-after, quietly, and says so only when it keeps happening', async () => {
+  const r = await rig({}, { autoDelayMs: 20, autoMinIntervalMs: 0 });
+  await signIn(r);
+  const id = artifact({ 'a.json': '1' });
+  await r.hub.share(id);
+  await r.hub.settings(id, { auto: true });
+  await until(() => !r.hub.busy() && r.hub.status(id).auto.next_at === null, 3000);
+  const content = (): string => store.require(id).share!.content_id;
+  const root = store.require(id).root;
+  const posts = (): number => r.fake.requests.filter((q) => q.method === 'POST' && /\/contents$/.test(q.path)).length;
+
+  // Once, with retry-after 1: no error shown, and nothing tried again for a second, edits or not.
+  const first = content();
+  r.fake.failNext('POST', /\/contents$/, { status: 429, code: 'rate_limited', headers: { 'retry-after': '1' } });
+  const before = posts();
+  writeFileSync(join(root, 'a.json'), '2');
+  r.hub.touched(id);
+  await until(() => posts() === before + 1 && !r.hub.busy(), 3000);
+  const limitedAt = Date.now();
+  let auto = r.hub.status(id).auto;
+  assert.equal(auto.last_error, null, 'a single rate limit is not shown');
+  assert.equal(auto.code, null);
+  assert.ok(Date.parse(auto.next_at!) >= limitedAt + 900, 'the next try waits for retry-after');
+  for (const text of ['3', '4']) {
+    writeFileSync(join(root, 'a.json'), text);
+    r.hub.touched(id);
+    assert.ok(Date.parse(r.hub.status(id).auto.next_at!) >= limitedAt + 900, 'an edit does not bring it sooner');
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(posts(), before + 1, 'nothing tried before retry-after');
+  await until(() => content() !== first, 4000);
+  assert.ok(Date.now() - limitedAt >= 900);
+  assert.equal(r.hub.status(id).auto.last_error, null);
+
+  // It keeps happening: then the status says so, with when the next try is.
+  r.fake.failNext('POST', /\/contents$/, { status: 429, code: 'rate_limited', headers: { 'retry-after': '0' }, times: 3 });
+  writeFileSync(join(root, 'a.json'), '5');
+  r.hub.touched(id);
+  await until(() => r.hub.status(id).auto.code === 'rate_limited', 5000);
+  auto = r.hub.status(id).auto;
+  assert.ok(auto.last_error);
+  assert.ok(auto.next_at, 'it says when it tries again');
+  // The next try goes through, and the note goes.
+  await until(() => r.hub.status(id).auto.code === null && !r.hub.busy() && !r.hub.status(id).behind, 8000);
+  assert.equal(r.hub.status(id).auto.last_error, null);
+});
+
+test('rate_limited on Update now: the person sees it, with retry-after', async () => {
+  const r = await rig();
+  await signIn(r);
+  const id = artifact({ 'a.json': '1' });
+  await r.hub.share(id);
+  writeFileSync(join(store.require(id).root, 'a.json'), '2');
+  r.fake.failNext('POST', /\/contents$/, { status: 429, code: 'rate_limited', headers: { 'retry-after': '120' } });
+  await assert.rejects(r.hub.update(id), (error: unknown) => {
+    const e = error as { code: string; current?: { retry_after?: number } };
+    return e.code === 'rate_limited' && e.current?.retry_after === 120;
+  });
+  assert.equal(r.hub.status(id).behind, true);
 });
 
 test('share.enabled false: starting, updating, the facts, the settings and signing in are refused; stopping still works', async () => {

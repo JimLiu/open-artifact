@@ -746,6 +746,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       emit: (event) => this.libraryEvent(event),
       preview: (record) => this.sharePreview(record),
       ...(Number(process.env.OPEN_ARTIFACT_SHARE_AUTO_MS) > 0 ? { autoDelayMs: Number(process.env.OPEN_ARTIFACT_SHARE_AUTO_MS) } : {}),
+      ...(Number(process.env.OPEN_ARTIFACT_SHARE_AUTO_MIN_MS) >= 0 && process.env.OPEN_ARTIFACT_SHARE_AUTO_MIN_MS ? { autoMinIntervalMs: Number(process.env.OPEN_ARTIFACT_SHARE_AUTO_MIN_MS) } : {}),
     });
     this.data = new DataRefresher({
       store: this.store,

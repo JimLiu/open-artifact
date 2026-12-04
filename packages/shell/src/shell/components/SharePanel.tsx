@@ -69,8 +69,8 @@ import {
   type RemoteInfo,
   type RemoteState,
 } from '../../lib/publish.ts';
-import { t, type MessageKey } from '../../lib/i18n.ts';
-import { endedText, factsLine, isRunning, leftOutLines, manageUrl, progressShare, progressText, refusalText, webShareStage } from '../../lib/web-share.ts';
+import { locale, t, type MessageKey } from '../../lib/i18n.ts';
+import { autoNote, endedText, factsLine, isRunning, leftOutLines, manageUrl, progressShare, progressText, refusalText, webShareStage } from '../../lib/web-share.ts';
 import type { Said } from '../../lib/publish.ts';
 import { networkStatus, shareLayout } from '../../lib/share-layout.ts';
 import { command, exportFormat, openExternal, requestExports } from '../bridge.ts';
@@ -1082,6 +1082,7 @@ function WebShared({ status, enabled, signedIn }: { status: WebShareStatusView; 
   const busy = useShell((state) => state.webShare.busy);
   const share = status.share!;
   const updating = busy === 'update' || (isRunning(status.progress) && status.progress.kind === 'update');
+  const note = autoNote(status.auto, (iso) => new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }));
   return (
     <div data-webshare-shared="">
       <div className={ROW} title={share.url}>
@@ -1121,8 +1122,10 @@ function WebShared({ status, enabled, signedIn }: { status: WebShareStatusView; 
           </Button>
         </div>
       ) : null}
-      {status.auto.last_error && enabled ? (
-        <p className="mb-0 mt-1 text-xs text-warning">{t('wsAutoFailed', { error: status.auto.last_error })}</p>
+      {note && enabled ? (
+        <p data-webshare-auto-note={status.auto.code ?? ''} className="mb-0 mt-1 text-xs text-warning">
+          {t(note.key, note.vars)}
+        </p>
       ) : null}
       {enabled ? (
         <div className="mt-1">

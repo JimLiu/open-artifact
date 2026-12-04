@@ -11,6 +11,7 @@ import { ApiError, createLibraryApi } from '../src/lib/api.ts';
 import { translate, type MessageKey } from '../src/lib/i18n.ts';
 import type { Said } from '../src/lib/publish.ts';
 import {
+  autoNote,
   endedText,
   factsLine,
   leftOutLines,
@@ -118,6 +119,15 @@ describe('failures as sentences', () => {
     assert.equal(zh(endedText({ status: 'removed', url: 'u', at: '' })), '分享服务撤下了这个链接。');
     assert.equal(endedText({ status: 'revoked', url: 'u', at: '' }).key, 'wsRevokedElsewhere');
     assert.equal(endedText({ status: 'gone', url: 'u', at: '' }).key, 'wsGoneElsewhere');
+  });
+
+  it('automatic updates: a failure is said; a rate limit that keeps happening says when the next try is', () => {
+    const clock = (iso: string): string => iso.slice(11, 16);
+    assert.equal(autoNote({ on: true, next_at: null, last_error: null, code: null }, clock), null);
+    assert.equal(en(autoNote({ on: true, next_at: '2026-01-01T10:00:00.000Z', last_error: 'Boom.', code: 'server_failed' }, clock)!), 'The last automatic update failed: Boom.');
+    const limited = autoNote({ on: true, next_at: '2026-01-01T10:05:00.000Z', last_error: 'Slow down.', code: 'rate_limited' }, clock)!;
+    assert.equal(en(limited), 'The share service is limiting updates for now. The next automatic update is at 10:05.');
+    assert.equal(zh(limited), '分享服务暂时限制了更新次数。下一次自动更新在 10:05。');
   });
 
   it('every ws* message has a Chinese one', () => {

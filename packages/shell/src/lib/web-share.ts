@@ -198,6 +198,16 @@ export function webShareFailureText(error: WebShareFailure, host: string, transl
   return head;
 }
 
+/**
+ * What the panel says about automatic updates, or `null`: the last one failed (with why), or the service keeps limiting
+ * them (with when the next try is, `clock` rendering `next_at`). A single rate limit is not said: the daemon waits.
+ */
+export function autoNote(auto: WebShareStatusView['auto'], clock: (iso: string) => string): Said | null {
+  if (!auto.last_error) return null;
+  if (auto.code === 'rate_limited' && auto.next_at) return { key: 'wsAutoRateLimited', vars: { time: clock(auto.next_at) } };
+  return { key: 'wsAutoFailed', vars: { error: auto.last_error } };
+}
+
 /** A share that ended without this computer stopping it: stopped elsewhere, taken down (with the reason), or gone. */
 export function endedText(ended: WebShareEnded): Said {
   if (ended.status === 'removed') return ended.reason ? { key: 'wsRemovedReason', vars: { reason: ended.reason } } : { key: 'wsRemoved' };
