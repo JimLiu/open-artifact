@@ -214,14 +214,16 @@ snapshot (`resetBroker(() => provider)`); `e2e/fixtures/snapshot-shell/` is a sm
 a `snapshot` and the Shell's own bar becomes a snapshot view, so you do not hide it (`?toolbar=0`) and draw a second
 bar of your own:
 
-- Left: your brand link (your small image, or the Open Artifact mark), the title as text, the read-only mark, and
-  "Updated 27 minutes ago" (re-read as time passes; the full date and time on hover).
-- Right: at most one main action (a labelled button with an icon that can show progress and failure), then a "more"
-  menu (⋯) of your links and actions.
-- Never: the title menu, Share, History, comments, Ask (nor the Ask pane, even with `?ask=1`), who else is here, the
+- Left: your home link (an icon: your small image, or a house; its label is its name and tooltip), the title, and
+  "Read-only" in quiet text.
+- The title opens a menu below it: first "Updated 27 minutes ago" (a line, not a row: re-read as time passes, the full
+  date and time on hover), then your rows (links, actions and separators). With no updated time and no rows, the title
+  is plain text.
+- Right: at most one main action (a labelled button with an icon that can show progress and failure).
+- Never: the artifact menu, Share, History, comments, Ask (nor the Ask pane, even with `?ask=1`), who else is here, the
   save state, the account, Close, the AI mark or the usage notice.
-- On a narrow screen the brand, the read-only mark and the main action keep only their icons (their names stay for
-  screen readers) and the updated time hides; a docs artifact keeps its shorter bar.
+- On a narrow screen the title truncates, "Read-only" is left to screen readers and the main action keeps only its icon
+  (its name stays for screen readers); a docs artifact keeps its shorter bar.
 
 The Shell reads such a boot as a viewer's with no daemon behind it (`typeServer: { role: 'viewer' }`), whatever else it
 says. The static part is in the boot; the actions are callbacks, set with `setSnapshotActions` from
@@ -229,7 +231,7 @@ says. The static part is in the boot; the actions are callbacks, set with `setSn
 yours, already translated; the Shell translates its own words.
 
 ```tsx
-import { Copy, Flag } from 'lucide-react';
+import { Copy, Flag, Printer } from 'lucide-react';
 import { setSnapshotActions } from '<shell>/src/shell/snapshot.ts';
 
 window.__OPEN_ARTIFACT_BOOT__ = {
@@ -247,14 +249,15 @@ setSnapshotActions({
       }
     },
   },
-  menu: [
+  menu: [ // the title's menu, under "Updated 27 minutes ago"
+    { label: 'Print', icon: <Printer />, run: () => print() },
+    { separator: true }, // only between two rows: one at the start, at the end or next to another is dropped
     { label: 'Report this page', href: 'https://example.com/report', icon: <Flag /> }, // a new tab, rel="noopener noreferrer nofollow"
-    { label: 'Print', run: () => print() },
   ],
 });
 ```
 
-A snapshot boot with nothing else (`snapshot: {}`) still shows the title and the read-only mark. `?toolbar=0` still
+A snapshot boot with nothing else (`snapshot: {}`) still shows the title (as plain text) and the read-only mark. `?toolbar=0` still
 hides the whole bar. [Embed reference](../spec/embed.md#snapshot-view) has the fields.
 
 ## Webview checklist

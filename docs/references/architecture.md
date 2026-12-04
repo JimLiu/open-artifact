@@ -868,8 +868,9 @@ Switch artifact.
 What the Shell's bar shows is one model, `barSlots` in `packages/shell/src/shell/bar.ts`, from the boot, the role
 (`roleOf`) and the host (`caps.toolbar`): the local owner, a type server's own Shell and its guests, a cloud site's
 roles, and the snapshot view. A page that mounts the Shell's `App` itself to show a read-only snapshot to anyone with a
-link sets `ShellBoot.snapshot` (the brand link, when it was updated) and calls `setSnapshotActions` (`shell/snapshot.ts`:
-the main action, whose state machine is `nextRunState`, and the "more" menu). The store keeps such a boot as a viewer's
+link sets `ShellBoot.snapshot` (the home link, when it was updated) and calls `setSnapshotActions` (`shell/snapshot.ts`:
+the main action, whose state machine is `nextRunState`, and the rows of the menu the title opens, cleaned by
+`menuRows`; the bar's title is `'snapshot-menu'` when there is an updated time or a row). The store keeps such a boot as a viewer's
 with no daemon behind it (`bootAsKept`: `typeServer: { role: 'viewer' }`), and `App` leaves out the Ask pane and the
 usage notice. See [embedding](../integrating/embedding.md#a-read-only-snapshot-for-anyone-with-a-link).
 

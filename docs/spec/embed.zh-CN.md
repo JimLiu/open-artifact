@@ -123,17 +123,19 @@ Shell 读取 `GET /api/open-artifact.embed`（`hosts`：已连接适配器在 `c
 
 | 字段 | |
 | --- | --- |
-| `brand?` | `{ label, href, logoUrl? }`：左边的“首页”链接（同一标签页打开）。没有 `logoUrl`：显示 Open Artifact 标志。`href` 和 `logoUrl` 必须是 `https:`/`http:` 地址或本源上的路径，`label` 1–120 个字符；否则不显示品牌 |
-| `updatedAt?` | ISO 8601：“更新于 27 分钟前”，完整日期和时间作为提示；解析不了的时间不显示 |
+| `brand?` | `{ label, href, logoUrl? }`：左边的首页链接，一个与顶栏按钮同样大小的图标（同一标签页打开）。没有 `logoUrl`：显示房子图标。`label` 是它的无障碍名称和悬停提示，不显示在旁边。`href` 和 `logoUrl` 必须是 `https:`/`http:` 地址或本源上的路径，`label` 1–120 个字符；否则不显示这个链接 |
+| `updatedAt?` | ISO 8601：标题菜单的第一行“更新于 27 分钟前”（不是菜单项，不获得焦点），完整日期和时间作为提示；解析不了的时间不显示 |
 
 `setSnapshotActions({ main?, menu? })` 设置顶栏在启动数据之外提供的内容；再调一次会把两者都换掉（正在运行的操作不再跟踪，按钮回到空闲）。不是快照视图时不起作用。
 
 | 字段 | |
 | --- | --- |
 | `main?` | `{ label, icon, run({ progress }) }`，或 `null`：主操作。`run` 可以返回 promise；运行期间按钮处于忙碌状态（`aria-busy`，显示“处理中…”或最后一次 `progress(text)`），再按不起作用；结束后回到空闲，抛错或 reject 时进入失败状态（显示错误信息，没有则显示“没有成功，再试一次”），再按一次会重新运行 |
-| `menu?` | “更多”菜单的行，按顺序：`{ label, icon?, href }`（一个 `<a>`，`target="_blank"`，`rel="noopener noreferrer nofollow"`；地址不安全的行会被去掉）或 `{ label, icon?, run() }`。为空：没有菜单 |
+| `menu?` | 点标题打开的菜单里、更新时间那一行下面的行，按顺序：`{ label, icon?, href }`（一个 `<a>`，`target="_blank"`，`rel="noopener noreferrer nofollow"`；地址不安全的行会被去掉）、`{ label, icon?, run() }`，或 `{ separator: true }`（只保留在两行之间的）。既没有行也没有 `updatedAt` 时，标题是纯文本 |
 
-供测试用的数据属性：`header[data-shell-snapshot]`、`[data-shell-snapshot-brand]`、`[data-shell-title]`、`[data-shell-snapshot-readonly]`、`time[data-shell-snapshot-updated]`、`[data-shell-snapshot-main="idle|busy|failed"]`、`[data-shell-snapshot-more]`。
+顶栏从左到右：首页链接、标题、“只读”（淡色文字，窄屏上只留给读屏软件），右边是主操作。标题是带下拉箭头的按钮，在下方打开菜单，与标题左端对齐；Escape 关闭菜单并把焦点还给标题，方向键在各行之间移动。
+
+供测试用的数据属性：`header[data-shell-snapshot]`、`a[data-shell-snapshot-brand]`、`[data-shell-title]`（标题按钮，没有菜单时是纯文本；它的文字就是标题）、`button[data-shell-snapshot-menu]`（同一个按钮）、`time[data-shell-snapshot-updated]`（在打开的菜单里）、`[data-shell-snapshot-readonly]`、`[data-shell-snapshot-main="idle|busy|failed"]`。
 
 ## 远程页面
 

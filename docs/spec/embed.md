@@ -158,8 +158,8 @@ For a page that mounts the Shell's `App` itself to show a read-only snapshot to 
 
 | Field | |
 | --- | --- |
-| `brand?` | `{ label, href, logoUrl? }`: the "home" link at the left (same tab). `logoUrl` absent: the Open Artifact mark. `href` and `logoUrl` must be an `https:`/`http:` URL or a path on this origin, `label` 1–120 characters; otherwise there is no brand |
-| `updatedAt?` | ISO 8601: "Updated 27 minutes ago", the full date and time as its title; a time that does not parse is left out |
+| `brand?` | `{ label, href, logoUrl? }`: the home link at the left, an icon the size of the bar's buttons (same tab). `logoUrl` absent: a house. `label` is its accessible name and tooltip, not shown beside it. `href` and `logoUrl` must be an `https:`/`http:` URL or a path on this origin, `label` 1–120 characters; otherwise there is no link |
+| `updatedAt?` | ISO 8601: "Updated 27 minutes ago" as the first line of the title's menu (not a row: it takes no focus), the full date and time as its title; a time that does not parse is left out |
 
 `setSnapshotActions({ main?, menu? })` sets what the bar offers beyond the boot; called again, it replaces both (a run
 in progress is let go and the button is idle). No effect outside a snapshot view.
@@ -167,11 +167,16 @@ in progress is let go and the button is idle). No effect outside a snapshot view
 | Field | |
 | --- | --- |
 | `main?` | `{ label, icon, run({ progress }) }`, or `null`: the main action. `run` may return a promise; while it runs the button is busy (`aria-busy`, "Working…" or the last `progress(text)`) and a press does nothing; it settles idle, or failed when it throws or rejects (the error's message, else "Didn't work — try again"), and a press runs it again |
-| `menu?` | rows of the "more" menu, in order: `{ label, icon?, href }` (an `<a>` with `target="_blank"` and `rel="noopener noreferrer nofollow"`; an unsafe address drops the row) or `{ label, icon?, run() }`. Empty: no menu |
+| `menu?` | rows of the menu the title opens, in order, under the updated line: `{ label, icon?, href }` (an `<a>` with `target="_blank"` and `rel="noopener noreferrer nofollow"`; an unsafe address drops the row), `{ label, icon?, run() }`, or `{ separator: true }` (kept only between two rows). With no rows and no `updatedAt`, the title is plain text |
 
-Data attributes for tests: `header[data-shell-snapshot]`, `[data-shell-snapshot-brand]`, `[data-shell-title]`,
-`[data-shell-snapshot-readonly]`, `time[data-shell-snapshot-updated]`, `[data-shell-snapshot-main="idle|busy|failed"]`,
-`[data-shell-snapshot-more]`.
+The bar, left to right: the home link, the title, "Read-only" (quiet text, only for screen readers on a narrow bar),
+then the main action at the right. The title is a button with a chevron that opens the menu below it, aligned to its
+start; Escape closes the menu and gives the focus back to the title, and the arrow keys move through the rows.
+
+Data attributes for tests: `header[data-shell-snapshot]`, `a[data-shell-snapshot-brand]`, `[data-shell-title]` (the
+title button, or plain text when there is no menu; its text is the title), `button[data-shell-snapshot-menu]` (the same
+button), `time[data-shell-snapshot-updated]` (in the open menu), `[data-shell-snapshot-readonly]`,
+`[data-shell-snapshot-main="idle|busy|failed"]`.
 
 ## Remote pages
 
