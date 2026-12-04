@@ -1,9 +1,9 @@
 /**
  * The Shell's bar: the title menu, the working indicator and the page's save
  * state on the left; who else is here, History, Share, comments, Ask agent
- * and Close on the right. A snapshot view (`boot.snapshot`) shows the brand
- * link, the title, the read-only mark and when it was updated on the left,
- * and the embedding page's main action and "more" menu on the right.
+ * and Close on the right. A snapshot view (`boot.snapshot`) shows the home
+ * link, the title (which opens the snapshot's menu) and the read-only mark on
+ * the left, and the embedding page's main action on the right.
  */
 
 import { PanelLeft, CloudAlert, History, LoaderCircle, Lock, MessageSquare, RotateCw, X } from 'lucide-react';
@@ -24,7 +24,8 @@ import { SharePanel } from './SharePanel.tsx';
 import { CommentsButton } from './CommentsButton.tsx';
 import { TitleMenu } from './TitleMenu.tsx';
 import { AiBadge } from './AiBadge.tsx';
-import { SnapshotBrand, SnapshotMain, SnapshotMore, SnapshotReadOnly, SnapshotUpdated } from './SnapshotBar.tsx';
+import { SnapshotBrand, SnapshotMain, SnapshotReadOnly, SnapshotTitleMenu } from './SnapshotBar.tsx';
+import { useSnapshot } from '../snapshot.ts';
 
 /** "<Agent> is working…" while the owner session runs. */
 function Working() {
@@ -139,10 +140,11 @@ export function TopBar() {
   const hostToolbar = useShell((state) => !!state.host?.caps.toolbar);
   const settings = useShell((state) => state.share.view?.cloud?.settings);
   const cloud = useCloud();
-  const bar = barSlots(boot, { hostToolbar, settings });
+  const snapshotRows = useSnapshot((state) => state.menu.length > 0);
+  const bar = barSlots(boot, { hostToolbar, settings, snapshotRows });
   const docs = bar.short;
   return (
-    <header aria-label={t('artifactOptions')} data-shell-snapshot={bar.snapshotActions ? '' : undefined} className={cn("flex shrink-0 items-center gap-2 border-b border-line bg-surface pl-2.5 pr-2 max-sm:gap-1 max-sm:px-1.5", docs ? 'h-10' : 'h-12')}>
+    <header aria-label={t('artifactOptions')} data-shell-snapshot={bar.snapshot ? '' : undefined} className={cn("flex shrink-0 items-center gap-2 border-b border-line bg-surface pl-2.5 pr-2 max-sm:gap-1 max-sm:px-1.5", docs ? 'h-10' : 'h-12')}>
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
         {bar.brand === 'site' && cloud?.site?.brand ? (
           <a href={`${cloud.appOrigin}/`} className="flex min-w-0 max-w-40 shrink-0 items-center rounded px-1 hover:bg-hover">
@@ -152,11 +154,12 @@ export function TopBar() {
         {bar.brand === 'snapshot' ? <SnapshotBrand /> : null}
         {docs && <button aria-label={t('documentTabs')} className="hidden size-7 shrink-0 items-center justify-center [@media(max-width:480px)_and_(pointer:coarse)]:inline-flex"
           onClick={() => runAction('open_page_list')}><PanelLeft className="size-4" /></button>}
-        {bar.title === 'text' ? <span {...(bar.snapshotActions && { title, 'data-shell-title': '' })} className={cn('truncate font-medium', bar.snapshotActions && 'min-w-0')}>{title}</span> : <TitleMenu />}
+        {bar.title === 'snapshot-menu' ? <SnapshotTitleMenu title={title ?? ''} />
+          : bar.title === 'text' ? <span {...(bar.snapshot && { title, 'data-shell-title': '' })} className={cn('truncate font-medium', bar.snapshot && 'min-w-0 px-2')}>{title}</span>
+          : <TitleMenu />}
         {bar.working ? <Working /> : null}
         {bar.saveState ? <SaveState /> : null}
         {bar.readOnlyMark ? <SnapshotReadOnly /> : null}
-        {bar.updated ? <SnapshotUpdated /> : null}
         {bar.aiBadge ? <AiBadge /> : null}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
@@ -167,8 +170,7 @@ export function TopBar() {
         {bar.comments ? <CommentsButton comments={comments} command={command} disabled={!commentsReady} readOnly={bar.comments === 'read'} /> : null}
         {bar.ask ? <AskButton /> : null}
         {bar.account && cloud ? <Account cloud={cloud} /> : null}
-        {bar.snapshotActions ? <SnapshotMain /> : null}
-        {bar.snapshotActions ? <SnapshotMore /> : null}
+        {bar.snapshot ? <SnapshotMain /> : null}
         {bar.close ? <IconButton label={t('close')} icon={<X className="size-4" />} size="lg" onClick={closeShell} /> : null}
       </div>
     </header>

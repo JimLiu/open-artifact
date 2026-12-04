@@ -1,14 +1,15 @@
 /**
  * A test page (not shipped) that mounts the real Shell in a snapshot view, as a page that shows a read-only snapshot
- * of an artifact to anyone with a link would: its own boot with `snapshot`, its main action and "more" menu set with
- * `setSnapshotActions`, and `public/page.html` framed as the artifact. `shell-snapshot.test.mjs` builds it with Vite.
+ * of an artifact to anyone with a link would: its own boot with `snapshot`, its main action and the title menu's rows
+ * (an action, a separator, a link, an action) set with `setSnapshotActions`, and `public/page.html` framed as the
+ * artifact. `shell-snapshot.test.mjs` builds it with Vite.
  *
- * The address says what to show: `?bare=1` sets the flag only (no brand, no time, no actions); `?type=docs` gives the
- * docs type's shorter bar. Each press of the main action waits for the test (`window.__SNAPSHOT_E2E__`): it reports
+ * The address says what to show: `?bare=1` sets the flag only (no brand, no time, no actions); `?rows=0` sets no menu
+ * rows (the title menu has only when the snapshot was updated); `?type=docs` gives the docs type's shorter bar. Each press of the main action waits for the test (`window.__SNAPSHOT_E2E__`): it reports
  * progress, finishes or fails when the test says.
  */
 
-import { Copy, Flag, Printer } from 'lucide-react';
+import { Copy, Flag, Link, Printer } from 'lucide-react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ShellBoot } from '@open-artifact/protocol';
@@ -37,6 +38,7 @@ declare global {
 
 const params = new URLSearchParams(location.search);
 const bare = params.get('bare') === '1';
+const rows = params.get('rows') !== '0';
 const page = new URL('page.html', location.href).href;
 const updatedAt = new Date(Date.now() - 27 * 60_000).toISOString();
 
@@ -76,10 +78,16 @@ if (!bare) {
           control.fail = (message) => reject(new Error(message));
         }),
     },
-    menu: [
-      { label: 'Report this page', href: 'https://example.com/report', icon: <Flag className="size-3.5" /> },
-      { label: 'Print', icon: <Printer className="size-3.5" />, run: () => control.selected.push('Print') },
-    ],
+    menu: rows
+      ? [
+          { separator: true }, // dropped: nothing before it
+          { label: 'Print', icon: <Printer className="size-3.5" />, run: () => control.selected.push('Print') },
+          { separator: true },
+          { label: 'Report this page', href: 'https://example.com/report', icon: <Flag className="size-3.5" /> },
+          { label: 'Copy link', icon: <Link className="size-3.5" />, run: () => control.selected.push('Copy link') },
+          { separator: true }, // dropped: nothing after it
+        ]
+      : [],
   });
 }
 

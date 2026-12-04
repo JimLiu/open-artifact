@@ -862,9 +862,9 @@ export interface ShellBoot {
   webShare?: boolean;
   /**
    * The Shell shows a read-only snapshot of the artifact to anyone with a link ({@link ShellSnapshot}): its bar has
-   * no title menu, Share, History, comments, Ask, peers, save state, account or Close, only the brand link, the title,
-   * the read-only mark, when the snapshot was updated, and the embedding page's own main action and menu
-   * (`setSnapshotActions` in the Shell's `snapshot.ts`). Set only by a page that mounts the Shell itself with a
+   * no artifact menu, Share, History, comments, Ask, peers, save state, account or Close, only the home link, the
+   * title (which opens a menu: when the snapshot was updated, then the embedding page's rows), the read-only mark, and
+   * the embedding page's own main action (`setSnapshotActions` in the Shell's `snapshot.ts`). Set only by a page that mounts the Shell itself with a
    * capability broker that answers from the snapshot; the Shell then reads the boot as a viewer's with no daemon behind
    * it (`typeServer: { role: 'viewer' }`, whatever `typeServer` says) and leaves out the Ask pane. Absent: the bar as
    * the role and the host give it.
@@ -875,12 +875,15 @@ export interface ShellBoot {
 /** {@link ShellBoot.snapshot}: the static part of a snapshot view's bar. Every string is the embedding page's, already translated. */
 export interface ShellSnapshot {
   /**
-   * The bar's "home" control at its left: a link (same tab) with the embedding page's small image, or the Open
-   * Artifact mark when `logoUrl` is absent. `href` and `logoUrl`: an `https:`/`http:` URL or a path on this origin
-   * (anything else is dropped). `label` is the link's name (shown beside the mark on a wide bar). Absent: no mark.
+   * The home link at the bar's left, an icon: a link (same tab) with the embedding page's small image, or a house
+   * when `logoUrl` is absent. `href` and `logoUrl`: an `https:`/`http:` URL or a path on this origin (anything else is
+   * dropped). `label` is the link's accessible name and its tooltip (no text shows beside the icon). Absent: no link.
    */
   brand?: { label: string; href: string; logoUrl?: string };
-  /** When the snapshot was last updated (ISO 8601): "Updated 27 minutes ago", the full date and time on hover. Absent: not said. */
+  /**
+   * When the snapshot was last updated (ISO 8601): "Updated 27 minutes ago" as the first line of the title's menu, the
+   * full date and time on hover. Absent: not said.
+   */
   updatedAt?: string;
 }
 
