@@ -30,7 +30,8 @@ Comments go to the session that owns the artifact. One the person made on the ho
 no owner session: what is sent from it waits, and goes once to the session that becomes its owner, by `adopt`, by
 writing it through the tools, or because the person picked that session in the page's Ask pane (under its message box it lists the
 sessions online now, and offers a new session in each connected app that can start one, and in an app the daemon
-starts through its own command line: Antigravity, while it is running; under **Recent sessions** it also lists the
+starts through its own command line: Antigravity, while it is running, and each agent of Paseo and Orca, while they
+run (**Paseo · Claude**, **Orca · Cursor**, with the models and efforts that app lists); under **Recent sessions** it also lists the
 conversations of such an app that the daemon heard from in the last day and can wake, Antigravity's among them; what
 is in the box goes with the artifact;
 with neither, it offers a prompt to paste into a session; an empty artifact is handed over the same way on its own

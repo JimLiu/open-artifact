@@ -570,6 +570,36 @@ export function projectChoices(list: readonly { project?: string | null }[], loc
   return none ? [...choices, { project: NO_PROJECT, label: '', count: none }] : choices;
 }
 
+/** How far back a list's date filter reaches. */
+export type DateRange = 'any' | 'today' | 'yesterday' | 'week' | 'month';
+/** The date filter's choices, in menu order. */
+export const DATE_RANGES: readonly DateRange[] = ['any', 'today', 'yesterday', 'week', 'month'];
+/** Whether a list's sharing filter keeps the shared artifacts, the others, or both. */
+export type Sharing = 'any' | 'shared' | 'private';
+/** The sharing filter's choices, in menu order. */
+export const SHARINGS: readonly Sharing[] = ['any', 'shared', 'private'];
+
+const DAY = 86_400_000;
+
+/** Whether an ISO time falls in a date filter's range, as of `now` (today and yesterday by the local calendar). */
+export function inDateRange(iso: string, range: DateRange, now: number): boolean {
+  if (range === 'any') return true;
+  const then = Date.parse(iso);
+  if (!Number.isFinite(then)) return false;
+  const day = new Date(now);
+  const today = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  switch (range) {
+    case 'today':
+      return then >= today;
+    case 'yesterday':
+      return then >= new Date(day.getFullYear(), day.getMonth(), day.getDate() - 1).getTime() && then < today;
+    case 'week':
+      return then >= now - 7 * DAY;
+    case 'month':
+      return then >= now - 30 * DAY;
+  }
+}
+
 /** `POST /api/open-artifact.artifacts.update`. */
 export interface UpdateArtifactRequest {
   id: string;

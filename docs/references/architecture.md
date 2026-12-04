@@ -251,14 +251,9 @@ artifact apps keep their ad hoc outer signatures. See `apps/desktop/RELEASING.md
 
 ### Website
 
-`website/` is the public website and is not shipped in any package. `site/` prerenders the marketing pages and the docs
-(EN/zh-CN) from the repo's markdown. `playground/` runs the real Shell (`packages/shell` sources) and the real prebuilt
-editors over an in-memory capability backend with a scripted agent, and the Docs host and Sheets store from
-`packages/type-server` are bundled for the browser (`playground/engines/`). Each demo is a static page at
-`/playground/<type>/` over a showcase artifact (`playground/showcase/<type>/`), and can first replay the agent session
-that makes it (`?replay=1`, `playground/src/replay/`: the request, the agent's writes landing in the editor, a comment
-and the agent's change). The site's home page frames the demos (`?embed=1&replay=hold`, loaded after the page itself)
-in a tabbed stage and plays the replay of the one on show. See `website/README.md`.
+The public website (openartifact.net) is maintained outside this repository and is deployed separately after a
+release. Its documentation pages are rendered from `docs/` (EN and zh-CN), so a relative link in a doc has to point
+at a file that exists in this repository.
 
 ## Agent tools & wake loop
 
@@ -515,6 +510,26 @@ in a tabbed stage and plays the replay of the one on show. See `website/README.m
   at an empty folder (`scripts/test-env.mjs`, `e2e/run.mjs`), so a daemon under test never offers, wakes or starts a
   session of an app it would find there (a running Antigravity, by its hub file).
 
+- **A new session in an app that hosts several agents** (`packages/daemon/src/host-starters.ts`, `startByHost` in
+  `daemon.ts`; `HOST_STARTER_PREFIX`, `SESSION_HOSTS` in the protocol): Paseo and Orca. `HostStarters` asks each
+  host's own command line (`hostProgram`: `OPEN_ARTIFACT_PASEO` / `OPEN_ARTIFACT_ORCA`, a path or `off`, else `PATH`,
+  else where the app installs it, `~/` being `appHome`) for its agents: Paseo's providers that are enabled and
+  `available` (`paseo provider ls --json`, only while `paseo daemon status --json` says `localDaemon: running`, so
+  listing never starts its daemon; asked again after 5 s while one is `loading`), Orca's `agent installed` (its JSON
+  envelope; no answer while Orca is not running). `GET harnesses` appends one starter per agent
+  (`{ id: "host:<host>:<agent>", harness: "<host>:<agent>", title: "Paseo · Claude", models: true }`), waiting at most
+  `HOST_STARTERS_WAIT_MS` (1.5 s) for a host with nothing kept; a list is kept `HOST_STARTERS_TTL_MS` (a minute) while
+  the command line is the same path. `harnesses.models?adapter=host:…` answers the agent's models (`paseoModels`:
+  thinking options as efforts; `orcaModels`: efforts, `isDefault` as `default`, also from an error's `data` when the
+  agent's own check failed; none for `capability_unsupported`), kept a minute when there are some. `artifacts.start`
+  with such an id takes `effort` too: `HostStarters.start` refuses an id that could read as an option (`HOST_ID`) or
+  one not in the kept list (`invalid_model`, 400), then runs `paseo run --no-wait` or `orca agent launch` without a
+  shell, every value as `--name=value` and Paseo's message after `--`, in the artifact's `project` folder when it is
+  there, else its `root`. Orca answering `selector_not_found` (no workspace contains the folder) adds it with
+  `orca repo add --kind=folder` and launches again. Neither prints the new session's id: the session adopts the
+  artifact from its first message. The tests set both variables to `off` (`scripts/test-env.mjs`, `e2e/run.mjs`);
+  `DaemonOptions.hostStarters` takes a stand-in.
+
 - **Where a new artifact goes** (`Tools.place` in `packages/daemon/src/tools.ts`, `project.ts`, `settings.ts`,
   `config.ts`): a `publish` that names no `folder` is placed by `artifactsLocation`, `home`
   (`<homeWorkspace>/<project>/<slug>`) or `workspace` (`<workspace>/<artifactsDir>/<slug>`). Highest first: the call's
@@ -628,7 +643,7 @@ in a tabbed stage and plays the replay of the one on show. See `website/README.m
   runs one `FrameCore` per artifact with a site `FrameEnv`: the viewer from the page token and the live role
   (viewer→`view`, commenter→`view`+comments, editor→`admin`, owner→`owner`; guests marked), `withholdIdentity`,
   `restricted`, no watcher (Link pushes and the site MCP's writes call `noteChanges`), `people()` the owner and user
-  grants, the network policy of `OA_PAGE_NETWORK` (`installedTypeCsp`), wakes and touches through the rooms' type API
+  grants, the network policy of `OA_PAGE_NETWORK` and `OA_PAGE_CDN_ORIGINS` (`installedTypeCsp`), wakes and touches through the rooms' type API
   (the outbox, as built-in types). The opaque part is an HMAC of the signing key over artifact, principal and site
   epoch (24 base32 characters); an index under `<dataDir>/page-hosts/` maps it back, and every request checks the HMAC
   and the live role again. `hostKindOf` names page hosts (`kind: "page"`), TLS ask allows only placed ones, and with
