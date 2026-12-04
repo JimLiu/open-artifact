@@ -182,7 +182,7 @@ const isArtifactAppPage = (t: Protocol.Target.TargetInfo) =>
   t.type === 'page' && t.url.startsWith('file://') && t.url.endsWith('/renderer/artifact-app/index.html');
 
 /** The bundle id an "install as app" package has: the prefix and an install id (a UUID), nothing else. */
-const APP_BUNDLE_ID = /^dev\.openartifacts\.app\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const APP_BUNDLE_ID = /^dev\.openartifact\.app\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** The bundle ids of the apps this test process started (`launchArtifactApp`), to forget their preferences. */
 const launchedBundleIds = new Set<string>();
 

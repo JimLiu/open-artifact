@@ -124,6 +124,8 @@ export async function distributeMac(app: string, version: string, config: Signin
     signingSha1: config.identity, teamId: config.team, notarized: true, appSubmission, dmgSubmission, files,
   };
   writeFileSync(join(output, 'release.json'), `${JSON.stringify(report, null, 2)}\n`);
+  // The feed, and while the bridge is on the update of the apps of before the rename (the same ZIP under their name and
+  // their feed: `legacy.ts`).
   await writeUpdateFeed(output, version, process.env.GITHUB_REPOSITORY ?? UPDATE_REPOSITORY);
   rmSync(work, { recursive: true, force: true });
   console.log(`package: signed and notarized ZIP, DMG and checksums in ${output}`);

@@ -155,7 +155,7 @@ describe('the packaged app', () => {
     const tree = treeOf(present(daemonState(profile)).pid, processes());
     assert.ok(tree.length >= 2, "no type server under the moved copy's daemon");
     for (const p of tree) assert.ok(p.command.startsWith(binaryOf(moved)), `not the moved copy's executable: ${p.command}`);
-    assert.match(readFileSync(join(moved, 'Contents', 'Info.plist'), 'utf8'), /dev\.openartifacts\.desktop/);
+    assert.match(readFileSync(join(moved, 'Contents', 'Info.plist'), 'utf8'), /dev\.openartifact\.desktop/);
     await stop();
   });
 });

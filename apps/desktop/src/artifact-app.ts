@@ -29,8 +29,9 @@ interface ArtifactStartOptions {
  * - **Before it connects**, its install record is checked (`checkLaunch`: there, `installed`, the same `installId` and
  *   `artifactId`, for this very package): otherwise the window says it needs repair and nothing is started. Once
  *   connected, the artifact must still be in the library with its folder: otherwise the window says which.
- *   - Renamed in the Finder (still directly in `~/Applications/Open Artifacts Apps/`, its record's package gone, and it
- *     the only package there of its record, its signature checking): it claims its record (`claimPackage`: the record
+ *   - Renamed in the Finder (still directly in `~/Applications/Open Artifacts Apps/`, or in the folder of before
+ *     the rename, `~/Applications/Open Artifact Apps/`, where the apps installed then stay; its record's package gone,
+ *     and it the only package there of its record, its signature checking): it claims its record (`claimPackage`: the record
  *     takes its path and name) and starts as usual. The desktop app's reconcile does the same.
  *   - Moved out of that folder: never claimed; the window says where it belongs (move it back, or install it again)
  *     and its button hands the artifact to the desktop app.
@@ -41,8 +42,9 @@ interface ArtifactStartOptions {
  *   about; kept if the person says so, and the desktop app then gives the uninstall up).
  * - **The daemon** is the home's, shared with the desktop app and the agents. When none runs, it is started with a
  *   desktop app's own executable and runtime: the package the record names (`templatePath`), else the one another
- *   record of this home names, else `/Applications/Open Artifacts.app` or `~/Applications/Open Artifacts.app` (never in
- *   test mode: a test never runs an app installed on the computer), each only with a runtime it carries; else this
+ *   record of this home names, else `/Applications/Open Artifacts.app` or `~/Applications/Open Artifacts.app` (or
+ *   `Open Artifact.app` there: an app updated from before the rename keeps that name; never in test mode: a test never
+ *   runs an app installed on the computer), each only with a runtime it carries; else this
  *   package's own: `ELECTRON_RUN_AS_NODE=1`, detached, its output appended to `<home>/logs/daemon.out`, as the kit
  *   itself would. A daemon started from this package is said in `<home>/desktop/daemon-host.json`
  *   (`daemon-host.ts`), so the desktop app restarts it from its own before it moves or removes this package. Once
@@ -81,7 +83,9 @@ import {
   readRecord,
   readRecords,
 } from './installed-apps.ts';
+import { adoptLegacyPartitions, desktopUserDataOf, LEGACY_DESKTOP_EXECUTABLE, legacyDesktopBundles, legacyInstallDirOf, PRODUCT_NAME, useSafeStorageName } from './legacy.ts';
 import { libraryClient } from './library.ts';
+import { linkedArtifact } from './links.ts';
 import { openExternal as openExternalLink } from './external.ts';
 import { artifactMenuTemplate, blockedWhileOverlay, describeMenu, templateCommands } from './menu.ts';
 import { OriginAllowlist } from './navigation.ts';
@@ -125,8 +129,13 @@ export function run(found: NonNullable<ReturnType<typeof readArtifactApp>>) {
   if (profile.problems.length) return refuse(profile.problems, profile.testMode);
 
   // The desktop app's settings folder, before this app's own folders are set (Electron's default is the desktop app's:
-  // both packages are "Open Artifacts").
-  const settingsDir = desktopSettingsDir({ home: profile.home, guarded: profile.guarded, defaultUserData: app.getPath('userData') });
+  // both packages are "Open Artifacts"). Worked out without asking Electron, which would make the folder; while the
+  // desktop app has not renamed its folder of before the rename yet, that one (`legacy.ts`).
+  const settingsDir = desktopSettingsDir({
+    home: profile.home,
+    guarded: profile.guarded,
+    defaultUserData: desktopUserDataOf(join(app.getPath('appData'), app.name)),
+  });
   for (const dir of Object.values(profile.paths)) mkdirSync(dir, { recursive: true });
   app.setPath('userData', profile.paths.userData);
   app.setPath('sessionData', profile.paths.sessionData);
@@ -136,6 +145,14 @@ export function run(found: NonNullable<ReturnType<typeof readArtifactApp>>) {
     log('another instance of this app runs: it comes to the front');
     app.exit(0);
     process.exit(0);
+  }
+  // An app installed before the rename and rebuilt since: its partitions take the new names, and its sign-ins stay
+  // encrypted with the keychain item they were made with (`legacy.ts`). Before ready, before any session opens.
+  {
+    const partitions = adoptLegacyPartitions(profile.paths.sessionData);
+    for (const line of partitions.moved) log(`partition renamed: ${line}`);
+    for (const line of partitions.failed) log(`partition not renamed: ${line}`);
+    useSafeStorageName(app, profile.paths.sessionData, log);
   }
   // Running, for the desktop app (an uninstall or a rebuild waits for it): this process's pid, until it exits.
   try {
@@ -156,7 +173,7 @@ export function run(found: NonNullable<ReturnType<typeof readArtifactApp>>) {
   app.on('open-url', (event, url) => {
     event.preventDefault();
     log(`link (open-url) goes to the desktop app: ${String(url).slice(0, 200)}`);
-    const id = /^open-artifacts:\/\/artifact\/([A-Za-z0-9_-]{1,80})$/.exec(String(url))?.[1];
+    const id = linkedArtifact(url);
     if (id) handOff('artifact', id);
   });
 
@@ -201,13 +218,15 @@ async function start({ manifest, profile, settings, startLocale, settingsDir, se
 
   // ---- the install record: this very package, installed, of this artifact ----
   const installDir = installDirOf(homedir());
+  // The install folders: this one, and the one of before the rename, where the apps installed then stay (`legacy.ts`).
+  const installDirs = [installDir, legacyInstallDirOf(installDir)];
   let launch = checkLaunch({ manifest, bundlePath: bundlePath ?? '' });
-  if (!launch.ok && bundlePath && !inInstallDir(bundlePath, installDir)) {
+  if (!launch.ok && bundlePath && !installDirs.some((dir) => inInstallDir(bundlePath, dir))) {
     // Moved out of the install folder: never claimed, whatever its record says.
     launch = { ok: false, reason: 'moved-out', detail: `This app is at ${bundlePath}, not in ${installDir}.` };
   } else if (!launch.ok && launch.reason === 'moved' && bundlePath) {
     // Renamed in the install folder: its record's package gone, it the only package there of its record, signed.
-    const claimed = claimSelf(launch.record, bundlePath, installDir);
+    const claimed = claimSelf(launch.record, bundlePath, installDirs);
     if (claimed) {
       log(`claimed its record: ${launch.record?.bundlePath} is now ${bundlePath}`);
       launch = checkLaunch({ manifest, bundlePath });
@@ -223,20 +242,24 @@ async function start({ manifest, profile, settings, startLocale, settingsDir, se
   }
   const record = launch.ok ? launch.record : null;
   // The desktop app the record names (its executable starts the daemon and takes what leaves this artifact), else this one.
-  const exeName = basename(process.execPath);
+  // Its executable is named as this package's (a copy of a desktop app), else as a desktop app's now or before the rename.
+  const exeNames = [...new Set([basename(process.execPath), PRODUCT_NAME, LEGACY_DESKTOP_EXECUTABLE])];
   const exeOf = (bundle: string | null | undefined) =>
-    bundle && existsSync(join(bundle, 'Contents', 'MacOS', exeName)) ? join(bundle, 'Contents', 'MacOS', exeName) : null;
+    (bundle && exeNames.map((name) => join(bundle, 'Contents', 'MacOS', name)).find((exe) => existsSync(exe))) || null;
   const templateExe = exeOf(record?.templatePath);
   // The desktop apps that may be on this computer, best first: the record's, the ones other records of this home name,
-  // then the usual places (never in test mode: a test never runs an app installed on the computer). This package and
-  // the other apps made by "install as app" are not desktop apps (they carry artifact-app.json).
+  // then the usual places, and there the package's name of before the rename, which an update keeps (never in test
+  // mode: a test never runs an app installed on the computer). This package and the other apps made by "install as
+  // app" are not desktop apps (they carry artifact-app.json).
   const isDesktop = (bundle: string | undefined) =>
     !!bundle && !existsSync(join(bundle, 'Contents', 'Resources', ARTIFACT_APP_FILE)) && !(bundlePath && pathWithin(bundle, bundlePath));
   const desktops = [
     ...new Set([
       record?.templatePath,
       ...readRecords(profile.home).map(({ record: other }) => other.templatePath),
-      ...(profile.testMode ? [] : ['/Applications/Open Artifacts.app', join(homedir(), 'Applications', 'Open Artifacts.app')]),
+      ...(profile.testMode
+        ? []
+        : ['/Applications/Open Artifacts.app', join(homedir(), 'Applications', 'Open Artifacts.app'), ...legacyDesktopBundles(homedir())]),
     ]),
   ].filter((bundle): bundle is string => typeof bundle === 'string' && isDesktop(bundle));
   // What leaves this artifact goes to the first of them that is there (only whether it is there is looked at).
@@ -357,7 +380,7 @@ async function start({ manifest, profile, settings, startLocale, settingsDir, se
     (healing ??= (async () => {
       try {
         const host = await daemonHostLive(profile.home, harness);
-        if (!host || !daemonHostGone(host, installDir) || typeof harness?.daemon?.restart !== 'function') return false;
+        if (!host || !daemonHostGone(host, installDirs) || typeof harness?.daemon?.restart !== 'function') return false;
         log(`daemon ${host.pid} runs from files that are gone (${host.paths.join(', ')}): restarted`);
         const now = await harness.daemon.restart();
         log(`daemon restarted: ${now?.pid}`);
@@ -922,11 +945,12 @@ async function start({ manifest, profile, settings, startLocale, settingsDir, se
 
 /**
  * A package renamed in the install folder claims its record (see the module comment): the record says `installed`,
- * the package it names is gone, this package is directly in `installDir` and the only one there of its record, and its
- * signature checks (`codesign --verify --strict` of this very package). Answers the record as written, or null.
+ * the package it names is gone, this package is directly in one of `installDirs` (the install folder, and the one of
+ * before the rename) and the only one in them of its record, and its signature checks (`codesign --verify --strict` of
+ * this very package). Answers the record as written, or null.
  */
-function claimSelf(record: InstallRecord | undefined, bundlePath: string, installDir: string) {
-  if (!record || record.phase !== 'installed' || existsSync(record.bundlePath) || !inInstallDir(bundlePath, installDir)) return null;
+function claimSelf(record: InstallRecord | undefined, bundlePath: string, installDirs: readonly string[]) {
+  if (!record || record.phase !== 'installed' || existsSync(record.bundlePath) || !installDirs.some((dir) => inInstallDir(bundlePath, dir))) return null;
   const readManifest = (path: string): ArtifactAppManifest | null => {
     try {
       return JSON.parse(readFileSync(join(path, 'Contents', 'Resources', ARTIFACT_APP_FILE), 'utf8'));
@@ -934,7 +958,7 @@ function claimSelf(record: InstallRecord | undefined, bundlePath: string, instal
       return null;
     }
   };
-  const found = packagesOf(record, installDir, readManifest);
+  const found = installDirs.flatMap((dir) => packagesOf(record, dir, readManifest));
   if (found.length !== 1) return null;
   try {
     execFileSync('/usr/bin/codesign', ['--verify', '--strict', bundlePath], { stdio: 'ignore' });
