@@ -199,6 +199,10 @@ open-artifact-host: OA_CONTENT_ORIGIN: must be a different site from OA_APP_ORIG
   测试站点）。启动输出里的 `tls-ask:` 一行会写明当前是哪种模式。
 - **`OA_PAGE_NETWORK`**：`self`（默认），页面只能访问自己的源；`https`，还能访问任意 https 源，这时 `network.origins()`
   返回 `["https:"]`。
+- **`OA_PAGE_CDN_ORIGINS`**：用逗号分隔的 https 源，页面可以从这些源加载脚本、样式表和字体，给从 CDN 导入库的页面用
+  （`OA_PAGE_CDN_ORIGINS=https://cdn.jsdelivr.net,https://cdnjs.cloudflare.com`）。只放行加载：页面仍然不能对它们
+  `fetch`、嵌入框架或提交表单，`network.origins()` 也不列出它们。只写源，不带路径、通配符，不能是 http。不设置（默认）时
+  不额外放行。只作用于内置的 page 类型，已发布的类型仍按它清单里的列表。启动输出的 `pages:` 一行会列出它们。
 - **只有一个域名**（`OA_CONTENT_SAME_SITE=true`）：站点不运行页面，发布页面会被拒绝，启动输出会写 `pages: off`。Cloudflare
   站点也运行页面（见 [Page 作品](hosting-cloudflare.zh-CN.md#page-作品)）。
 

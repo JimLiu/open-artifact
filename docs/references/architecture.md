@@ -623,7 +623,7 @@ in a tabbed stage and plays the replay of the one on show. See `website/README.m
   runs one `FrameCore` per artifact with a site `FrameEnv`: the viewer from the page token and the live role
   (viewer→`view`, commenter→`view`+comments, editor→`admin`, owner→`owner`; guests marked), `withholdIdentity`,
   `restricted`, no watcher (Link pushes and the site MCP's writes call `noteChanges`), `people()` the owner and user
-  grants, the network policy of `OA_PAGE_NETWORK` (`installedTypeCsp`), wakes and touches through the rooms' type API
+  grants, the network policy of `OA_PAGE_NETWORK` and `OA_PAGE_CDN_ORIGINS` (`installedTypeCsp`), wakes and touches through the rooms' type API
   (the outbox, as built-in types). The opaque part is an HMAC of the signing key over artifact, principal and site
   epoch (24 base32 characters); an index under `<dataDir>/page-hosts/` maps it back, and every request checks the HMAC
   and the live role again. `hostKindOf` names page hosts (`kind: "page"`), TLS ask allows only placed ones, and with
