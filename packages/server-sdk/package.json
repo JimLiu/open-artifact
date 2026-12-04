@@ -28,7 +28,8 @@
     "./comments": "./src/frame/comments.ts",
     "./zip": "./src/zip.ts",
     "./type-package": "./src/type-package.ts",
-    "./snapshot": "./src/snapshot.ts"
+    "./snapshot": "./src/snapshot.ts",
+    "./chrome": "./src/chrome.ts"
   },
   "dependencies": {
     "@open-artifact/protocol": "0.22.0"

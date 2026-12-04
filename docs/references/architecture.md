@@ -28,7 +28,7 @@ packages/daemon (local open-artifact daemon, one per machine)
 | `packages/shell` | Global frame around every artifact (title bar, Share/Export panels, comments/history triggers, "Send to agent") and the local home library page. |
 | `packages/runtime` | `window.openartifact` capability API exposed to editor pages (files, uploads, user session, agent channel, presence, downloads, history). |
 | `packages/type-server` | Local per-type HTTP/WebSocket server and `cli.mjs` entrypoint copied into `artifact-types/<type>/scripts/`. |
-| `packages/server-sdk` | Shared server primitives and frame-host support used by `type-server` and hosts; `./zip` (`src/zip.ts`) is the one zip reader and writer (archives, type packages, imports: `checkZip`, `unpackZip`, `zipBytes`, `archiveEntries`), which the daemon uses too. |
+| `packages/server-sdk` | Shared server primitives and frame-host support used by `type-server` and hosts; `./zip` (`src/zip.ts`) is the one zip reader and writer (archives, type packages, imports: `checkZip`, `unpackZip`, `zipBytes`, `archiveEntries`), which the daemon uses too; `./chrome` (`src/chrome.ts`) reaches and ends a headless Chrome (the snapshot camera, doc PDFs, Motion stills). |
 | `packages/live-store` | Real-time JSON document sync store shared by `whiteboard`, `data`, and `motion`. |
 | `packages/harness-kit` | The SDK an agent app builds its adapter on: `createHarness` (connect, start the newest compatible runtime, reconnect, sessions, tools, wakes, pages, `runtime.status()`/`runtime.update()`), `./embed` (Shell embedding in a renderer, no Node), `./testing` (a fake daemon that lists the real daemon's features). See `packages/harness-kit/README.md`. |
 | `packages/library-page` | The Open Artifact library page (list, filters, new, rename/pin/delete, update panel, release notes) as a React component a host mounts. Hosts give it their routes and app through interfaces (`PageApi`, `PageHost`, `PageEnv`), map its `--oa-page-*` tokens, and set `theme`/`platform` on its root. `./library` is the DOM-free half (route shapes, changelog parsing). Private, bundled into the DSH plugin's `lib/client.js`, into Open Artifact Desktop's window page (its home tab, with `searchButton`/`createButton` off and `tileGroups` for the blank and agent groups), and into the daemon's library page (`packages/shell/src/home/library/`, served at `/_open-artifact/home/library/`, which MCP Apps views such as Antigravity's sidebar frame). See `packages/library-page/README.md`. |
@@ -727,7 +727,12 @@ at a file that exists in this repository.
   module (`test/frame-env.test.ts` walks its import graph).
   The `snapshot` action of page-kind types is local too: `frame/snapshot-action.ts` (`localFrameActions`, what
   frame-host passes; the core's `frameActions`, which a hosted site serves, has no `snapshot`) and the camera
-  `src/snapshot.ts` (headless Chrome over CDP, shared with `type-server`, which re-exports it). The camera loads the
+  `src/snapshot.ts` (headless Chrome over CDP, shared with `type-server`, which re-exports it). Every headless Chrome
+  open-artifact starts (this camera, a doc's PDF export, Motion's `stills`) is reached and ended through `./chrome`
+  (`src/chrome.ts`): the DevTools address is read from stderr or from the profile's `DevToolsActivePort`, a start that
+  exits 0 is waited past (on Windows, Chrome started by an elevated process starts itself again without the
+  elevation, and the browser is a process nobody here started), and the browser is ended with `Browser.close` before
+  the child is stopped and the profile removed. The camera loads the
   inner shell at `/snapshot/<one-time credential>/` (`FrameSite.beginSnapshot`, claimed only while the visit lasts):
   a viewer of its own with the owner's level whose calls pass a read list (`SNAPSHOT_READS`) and are refused
   otherwise, with a quiet event stream (`hello` only, never the core's `connect()`: no peer, no reload). The shell
