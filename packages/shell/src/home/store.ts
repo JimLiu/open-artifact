@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import type { ArtifactView, TypeView, TypesResponse, TypesSitesResponse } from '@open-artifact/protocol';
 import type { HomeHost } from './host.ts';
+import { NO_LIST_FILTERS, type ListFilters } from './model.ts';
 import type { TrashedView } from './trash.ts';
 import type { UploadEvent, UploadState } from './upload.ts';
 import { uploadStep } from './upload.ts';
@@ -28,6 +29,8 @@ export interface HomeState {
   artifacts: ArtifactView[] | null;
   /** The project whose artifacts the list shows (its folder; `''` for the artifacts of none); `null`: all. */
   project: string | null;
+  /** A site's library: the search box's text and the filter menu's picks. Kept on this page only. */
+  listFilters: ListFilters;
   /** The types and their roots; `null` until loaded. */
   types: TypesResponse | null;
   /** The last load failure. */
@@ -70,6 +73,7 @@ export interface HomeActions {
   setTab(tab: HomeTab): void;
   setArtifacts(artifacts: ArtifactView[]): void;
   setProject(project: string | null): void;
+  setListFilters(filters: ListFilters): void;
   setTypes(types: TypesResponse): void;
   setError(error: string | null): void;
   setHost(host: HomeHost | null): void;
@@ -110,6 +114,7 @@ export const useHome = create<HomeState & HomeActions>()((set) => ({
   tab: savedTab(),
   artifacts: null,
   project: null,
+  listFilters: NO_LIST_FILTERS,
   types: null,
   error: null,
   host: null,
@@ -137,6 +142,7 @@ export const useHome = create<HomeState & HomeActions>()((set) => ({
   },
   setArtifacts: (artifacts) => set({ artifacts }),
   setProject: (project) => set({ project }),
+  setListFilters: (listFilters) => set({ listFilters }),
   setTypes: (types) => set({ types }),
   setError: (error) => set({ error }),
   setHost: (host) => set({ host }),

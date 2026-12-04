@@ -58,6 +58,9 @@ The product and the code use different words for the same things. The guides use
   The trash keeps it for `OA_TRASH_DAYS` days (30 by default; `0` keeps it until its owner deletes it forever), and
   the home page's trash says how long. The home page's **Upload** takes a `.zip` up to the site's limit (100 MiB on
   Node, 32 MiB on Cloudflare) and refuses a larger one before sending it.
+- The home page lists your artifacts and those shared with you, pinned first, then the most recently edited. Above the
+  list, a search box finds artifacts by title, and **Filter** narrows them by type, when they were last edited, whether
+  they are shared and whether you pinned them. The search and filters stay on that page; nothing is saved.
 - An agent that cannot run Open Artifact locally can use the site directly over **remote MCP** (`/mcp` on the site).
 
 ## Two web origins
