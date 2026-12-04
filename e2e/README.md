@@ -373,6 +373,15 @@ service.
 - Following the link inside the page, with the real mouse, both ways: the new page shows and the Shell never covers it (a static page never reports, so nothing would lift a cover before `FRAME_READY_FALLBACK_MS`).
 - Refresh in the artifact options covers the page, and the cover goes on the page's `load`, well before the 1.5 s fallback.
 
+**The Shell's bar in a snapshot view** (`shell-snapshot.test.mjs`, Chrome only)
+
+- No daemon: a test page (`fixtures/snapshot-shell/`, built here with Vite into a temporary folder and served on this computer) mounts the real Shell from `packages/shell` with a boot of its own that has `snapshot` (a brand link, an updated time 27 minutes ago), sets a main action ("Make a copy", which waits for the test at each press) and a "more" menu (a link and an action) with `setSnapshotActions`, and frames a static page as the artifact.
+- The bar shows the brand link (same tab, the Open Artifact mark), the title as text, "Read-only", "Updated 27 minutes ago" with the full date and time as its title, "Make a copy" and More, and no other control: no title menu, Share, History, comments, Ask, account or Close. `?ask=1&panel=share` opens neither the Ask pane nor anything else.
+- The main action goes busy ("Working…", `aria-busy`, announced), a second press runs nothing, its progress ("Copying 3 of 12…") shows, and it is idle again when the run ends; a run that fails shows its message, and Enter on the focused button runs it again.
+- More lists the link as an `<a>` with `target="_blank"` and `rel="noopener noreferrer nofollow"`, and the action, which runs and closes the menu; from the keyboard Enter opens it and Escape closes it, giving the focus back.
+- At 360 px nothing overflows sideways: the brand, the read-only mark and the main action are icons (keeping their names), and the updated time hides. In dark mode the bar is dark with light text. With only `snapshot: {}`, the bar has the title and the read-only mark and no control. A docs artifact keeps the 40 px bar.
+- With `OA_E2E_SHOTS=<folder>` it saves `snapshot-wide.png`, `snapshot-busy.png`, `snapshot-failed.png`, `snapshot-menu.png`, `snapshot-360.png`, `snapshot-360-dark.png`, `snapshot-dark.png` and `snapshot-bare.png` there.
+
 **The agent at work on what its turn works on** (`shell-agent-turn.test.mjs`, Chrome only)
 
 - A real daemon from source in a temporary home, the built Design type, and a session attached with `harness-kit` that owns an empty canvas.
