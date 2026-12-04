@@ -5,8 +5,8 @@
  * reaction is its own chip, in the column or by the line's marker, and opens no card. The column lies over the page's
  * right side, which leaves it room, so the page's scrollbar stays at the edge of the window.
  */
-import type { CommentThread } from '@open-artifact/runtime';
-import { cn } from '@open-artifact/ui';
+import type { CommentThread } from '@openartifactsai/runtime';
+import { cn } from '@openartifactsai/ui';
 import type { EditorView } from 'prosemirror-view';
 import { ListChecks, MessageSquare } from 'lucide-react';
 import { type ReactNode, type WheelEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';

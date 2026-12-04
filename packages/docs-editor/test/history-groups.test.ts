@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MAX_VERSIONS } from '@open-artifact/docs-core';
-import type { DocVersion } from '@open-artifact/runtime/doc-api';
+import { MAX_VERSIONS } from '@openartifactsai/docs-core';
+import type { DocVersion } from '@openartifactsai/runtime/doc-api';
 import { learnNames } from '../src/app/people.ts';
 import { compareBase, dayKey, dayLabel, editsLabel, foldVersions, restoredLabel, sectionByDay, versionBefore, whoOf } from '../src/history/groups.ts';
 

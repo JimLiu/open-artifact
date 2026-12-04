@@ -9,7 +9,7 @@
  * {@link CommentsController.start}.
  */
 
-import { useCapability, type CommentAuthor, type CommentSendOptions, type CommentsCapability, type CommentThread, type JsonRecord, type Peer } from '@open-artifact/runtime';
+import { useCapability, type CommentAuthor, type CommentSendOptions, type CommentsCapability, type CommentThread, type JsonRecord, type Peer } from '@openartifactsai/runtime';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import { AGENT_KEY, foldName, MENTION_PEOPLE_LIMIT, mentionLimitText, peopleNamed, type MentionPerson } from './mentions.ts';
 import type { AnchorState } from './pins.ts';

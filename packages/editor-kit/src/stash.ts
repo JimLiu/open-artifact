@@ -23,7 +23,7 @@ export interface StoredJson<T> {
 }
 
 /**
- * A JSON value stored under `key` (e.g. `open-artifact-design:recovery:<path>`).
+ * A JSON value stored under `key` (e.g. `open-artifacts-design:recovery:<path>`).
  * `parse` validates what is read back (`null`: unusable). Storage that is
  * missing, full or blocked reads as empty and ignores writes.
  */

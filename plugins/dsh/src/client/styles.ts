@@ -1,6 +1,6 @@
 /**
  * The plugin's CSS on the app's own design tokens (`--dsw-*`, `--dsh-*`), so it follows the app's theme. The page's own
- * CSS is `@open-artifact/library-page`'s, on neutral tokens (`--oa-page-*`): {@link PAGE_TOKENS} says which of the app's
+ * CSS is `@openartifactsai/library-page`'s, on neutral tokens (`--oa-page-*`): {@link PAGE_TOKENS} says which of the app's
  * tokens each one is. Every class starts with `oa-` (the page) or `oac-` (the chat cards): nothing here reaches the app
  * around them.
  */

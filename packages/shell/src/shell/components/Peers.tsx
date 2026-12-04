@@ -6,8 +6,8 @@
  */
 
 import { useEffect, useRef } from 'react';
-import type { ChromePeer } from '@open-artifact/protocol';
-import { Menu, MenuItem, MenuLabel, cn, isComposingKey, toast } from '@open-artifact/ui';
+import type { ChromePeer } from '@openartifactsai/protocol';
+import { Menu, MenuItem, MenuLabel, cn, isComposingKey, toast } from '@openartifactsai/ui';
 import { t } from '../../lib/i18n.ts';
 import { command } from '../bridge.ts';
 import { followedPeer, inkOnColor, offersFollow, peerColorOf, peerInitials } from '../model.ts';

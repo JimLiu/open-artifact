@@ -120,7 +120,7 @@ export interface PageStoreOptions {
   eventDelayMs?: number;
 }
 
-const LAYOUT_KEY = 'open-artifact.view';
+const LAYOUT_KEY = 'open-artifacts.view';
 
 /** A URL with one search parameter set; the URL as it is when it does not parse. */
 function withParam(url: string, name: string, value: string): string {
@@ -180,7 +180,7 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
               const saved = await api.saveThumbnail(next.id, next.updatedAt, jpeg);
               patch(next.id, { thumbnail: saved ?? next.updatedAt });
             } catch (error) {
-              if (!signal.aborted) console.warn(`Open Artifact page: no thumbnail for ${next.root}:`, error);
+              if (!signal.aborted) console.warn(`Open Artifacts page: no thumbnail for ${next.root}:`, error);
             }
           }
         } finally {

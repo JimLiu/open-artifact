@@ -1,5 +1,5 @@
 /**
- * A fake cloud host for the daemon's Link tests: the Link API (`/api/open-artifact.link.*`) over `node:http`, kept in
+ * A fake cloud host for the daemon's Link tests: the Link API (`/api/open-artifacts.link.*`) over `node:http`, kept in
  * memory. It does what the contract in the protocol's `link.ts` says and lets a test steer it: approve or refuse a
  * device sign-in, answer `slow_down`, let access tokens run out, revoke refresh tokens, edit files as a person, send
  * events, drop the event stream, refuse acknowledgements and go offline.
@@ -15,7 +15,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
-import type { LinkArtifact, LinkEvent, LinkFile, LinkWrite, LinkWriteResult } from '@open-artifact/protocol';
+import type { LinkArtifact, LinkEvent, LinkFile, LinkWrite, LinkWriteResult } from '@openartifactsai/protocol';
 import { parseTitleFrom, TITLE_FROM, valueAtPointer } from '../../type-server/src/title.ts';
 import { readZip } from '../../type-server/src/unzip.ts';
 import type { TypeName } from '../../type-server/src/types.ts';
@@ -235,7 +235,7 @@ export class FakeHost {
     };
     const fail = (status: number, code: string, message: string): void => json(status, { code, message });
     const body = (): Record<string, unknown> => (raw.length ? (JSON.parse(raw.toString('utf8')) as Record<string, unknown>) : {});
-    const prefix = '/api/open-artifact.link.';
+    const prefix = '/api/open-artifacts.link.';
     if (!url.pathname.startsWith(prefix)) return fail(404, 'not_found', 'no such route');
     const route = url.pathname.slice(prefix.length);
 
@@ -284,7 +284,7 @@ export class FakeHost {
     switch (route) {
       case 'hello':
         return json(200, {
-          openArtifact: 1,
+          openArtifacts: 1,
           version: '0.12.3',
           user: this.user,
           limits: { maxBodyBytes: 50 << 20, maxFileBytes: 20 << 20 },

@@ -1,5 +1,5 @@
 {
-  "name": "@open-artifact/slides-editor",
+  "name": "@openartifactsai/slides-editor",
   "version": "0.22.0",
   "private": true,
   "type": "module",
@@ -9,14 +9,14 @@
     "dev": "vite"
   },
   "dependencies": {
-    "@open-artifact/canvas-engine": "0.22.0",
-    "@open-artifact/design-system-core": "0.22.0",
-    "@open-artifact/editor-kit": "0.22.0",
-    "@open-artifact/export-kit": "0.22.0",
-    "@open-artifact/runtime": "0.22.0",
-    "@open-artifact/slides-core": "0.22.0",
-    "@open-artifact/ui": "0.22.0",
-    "@open-artifact/wasm-export": "0.22.0",
+    "@openartifactsai/canvas-engine": "0.22.0",
+    "@openartifactsai/design-system-core": "0.22.0",
+    "@openartifactsai/editor-kit": "0.22.0",
+    "@openartifactsai/export-kit": "0.22.0",
+    "@openartifactsai/runtime": "0.22.0",
+    "@openartifactsai/slides-core": "0.22.0",
+    "@openartifactsai/ui": "0.22.0",
+    "@openartifactsai/wasm-export": "0.22.0",
     "dom-to-svg": "^0.12.2"
   },
   "license": "Apache-2.0"

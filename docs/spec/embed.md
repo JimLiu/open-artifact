@@ -3,7 +3,7 @@
 [中文](embed.zh-CN.md)
 
 This page lists the messages between an artifact's Shell (or the home page) and the app that shows it, and the API of
-`@open-artifact/harness-kit/embed`. The types are in `packages/protocol/src/shell.ts` (`HostToShell`, `ShellToHost`,
+`@openartifactsai/harness-kit/embed`. The types are in `packages/protocol/src/shell.ts` (`HostToShell`, `ShellToHost`,
 `HomeToHost`). For how to use them, read [Showing pages in your UI](../integrating/embedding.md).
 
 ## Channels
@@ -13,7 +13,7 @@ This page lists the messages between an artifact's Shell (or the home page) and 
 | Frame | `window.postMessage` between your page and the Shell's iframe. The Shell sends `shell_hello` to `*`; every later message goes to the host's origin only. |
 | Top-level view | Through the daemon. The Shell, loaded with `?oa_view=<ticket>`, claims the ticket; what it says reaches your adapter as `shell.event`; you answer with `shell.command`. A host whose origin cannot be declared (a `file://` page) may load the ticketed address in its own iframe: that Shell also talks through the daemon, and neither greets nor hears its parent frame. |
 
-Every message is an object with the key `openArtifact` naming it. Host protocol version: `1` (`HOST_PROTOCOL`). Text
+Every message is an object with the key `openArtifacts` naming it. Host protocol version: `1` (`HOST_PROTOCOL`). Text
 fields are cut to 8000 characters (`MAX_HOST_TEXT`).
 
 ## Host → Shell
@@ -25,10 +25,10 @@ fields are cut to 8000 characters (`MAX_HOST_TEXT`).
 
 `caps.sessions`: you can start and open sessions. `caps.toolbar`: you draw your own toolbar, so the Shell hides its
 close button. `caps.switcher`: your app lists and switches artifacts itself, so the Shell's title menu has no
-"Switch artifact" (with "All artifacts"). `caps.artifacts` (home page only): a click on an artifact sends `open_artifact` instead of navigating.
+"Switch artifact" (with "All artifacts"). `caps.artifacts` (home page only): a click on an artifact sends `open_artifacts` instead of navigating.
 `library` (home page only): list only that harness's artifacts (by the owner session's harness), or that folder's: the
 owner session works in it, the artifact's folder is under it, or the artifact was made for a project the folder is in
-or holds (so an artifact kept in the person's Open Artifact folder is still listed for its project).
+or holds (so an artifact kept in the person's Open Artifacts folder is still listed for its project).
 
 ## Shell → host
 
@@ -67,12 +67,12 @@ declared host, the Shell shows that notice over the top of the page instead.
 | --- | --- |
 | `home_hello` | — (sent to `*` on load) |
 | `home_ready` | — |
-| `open_artifact` | `url`, `id`, `title`, `type` |
+| `open_artifacts` | `url`, `id`, `title`, `type` |
 | `open_session`, `new_session` | as from the Shell |
 
 ## Artifact page → Shell: initial view and saving
 
-The page's `connectShell()` connection from `@open-artifact/runtime` sends `ChromeReport` with
+The page's `connectShell()` connection from `@openartifactsai/runtime` sends `ChromeReport` with
 `report(...)` (chrome protocol 1). These reports are between the artifact page and the Shell, separately from the
 host messages above.
 
@@ -82,13 +82,13 @@ host messages above.
   even if the page never becomes ready.
 - `saved: 'saving'` includes edits waiting for a debounced write. The Shell shows “Saving…” only after 500 ms.
   Use `saved: 'unsaved'` for a failed save, and leave `saved` out when there is no save state to report.
-- `shellArtifactId()` and `ShellConnection.artifactId` read the stable `open_artifact_id` from the framed page's
+- `shellArtifactId()` and `ShellConnection.artifactId` read the stable `open_artifacts_id` from the framed page's
   URL, or return `null` outside the Shell or without an id. Use it to key remembered page state instead of a
   cloud-host page path whose token changes on each reload; it is not an authorization credential.
 
 ## Who is a declared host
 
-The Shell reads `GET /api/open-artifact.embed` (`hosts`: the origins connected adapters declared in
+The Shell reads `GET /api/open-artifacts.embed` (`hosts`: the origins connected adapters declared in
 `caps.open.origins`) and judges the origin that sent `host_hello`:
 
 | Verdict | When | Effect |
@@ -143,7 +143,7 @@ the last place and without a ticket.
 
 ## `embedLibrary(iframe, options)`
 
-Options: `url`, `harness`, `workspace`, `agentName`, `theme`, `onOpenArtifact(artifact)` (sets `caps.artifacts`),
+Options: `url`, `harness`, `workspace`, `agentName`, `theme`, `onOpenArtifacts(artifact)` (sets `caps.artifacts`),
 `onOpenSession({ session, harness })`, `onNewSession({ prompt, artifact })`, `onReady()`, `onError`, `window`. Returns
 `{ setTheme(theme), destroy() }`.
 

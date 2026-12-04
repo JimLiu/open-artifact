@@ -1,5 +1,5 @@
 /** The people (and the agent) here, as the avatars, tab dots and carets draw them. */
-import { AGENT_COLOR, peerColorFor, type PeerView } from '@open-artifact/editor-kit';
+import { AGENT_COLOR, peerColorFor, type PeerView } from '@openartifactsai/editor-kit';
 import type { AgentPresenceState } from './agent-presence.ts';
 import type { DocsPresence } from './places.ts';
 

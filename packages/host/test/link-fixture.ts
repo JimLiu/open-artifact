@@ -7,8 +7,8 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { LINK_API_PREFIX, OpenArtifactError, type LinkEvent } from '@open-artifact/protocol';
-import { isTypeName, readArtifactTitle } from '@open-artifact/type-server';
+import { LINK_API_PREFIX, OpenArtifactsError, type LinkEvent } from '@openartifactsai/protocol';
+import { isTypeName, readArtifactTitle } from '@openartifactsai/type-server';
 import { Catalog } from '../src/core/catalog/catalog.ts';
 import { parseConfig } from '../src/core/config.ts';
 import { HostEvents, type HostEventMap } from '../src/core/events.ts';
@@ -41,7 +41,7 @@ export interface LinkHost {
   advance(ms: number): void;
   /** A request to the Link routes; `token` sends `Authorization: Bearer`. */
   fetch(path: string, init?: { method?: string; token?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal; cookie?: string; origin?: string | null }): Promise<Response>;
-  /** `POST /api/open-artifact.link.<name>` with a JSON body. */
+  /** `POST /api/open-artifacts.link.<name>` with a JSON body. */
   call(name: string, token: string, body?: unknown): Promise<Response>;
   person(name: string): Promise<{ user: UserRecord; cookie: string }>;
   /** A Link token for a user, issued directly. */
@@ -52,7 +52,7 @@ export interface LinkHost {
 }
 
 export async function makeLinkHost(options: { action?: LinkServices['action']; deviceRate?: { limit: number; windowMs: number }; pages?: LinkServices['pages'] } = {}): Promise<LinkHost> {
-  const dir = await mkdtemp(join(tmpdir(), 'open-artifact-host-link-'));
+  const dir = await mkdtemp(join(tmpdir(), 'open-artifacts-host-link-'));
   const dataDir = join(dir, 'data');
   await mkdir(join(dataDir, 'artifacts'), { recursive: true });
   const driver = openSqlite(join(dir, 'catalog.db'));
@@ -81,9 +81,9 @@ export async function makeLinkHost(options: { action?: LinkServices['action']; d
       try {
         parsed = JSON.parse(new TextDecoder().decode(bytes)) as typeof parsed;
       } catch {
-        throw new OpenArtifactError('invalid_archive', 'Not a zip.', { status: 400 });
+        throw new OpenArtifactsError('invalid_archive', 'Not a zip.', { status: 400 });
       }
-      if (parsed.bad) throw new OpenArtifactError('not_artifact', 'Not an artifact archive.', { status: 400 });
+      if (parsed.bad) throw new OpenArtifactsError('not_artifact', 'Not an artifact archive.', { status: 400 });
       for (const [path, text] of Object.entries(parsed.files ?? { 'index.html': '<h1>hi</h1>' })) {
         await mkdir(dirname(join(rootOf(id), path)), { recursive: true });
         await writeFile(join(rootOf(id), path), text);
@@ -101,7 +101,7 @@ export async function makeLinkHost(options: { action?: LinkServices['action']; d
       options.action ??
       (async (id, name, args) => {
         actions.push({ id, name, args });
-        if (name === 'nope') throw new OpenArtifactError('method_not_found', `No action ${name}.`, { status: 404 });
+        if (name === 'nope') throw new OpenArtifactsError('method_not_found', `No action ${name}.`, { status: 404 });
         return { ok: true, name };
       }),
     contentTitle: async (id, type) => (isTypeName(type) ? (await readArtifactTitle(rootOf(id), type)) || undefined : undefined),

@@ -6,11 +6,11 @@
  *
  * - Its own {@link HostEvents}. The Worker and the artifacts' objects call `emit` (`POST /emit`, {@link HubClient});
  *   every listener in the hub hears it.
- * - The Library's event stream (`GET /api/open-artifact.events`, the core's `eventRoutes`) is served from inside the
+ * - The Library's event stream (`GET /api/open-artifacts.events`, the core's `eventRoutes`) is served from inside the
  *   hub: the Worker forwards the browser's request, the hub authenticates it against D1 and listens. An idle stream
  *   is written an SSE comment every {@link STREAM_HEARTBEAT_MS}: that write is how a client that left is noticed (the
  *   abort signal of a forwarded request does not always reach an object), and its listeners go.
- * - The Link's event stream (`GET /api/open-artifact.link.events`, the core's `linkApiRoutes`) is served here too, for
+ * - The Link's event stream (`GET /api/open-artifacts.link.events`, the core's `linkApiRoutes`) is served here too, for
  *   the same reason: the Worker forwards the daemon's request (its Bearer token), the hub authenticates it and sends
  *   the user's outbox rows, with the core's own delivery (the atomic `claimOutbox` of a wake, redelivery of what was
  *   not acknowledged, every open connection of a user pumped on each `outbox` event). The same heartbeat ends a
@@ -37,7 +37,7 @@
  * the presence registry refills as Links reconnect (a Link whose stream closed reconnects too).
  */
 
-import { LINK_API_PREFIX, LINK_ROUTES } from '@open-artifact/protocol';
+import { LINK_API_PREFIX, LINK_ROUTES } from '@openartifactsai/protocol';
 import {
   AccessCache,
   Catalog,
@@ -54,16 +54,16 @@ import {
   type HostEventMap,
   type HostEventName,
   type LinkServices,
-} from '@open-artifact/host';
+} from '@openartifactsai/host';
 import type { FetchStub } from './room-calls.ts';
 import type { HubLink } from './room-host.ts';
 
 /** How often an idle Library stream is written a comment, ms. */
 export const STREAM_HEARTBEAT_MS = 5_000;
 /** Marks a request as a call of the Worker or an object to the hub (never forwarded from a browser). */
-export const HUB_CALL_HEADER = 'x-open-artifact-hub-call';
+export const HUB_CALL_HEADER = 'x-open-artifacts-hub-call';
 /** The Library stream's path (forwarded to the hub). */
-export const EVENTS_PATH = '/api/open-artifact.events';
+export const EVENTS_PATH = '/api/open-artifacts.events';
 /** The Link's event stream's path (forwarded to the hub). */
 export const LINK_EVENTS_PATH = `${LINK_API_PREFIX}${LINK_ROUTES.events}`;
 const BASE = 'https://hub.internal/';

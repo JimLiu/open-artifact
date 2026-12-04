@@ -1,5 +1,5 @@
 /**
- * `GET /api/open-artifact.events`: the Library's event stream (`LibraryEvent`s as server-sent events) for the
+ * `GET /api/open-artifacts.events`: the Library's event stream (`LibraryEvent`s as server-sent events) for the
  * artifacts this request's principals may see, fed by `HostEvents`.
  *
  * The principals are the signed-in person (or agent), plus each link guest whose cookie the request carries (the
@@ -7,7 +7,7 @@
  * them may open it now; an artifact the stream knew that nobody of them may open any more goes out as `removed`.
  */
 
-import { artifactIdOfLabel, type LibraryEvent } from '@open-artifact/protocol';
+import { artifactIdOfLabel, type LibraryEvent } from '@openartifactsai/protocol';
 import { principalRef, type PrincipalRef } from '../authz/access.ts';
 import { authenticate } from '../auth/session.ts';
 import { httpError, parseCookies, type Ctx, type Router } from '../http.ts';
@@ -44,9 +44,9 @@ async function principalsOf(request: Request, ctx: EventStreamCtx): Promise<{ re
   return { refs, person: personOf(auth.principal) };
 }
 
-/** Registers `GET /api/open-artifact.events`. */
+/** Registers `GET /api/open-artifacts.events`. */
 export function eventRoutes<C extends EventStreamCtx>(router: Router<C>): void {
-  router.get('/api/open-artifact.events', async (request, ctx) => {
+  router.get('/api/open-artifacts.events', async (request, ctx) => {
     const { refs, person } = await principalsOf(request, ctx);
     // What the stream starts out knowing: the person's library, and the guests' artifacts.
     const known = new Set<string>();

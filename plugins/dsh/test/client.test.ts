@@ -1,10 +1,10 @@
 /**
  * The browser half's pure parts: the chat cards' reading of a wake message, the Shell views, and the plugin's own words
- * (the page's are `@open-artifact/library-page`'s).
+ * (the page's are `@openartifactsai/library-page`'s).
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { WAKE_SOURCE_KIND } from '@open-artifact/protocol';
+import { WAKE_SOURCE_KIND } from '@openartifactsai/protocol';
 import { cardData, isShellMessage, isWakeEvent, selectionOf, threadUrl } from '../src/client/cards.ts';
 import { MAX_VIEWS, ShellViews } from '../src/client/host-open.ts';
 import { promptFor } from '../src/client/page-host.ts';
@@ -133,15 +133,15 @@ describe('ShellViews', () => {
     // The host's answer goes out at once: the Shell may have said hello before the tab was there.
     assert.equal(sent.length, 1);
     assert.equal(sent[0]![0], 'v1');
-    assert.equal((sent[0]![1] as { openArtifact: string }).openArtifact, 'host_hello');
+    assert.equal((sent[0]![1] as { openArtifacts: string }).openArtifacts, 'host_hello');
     assert.deepEqual((sent[0]![1] as { caps: unknown }).caps, { sessions: true, toolbar: true });
     assert.equal((sent[0]![1] as { agentName: string }).agentName, 'DSH');
 
-    views.event({ view: 'v1', session: 's1', event: { openArtifact: 'new_session', prompt: 'Tighten it', artifact: 'open-artifact://artifact/a1' } as never });
-    views.event({ view: 'v1', session: 's1', event: { openArtifact: 'open_session', session: null, harness: 'dsh' } as never });
-    views.event({ view: 'v1', session: 's1', event: { openArtifact: 'comment_summon', text: 'Bigger' } as never });
+    views.event({ view: 'v1', session: 's1', event: { openArtifacts: 'new_session', prompt: 'Tighten it', artifact: 'open-artifacts://artifact/a1' } as never });
+    views.event({ view: 'v1', session: 's1', event: { openArtifacts: 'open_session', session: null, harness: 'dsh' } as never });
+    views.event({ view: 'v1', session: 's1', event: { openArtifacts: 'comment_summon', text: 'Bigger' } as never });
     // Another view's messages are not this one's.
-    views.event({ view: 'v2', session: 's1', event: { openArtifact: 'new_session', prompt: 'x', artifact: 'open-artifact://artifact/a1' } as never });
+    views.event({ view: 'v2', session: 's1', event: { openArtifacts: 'new_session', prompt: 'x', artifact: 'open-artifacts://artifact/a1' } as never });
     assert.deepEqual(calls, [
       ['start', undefined, { prompt: 'Tighten it', whenDraftExists: 'append' }],
       ['open', 's1'],
@@ -176,7 +176,7 @@ describe('words', () => {
   it("starts a new session's input with the skill word, the type and its sentence", () => {
     const t = dshTranslator(undefined);
     assert.ok(dshEn['prompt.motion'] && dshZh['prompt.motion']);
-    assert.equal(promptFor('motion', 'Motion', t), `/open-artifact motion ${dshEn['prompt.motion']}`);
-    assert.equal(promptFor('poster', 'Poster', t), `/open-artifact poster ${dshEn['prompt.generic'].replace('{type}', 'Poster')}`);
+    assert.equal(promptFor('motion', 'Motion', t), `/open-artifacts motion ${dshEn['prompt.motion']}`);
+    assert.equal(promptFor('poster', 'Poster', t), `/open-artifacts poster ${dshEn['prompt.generic'].replace('{type}', 'Poster')}`);
   });
 });

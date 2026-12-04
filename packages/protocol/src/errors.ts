@@ -10,7 +10,7 @@
  * Error codes used across the protocol: every code the daemon, the Harness API, the stdio bridge, the kit and the
  * cloud host answer with. Types may add their own (their servers' codes pass through as they are).
  */
-export type OpenArtifactErrorCode =
+export type OpenArtifactsErrorCode =
   | 'invalid_argument'
   | 'not_found'
   | 'unauthorized'
@@ -38,7 +38,7 @@ export type OpenArtifactErrorCode =
   /** An agent app's refusal of a lent MCP server's call (`mcp.callTool`): the server is down, or wants signing in again. */
   | 'server_unavailable'
   | 'needs_reauth'
-  /** An artifact was last written by a newer Open Artifact than this one (a write is refused, a read is noted). */
+  /** An artifact was last written by a newer Open Artifacts than this one (a write is refused, a read is noted). */
   | 'newer_release'
   /** A cloud host answered with a redirect: nothing is sent anywhere else. */
   | 'redirected'
@@ -66,8 +66,8 @@ export type OpenArtifactErrorCode =
   | (string & {});
 
 /** A failure as it travels. */
-export interface OpenArtifactErrorBody {
-  code: OpenArtifactErrorCode;
+export interface OpenArtifactsErrorBody {
+  code: OpenArtifactsErrorCode;
   message: string;
   /** What the caller can do about it, for agents. */
   fix?: string;
@@ -76,17 +76,17 @@ export interface OpenArtifactErrorBody {
 }
 
 /** A thrown error that carries a protocol code. */
-export class OpenArtifactError extends Error {
-  readonly code: OpenArtifactErrorCode;
+export class OpenArtifactsError extends Error {
+  readonly code: OpenArtifactsErrorCode;
   readonly fix?: string;
   /** HTTP status to answer with, when thrown inside an HTTP handler. */
   readonly status?: number;
   /** For a conflict: what the conflicting thing is now. */
   readonly current?: unknown;
 
-  constructor(code: OpenArtifactErrorCode, message: string, options: { fix?: string; status?: number; current?: unknown } = {}) {
+  constructor(code: OpenArtifactsErrorCode, message: string, options: { fix?: string; status?: number; current?: unknown } = {}) {
     super(message);
-    this.name = 'OpenArtifactError';
+    this.name = 'OpenArtifactsError';
     this.code = code;
     if (options.fix !== undefined) this.fix = options.fix;
     if (options.status !== undefined) this.status = options.status;
@@ -94,14 +94,14 @@ export class OpenArtifactError extends Error {
   }
 
   /** The wire form. */
-  toJSON(): OpenArtifactErrorBody {
+  toJSON(): OpenArtifactsErrorBody {
     return { code: this.code, message: this.message, ...(this.fix ? { fix: this.fix } : {}), ...(this.current !== undefined ? { current: this.current } : {}) };
   }
 }
 
 /** Any thrown value → its wire form. */
-export function errorBody(error: unknown): OpenArtifactErrorBody {
-  if (error instanceof OpenArtifactError) return error.toJSON();
+export function errorBody(error: unknown): OpenArtifactsErrorBody {
+  if (error instanceof OpenArtifactsError) return error.toJSON();
   // `extra` is where server-sdk's FrameError keeps its fix and current.
   const e = error as { code?: unknown; message?: unknown; fix?: unknown; current?: unknown; extra?: { fix?: unknown; current?: unknown } } | null;
   const fix = e?.fix ?? e?.extra?.fix;

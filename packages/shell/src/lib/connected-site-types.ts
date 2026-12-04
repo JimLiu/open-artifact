@@ -7,7 +7,7 @@
  * link is the type's page, which the daemon made from the remote's own address; it is checked again here.
  */
 
-import { SITE_TYPE_STANDINGS, siteTypePageOf, type SiteTypeStanding, type TypeScope, type TypesSite, type TypesSitesResponse, type TypesSiteType } from '@open-artifact/protocol';
+import { SITE_TYPE_STANDINGS, siteTypePageOf, type SiteTypeStanding, type TypeScope, type TypesSite, type TypesSitesResponse, type TypesSiteType } from '@openartifactsai/protocol';
 import { siteTypeOf } from './site-types.ts';
 
 export type { TypesSite, TypesSitesResponse, TypesSiteType };

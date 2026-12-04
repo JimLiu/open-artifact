@@ -1,4 +1,4 @@
-import type { Harness } from '@open-artifact/harness-kit';
+import type { Harness } from '@openartifactsai/harness-kit';
 import type { IpcMainInvokeEvent } from 'electron';
 import type { ArtifactAppIpc, Handoff, QuestionKind } from './contracts.ts';
 import { errorInfo } from './errors.ts';
@@ -22,14 +22,14 @@ interface ArtifactStartOptions {
  * desktop app (`main.ts`) when that file is there. One window, one artifact (`artifact-window.ts`), no sidebar, no
  * tabs, no library.
  *
- * - **Its profile** (`resolveArtifactAppProfile`): the home is the file's, never `--home` or `$OPEN_ARTIFACT_HOME`;
+ * - **Its profile** (`resolveArtifactAppProfile`): the home is the file's, never `--home` or `$OPEN_ARTIFACTS_HOME`;
  *   Electron's folders are `<home>/desktop/apps/<installId>/` in every run, so its single-instance lock is its own (a
  *   second start of it exits; the desktop app and other artifacts' apps run beside it). Test mode's guards are the
  *   desktop app's (`--test-mode` needs a home of its own and a port that is not 4800).
  * - **Before it connects**, its install record is checked (`checkLaunch`: there, `installed`, the same `installId` and
  *   `artifactId`, for this very package): otherwise the window says it needs repair and nothing is started. Once
  *   connected, the artifact must still be in the library with its folder: otherwise the window says which.
- *   - Renamed in the Finder (still directly in `~/Applications/Open Artifact Apps/`, its record's package gone, and it
+ *   - Renamed in the Finder (still directly in `~/Applications/Open Artifacts Apps/`, its record's package gone, and it
  *     the only package there of its record, its signature checking): it claims its record (`claimPackage`: the record
  *     takes its path and name) and starts as usual. The desktop app's reconcile does the same.
  *   - Moved out of that folder: never claimed; the window says where it belongs (move it back, or install it again)
@@ -41,24 +41,24 @@ interface ArtifactStartOptions {
  *   about; kept if the person says so, and the desktop app then gives the uninstall up).
  * - **The daemon** is the home's, shared with the desktop app and the agents. When none runs, it is started with a
  *   desktop app's own executable and runtime: the package the record names (`templatePath`), else the one another
- *   record of this home names, else `/Applications/Open Artifact.app` or `~/Applications/Open Artifact.app` (never in
+ *   record of this home names, else `/Applications/Open Artifacts.app` or `~/Applications/Open Artifacts.app` (never in
  *   test mode: a test never runs an app installed on the computer), each only with a runtime it carries; else this
  *   package's own: `ELECTRON_RUN_AS_NODE=1`, detached, its output appended to `<home>/logs/daemon.out`, as the kit
  *   itself would. A daemon started from this package is said in `<home>/desktop/daemon-host.json`
  *   (`daemon-host.ts`), so the desktop app restarts it from its own before it moves or removes this package. Once
  *   connected, a daemon that lives in files that are gone (a package renamed, moved or removed since it started: it
  *   can no longer load a type it has not loaded yet) is restarted before the artifact opens.
- * - **The harness** is `open-artifact-app`: the daemon gives it views (`embed: 'view'`, an `open` that never shows
- *   anything), and never hands it an agent's open (the daemon hands those only to `open-artifact-desktop`).
+ * - **The harness** is `open-artifacts-app`: the daemon gives it views (`embed: 'view'`, an `open` that never shows
+ *   anything), and never hands it an agent's open (the daemon hands those only to `open-artifacts-desktop`).
  * - **Leaving the artifact** (another artifact's link, Duplicate's new artifact, the library, the menu's "Open Library")
  *   is the desktop app's: it is started (or the running one asked) with `--home` and `--open`. Test mode only logs it
  *   (`hand-off {…}`) and keeps it for the test (`test.info().handoffs`).
  * - **The look and the language** are the desktop app's settings (its `settings.json`), read when the app starts.
- * - **The menu bar's bold name** stays "Open Artifact" (the package's `CFBundleName`, which Electron needs to find its
+ * - **The menu bar's bold name** stays "Open Artifacts" (the package's `CFBundleName`, which Electron needs to find its
  *   helpers). The Finder shows the artifact's name (`CFBundleDisplayName` and the package's file name); whether the
- *   Dock and ⌘Tab show it too, or "Open Artifact", has not been checked (test mode shows no Dock icon).
+ *   Dock and ⌘Tab show it too, or "Open Artifacts", has not been checked (test mode shows no Dock icon).
  */
-import { createHarness, readDaemon, runtimeInfo } from '@open-artifact/harness-kit';
+import { createHarness, readDaemon, runtimeInfo } from '@openartifactsai/harness-kit';
 import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell } from 'electron';
 import { execFileSync, spawn as spawnChild } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync } from 'node:fs';
@@ -91,7 +91,7 @@ import { ARTIFACT_APP_FILE, bundleOfExecutable, daemonEnv, daemonOnDefaultPort, 
 import { chromiumLang, Settings } from './settings.ts';
 
 /** The harness an artifact's app is to the daemon (not the desktop app's: agents' opens never come here). */
-export const ARTIFACT_APP_HARNESS = 'open-artifact-app';
+export const ARTIFACT_APP_HARNESS = 'open-artifacts-app';
 /** How long a close or a quit waits for unsaved work to be saved before it asks, ms (the desktop app's). */
 const SAVE_WAIT_MS = 3000;
 
@@ -108,7 +108,7 @@ function refuse(lines: string[], testMode: boolean) {
     process.exit(2);
   }
   // A folder of its own for this run: never the desktop app's (no lock is taken, nothing is kept).
-  app.setPath('userData', mkdtempSync(join(tmpdir(), 'open-artifact-app-')));
+  app.setPath('userData', mkdtempSync(join(tmpdir(), 'open-artifacts-app-')));
   void app.whenReady().then(() => {
     dialog.showErrorBox('This app cannot open', lines.join('\n'));
     app.exit(2);
@@ -125,7 +125,7 @@ export function run(found: NonNullable<ReturnType<typeof readArtifactApp>>) {
   if (profile.problems.length) return refuse(profile.problems, profile.testMode);
 
   // The desktop app's settings folder, before this app's own folders are set (Electron's default is the desktop app's:
-  // both packages are "Open Artifact").
+  // both packages are "Open Artifacts").
   const settingsDir = desktopSettingsDir({ home: profile.home, guarded: profile.guarded, defaultUserData: app.getPath('userData') });
   for (const dir of Object.values(profile.paths)) mkdirSync(dir, { recursive: true });
   app.setPath('userData', profile.paths.userData);
@@ -144,7 +144,7 @@ export function run(found: NonNullable<ReturnType<typeof readArtifactApp>>) {
   } catch (error) {
     log(`running.json: ${errorInfo(error).message ?? error}`);
   }
-  if (profile.ignoredHome) log(`--home / OPEN_ARTIFACT_HOME ${profile.ignoredHome} ignored: this app's home is ${profile.home}`);
+  if (profile.ignoredHome) log(`--home / OPEN_ARTIFACTS_HOME ${profile.ignoredHome} ignored: this app's home is ${profile.home}`);
 
   let toFront = () => {};
   app.on('second-instance', () => {
@@ -156,7 +156,7 @@ export function run(found: NonNullable<ReturnType<typeof readArtifactApp>>) {
   app.on('open-url', (event, url) => {
     event.preventDefault();
     log(`link (open-url) goes to the desktop app: ${String(url).slice(0, 200)}`);
-    const id = /^open-artifact:\/\/artifact\/([A-Za-z0-9_-]{1,80})$/.exec(String(url))?.[1];
+    const id = /^open-artifacts:\/\/artifact\/([A-Za-z0-9_-]{1,80})$/.exec(String(url))?.[1];
     if (id) handOff('artifact', id);
   });
 
@@ -217,7 +217,7 @@ async function start({ manifest, profile, settings, startLocale, settingsDir, se
     // The desktop app is uninstalling or rebuilding it: this start ends here.
     log(`ready ${JSON.stringify({ problem: launch.reason })}`);
     if (!profile.testMode && launch.reason === 'refreshing')
-      dialog.showMessageBoxSync({ type: 'info', message: launch.record?.displayName ?? 'Open Artifact', detail: t('artifactApp.refreshingBody') });
+      dialog.showMessageBoxSync({ type: 'info', message: launch.record?.displayName ?? 'Open Artifacts', detail: t('artifactApp.refreshingBody') });
     app.exit(0);
     return;
   }
@@ -236,7 +236,7 @@ async function start({ manifest, profile, settings, startLocale, settingsDir, se
     ...new Set([
       record?.templatePath,
       ...readRecords(profile.home).map(({ record: other }) => other.templatePath),
-      ...(profile.testMode ? [] : ['/Applications/Open Artifact.app', join(homedir(), 'Applications', 'Open Artifact.app')]),
+      ...(profile.testMode ? [] : ['/Applications/Open Artifacts.app', join(homedir(), 'Applications', 'Open Artifacts.app')]),
     ]),
   ].filter((bundle): bundle is string => typeof bundle === 'string' && isDesktop(bundle));
   // What leaves this artifact goes to the first of them that is there (only whether it is there is looked at).
@@ -264,7 +264,7 @@ async function start({ manifest, profile, settings, startLocale, settingsDir, se
     height: 800,
     minWidth: 480,
     minHeight: 320,
-    title: record?.displayName ?? 'Open Artifact',
+    title: record?.displayName ?? 'Open Artifacts',
     show: !profile.testMode,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#ffffff',
     webPreferences: {
@@ -649,7 +649,7 @@ async function start({ manifest, profile, settings, startLocale, settingsDir, se
   send();
   try {
     const runtimeVersion = runtimeInfo(runtimeDir)?.version;
-    if (!runtimeVersion) throw new Error(`No Open Artifact runtime in ${runtimeDir}`);
+    if (!runtimeVersion) throw new Error(`No Open Artifacts runtime in ${runtimeDir}`);
     harness = await createHarness({
       harness: ARTIFACT_APP_HARNESS,
       runtime: { dir: runtimeDir, version: runtimeVersion, update: 'prompt' },
@@ -807,7 +807,7 @@ async function start({ manifest, profile, settings, startLocale, settingsDir, se
         t,
         run: (name: string, arg) => void runCommand(name, arg).catch((error: unknown) => log(`command ${name}: ${errorInfo(error).message ?? error}`)),
         enabled,
-        appName: record?.displayName ?? aw?.tab.title ?? 'Open Artifact',
+        appName: record?.displayName ?? aw?.tab.title ?? 'Open Artifacts',
       });
       for (const name of templateCommands(template)) if (!Object.hasOwn(commands, name)) log(`menu: no command ${name}`);
       Menu.setApplicationMenu(Menu.buildFromTemplate(template));

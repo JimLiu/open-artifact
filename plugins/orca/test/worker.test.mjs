@@ -6,8 +6,8 @@
  */
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { createHarness, readDaemon } from '@open-artifact/harness-kit';
-import { startFakeDaemon } from '@open-artifact/harness-kit/testing';
+import { createHarness, readDaemon } from '@openartifactsai/harness-kit';
+import { startFakeDaemon } from '@openartifactsai/harness-kit/testing';
 import { DEFAULT_WAKE_LINE } from '../src/agents.mjs';
 import { createWorker } from '../src/worker.mjs';
 
@@ -191,7 +191,7 @@ describe('wakes', () => {
   it('held, then the fixed line once the message landed, only while the agent is idle', async () => {
     const { fake, o, worker } = await setUp({ workspaces: [ws('w1', '/repo/one')], agents: { w1: [agent('codex', 'thread-1', 't1', 'done')] } });
     await until(() => fake.sessions.has('codex:thread-1'));
-    const answer = await fake.wake({ session: 'thread-1', workspace: '/repo/one', artifact: 'open-artifact://artifact/a1', artifactId: 'a1', text: 'Make the title bigger\nand bolder' });
+    const answer = await fake.wake({ session: 'thread-1', workspace: '/repo/one', artifact: 'open-artifacts://artifact/a1', artifactId: 'a1', text: 'Make the title bigger\nand bolder' });
     assert.equal(answer.status, 'held');
     assert.equal(o.sent.length, 0, 'nothing is typed before the message is in the inbox');
     fake.emit({ type: 'wake/state', artifactId: 'a1', via: 'inbox' });
@@ -244,7 +244,7 @@ describe('wakes', () => {
     await until(() => fake.sessions.has('orca:tab:leaf'));
     assert.equal((await fake.wake({ session: 'tab:leaf', artifactId: 'abc123', text: 'x' })).status, 'held');
     await until(() => o.sent.length === 1);
-    assert.match(o.sent[0].text, /ArtifactComments \{action: "read", url: "open-artifact:\/\/artifact\/abc123"\}/);
+    assert.match(o.sent[0].text, /ArtifactComments \{action: "read", url: "open-artifacts:\/\/artifact\/abc123"\}/);
   });
 
   it('a daemon without wake.held: the kit answers failed; a session with a nudge gets no line', async () => {
@@ -298,7 +298,7 @@ describe('pages and the panel', () => {
     const { fake } = await setUp({ workspaces: [ws('w1', '/repo/one')], agents: { w1: [agent('codex', 'thread-1', 't1')] } }, { runCli });
     await until(() => fake.sessions.has('codex:thread-1'));
     assert.ok(fake.hellos.at(-1).caps.open, 'it shows pages');
-    const answer = await fake.open({ session: 'thread-1', url: 'open-artifact://artifact/a1', view_url: 'http://127.0.0.1:7777/a/a1' });
+    const answer = await fake.open({ session: 'thread-1', url: 'open-artifacts://artifact/a1', view_url: 'http://127.0.0.1:7777/a/a1' });
     assert.equal(answer.opened, true);
     assert.deepEqual(runs.at(-1), ['tab', 'create', '--url', 'http://127.0.0.1:7777/a/a1', '--worktree', 'path:/repo/one', '--json', '--focus']);
   });
@@ -312,11 +312,11 @@ describe('pages and the panel', () => {
     };
     const { fake, o } = await setUp({ workspaces: [ws('w1', '/repo/one')], agents: { w1: [agent('codex', 'thread-1', 't1')] } }, { runCli });
     await until(() => fake.sessions.has('codex:thread-1'));
-    assert.equal((await fake.open({ session: 'thread-1', url: 'open-artifact://artifact/a1', view_url: 'http://127.0.0.1:7777/a/a1' })).opened, true);
+    assert.equal((await fake.open({ session: 'thread-1', url: 'open-artifacts://artifact/a1', view_url: 'http://127.0.0.1:7777/a/a1' })).opened, true);
     assert.deepEqual(runs.at(-1).slice(0, 4), ['tab', 'switch', '--page', 'page-9']);
     o.state.settings = { openInOrca: false };
     const count = runs.length;
-    assert.equal((await fake.open({ session: 'thread-1', url: 'open-artifact://artifact/a1', view_url: 'http://127.0.0.1:7777/a/a1' })).opened, false);
+    assert.equal((await fake.open({ session: 'thread-1', url: 'open-artifacts://artifact/a1', view_url: 'http://127.0.0.1:7777/a/a1' })).opened, false);
     assert.equal(runs.length, count);
   });
 
@@ -328,10 +328,10 @@ describe('pages and the panel', () => {
 
   it('oa.list gives the focused workspace artifacts, newest first, with what waits', async () => {
     const artifacts = [
-      { id: 'a1', url: 'open-artifact://artifact/a1', title: 'Deck', type: 'slides', typeTitle: 'Slides', root: '/repo/one/deck', view_url: 'http://x/a/a1', updatedAt: '2026-01-01T00:00:00Z', owner: { harness: 'codex', session: 'thread-1', workspace: '/repo/one', status: 'idle', live: true } },
-      { id: 'a2', url: 'open-artifact://artifact/a2', title: 'Board', type: 'whiteboard', root: '/elsewhere/board', view_url: 'http://x/a/a2', updatedAt: '2026-02-01T00:00:00Z', owner: null },
-      { id: 'a3', url: 'open-artifact://artifact/a3', title: 'Doc', type: 'doc', root: '/repo/one-more/doc', view_url: 'http://x/a/a3', updatedAt: '2026-03-01T00:00:00Z', owner: null },
-      { id: 'a4', url: 'open-artifact://artifact/a4', title: 'Old', type: 'doc', root: '/repo/one/old', view_url: 'http://x/a/a4', updatedAt: '2026-04-01T00:00:00Z', owner: null, trashedAt: '2026-04-02T00:00:00Z' },
+      { id: 'a1', url: 'open-artifacts://artifact/a1', title: 'Deck', type: 'slides', typeTitle: 'Slides', root: '/repo/one/deck', view_url: 'http://x/a/a1', updatedAt: '2026-01-01T00:00:00Z', owner: { harness: 'codex', session: 'thread-1', workspace: '/repo/one', status: 'idle', live: true } },
+      { id: 'a2', url: 'open-artifacts://artifact/a2', title: 'Board', type: 'whiteboard', root: '/elsewhere/board', view_url: 'http://x/a/a2', updatedAt: '2026-02-01T00:00:00Z', owner: null },
+      { id: 'a3', url: 'open-artifacts://artifact/a3', title: 'Doc', type: 'doc', root: '/repo/one-more/doc', view_url: 'http://x/a/a3', updatedAt: '2026-03-01T00:00:00Z', owner: null },
+      { id: 'a4', url: 'open-artifacts://artifact/a4', title: 'Old', type: 'doc', root: '/repo/one/old', view_url: 'http://x/a/a4', updatedAt: '2026-04-01T00:00:00Z', owner: null, trashedAt: '2026-04-02T00:00:00Z' },
     ];
     const { fake, o } = await setUp(
       { workspaces: [ws('w1', '/repo/one')], agents: { w1: [agent('codex', 'thread-1', 't1', 'working')] }, context: { workspaceId: 'w1', branch: 'main', displayName: 'w1', terminals: [] } },

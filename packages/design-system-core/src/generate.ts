@@ -16,8 +16,8 @@ import { buildManifest, listAssets, listComponents, listSections, parseCardMarke
 import { compileTokensCss, normalizeTokens, type NormalizedTokens } from './tokens.ts';
 
 /** Markers around the generated block of `README.md`. */
-export const USAGE_START = '<!-- open-artifact:usage (generated, do not edit) -->';
-export const USAGE_END = '<!-- /open-artifact:usage -->';
+export const USAGE_START = '<!-- open-artifacts:usage (generated, do not edit) -->';
+export const USAGE_END = '<!-- /open-artifacts:usage -->';
 
 /** The README without its generated block. */
 export function stripUsageBlock(readme: string): string {
@@ -252,7 +252,7 @@ export interface GenerateFilesInput {
  * file (an `api/` card of a component that is gone). Returns nothing when
  * there is no readable index.
  *
- * The page calls this on every save; `open-artifact generate` calls it for
+ * The page calls this on every save; `open-artifacts generate` calls it for
  * agents that edited files with the page closed. Both write the same bytes.
  */
 export function generateSystemFiles({ files, fallbackTitle }: GenerateFilesInput): Record<string, string | null> {

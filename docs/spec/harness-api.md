@@ -4,16 +4,16 @@
 
 This page lists every method, notification, event, feature and error of the Harness API, protocol 1. The TypeScript
 types are in `packages/protocol/src/harness.ts` (`AdapterToDaemon`, `DaemonToAdapter`, `HarnessEvent`). For what to do
-with them, start at [Integrating Open Artifact](../integrating.md).
+with them, start at [Integrating Open Artifacts](../integrating.md).
 
 ## Transport
 
 | | |
 | --- | --- |
-| WebSocket | `ws://127.0.0.1:<port>/__harness`, subprotocol `open-artifact-harness` |
+| WebSocket | `ws://127.0.0.1:<port>/__harness`, subprotocol `open-artifacts-harness` |
 | Messages | JSON-RPC 2.0; both sides send requests |
 | Port and token | `<home>/daemon.json` (`port`, `token`, `pid`, `version`) |
-| stdio | `open-artifact harness --stdio --harness <name>`: the same methods as JSON lines ([other languages](../integrating/non-node.md)) |
+| stdio | `open-artifacts harness --stdio --harness <name>`: the same methods as JSON lines ([other languages](../integrating/non-node.md)) |
 | HTTP polling | [below](#http-polling) |
 
 The first request must be `hello`. Anything else before it is refused `unauthorized`.
@@ -94,7 +94,7 @@ Result: `{ protocol, daemon, connection, features }`.
 | `sessions` | `{ start?: boolean, models?: boolean }` | `start`: you take `session.start`: your app can start a new session whose first turn gets a message ([below](#sessionstart)). `models`: you also answer `session.models`: the models such a session can run on, for the person to pick one ([below](#sessionmodels)); it says nothing without `start` |
 
 `library` changes nothing the daemon or the Shell does: the daemon checks the value, records it, writes it in its log
-and in `GET /api/open-artifact.harnesses`, and `doctor --session` prints it (`library (not said)` when it is left out).
+and in `GET /api/open-artifacts.harnesses`, and `doctor --session` prints it (`library (not said)` when it is left out).
 Artifact events, the home page and `embedLibrary` work the same with any value or none. Leave it out when your app has
 no place that lists artifacts; there is no separate value for that.
 
@@ -121,7 +121,7 @@ no place that lists artifacts; there is no separate value for that.
 | `view.context` | `url`, `session?`, `workspace?` | `{ at, context, changed }`; owner session only |
 | `runtime.status` | — | `RuntimeStatus` |
 | `runtime.update` | `version?` | `{ installed, pending, message }` |
-| `view.open` | `url` (`open-artifact://artifact/<id>`, or this daemon's `http://<host>:<port>/a/<id>`) | `{ url, view_url, title?, view?, embed_url?, remote? }`: what `host.open` carries, without `session` |
+| `view.open` | `url` (`open-artifacts://artifact/<id>`, or this daemon's `http://<host>:<port>/a/<id>`) | `{ url, view_url, title?, view?, embed_url?, remote? }`: what `host.open` carries, without `session` |
 
 `session.status` (and `session.attach`'s `status`) is what the person sees: while a session is `running`, the pages of
 the artifacts its turn works on say its agent is working (the Shell's top bar, the library's badge, and the page
@@ -261,14 +261,14 @@ Any other error is `upstream_error`. An adapter without `caps.mcp` answers `meth
 
 Start a new session of your app, sent only to a WebSocket adapter whose `hello` caps declare `sessions: { start: true }`
 (an adapter that polls is never asked). It is only ever sent because the person picked your app ("New session") in the
-page of an artifact no session owns (`POST /api/open-artifact.artifacts.start`, [below](#other-http-routes-an-adapter-uses));
+page of an artifact no session owns (`POST /api/open-artifacts.artifacts.start`, [below](#other-http-routes-an-adapter-uses));
 an agent's call of that route is refused. Declaring it is what gets your app offered there, also while none of its
 sessions is attached. A walk-through is in [wake](../integrating/wake.md#starting-a-new-session).
 
 | Param | |
 | --- | --- |
 | `text` | what the new session's first turn gets: what the person asked for, then how to take the artifact over (`Artifact {action: "adopt", url}`). Give it to the agent as it is |
-| `artifact` | the artifact the session is started for: `{ id, url, title, type, root }` (`url` is `open-artifact://artifact/<id>`, `root` its folder) |
+| `artifact` | the artifact the session is started for: `{ id, url, title, type, root }` (`url` is `open-artifacts://artifact/<id>`, `root` its folder) |
 | `model?` | the model the person picked: an `id` from your `session.models` answer ([below](#sessionmodels)). Only sent when your caps declare `sessions.models`; left out, the session runs on your app's default |
 | `effort?` | the reasoning effort the person picked: the `id` of one of that model's `efforts`. Only ever sent with `model` |
 
@@ -289,7 +289,7 @@ or an effort your app does not offer now (`{ started: false }` or an error) inst
 
 The models a new session of your app can run on, sent only to an adapter that takes `session.start` and whose caps
 also declare `sessions: { start: true, models: true }`. The daemon asks each time the person is about to pick your app
-for an artifact (`GET /api/open-artifact.harnesses.models`, [below](#other-http-routes-an-adapter-uses)); the params are
+for an artifact (`GET /api/open-artifacts.harnesses.models`, [below](#other-http-routes-an-adapter-uses)); the params are
 `{}`. Answer within `SESSION_MODELS_TIMEOUT_MS` (10 000 ms):
 
 ```json
@@ -347,7 +347,7 @@ A failure is a JSON-RPC error whose `data` is `{ code, message, fix? }`. `fix` i
 
 Decide by `data.code`, not by the JSON-RPC code.
 
-The WebSocket and the stdio bridge answer with the same numbers (`rpcErrorCode` in `@open-artifact/protocol`); HTTP
+The WebSocket and the stdio bridge answer with the same numbers (`rpcErrorCode` in `@openartifactsai/protocol`); HTTP
 polling answers with an HTTP status and the same `{ code, message, fix? }` body.
 
 | `data.code` | Meaning |
@@ -371,7 +371,7 @@ polling answers with an HTTP status and the same `{ code, message, fix? }` body.
 | `type_mismatch` | the artifact was made with another type of the same id (its `typeUid` differs): not opened or written |
 | `server_failed` | a type server or remote type failed |
 | `unavailable` | the service needed is not there right now |
-| `newer_release` | the artifact was written by a newer Open Artifact; update first |
+| `newer_release` | the artifact was written by a newer Open Artifacts; update first |
 | `redirected` | a link host answered with a redirect; nothing was sent on |
 | `download_failed`, `integrity_failed`, `bad_archive` | a runtime update or type package could not be fetched, did not match its integrity, or did not unpack safely (also an archive to import that is not one) |
 | `connect_failed`, `disconnected`, `timeout` | a connection could not be made, closed, or took too long; from the kit also: the app stopped the daemon (`harness.daemon.stop()`) and has not started it again |
@@ -384,16 +384,16 @@ error.
 ## HTTP polling
 
 For an adapter that cannot keep a WebSocket. Every route is `POST` with `Authorization: Bearer <token>` and
-`X-Open-Artifact-Harness: <name>`; the body is JSON.
+`X-Open-Artifacts-Harness: <name>`; the body is JSON.
 
 | Route | Body | Answer |
 | --- | --- | --- |
-| `/api/open-artifact.session.attach` | attach params, `agentName?` | `{ key, inbox }` |
-| `/api/open-artifact.session.wait` | `session`, `workspace`, `timeoutMs?` (default 25 s, 1 s to 60 s) | `{ messages }`, `[]` after the timeout |
-| `/api/open-artifact.session.status` | `session`, `workspace`, `status` | `{ ok }` |
-| `/api/open-artifact.session.detach` | `session`, `workspace` | `{ ok }` |
-| `/api/open-artifact.tools` | — | `{ tools }` |
-| `/api/open-artifact.tools.call` | `name`, `arguments`, `caller?` | the tool's result |
+| `/api/open-artifacts.session.attach` | attach params, `agentName?` | `{ key, inbox }` |
+| `/api/open-artifacts.session.wait` | `session`, `workspace`, `timeoutMs?` (default 25 s, 1 s to 60 s) | `{ messages }`, `[]` after the timeout |
+| `/api/open-artifacts.session.status` | `session`, `workspace`, `status` | `{ ok }` |
+| `/api/open-artifacts.session.detach` | `session`, `workspace` | `{ ok }` |
+| `/api/open-artifacts.tools` | — | `{ tools }` |
+| `/api/open-artifacts.tools.call` | `name`, `arguments`, `caller?` | the tool's result |
 
 One `session.wait` at a time per session; a new one ends the old with `[]`. A polling adapter not seen for 20 seconds
 counts as disconnected, and its wakes go to the inbox. Polling adapters get no events and no `host.open`, `shell.event`
@@ -403,8 +403,8 @@ or `wake.deliver`: their wakes arrive as `session.wait` messages.
 
 | Route | |
 | --- | --- |
-| `GET /__open-artifact/health` | the daemon is up |
-| `GET /api/open-artifact.harnesses` | adapters, their caps, the sessions (token). Also `starters`, left out when there are none: the apps the daemon can start a session of itself now, by the `start` command of their profile ([profile](profile.md#start)), each `{ id: "profile:<harness>", harness, title, models }` (`models`: it lists models to pick from). An app with a connected adapter that declares `caps.sessions.start` (not a polling one) is not among them: its adapter is asked. Then each agent of an app that hosts several that the daemon can start through that app's command line: `{ id: "host:<host>:<agent>", harness: "<host>:<agent>", title: "<App> · <agent's name>", models: true }`, `host` being `paseo` (the providers that Paseo's running daemon has enabled and available, `paseo provider ls --json`) or `orca` (`orca agent installed --json`, while Orca runs). What a host lists is kept a minute; when none is kept yet the route waits up to 1.5 seconds for it, and agents listed later show on the next call. The daemon finds `paseo` and `orca` on `PATH` or where the apps install them; `OPEN_ARTIFACT_PASEO` and `OPEN_ARTIFACT_ORCA` name another path, or `off` to leave the app out. And `recent`, left out when there are none: the sessions that are not attached but that the daemon can still start a turn in, each `{ key, harness, harnessTitle?, session, workspace, title?, seenAt }`: ones it heard from in the last 24 hours (a hook, a tool call) of an app whose profile has a `nudge` that can run now ([profile](profile.md#nudge)), the latest first, at most 5 an app. The person can hand an artifact no session owns to one of them: `POST /api/open-artifact.artifacts.assign` `{ id, session: key }`, which also takes the key of a session that is online; the daemon runs the nudge first, with how to take the artifact over as its message, and makes the session the owner only when the command succeeds (502 `unavailable` otherwise, and nothing changes). An artifact that has an owner is refused (`conflict`) unless `move: true` is sent, which moves it: what still waited with the session it leaves follows it |
-| `GET /api/open-artifact.harnesses.models?adapter=<id>` | the models a new session of the app of adapter connection `adapter` (`adapters[].id` of `harnesses`) can run on: your `session.models` answer, cut down as [above](#sessionmodels), `{ models, default? }`. `{ models: [] }` for an adapter that does not declare `caps.sessions.start` and `caps.sessions.models`, is not connected, or did not answer. With `adapter=profile:<harness>` (a `starters[].id`): the models the running app lists when that profile's `start` has `modelsFrom`, else its `models`, each `{ id, label }`, with no efforts and no `default`. With `adapter=host:<host>:<agent>`: the models that host lists for that agent (`paseo provider models --json -- <provider>`, each with its thinking options as efforts; `orca agent models --agent=<agent> --json`, each with its efforts, and the model Orca marks as its default as `default`), kept a minute; none for an agent that takes no model at launch. From the Shell or the command line only (`not_granted`, 403, from another origin); `invalid_argument` without `adapter`, and for a `POST` (405) |
-| `POST /api/open-artifact.artifacts.start` | the person's call, from the Shell or the command line (never from inside a session, never from another origin): `{ id, adapter, text?, model?, effort? }` has the app of the adapter connection `adapter` (`adapters[].id` of `harnesses`, with `caps.sessions.start`) start a session for artifact `id`, which no session owns. `text`: the first message (trimmed, at most 8,000 UTF-8 bytes); the take-over prompt is added unless the text names the artifact's link already, and is the whole message when `text` is left out. `model` and `effort`: what the person picked from `harnesses.models` (each trimmed, at most 200 characters), handed to `session.start` as they are; `invalid_argument` for `effort` without `model`, and for `model` when the adapter does not declare `caps.sessions.models`. Answers `{ artifact, started: true, session? }`; `not_found` when no such adapter can start a session, `conflict` when the artifact has an owner, unless `move: true` is sent: the person picked a new session for an artifact a session has, and the artifact leaves that one (`artifacts.assign` takes `move` the same way). `unavailable` (502) when the app did not start one, `timeout` (504) when it did not answer. `adapter` may also be a `starters[].id` (`profile:<harness>`): the daemon then runs that profile's `start` command itself, and the session id it prints, when it prints one, is the `session`. There `effort` is `invalid_argument` (the app takes a model, not a reasoning effort), and so is a `model` the profile does not list; `not_found` when the profile has no `start`; `unavailable` (502) when the app is not running or its program is not found (the fix: open the app and try again), and when the command fails or runs longer than 30 seconds. `adapter` may be a `host:<host>:<agent>` too: the daemon has that app start the agent, in the folder of the project the artifact was made for, else the artifact's own folder, with the person's text and the take-over prompt: `paseo run --no-wait --json --provider=<agent> [--model=<model>] [--thinking=<effort>] --cwd=<folder> --title=<title> -- <text>`, or `orca agent launch --agent=<agent> [--model=<model>] [--effort=<effort>] --prompt=<text> --json` run in the folder (a folder no Orca workspace contains is added first: `orca repo add --path=<folder> --kind=folder`). Neither says the new session's id, so the answer has no `session`: the session adopts the artifact itself. `not_found` when the app does not list that agent now; `invalid_argument` for a `model` or `effort` that agent's list (when the daemon has one) does not have, or one that begins with `-`; `unavailable` (502) when the app is not running or its command fails |
-| `GET /api/open-artifact.embed` | the declared host origins (`hosts`) and `embed.origins` |
+| `GET /__open-artifacts/health` | the daemon is up |
+| `GET /api/open-artifacts.harnesses` | adapters, their caps, the sessions (token). Also `starters`, left out when there are none: the apps the daemon can start a session of itself now, by the `start` command of their profile ([profile](profile.md#start)), each `{ id: "profile:<harness>", harness, title, models }` (`models`: it lists models to pick from). An app with a connected adapter that declares `caps.sessions.start` (not a polling one) is not among them: its adapter is asked. Then each agent of an app that hosts several that the daemon can start through that app's command line: `{ id: "host:<host>:<agent>", harness: "<host>:<agent>", title: "<App> · <agent's name>", models: true }`, `host` being `paseo` (the providers that Paseo's running daemon has enabled and available, `paseo provider ls --json`) or `orca` (`orca agent installed --json`, while Orca runs). What a host lists is kept a minute; when none is kept yet the route waits up to 1.5 seconds for it, and agents listed later show on the next call. The daemon finds `paseo` and `orca` on `PATH` or where the apps install them; `OPEN_ARTIFACTS_PASEO` and `OPEN_ARTIFACTS_ORCA` name another path, or `off` to leave the app out. And `recent`, left out when there are none: the sessions that are not attached but that the daemon can still start a turn in, each `{ key, harness, harnessTitle?, session, workspace, title?, seenAt }`: ones it heard from in the last 24 hours (a hook, a tool call) of an app whose profile has a `nudge` that can run now ([profile](profile.md#nudge)), the latest first, at most 5 an app. The person can hand an artifact no session owns to one of them: `POST /api/open-artifacts.artifacts.assign` `{ id, session: key }`, which also takes the key of a session that is online; the daemon runs the nudge first, with how to take the artifact over as its message, and makes the session the owner only when the command succeeds (502 `unavailable` otherwise, and nothing changes). An artifact that has an owner is refused (`conflict`) unless `move: true` is sent, which moves it: what still waited with the session it leaves follows it |
+| `GET /api/open-artifacts.harnesses.models?adapter=<id>` | the models a new session of the app of adapter connection `adapter` (`adapters[].id` of `harnesses`) can run on: your `session.models` answer, cut down as [above](#sessionmodels), `{ models, default? }`. `{ models: [] }` for an adapter that does not declare `caps.sessions.start` and `caps.sessions.models`, is not connected, or did not answer. With `adapter=profile:<harness>` (a `starters[].id`): the models the running app lists when that profile's `start` has `modelsFrom`, else its `models`, each `{ id, label }`, with no efforts and no `default`. With `adapter=host:<host>:<agent>`: the models that host lists for that agent (`paseo provider models --json -- <provider>`, each with its thinking options as efforts; `orca agent models --agent=<agent> --json`, each with its efforts, and the model Orca marks as its default as `default`), kept a minute; none for an agent that takes no model at launch. From the Shell or the command line only (`not_granted`, 403, from another origin); `invalid_argument` without `adapter`, and for a `POST` (405) |
+| `POST /api/open-artifacts.artifacts.start` | the person's call, from the Shell or the command line (never from inside a session, never from another origin): `{ id, adapter, text?, model?, effort? }` has the app of the adapter connection `adapter` (`adapters[].id` of `harnesses`, with `caps.sessions.start`) start a session for artifact `id`, which no session owns. `text`: the first message (trimmed, at most 8,000 UTF-8 bytes); the take-over prompt is added unless the text names the artifact's link already, and is the whole message when `text` is left out. `model` and `effort`: what the person picked from `harnesses.models` (each trimmed, at most 200 characters), handed to `session.start` as they are; `invalid_argument` for `effort` without `model`, and for `model` when the adapter does not declare `caps.sessions.models`. Answers `{ artifact, started: true, session? }`; `not_found` when no such adapter can start a session, `conflict` when the artifact has an owner, unless `move: true` is sent: the person picked a new session for an artifact a session has, and the artifact leaves that one (`artifacts.assign` takes `move` the same way). `unavailable` (502) when the app did not start one, `timeout` (504) when it did not answer. `adapter` may also be a `starters[].id` (`profile:<harness>`): the daemon then runs that profile's `start` command itself, and the session id it prints, when it prints one, is the `session`. There `effort` is `invalid_argument` (the app takes a model, not a reasoning effort), and so is a `model` the profile does not list; `not_found` when the profile has no `start`; `unavailable` (502) when the app is not running or its program is not found (the fix: open the app and try again), and when the command fails or runs longer than 30 seconds. `adapter` may be a `host:<host>:<agent>` too: the daemon has that app start the agent, in the folder of the project the artifact was made for, else the artifact's own folder, with the person's text and the take-over prompt: `paseo run --no-wait --json --provider=<agent> [--model=<model>] [--thinking=<effort>] --cwd=<folder> --title=<title> -- <text>`, or `orca agent launch --agent=<agent> [--model=<model>] [--effort=<effort>] --prompt=<text> --json` run in the folder (a folder no Orca workspace contains is added first: `orca repo add --path=<folder> --kind=folder`). Neither says the new session's id, so the answer has no `session`: the session adopts the artifact itself. `not_found` when the app does not list that agent now; `invalid_argument` for a `model` or `effort` that agent's list (when the daemon has one) does not have, or one that begins with `-`; `unavailable` (502) when the app is not running or its command fails |
+| `GET /api/open-artifacts.embed` | the declared host origins (`hosts`) and `embed.origins` |

@@ -1,4 +1,4 @@
-// Open Artifact's panel in Orca's right sidebar: the artifacts of the workspace in front, which of them have
+// Open Artifacts' panel in Orca's right sidebar: the artifacts of the workspace in front, which of them have
 // messages waiting for an agent, and buttons to open a page in Orca or in the system browser.
 // No build step: Orca strips the types and compiles the JSX when the panel loads.
 import {
@@ -82,7 +82,7 @@ const start = () =>
   run('start', async () => {
     const next = (await plugin.request('oa.start', {}, { timeoutMs: 60_000 })) as Status;
     set(status, next);
-    if (!next.daemon) set(note, { tone: 'danger', text: next.error ?? 'The Open Artifact runtime did not start.' });
+    if (!next.daemon) set(note, { tone: 'danger', text: next.error ?? 'The Open Artifacts runtime did not start.' });
     await load();
   });
 
@@ -134,9 +134,9 @@ function NoDaemon() {
   const current = read(status);
   const starting = read(busy) === 'start';
   return (
-    <EmptyState icon="layers" title="Open Artifact is not running" description={current?.error ? `It could not start: ${current.error}` : 'Start it to see this workspace’s artifacts.'}>
+    <EmptyState icon="layers" title="Open Artifacts is not running" description={current?.error ? `It could not start: ${current.error}` : 'Start it to see this workspace’s artifacts.'}>
       <Button variant="solid" tone="accent" disabled={starting} onPress={() => void start()}>
-        {starting ? 'Starting…' : 'Start Open Artifact'}
+        {starting ? 'Starting…' : 'Start Open Artifacts'}
       </Button>
     </EmptyState>
   );
@@ -146,8 +146,8 @@ function Install() {
   return (
     <Callout tone="neutral" title="Not installed?">
       <Stack gap="xs">
-        <Text size="sm">The panel needs the Open Artifact command line. Install it, then start it here:</Text>
-        <Code block>npm i -g @open-artifact/cli</Code>
+        <Text size="sm">The panel needs the Open Artifacts command line. Install it, then start it here:</Text>
+        <Code block>npm i -g @openartifactsai/cli</Code>
       </Stack>
     </Callout>
   );
@@ -181,7 +181,7 @@ export default function Panel() {
   const current = read(status);
   const list = read(listing);
   const shown = read(note);
-  if (!current && !list) return <Spinner label="Loading Open Artifact" />;
+  if (!current && !list) return <Spinner label="Loading Open Artifacts" />;
   return (
     <Stack gap="md">
       <Header />

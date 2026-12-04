@@ -2,16 +2,16 @@
 
 [English](harness-api.md)
 
-本页列出 Harness API（协议 1）的每个方法、通知、事件、功能和错误。TypeScript 类型在 `packages/protocol/src/harness.ts`（`AdapterToDaemon`、`DaemonToAdapter`、`HarnessEvent`）。要知道怎么用它们，从[接入 Open Artifact](../integrating.zh-CN.md) 开始。
+本页列出 Harness API（协议 1）的每个方法、通知、事件、功能和错误。TypeScript 类型在 `packages/protocol/src/harness.ts`（`AdapterToDaemon`、`DaemonToAdapter`、`HarnessEvent`）。要知道怎么用它们，从[接入 Open Artifacts](../integrating.zh-CN.md) 开始。
 
 ## 传输
 
 | | |
 | --- | --- |
-| WebSocket | `ws://127.0.0.1:<port>/__harness`，子协议 `open-artifact-harness` |
+| WebSocket | `ws://127.0.0.1:<port>/__harness`，子协议 `open-artifacts-harness` |
 | 消息 | JSON-RPC 2.0；双方都发请求 |
 | 端口和令牌 | `<home>/daemon.json`（`port`、`token`、`pid`、`version`） |
-| stdio | `open-artifact harness --stdio --harness <name>`：同样的方法，以 JSON 行传输（[非 JavaScript 应用](../integrating/non-node.zh-CN.md)） |
+| stdio | `open-artifacts harness --stdio --harness <name>`：同样的方法，以 JSON 行传输（[非 JavaScript 应用](../integrating/non-node.zh-CN.md)） |
 | HTTP 轮询 | [见下文](#http-轮询) |
 
 第一个请求必须是 `hello`。在它之前的任何请求都以 `unauthorized` 拒绝。
@@ -86,7 +86,7 @@
 | `mcp` | boolean | 你回答 `mcp.listTools` 和 `mcp.callTool`：把你应用的 MCP 服务器以 `host:<名字>` 借给页面（[见下文](#mcpcalltool)） |
 | `sessions` | `{ start?: boolean, models?: boolean }` | `start`：你接收 `session.start`，你的应用能新开一个会话，并把一条消息交给它的第一个回合（[见下文](#sessionstart)）。`models`：你还回答 `session.models`，列出这样的会话能用哪些模型，供用户挑选（[见下文](#sessionmodels)）；没有 `start` 时它不起作用 |
 
-`library` 不改变 daemon 或 Shell 的任何行为：daemon 检查这个值、记下它、写进日志和 `GET /api/open-artifact.harnesses`，`doctor --session` 会把它打印出来（不写时显示 `library (not said)`）。不管写哪个值或不写，作品事件、首页和 `embedLibrary` 都一样工作。你的应用没有列出作品的地方时就不写它；没有专门表示这种情况的值。
+`library` 不改变 daemon 或 Shell 的任何行为：daemon 检查这个值、记下它、写进日志和 `GET /api/open-artifacts.harnesses`，`doctor --session` 会把它打印出来（不写时显示 `library (not said)`）。不管写哪个值或不写，作品事件、首页和 `embedLibrary` 都一样工作。你的应用没有列出作品的地方时就不写它；没有专门表示这种情况的值。
 
 ## 适配器 → daemon
 
@@ -111,7 +111,7 @@
 | `view.context` | `url`、`session?`、`workspace?` | `{ at, context, changed }`；只限所有者会话 |
 | `runtime.status` | — | `RuntimeStatus` |
 | `runtime.update` | `version?` | `{ installed, pending, message }` |
-| `view.open` | `url`（`open-artifact://artifact/<id>`，或这个 daemon 的 `http://<host>:<port>/a/<id>`） | `{ url, view_url, title?, view?, embed_url?, remote? }`：即 `host.open` 带的内容，没有 `session` |
+| `view.open` | `url`（`open-artifacts://artifact/<id>`，或这个 daemon 的 `http://<host>:<port>/a/<id>`） | `{ url, view_url, title?, view?, embed_url?, remote? }`：即 `host.open` 带的内容，没有 `session` |
 
 `session.status`（以及 `session.attach` 的 `status`）就是人看到的状态：会话处于 `running` 时，这一轮正在处理的作品页面会显示 Agent 正在工作（Shell 顶栏、作品库的标记和页面本身）。这一轮对某个作品调用了作品工具或创建了它、打开了它、写了它的文件（`agent.wrote`），或者收下了它的唤醒，就算在处理它；唤醒在会话空闲时到达的，算在它引起的那一轮里。它拥有的其他作品页面保持原样，这一轮结束时全部清空。这一轮结束时（包括失败或被停止）把它设回 `idle`，否则这些页面会一直这样显示。
 
@@ -212,12 +212,12 @@ daemon 为回答最多等 `SAMPLE_ROUND_TIMEOUT_MS`（295 000 毫秒），之后
 
 ### `session.start`
 
-让你的应用新开一个会话。只发给 `hello` 的 caps 声明了 `sessions: { start: true }` 的 WebSocket 适配器（轮询的适配器不会被问到）。只有一种情况会发：用户在一份没有会话拥有的作品的页面里选了你的应用（“新会话”），也就是 `POST /api/open-artifact.artifacts.start`（[见下文](#适配器用到的其他-http-路由)）；Agent 调这个路由会被拒绝。声明了这项能力，你的应用才会出现在那里供用户选，即使它当时一个会话都没挂上。完整讲解见[唤醒](../integrating/wake.zh-CN.md#新开一个会话)。
+让你的应用新开一个会话。只发给 `hello` 的 caps 声明了 `sessions: { start: true }` 的 WebSocket 适配器（轮询的适配器不会被问到）。只有一种情况会发：用户在一份没有会话拥有的作品的页面里选了你的应用（“新会话”），也就是 `POST /api/open-artifacts.artifacts.start`（[见下文](#适配器用到的其他-http-路由)）；Agent 调这个路由会被拒绝。声明了这项能力，你的应用才会出现在那里供用户选，即使它当时一个会话都没挂上。完整讲解见[唤醒](../integrating/wake.zh-CN.md#新开一个会话)。
 
 | 参数 | |
 | --- | --- |
 | `text` | 新会话第一个回合收到的内容：先是用户的要求，再是怎么接手这份作品（`Artifact {action: "adopt", url}`）。原样交给 Agent |
-| `artifact` | 为哪份作品开的会话：`{ id, url, title, type, root }`（`url` 是 `open-artifact://artifact/<id>`，`root` 是它的文件夹） |
+| `artifact` | 为哪份作品开的会话：`{ id, url, title, type, root }`（`url` 是 `open-artifacts://artifact/<id>`，`root` 是它的文件夹） |
 | `model?` | 用户选的模型：你的 `session.models` 回答里的某个 `id`（[见下文](#sessionmodels)）。只在你的 caps 声明了 `sessions.models` 时才会发；不带时，会话用你应用的默认模型 |
 | `effort?` | 用户选的推理强度：该模型 `efforts` 里某一项的 `id`。只会和 `model` 一起发 |
 
@@ -229,7 +229,7 @@ daemon 原样转交 `model` 和 `effort`，不会再问一遍你的列表：请�
 
 ### `session.models`
 
-你的应用新开的会话能用哪些模型。只发给接收 `session.start`、并且 caps 还声明了 `sessions: { start: true, models: true }` 的适配器。用户每次准备为作品选你的应用时，daemon 都会问一次（`GET /api/open-artifact.harnesses.models`，[见下文](#适配器用到的其他-http-路由)）；参数是 `{}`。要在 `SESSION_MODELS_TIMEOUT_MS`（10 000 毫秒）内回答：
+你的应用新开的会话能用哪些模型。只发给接收 `session.start`、并且 caps 还声明了 `sessions: { start: true, models: true }` 的适配器。用户每次准备为作品选你的应用时，daemon 都会问一次（`GET /api/open-artifacts.harnesses.models`，[见下文](#适配器用到的其他-http-路由)）；参数是 `{}`。要在 `SESSION_MODELS_TIMEOUT_MS`（10 000 毫秒）内回答：
 
 ```json
 {
@@ -279,7 +279,7 @@ daemon 会先整理这个回答，再给用户看。只保留前 200 个带有�
 
 按 `data.code` 判断，不要按 JSON-RPC 代码。
 
-WebSocket 和 stdio 桥用同一套数字回答（`@open-artifact/protocol` 里的 `rpcErrorCode`）；HTTP 轮询用 HTTP 状态码和同样的 `{ code, message, fix? }` 请求体回答。
+WebSocket 和 stdio 桥用同一套数字回答（`@openartifactsai/protocol` 里的 `rpcErrorCode`）；HTTP 轮询用 HTTP 状态码和同样的 `{ code, message, fix? }` 请求体回答。
 
 | `data.code` | 含义 |
 | --- | --- |
@@ -302,7 +302,7 @@ WebSocket 和 stdio 桥用同一套数字回答（`@open-artifact/protocol` 里�
 | `type_mismatch` | 作品是同 id 的另一个类型做的（`typeUid` 不同）：不打开也不写入 |
 | `server_failed` | 类型服务器或远程类型失败 |
 | `unavailable` | 需要的服务现在不在 |
-| `newer_release` | 作品是更新的 Open Artifact 写的；先更新 |
+| `newer_release` | 作品是更新的 Open Artifacts 写的；先更新 |
 | `redirected` | 链接主机回了重定向；什么都没有转发 |
 | `download_failed`、`integrity_failed`、`bad_archive` | 运行时更新或类型包下载失败、与 integrity 不符，或无法安全解包（要导入的压缩包不是作品压缩包也是它） |
 | `connect_failed`、`disconnected`、`timeout` | 连不上、连接断了，或太久没回；kit 还会在应用停掉 daemon（`harness.daemon.stop()`）且没有再启动时返回 `disconnected` |
@@ -313,16 +313,16 @@ WebSocket 和 stdio 桥用同一套数字回答（`@open-artifact/protocol` 里�
 
 ## HTTP 轮询
 
-给无法保持 WebSocket 的适配器用。每个路由都是 `POST`，带 `Authorization: Bearer <token>` 和 `X-Open-Artifact-Harness: <name>`；请求体是 JSON。
+给无法保持 WebSocket 的适配器用。每个路由都是 `POST`，带 `Authorization: Bearer <token>` 和 `X-Open-Artifacts-Harness: <name>`；请求体是 JSON。
 
 | 路由 | 请求体 | 回答 |
 | --- | --- | --- |
-| `/api/open-artifact.session.attach` | attach 的参数、`agentName?` | `{ key, inbox }` |
-| `/api/open-artifact.session.wait` | `session`、`workspace`、`timeoutMs?`（默认 25 秒，1 到 60 秒） | `{ messages }`，超时后为 `[]` |
-| `/api/open-artifact.session.status` | `session`、`workspace`、`status` | `{ ok }` |
-| `/api/open-artifact.session.detach` | `session`、`workspace` | `{ ok }` |
-| `/api/open-artifact.tools` | — | `{ tools }` |
-| `/api/open-artifact.tools.call` | `name`、`arguments`、`caller?` | 工具的结果 |
+| `/api/open-artifacts.session.attach` | attach 的参数、`agentName?` | `{ key, inbox }` |
+| `/api/open-artifacts.session.wait` | `session`、`workspace`、`timeoutMs?`（默认 25 秒，1 到 60 秒） | `{ messages }`，超时后为 `[]` |
+| `/api/open-artifacts.session.status` | `session`、`workspace`、`status` | `{ ok }` |
+| `/api/open-artifacts.session.detach` | `session`、`workspace` | `{ ok }` |
+| `/api/open-artifacts.tools` | — | `{ tools }` |
+| `/api/open-artifacts.tools.call` | `name`、`arguments`、`caller?` | 工具的结果 |
 
 每个会话同时只有一个 `session.wait`；新的会以 `[]` 结束旧的。20 秒没再出现的轮询适配器算断开，它的唤醒进收件箱。轮询适配器收不到事件，也收不到 `host.open`、`shell.event` 或 `wake.deliver`：它们的唤醒以 `session.wait` 消息的形式到达。
 
@@ -330,8 +330,8 @@ WebSocket 和 stdio 桥用同一套数字回答（`@open-artifact/protocol` 里�
 
 | 路由 | |
 | --- | --- |
-| `GET /__open-artifact/health` | daemon 在运行 |
-| `GET /api/open-artifact.harnesses` | 适配器、它们的 caps、会话（需令牌）。还有 `starters`，一个都没有时不带：daemon 此刻能自己用 profile 的 `start` 命令新开会话的应用（[profile](profile.zh-CN.md#start)），每项是 `{ id: "profile:<harness>", harness, title, models }`（`models`：它列出可选的模型）。应用有已连接的适配器并声明了 `caps.sessions.start`（轮询的不算）时不在其中：问的是它的适配器。接着是承载多个智能体的应用里、daemon 能通过这个应用的命令行启动的每个智能体：`{ id: "host:<host>:<agent>", harness: "<host>:<agent>", title: "<应用> · <智能体的名字>", models: true }`。`host` 是 `paseo` 或 `orca`。`paseo` 列出 Paseo 正在运行的 daemon 里已启用、可用的 provider（`paseo provider ls --json`）。`orca` 在 Orca 运行时列出 `orca agent installed --json` 给的智能体。应用列出的内容会保留一分钟；还没有保留的内容时，这个路由最多等 1.5 秒，晚到的智能体下次调用时才出现。daemon 会在 `PATH` 和应用的安装位置找 `paseo` 和 `orca`；`OPEN_ARTIFACT_PASEO`、`OPEN_ARTIFACT_ORCA` 可以指定别的路径，设成 `off` 就不列这个应用。还有 `recent`，一个都没有时不带：没有挂上、但 daemon 仍然能在里面开始一个回合的会话，每项是 `{ key, harness, harnessTitle?, session, workspace, title?, seenAt }`：最近 24 小时内有过动静（hook、工具调用），并且所属应用的 profile 有此刻能运行的 `nudge`（[profile](profile.zh-CN.md#nudge)），最近的在前，每个应用最多 5 个。用户可以把没有会话拥有的作品交给其中一个：`POST /api/open-artifact.artifacts.assign` `{ id, session: key }`（这条路由也接受在线会话的 key）；daemon 先运行 nudge，消息内容是怎么接手这份作品，命令成功了才把这个会话设为所有者（否则回 502 `unavailable`，什么都不变）。作品已有所有者时会被拒绝（`conflict`），除非带了 `move: true`，这时作品转过去，原来那个会话里还在等的消息也跟着走 |
-| `GET /api/open-artifact.harnesses.models?adapter=<id>` | 适配器连接 `adapter`（`harnesses` 里的 `adapters[].id`）所属的应用新开的会话能用哪些模型：你的 `session.models` 回答，按[上文](#sessionmodels)整理后的 `{ models, default? }`。适配器没有同时声明 `caps.sessions.start` 和 `caps.sessions.models`、没连上或者没回答时，是 `{ models: [] }`。`adapter=profile:<harness>`（`starters[].id`）时：这个 profile 的 `start` 有 `modelsFrom` 时是运行中的应用列出的模型，否则是它的 `models`，每项是 `{ id, label }`，没有推理强度，也没有 `default`。`adapter=host:<host>:<agent>` 时，是这个应用给这个智能体列出的模型，保留一分钟。Paseo 用 `paseo provider models --json -- <provider>`，每个模型的 thinking 选项就是它的推理强度。Orca 用 `orca agent models --agent=<agent> --json`，每个模型带着自己的推理强度，Orca 标为默认的模型就是 `default`。启动时不接受模型的智能体，回答里没有模型。只能来自 Shell 或命令行（来自其他源是 `not_granted`，403）；不带 `adapter`，或者用 `POST`（405），是 `invalid_argument` |
-| `POST /api/open-artifact.artifacts.start` | 只能由用户发起，来自 Shell 或命令行（会话内部和其他源都不行）：`{ id, adapter, text?, model?, effort? }` 让适配器连接 `adapter`（`harnesses` 里的 `adapters[].id`，要有 `caps.sessions.start`）所属的应用为没有会话拥有的作品 `id` 新开一个会话。`text` 是第一条消息（去掉首尾空白，按 UTF-8 最多 8,000 个字节）；除非文本里已经写了作品的链接，后面会接上接手提示；不传 `text` 时整条消息就是接手提示。`model` 和 `effort` 是用户从 `harnesses.models` 里选的（各自去掉首尾空白，最多 200 个字符），原样交给 `session.start`；只有 `effort` 没有 `model`，或者适配器没有声明 `caps.sessions.models` 却带了 `model`，是 `invalid_argument`。回答 `{ artifact, started: true, session? }`；没有能开会话的这个适配器时是 `not_found`，作品已有所有者时是 `conflict`，除非带了 `move: true`：用户为一份已有会话拥有的作品选了新会话，作品就离开原来的会话（`artifacts.assign` 的 `move` 也是这个意思）。应用没开成时是 `unavailable`（502），应用没回答时是 `timeout`（504）。`adapter` 也可以是 `starters[].id`（`profile:<harness>`）：这时 daemon 自己运行这个 profile 的 `start` 命令，命令打印了会话 id 的话，它就是 `session`。这种情况下带 `effort` 是 `invalid_argument`（这个应用只接受模型，不接受推理强度），`model` 不在 profile 列出的模型里也是；profile 没有 `start` 时是 `not_found`；应用没在运行或找不到它的程序时是 `unavailable`（502，解决办法：打开应用再试一次），命令失败或运行超过 30 秒时也是。`adapter` 还可以是 `host:<host>:<agent>`：daemon 让这个应用启动这个智能体，第一条消息是用户写的文字加接手提示。工作目录是作品所属项目的文件夹，没有项目时用作品自己的文件夹。Paseo 运行 `paseo run --no-wait --json --provider=<agent> [--model=<model>] [--thinking=<effort>] --cwd=<文件夹> --title=<标题> -- <文字>`。Orca 在这个文件夹里运行 `orca agent launch --agent=<agent> [--model=<model>] [--effort=<effort>] --prompt=<文字> --json`；文件夹还不在任何 Orca 工作区里时，先运行 `orca repo add --path=<文件夹> --kind=folder` 把它加进去。两个应用都不告诉 daemon 新会话的 id，所以回答里没有 `session`，新会话自己接手作品。应用此刻没有列出这个智能体时是 `not_found`。`model` 或 `effort` 不在这个智能体的列表里（daemon 已经拿到列表时才检查），或者以 `-` 开头，是 `invalid_argument`。应用没在运行或命令失败时是 `unavailable`（502） |
-| `GET /api/open-artifact.embed` | 已声明宿主的源（`hosts`）和 `embed.origins` |
+| `GET /__open-artifacts/health` | daemon 在运行 |
+| `GET /api/open-artifacts.harnesses` | 适配器、它们的 caps、会话（需令牌）。还有 `starters`，一个都没有时不带：daemon 此刻能自己用 profile 的 `start` 命令新开会话的应用（[profile](profile.zh-CN.md#start)），每项是 `{ id: "profile:<harness>", harness, title, models }`（`models`：它列出可选的模型）。应用有已连接的适配器并声明了 `caps.sessions.start`（轮询的不算）时不在其中：问的是它的适配器。接着是承载多个智能体的应用里、daemon 能通过这个应用的命令行启动的每个智能体：`{ id: "host:<host>:<agent>", harness: "<host>:<agent>", title: "<应用> · <智能体的名字>", models: true }`。`host` 是 `paseo` 或 `orca`。`paseo` 列出 Paseo 正在运行的 daemon 里已启用、可用的 provider（`paseo provider ls --json`）。`orca` 在 Orca 运行时列出 `orca agent installed --json` 给的智能体。应用列出的内容会保留一分钟；还没有保留的内容时，这个路由最多等 1.5 秒，晚到的智能体下次调用时才出现。daemon 会在 `PATH` 和应用的安装位置找 `paseo` 和 `orca`；`OPEN_ARTIFACTS_PASEO`、`OPEN_ARTIFACTS_ORCA` 可以指定别的路径，设成 `off` 就不列这个应用。还有 `recent`，一个都没有时不带：没有挂上、但 daemon 仍然能在里面开始一个回合的会话，每项是 `{ key, harness, harnessTitle?, session, workspace, title?, seenAt }`：最近 24 小时内有过动静（hook、工具调用），并且所属应用的 profile 有此刻能运行的 `nudge`（[profile](profile.zh-CN.md#nudge)），最近的在前，每个应用最多 5 个。用户可以把没有会话拥有的作品交给其中一个：`POST /api/open-artifacts.artifacts.assign` `{ id, session: key }`（这条路由也接受在线会话的 key）；daemon 先运行 nudge，消息内容是怎么接手这份作品，命令成功了才把这个会话设为所有者（否则回 502 `unavailable`，什么都不变）。作品已有所有者时会被拒绝（`conflict`），除非带了 `move: true`，这时作品转过去，原来那个会话里还在等的消息也跟着走 |
+| `GET /api/open-artifacts.harnesses.models?adapter=<id>` | 适配器连接 `adapter`（`harnesses` 里的 `adapters[].id`）所属的应用新开的会话能用哪些模型：你的 `session.models` 回答，按[上文](#sessionmodels)整理后的 `{ models, default? }`。适配器没有同时声明 `caps.sessions.start` 和 `caps.sessions.models`、没连上或者没回答时，是 `{ models: [] }`。`adapter=profile:<harness>`（`starters[].id`）时：这个 profile 的 `start` 有 `modelsFrom` 时是运行中的应用列出的模型，否则是它的 `models`，每项是 `{ id, label }`，没有推理强度，也没有 `default`。`adapter=host:<host>:<agent>` 时，是这个应用给这个智能体列出的模型，保留一分钟。Paseo 用 `paseo provider models --json -- <provider>`，每个模型的 thinking 选项就是它的推理强度。Orca 用 `orca agent models --agent=<agent> --json`，每个模型带着自己的推理强度，Orca 标为默认的模型就是 `default`。启动时不接受模型的智能体，回答里没有模型。只能来自 Shell 或命令行（来自其他源是 `not_granted`，403）；不带 `adapter`，或者用 `POST`（405），是 `invalid_argument` |
+| `POST /api/open-artifacts.artifacts.start` | 只能由用户发起，来自 Shell 或命令行（会话内部和其他源都不行）：`{ id, adapter, text?, model?, effort? }` 让适配器连接 `adapter`（`harnesses` 里的 `adapters[].id`，要有 `caps.sessions.start`）所属的应用为没有会话拥有的作品 `id` 新开一个会话。`text` 是第一条消息（去掉首尾空白，按 UTF-8 最多 8,000 个字节）；除非文本里已经写了作品的链接，后面会接上接手提示；不传 `text` 时整条消息就是接手提示。`model` 和 `effort` 是用户从 `harnesses.models` 里选的（各自去掉首尾空白，最多 200 个字符），原样交给 `session.start`；只有 `effort` 没有 `model`，或者适配器没有声明 `caps.sessions.models` 却带了 `model`，是 `invalid_argument`。回答 `{ artifact, started: true, session? }`；没有能开会话的这个适配器时是 `not_found`，作品已有所有者时是 `conflict`，除非带了 `move: true`：用户为一份已有会话拥有的作品选了新会话，作品就离开原来的会话（`artifacts.assign` 的 `move` 也是这个意思）。应用没开成时是 `unavailable`（502），应用没回答时是 `timeout`（504）。`adapter` 也可以是 `starters[].id`（`profile:<harness>`）：这时 daemon 自己运行这个 profile 的 `start` 命令，命令打印了会话 id 的话，它就是 `session`。这种情况下带 `effort` 是 `invalid_argument`（这个应用只接受模型，不接受推理强度），`model` 不在 profile 列出的模型里也是；profile 没有 `start` 时是 `not_found`；应用没在运行或找不到它的程序时是 `unavailable`（502，解决办法：打开应用再试一次），命令失败或运行超过 30 秒时也是。`adapter` 还可以是 `host:<host>:<agent>`：daemon 让这个应用启动这个智能体，第一条消息是用户写的文字加接手提示。工作目录是作品所属项目的文件夹，没有项目时用作品自己的文件夹。Paseo 运行 `paseo run --no-wait --json --provider=<agent> [--model=<model>] [--thinking=<effort>] --cwd=<文件夹> --title=<标题> -- <文字>`。Orca 在这个文件夹里运行 `orca agent launch --agent=<agent> [--model=<model>] [--effort=<effort>] --prompt=<文字> --json`；文件夹还不在任何 Orca 工作区里时，先运行 `orca repo add --path=<文件夹> --kind=folder` 把它加进去。两个应用都不告诉 daemon 新会话的 id，所以回答里没有 `session`，新会话自己接手作品。应用此刻没有列出这个智能体时是 `not_found`。`model` 或 `effort` 不在这个智能体的列表里（daemon 已经拿到列表时才检查），或者以 `-` 开头，是 `invalid_argument`。应用没在运行或命令失败时是 `unavailable`（502） |
+| `GET /api/open-artifacts.embed` | 已声明宿主的源（`hosts`）和 `embed.origins` |

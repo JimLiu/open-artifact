@@ -8,7 +8,7 @@
 
 import { PanelLeft, CloudAlert, History, LoaderCircle, Lock, MessageSquare, RotateCw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Button, IconButton, cn } from '@open-artifact/ui';
+import { Button, IconButton, cn } from '@openartifactsai/ui';
 import { StatusDot } from '../../components/OwnerBadge.tsx';
 import { t } from '../../lib/i18n.ts';
 import { command, runAction } from '../bridge.ts';

@@ -3,8 +3,8 @@
  * "Current version" row; a restore stands alone; otherwise consecutive versions by the same author on the same day
  * fold into one "{n} edits by <who>" row. Rows are then sectioned by day.
  */
-import { FIRST_REV, MAX_VERSIONS } from '@open-artifact/docs-core';
-import type { DocVersion } from '@open-artifact/runtime/doc-api';
+import { FIRST_REV, MAX_VERSIONS } from '@openartifactsai/docs-core';
+import type { DocVersion } from '@openartifactsai/runtime/doc-api';
 import { nameOfPerson } from '../app/people.ts';
 
 export type RowKind = 'current' | 'single' | 'restore' | 'group';

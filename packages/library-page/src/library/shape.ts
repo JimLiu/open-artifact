@@ -1,13 +1,13 @@
 /**
  * The daemon's Library API answers, in the page's shapes (routes.ts): what a host's routes answer the page with.
  */
-import { webShareAccountUrl } from '@open-artifact/protocol';
-import type { ArtifactView, TypeView } from '@open-artifact/protocol';
+import { webShareAccountUrl } from '@openartifactsai/protocol';
+import type { ArtifactView, TypeView } from '@openartifactsai/protocol';
 import type { ArtifactList, DeleteAnswer, OpenAnswer, PageArtifact, TypeTile } from './routes.ts';
 
 /**
  * The version a thumbnail was taken at. The daemon names it either by the stamp itself or by a URL carrying it as `v`
- * (`/api/open-artifact.artifacts.thumbnail?id=…&v=…`).
+ * (`/api/open-artifacts.artifacts.thumbnail?id=…&v=…`).
  */
 export function thumbnailStamp(value: string | null | undefined): string | null {
   if (!value) return null;

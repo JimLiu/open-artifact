@@ -2,7 +2,7 @@
  * Where the text leaves no room for the cards and no margin is drawn: the looked-at suggestion's card floats at the foot of the page, and
  * with none looked at, a button that counts the open suggestions and goes to the first.
  */
-import { ChromeButton } from '@open-artifact/editor-kit/react';
+import { ChromeButton } from '@openartifactsai/editor-kit/react';
 import { ListChecks } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { setDocs, useDocs } from '../app/store.ts';

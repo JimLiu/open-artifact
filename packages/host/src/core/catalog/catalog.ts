@@ -13,7 +13,7 @@
  * - Times are ISO-8601 strings from the `now` clock given to the constructor.
  */
 
-import { ARTIFACT_ID, isRequestSettled, wakeItemsOf, type ArtifactRequest, type RequestState, type WakeItemIds } from '@open-artifact/protocol';
+import { ARTIFACT_ID, isRequestSettled, wakeItemsOf, type ArtifactRequest, type RequestState, type WakeItemIds } from '@openartifactsai/protocol';
 import { decryptString, encryptString, hmacSign, randomBytes, randomId, randomToken, sha256Hex } from '../crypto.ts';
 import { httpError } from '../http.ts';
 import type {

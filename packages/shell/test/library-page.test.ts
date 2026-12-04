@@ -1,12 +1,12 @@
 /**
- * The library page the daemon serves at `/_open-artifact/home/library/` (src/home/library/): the shared
- * `@open-artifact/library-page` over the daemon's Library API, the host protocol with the app that frames it, the
+ * The library page the daemon serves at `/_open-artifacts/home/library/` (src/home/library/): the shared
+ * `@openartifactsai/library-page` over the daemon's Library API, the host protocol with the app that frames it, the
  * runtime update panel, and the tokens its CSS reads.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { PAGE_CSS, UPDATE_CSS } from '@open-artifact/library-page/styles';
-import type { HomeToHost, RuntimeStatus } from '@open-artifact/protocol';
+import { PAGE_CSS, UPDATE_CSS } from '@openartifactsai/library-page/styles';
+import type { HomeToHost, RuntimeStatus } from '@openartifactsai/protocol';
 import { appOf, daemonApi, libraryHost, runtimeUpdates, updateStateOf, type LibraryHostApp, type LibraryHostEnv, type RuntimeUpdateView } from '../src/home/library/page.ts';
 import { PAGE_TOKENS, TOKEN_CSS } from '../src/home/library/tokens.ts';
 
@@ -17,7 +17,7 @@ function fakeFetch(answers: Record<string, unknown>) {
   const calls: Call[] = [];
   const fetcher = (async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
-    const route = url.split('?')[0]!.replace('/api/open-artifact.', '');
+    const route = url.split('?')[0]!.replace('/api/open-artifacts.', '');
     const body = answers[route];
     return body === undefined
       ? new Response(JSON.stringify({ message: `no ${route}` }), { status: 404 })
@@ -55,7 +55,7 @@ describe('library page: daemon API', () => {
     const { fetcher, calls } = fakeFetch({ artifacts: { artifacts: [] }, types: { types: [] } });
     const list = await daemonApi(fetcher).list();
     assert.deepEqual(list.artifacts, []);
-    assert.deepEqual(calls.map((c) => c.url).sort(), ['/api/open-artifact.artifacts', '/api/open-artifact.types']);
+    assert.deepEqual(calls.map((c) => c.url).sort(), ['/api/open-artifacts.artifacts', '/api/open-artifacts.types']);
     for (const call of calls) {
       assert.equal(call.init?.method, undefined);
       assert.equal(call.init?.cache, 'no-store');
@@ -65,13 +65,13 @@ describe('library page: daemon API', () => {
   it('opens without the daemon showing it a second time, and says the daemon’s failure', async () => {
     const { fetcher, calls } = fakeFetch({ 'artifacts.open': { view_url: 'http://127.0.0.1:4800/a/art_1' } });
     await assert.rejects(daemonApi(fetcher).open('art_1'), /no artifact/);
-    const open = calls.find((c) => c.url === '/api/open-artifact.artifacts.open')!;
+    const open = calls.find((c) => c.url === '/api/open-artifacts.artifacts.open')!;
     assert.equal(open.init?.method, 'POST');
     assert.deepEqual(bodyOf(open), { id: 'art_1', host: false });
   });
 
   it('addresses thumbnails by id and version', () => {
-    assert.equal(daemonApi(fakeFetch({}).fetcher).thumbnailUrl('art_1', '7'), '/api/open-artifact.artifacts.thumbnail?id=art_1&v=7');
+    assert.equal(daemonApi(fakeFetch({}).fetcher).thumbnailUrl('art_1', '7'), '/api/open-artifacts.artifacts.thumbnail?id=art_1&v=7');
   });
 });
 
@@ -84,7 +84,7 @@ describe('library page: host', () => {
     assert.deepEqual(bodyOf(calls[0]!), { type: 'slides', title: 'Untitled Slides', blank: true });
     assert.deepEqual(sent, [
       {
-        message: { openArtifact: 'open_artifact', url: 'open-artifact://artifact/art_9', id: 'art_9', title: 'Untitled Slides', type: 'Slides' },
+        message: { openArtifacts: 'open_artifacts', url: 'open-artifacts://artifact/art_9', id: 'art_9', title: 'Untitled Slides', type: 'Slides' },
         origin: APP.origin,
       },
     ]);
@@ -114,16 +114,16 @@ describe('library page: host', () => {
     const { env, sent } = hostEnv(fakeFetch({}).fetcher, APP);
     const out = await libraryHost(env).show({ url: 'http://127.0.0.1:4800/a/art_1', title: 'Deck' } as never, null as never);
     assert.deepEqual(out, { sessionGone: false });
-    assert.deepEqual(sent[0]!.message, { openArtifact: 'open_artifact', url: 'open-artifact://artifact/art_1', id: 'art_1', title: 'Deck', type: 'Slides' });
+    assert.deepEqual(sent[0]!.message, { openArtifacts: 'open_artifacts', url: 'open-artifacts://artifact/art_1', id: 'art_1', title: 'Deck', type: 'Slides' });
   });
 
   it('takes host_hello only, with its caps and theme', () => {
-    assert.deepEqual(appOf({ openArtifact: 'host_hello', protocol: 1, caps: { artifacts: true }, theme: { scheme: 'dark' } }, 'https://app.example'), {
+    assert.deepEqual(appOf({ openArtifacts: 'host_hello', protocol: 1, caps: { artifacts: true }, theme: { scheme: 'dark' } }, 'https://app.example'), {
       origin: 'https://app.example',
       caps: { artifacts: true },
       theme: 'dark',
     });
-    assert.equal(appOf({ openArtifact: 'home_ready' }, 'https://app.example'), null);
+    assert.equal(appOf({ openArtifacts: 'home_ready' }, 'https://app.example'), null);
     assert.equal(appOf('host_hello', 'https://app.example'), null);
   });
 });
@@ -142,7 +142,7 @@ describe('library page: runtime update', () => {
   });
 
   it('offers a newer runtime while updates are the daemon’s to make', () => {
-    assert.deepEqual(updateStateOf(view({})).updates, [{ name: 'Open Artifact', version: '0.19.0', latest: '0.20.0' }]);
+    assert.deepEqual(updateStateOf(view({})).updates, [{ name: 'Open Artifacts', version: '0.19.0', latest: '0.20.0' }]);
     assert.deepEqual(updateStateOf(view({ status: status({ policy: { update: 'off', source: 'machine' } }) })).updates, []);
     assert.deepEqual(updateStateOf(view({ status: status({ policy: { update: 'bundled', source: 'adapter' } as never }) })).updates, []);
     assert.deepEqual(updateStateOf(view({ status: status({ check: { at: '', available: '0.18.0' } }) })).updates, []);
@@ -151,7 +151,7 @@ describe('library page: runtime update', () => {
 
   it('says a failure and a pending switch', () => {
     const failed = updateStateOf(view({ phase: 'failed', error: 'offline' }));
-    assert.deepEqual(failed.failure, { plugin: 'Open Artifact', message: 'offline', left: 'kept' });
+    assert.deepEqual(failed.failure, { plugin: 'Open Artifacts', message: 'offline', left: 'kept' });
     assert.equal(updateStateOf(view({ pending: true })).restart, true);
   });
 

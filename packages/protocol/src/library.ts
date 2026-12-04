@@ -1,5 +1,5 @@
 /**
- * The daemon's records and the Library API (`/api/open-artifact.*`): what the Shell,
+ * The daemon's records and the Library API (`/api/open-artifacts.*`): what the Shell,
  * the home page and host pages (such as the DSH plugin's Artifacts page)
  * list and change.
  *
@@ -7,7 +7,7 @@
  * origin or with `Authorization: Bearer <daemon token>`.
  */
 
-import { OpenArtifactError } from './errors.ts';
+import { OpenArtifactsError } from './errors.ts';
 import type { ResolvedEntry, TypeRuntime, TypeScope } from './manifest.ts';
 import type { LinkSiteType, SiteTypeDetail } from './link.ts';
 import type { ArtifactWebShare, WebShareProgress } from './share.ts';
@@ -138,7 +138,7 @@ export interface ArtifactMarker {
 /** Live state of the owner session. */
 export type OwnerStatus = 'idle' | 'running' | 'offline';
 
-/** One artifact as lists show it (`GET /api/open-artifact.artifacts`). */
+/** One artifact as lists show it (`GET /api/open-artifacts.artifacts`). */
 export interface ArtifactView {
   id: string;
   url: string;
@@ -149,7 +149,7 @@ export interface ArtifactView {
   typeMissing: boolean;
   root: string;
   /**
-   * Set by the daemon: no folder is at `root` any more (it was moved, renamed or deleted outside Open Artifact). The
+   * Set by the daemon: no folder is at `root` any more (it was moved, renamed or deleted outside Open Artifacts). The
    * record is kept; `artifacts.relocate` points it at the folder's new place, `artifacts.delete` forgets it. Opening it
    * meanwhile shows an empty artifact (`ShellBoot.empty`): a host should offer those two instead. A cloud host leaves it
    * out.
@@ -209,7 +209,7 @@ export interface ArtifactView {
   agent?: CloudAgentView;
   /**
    * Set by the daemon: a newer release of the type wrote the artifact (`type_release`) than the one installed here
-   * (`type_version`), so it is read-only on this computer until Open Artifact is updated. Either version is `null`
+   * (`type_version`), so it is read-only on this computer until Open Artifacts is updated. Either version is `null`
    * when unknown. A cloud host leaves these out.
    */
   read_only?: boolean;
@@ -220,7 +220,7 @@ export interface ArtifactView {
 /**
  * What a cloud host says of the artifact owner's agent: whether what is asked from the page reaches it now.
  *
- * - `online`: a computer the owner linked (`open-artifact remote add`) is connected now: it gets a request at once.
+ * - `online`: a computer the owner linked (`open-artifacts remote add`) is connected now: it gets a request at once.
  * - `offline`: the owner linked a computer, and it is not connected: a request waits until it is.
  * - `mcp`: no computer connected, but an MCP client of the owner's used the site lately: its agent sees a request
  *   the next time it works on the artifact.
@@ -233,7 +233,7 @@ export interface CloudAgentView {
 }
 
 /**
- * `POST /api/open-artifact.artifacts.ask`'s answer from a cloud host: `via: 'link'` (kept in the owner's outbox), and
+ * `POST /api/open-artifacts.artifacts.ask`'s answer from a cloud host: `via: 'link'` (kept in the owner's outbox), and
  * `status` `delivered` when the owner's linked computer is connected (it gets it now), else `inbox` (it waits).
  */
 export interface CloudAskAnswer {
@@ -243,7 +243,7 @@ export interface CloudAskAnswer {
   id?: string;
 }
 
-/** `GET /api/open-artifact.artifact?id=`: one artifact with its folder size. */
+/** `GET /api/open-artifacts.artifact?id=`: one artifact with its folder size. */
 export interface ArtifactDetail extends ArtifactView {
   bytes: number;
 }
@@ -257,7 +257,7 @@ export interface TypeServerStatus {
   restarts?: number;
 }
 
-/** One type as the Types list shows it (`GET /api/open-artifact.types`). */
+/** One type as the Types list shows it (`GET /api/open-artifacts.types`). */
 export interface TypeView {
   id: string;
   title: string;
@@ -274,7 +274,7 @@ export interface TypeView {
   shadowedBy: string | null;
   version: string | null;
   problems: string[];
-  /** The type has an icon (`GET /api/open-artifact.type.icon?id=`). */
+  /** The type has an icon (`GET /api/open-artifacts.type.icon?id=`). */
   icon: boolean;
   /** Its page and actions are on another computer (a URL entry that is not loopback); `origin` says where. */
   remote?: boolean;
@@ -297,13 +297,13 @@ export interface TypeView {
   installedFrom?: string;
   /** The capability names its page declares (`// artifact.json`), when it declares any. */
   capabilities?: string[];
-  /** An installed type: the `https://` origins its page may reach (`openArtifact.network`); empty: none. */
+  /** An installed type: the `https://` origins its page may reach (`openArtifacts.network`); empty: none. */
   network?: string[];
   /** An installed type: the fixed note that its title, description and instructions are the publisher's. */
   notice?: string;
 }
 
-/** `GET /api/open-artifact.types`. */
+/** `GET /api/open-artifacts.types`. */
 export interface TypesResponse {
   roots: Array<{ scope: TypeScope; dir: string }>;
   types: TypeView[];
@@ -367,7 +367,7 @@ export interface TypesSite {
 }
 
 /**
- * `GET /api/open-artifact.types.sites` (the home page's Types tab): for each remote this computer is connected to, the
+ * `GET /api/open-artifacts.types.sites` (the home page's Types tab): for each remote this computer is connected to, the
  * types it lists and how each stands here. Each site answers on its own (asked in parallel, each with a time limit): one
  * that fails is its own entry with an error. Names and descriptions are their publishers' words: shown as text,
  * {@link notice} says so to an agent that reads them.
@@ -377,7 +377,7 @@ export interface TypesSitesResponse {
   notice: string;
 }
 
-/** One connected adapter (`GET /api/open-artifact.harnesses`). */
+/** One connected adapter (`GET /api/open-artifacts.harnesses`). */
 export interface HarnessInfo {
   name: string;
   title: string;
@@ -386,7 +386,7 @@ export interface HarnessInfo {
   sessions: Array<SessionRef & { key: string; status: OwnerStatus; title?: string }>;
 }
 
-/** Events on `GET /api/open-artifact.events` (server-sent events, `data:` is JSON). */
+/** Events on `GET /api/open-artifacts.events` (server-sent events, `data:` is JSON). */
 export type LibraryEvent =
   | { type: 'artifacts/changed'; id: string; author?: string; paths?: string[]; removed?: boolean }
   | { type: 'types/changed' }
@@ -408,7 +408,7 @@ export type LibraryEvent =
   /** `mcp/ask`, `mcp/answered`, `mcp/used`: a page's use of a connector (page-mcp.ts). */
   | PageMcpLibraryEvent;
 
-/** `POST /api/open-artifact.artifacts.create`. */
+/** `POST /api/open-artifacts.artifacts.create`. */
 export interface CreateArtifactRequest {
   type: string;
   title?: string;
@@ -425,18 +425,18 @@ export interface CreateArtifactRequest {
   blank?: boolean;
 }
 
-/** `POST /api/open-artifact.artifacts.blank`: an empty artifact (made, nothing written) started blank. */
+/** `POST /api/open-artifacts.artifacts.blank`: an empty artifact (made, nothing written) started blank. */
 export interface BlankArtifactRequest {
   id: string;
 }
 
-/** `POST /api/open-artifact.artifacts.add`: a folder already on this computer added to the library. */
+/** `POST /api/open-artifacts.artifacts.add`: a folder already on this computer added to the library. */
 export interface AddArtifactRequest {
   /** The folder (absolute or `~/...`). Its `.artifact.json` says the type, else a type's marker files. */
   folder: string;
 }
 
-/** `POST /api/open-artifact.artifacts.relocate`: an artifact's folder was moved; where it is now. */
+/** `POST /api/open-artifacts.artifacts.relocate`: an artifact's folder was moved; where it is now. */
 export interface RelocateArtifactRequest {
   id: string;
   /** The folder (absolute or `~/...`). Its `.artifact.json` must name this artifact's id. */
@@ -444,7 +444,7 @@ export interface RelocateArtifactRequest {
 }
 
 /**
- * `POST /api/open-artifact.artifacts.assign`: the person hands an artifact no session owns to one of the sessions
+ * `POST /api/open-artifacts.artifacts.assign`: the person hands an artifact no session owns to one of the sessions
  * online now (the Ask pane). The person's call only: from the daemon's own pages or the command line, never from
  * inside an agent's session.
  */
@@ -462,12 +462,12 @@ export interface AssignArtifactRequest {
   move?: boolean;
 }
 
-/** `GET /api/open-artifact.types.servers`: the local type servers that run now. */
+/** `GET /api/open-artifacts.types.servers`: the local type servers that run now. */
 export interface TypeServersResponse {
   servers: Array<{ type: string } & TypeServerStatus>;
 }
 
-/** `POST /api/open-artifact.types.restart`: stop this type's local server; the next page that needs it starts it again. */
+/** `POST /api/open-artifacts.types.restart`: stop this type's local server; the next page that needs it starts it again. */
 export interface TypeServerRestartRequest {
   id: string;
 }
@@ -486,7 +486,7 @@ export interface AssignArtifactResult {
 }
 
 /**
- * `POST /api/open-artifact.artifacts.start`: the person has a connected app start a new session for an artifact no
+ * `POST /api/open-artifacts.artifacts.start`: the person has a connected app start a new session for an artifact no
  * session owns. The person's call only, as `artifacts.assign`.
  */
 export interface StartSessionRequest {
@@ -600,14 +600,14 @@ export function inDateRange(iso: string, range: DateRange, now: number): boolean
   }
 }
 
-/** `POST /api/open-artifact.artifacts.update`. */
+/** `POST /api/open-artifacts.artifacts.update`. */
 export interface UpdateArtifactRequest {
   id: string;
   title?: string;
   pinned?: boolean;
 }
 
-/** `POST /api/open-artifact.artifacts.ask`: the person asks the owner agent from the Shell. */
+/** `POST /api/open-artifacts.artifacts.ask`: the person asks the owner agent from the Shell. */
 export interface AskRequest {
   id: string;
   text: string;
@@ -631,32 +631,32 @@ export function utf8Bytes(text: string): number {
 /** The trimmed Ask text, or an `invalid_argument` / `too_large` error before anything is delivered. */
 export function askRequestText(value: unknown): string {
   const text = typeof value === 'string' ? value.trim() : '';
-  if (!text) throw new OpenArtifactError('invalid_argument', 'Enter a message to send.');
-  if (utf8Bytes(text) > MAX_ASK_BYTES) throw new OpenArtifactError('too_large', `Shorten the message to ${MAX_ASK_BYTES} bytes (UTF-8) or fewer.`);
+  if (!text) throw new OpenArtifactsError('invalid_argument', 'Enter a message to send.');
+  if (utf8Bytes(text) > MAX_ASK_BYTES) throw new OpenArtifactsError('too_large', `Shorten the message to ${MAX_ASK_BYTES} bytes (UTF-8) or fewer.`);
   return text;
 }
 
-/** Library API route names (after `/api/open-artifact.`). */
+/** Library API route names (after `/api/open-artifacts.`). */
 export const LIBRARY_ROUTES = {
   artifacts: 'artifacts',
   artifact: 'artifact',
   types: 'types',
   harnesses: 'harnesses',
   /**
-   * The Open Artifact Desktop app's settings this daemon acts on ({@link DesktopSettings}). `GET` reads them; `POST
+   * The Open Artifacts Desktop app's settings this daemon acts on ({@link DesktopSettings}). `GET` reads them; `POST
    * { openInDesktop }` is the person's (the app's settings dialog): refused from another origin and inside an agent's
    * session, as `cloud.settings` is the person's.
    */
   desktopSettings: 'desktop.settings',
   /**
-   * `POST` {@link ConfigSetRequest}: sets or removes one plain setting (`open-artifact config set | unset`), in the
+   * `POST` {@link ConfigSetRequest}: sets or removes one plain setting (`open-artifacts config set | unset`), in the
    * person's settings file, a project's own, or the person's entry for a project. The person's to do: refused from
    * another origin and inside an agent's session.
    */
   configSet: 'config.set',
   events: 'events',
   share: 'artifact.share',
-  /** `GET`/`HEAD ?id=`: the artifact's folder as a .zip (the type server's `/__open-artifact/archive`). */
+  /** `GET`/`HEAD ?id=`: the artifact's folder as a .zip (the type server's `/__open-artifacts/archive`). */
   archive: 'artifact.archive',
   thumbnail: 'artifacts.thumbnail',
   restore: 'artifacts.restore',
@@ -708,7 +708,7 @@ export const LIBRARY_ROUTES = {
    */
   view: 'view',
   /**
-   * Making and managing types (`open-artifact types …`). Every one but `types.sites` is a `POST` from this computer: from the CLI (token)
+   * Making and managing types (`open-artifacts types …`). Every one but `types.sites` is a `POST` from this computer: from the CLI (token)
    * or the daemon's own Shell, never from a page or another origin. `types.enable` / `types.disable` / `types.trust`
    * are refused inside an agent's session as well: the person decides them. Names start `types.`, not `type.` (that
    * prefix is the Type API's).
@@ -775,18 +775,18 @@ export const LIBRARY_ROUTES = {
   ...SAMPLE_LIBRARY_ROUTES,
 } as const;
 
-/** `GET`/`POST /api/open-artifact.desktop.settings`. */
+/** `GET`/`POST /api/open-artifacts.desktop.settings`. */
 export interface DesktopSettings {
   /**
-   * When an agent opens an artifact and its app cannot show it, the page goes to the Open Artifact Desktop app instead
+   * When an agent opens an artifact and its app cannot show it, the page goes to the Open Artifacts Desktop app instead
    * of this computer's browser (the app's adapter when it is connected, else the app started with the artifact's
-   * `open-artifact://` link; the browser when neither works). Off by default. Hosts that show pages themselves are
+   * `open-artifacts://` link; the browser when neither works). Off by default. Hosts that show pages themselves are
    * not affected.
    */
   openInDesktop: boolean;
 }
 
-/** `GET /api/open-artifact.embed`. */
+/** `GET /api/open-artifacts.embed`. */
 export interface EmbedResponse {
   /** Every origin and pattern pages are served from (`EmbedOriginsResult.origins`). */
   origins: string[];
@@ -797,7 +797,7 @@ export interface EmbedResponse {
 
 /**
  * What the daemon injects into the Shell page (`/a/<id>`) as its boot
- * object. The Shell reads it from `window.__OPEN_ARTIFACT_BOOT__`.
+ * object. The Shell reads it from `window.__OPEN_ARTIFACTS_BOOT__`.
  */
 export interface ShellBoot {
   /** The same Shell served by a type server for CLI and LAN visits, without the daemon library. */
@@ -894,14 +894,14 @@ export interface ShellComputer {
   /** False where it has no screen a browser could be on ({@link hasScreen}): whoever looks at a page is elsewhere. */
   screen: boolean;
   /**
-   * `$OPEN_ARTIFACT_DOWNLOADS`, when it says where exports go whatever the Shell can tell: `browser` (each is the
+   * `$OPEN_ARTIFACTS_DOWNLOADS`, when it says where exports go whatever the Shell can tell: `browser` (each is the
    * browser's own download) or `folder` (this computer's Downloads folder).
    */
   downloads?: 'browser' | 'folder';
 }
 
 /** The variable that says where exports go ({@link ShellComputer.downloads}): `browser` or `folder`. */
-export const DOWNLOADS_ENV = 'OPEN_ARTIFACT_DOWNLOADS';
+export const DOWNLOADS_ENV = 'OPEN_ARTIFACTS_DOWNLOADS';
 
 /**
  * Whether a computer has a screen a browser could be on: always on macOS and Windows; elsewhere only with a display
@@ -963,7 +963,7 @@ export interface CloudSiteUi {
 }
 
 /**
- * What a cloud host inlines into the home page (`window.__OPEN_ARTIFACT_HOME__`); the local daemon leaves it `null`.
+ * What a cloud host inlines into the home page (`window.__OPEN_ARTIFACTS_HOME__`); the local daemon leaves it `null`.
  * The cloud part is {@link ShellCloud} without an artifact's role or settings.
  */
 export interface HomeBoot {
@@ -982,7 +982,7 @@ export interface HomeBoot {
   typePage?: SiteTypeDetail;
 }
 
-/** `~/.agents/open-artifact/daemon.json`: how clients find the running daemon. */
+/** `~/.agents/open-artifacts/daemon.json`: how clients find the running daemon. */
 export interface DaemonState {
   /** Base URL, e.g. `http://127.0.0.1:4800`. */
   url: string;
@@ -994,13 +994,13 @@ export interface DaemonState {
   startedAt: string;
 }
 
-/** `GET /__open-artifact/health` on the daemon. */
+/** `GET /__open-artifacts/health` on the daemon. */
 export interface DaemonHealth {
-  openArtifact: 1;
+  openArtifacts: 1;
   version: string;
   /**
    * How the daemon runs its Node.js type servers: child processes, or worker threads in its own process (a daemon that
-   * runs inside an Electron process, such as a utility process). `reason`: `env` (`OPEN_ARTIFACT_NODE_CHILDREN`), `node`
+   * runs inside an Electron process, such as a utility process). `reason`: `env` (`OPEN_ARTIFACTS_NODE_CHILDREN`), `node`
    * (plain Node.js) or `electron` (how Electron runs the daemon). Since 0.14.1: an older daemon leaves it out.
    */
   nodeChildren?: { mode: 'process' | 'threads'; reason: 'env' | 'node' | 'electron'; detail: string };

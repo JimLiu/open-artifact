@@ -1,14 +1,14 @@
 /**
  * The Type API client: what a type server started by the daemon calls back
- * (`/api/open-artifact.type.*`, Bearer `OPEN_ARTIFACT_TYPE_TOKEN`).
+ * (`/api/open-artifacts.type.*`, Bearer `OPEN_ARTIFACTS_TYPE_TOKEN`).
  *
- * It reads `OPEN_ARTIFACT_DAEMON_URL` and `OPEN_ARTIFACT_TYPE_TOKEN`. A server without them
+ * It reads `OPEN_ARTIFACTS_DAEMON_URL` and `OPEN_ARTIFACTS_TYPE_TOKEN`. A server without them
  * (started by hand, or remote) gets a client whose calls fail with
  * `no_daemon`; its pages simply cannot wake the agent.
  */
 
 import {
-  OpenArtifactError,
+  OpenArtifactsError,
   SAMPLE_STREAM_CONTENT_TYPE,
   TYPE_API_ROUTES,
   readSse,
@@ -24,7 +24,7 @@ import {
   type TypeApiWakeRequest,
   type TypeApiWakeResult,
   type TypeServerEnv,
-} from '@open-artifact/protocol';
+} from '@openartifactsai/protocol';
 import type {
   FrameMcpState,
   PageMcpListResult,
@@ -35,13 +35,13 @@ import type {
   TypeApiMcpPageDescribeRequest,
   TypeApiMcpPageToolsRequest,
   TypeApiMcpToolsResponse,
-} from '@open-artifact/protocol/page-mcp';
+} from '@openartifactsai/protocol/page-mcp';
 
-/** The `OPEN_ARTIFACT_*` variable names of {@link TypeServerEnv}. */
-const ENV_KEYS = ['OPEN_ARTIFACT_PROTOCOL', 'OPEN_ARTIFACT_TYPE', 'OPEN_ARTIFACT_TYPE_DIR', 'OPEN_ARTIFACT_PORT', 'OPEN_ARTIFACT_SECRET', 'OPEN_ARTIFACT_DAEMON_URL', 'OPEN_ARTIFACT_TYPE_TOKEN', 'OPEN_ARTIFACT_STATE_DIR'] as const;
+/** The `OPEN_ARTIFACTS_*` variable names of {@link TypeServerEnv}. */
+const ENV_KEYS = ['OPEN_ARTIFACTS_PROTOCOL', 'OPEN_ARTIFACTS_TYPE', 'OPEN_ARTIFACTS_TYPE_DIR', 'OPEN_ARTIFACTS_PORT', 'OPEN_ARTIFACTS_SECRET', 'OPEN_ARTIFACTS_DAEMON_URL', 'OPEN_ARTIFACTS_TYPE_TOKEN', 'OPEN_ARTIFACTS_STATE_DIR'] as const;
 
 /**
- * The `OPEN_ARTIFACT_*` variables the daemon passed, without empty ones. Every field is
+ * The `OPEN_ARTIFACTS_*` variables the daemon passed, without empty ones. Every field is
  * missing when the server was started by hand.
  */
 export function typeServerEnv(env: NodeJS.ProcessEnv = process.env): Partial<TypeServerEnv> {
@@ -58,9 +58,9 @@ export type TypeApiRoute = (typeof TYPE_API_ROUTES)[keyof typeof TYPE_API_ROUTES
 
 /** Options of {@link TypeApi}. `null` means "none"; `undefined` reads the environment. */
 export interface TypeApiOptions {
-  /** Base URL of the daemon (default `OPEN_ARTIFACT_DAEMON_URL`). */
+  /** Base URL of the daemon (default `OPEN_ARTIFACTS_DAEMON_URL`). */
   url?: string | null;
-  /** Bearer token of the Type API (default `OPEN_ARTIFACT_TYPE_TOKEN`). */
+  /** Bearer token of the Type API (default `OPEN_ARTIFACTS_TYPE_TOKEN`). */
   token?: string | null;
   /** Per-request timeout, ms. Default 15 s. */
   timeoutMs?: number;
@@ -76,7 +76,7 @@ export type TypeApiWakeBody = Omit<TypeApiWakeRequest, 'id'>;
 export type TypeApiLike = Pick<TypeApi, 'wake' | 'presence' | 'touch'> & Partial<Pick<TypeApi, 'quiet'>>;
 
 /** A failed `type.mcp.call`: the connector's code, and whether trying again may help. */
-export class TypeApiMcpError extends OpenArtifactError {
+export class TypeApiMcpError extends OpenArtifactsError {
   readonly retryable: boolean;
   constructor(code: string, message: string, retryable: boolean, status?: number) {
     super(code, message, status === undefined ? {} : { status });
@@ -95,8 +95,8 @@ export class TypeApi {
 
   /** Reads the daemon address and token from `options`, else from the environment. */
   constructor(options: TypeApiOptions = {}) {
-    const url = options.url === undefined ? process.env.OPEN_ARTIFACT_DAEMON_URL : options.url;
-    const token = options.token === undefined ? process.env.OPEN_ARTIFACT_TYPE_TOKEN : options.token;
+    const url = options.url === undefined ? process.env.OPEN_ARTIFACTS_DAEMON_URL : options.url;
+    const token = options.token === undefined ? process.env.OPEN_ARTIFACTS_TYPE_TOKEN : options.token;
     this.url = url ? url.replace(/\/+$/, '') : null;
     this.token = token || null;
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -108,15 +108,15 @@ export class TypeApi {
   }
 
   /**
-   * Calls `open-artifact.type.<name>`: `GET` with `query`, or `POST` with `body`.
-   * Throws an {@link OpenArtifactError} (`no_daemon`, `daemon_failed`, or the daemon's
+   * Calls `open-artifacts.type.<name>`: `GET` with `query`, or `POST` with `body`.
+   * Throws an {@link OpenArtifactsError} (`no_daemon`, `daemon_failed`, or the daemon's
    * own code) on failure.
    */
   async call<T>(name: TypeApiRoute, init: { query?: Record<string, string | number>; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
     if (!this.available) {
-      throw new OpenArtifactError('no_daemon', 'This server was not started by an Open Artifact daemon (no OPEN_ARTIFACT_DAEMON_URL / OPEN_ARTIFACT_TYPE_TOKEN).');
+      throw new OpenArtifactsError('no_daemon', 'This server was not started by an Open Artifacts daemon (no OPEN_ARTIFACTS_DAEMON_URL / OPEN_ARTIFACTS_TYPE_TOKEN).');
     }
-    const url = new URL(`${this.url}/api/open-artifact.type.${name}`);
+    const url = new URL(`${this.url}/api/open-artifacts.type.${name}`);
     for (const [key, value] of Object.entries(init.query ?? {})) url.searchParams.set(key, String(value));
     const post = init.body !== undefined;
     let response: Response;
@@ -128,13 +128,13 @@ export class TypeApi {
         signal: AbortSignal.timeout(init.timeoutMs ?? this.timeoutMs),
       });
     } catch (error) {
-      throw new OpenArtifactError('daemon_failed', `The Open Artifact daemon did not answer (${error instanceof Error ? error.message : String(error)}).`);
+      throw new OpenArtifactsError('daemon_failed', `The Open Artifacts daemon did not answer (${error instanceof Error ? error.message : String(error)}).`);
     }
     const out = (await response.json().catch(() => ({}))) as { code?: unknown; message?: unknown; fix?: unknown };
     if (!response.ok) {
-      throw new OpenArtifactError(
+      throw new OpenArtifactsError(
         typeof out.code === 'string' ? out.code : 'daemon_failed',
-        typeof out.message === 'string' ? out.message : `open-artifact.type.${name}: HTTP ${response.status}`,
+        typeof out.message === 'string' ? out.message : `open-artifacts.type.${name}: HTTP ${response.status}`,
         typeof out.fix === 'string' ? { fix: out.fix } : {},
       );
     }
@@ -180,29 +180,29 @@ export class TypeApi {
   }
 
   /**
-   * Starts one `sample` call (`open-artifact.type.sample`): resolves with the answer's NDJSON body (one
+   * Starts one `sample` call (`open-artifacts.type.sample`): resolves with the answer's NDJSON body (one
    * `SampleStreamEvent` per line, open until `done` or `error`) once the daemon answered 200. No timeout of its own:
-   * the daemon ends an over-long call; aborting `signal` cancels it. Throws an {@link OpenArtifactError} when the call
+   * the daemon ends an over-long call; aborting `signal` cancels it. Throws an {@link OpenArtifactsError} when the call
    * could not be started (`no_daemon`, `daemon_failed`, or the daemon's own code).
    */
   async sampleStream(body: TypeApiSampleRequest, signal: AbortSignal): Promise<AsyncIterable<Uint8Array>> {
-    if (!this.available) throw new OpenArtifactError('no_daemon', 'This server was not started by an Open Artifact daemon.');
+    if (!this.available) throw new OpenArtifactsError('no_daemon', 'This server was not started by an Open Artifacts daemon.');
     let response: Response;
     try {
-      response = await fetch(`${this.url}/api/open-artifact.type.${TYPE_API_ROUTES.sample}`, {
+      response = await fetch(`${this.url}/api/open-artifacts.type.${TYPE_API_ROUTES.sample}`, {
         method: 'POST',
         headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json', accept: SAMPLE_STREAM_CONTENT_TYPE },
         body: JSON.stringify(body),
         signal,
       });
     } catch (error) {
-      throw new OpenArtifactError('daemon_failed', `The Open Artifact daemon did not answer (${error instanceof Error ? error.message : String(error)}).`);
+      throw new OpenArtifactsError('daemon_failed', `The Open Artifacts daemon did not answer (${error instanceof Error ? error.message : String(error)}).`);
     }
     if (!response.ok || !response.body) {
       const out = (await response.json().catch(() => ({}))) as { code?: unknown; message?: unknown };
-      throw new OpenArtifactError(
+      throw new OpenArtifactsError(
         typeof out.code === 'string' ? out.code : 'daemon_failed',
-        typeof out.message === 'string' ? out.message : `open-artifact.type.${TYPE_API_ROUTES.sample}: HTTP ${response.status}`,
+        typeof out.message === 'string' ? out.message : `open-artifacts.type.${TYPE_API_ROUTES.sample}: HTTP ${response.status}`,
       );
     }
     const reader = response.body.getReader();
@@ -236,15 +236,15 @@ export class TypeApi {
   }
 
   /**
-   * One tool call of this type's own editor on the daemon's connectors. Rejects with an {@link OpenArtifactError}
+   * One tool call of this type's own editor on the daemon's connectors. Rejects with an {@link OpenArtifactsError}
    * ({@link TypeApiMcpError}) whose `code` is the connector's (`server_not_connected`, `needs_reauth`,
    * `upstream_error`, ...). Aborting `signal` cancels it on the connector.
    */
   async mcpCall(body: TypeApiMcpCallRequest, signal?: AbortSignal): Promise<PageMcpToolResult> {
-    if (!this.available) throw new OpenArtifactError('no_daemon', 'This server was not started by an Open Artifact daemon.');
+    if (!this.available) throw new OpenArtifactsError('no_daemon', 'This server was not started by an Open Artifacts daemon.');
     let response: Response;
     try {
-      response = await fetch(`${this.url}/api/open-artifact.type.${TYPE_API_ROUTES.mcpCall}`, {
+      response = await fetch(`${this.url}/api/open-artifacts.type.${TYPE_API_ROUTES.mcpCall}`, {
         method: 'POST',
         headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
         body: JSON.stringify(body),
@@ -252,13 +252,13 @@ export class TypeApi {
       });
     } catch (error) {
       if (signal?.aborted) throw signal.reason;
-      throw new OpenArtifactError('daemon_failed', `The Open Artifact daemon did not answer (${error instanceof Error ? error.message : String(error)}).`);
+      throw new OpenArtifactsError('daemon_failed', `The Open Artifacts daemon did not answer (${error instanceof Error ? error.message : String(error)}).`);
     }
     const out = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok) {
       throw new TypeApiMcpError(
         typeof out.code === 'string' ? out.code : 'daemon_failed',
-        typeof out.message === 'string' ? out.message : `open-artifact.type.${TYPE_API_ROUTES.mcpCall}: HTTP ${response.status}`,
+        typeof out.message === 'string' ? out.message : `open-artifacts.type.${TYPE_API_ROUTES.mcpCall}: HTTP ${response.status}`,
         out.retryable === true,
         response.status,
       );
@@ -271,21 +271,21 @@ export class TypeApi {
    * Aborting `signal` cancels the call.
    */
   async mcpPageStream(body: TypeApiMcpPageCallRequest, signal: AbortSignal): Promise<AsyncIterable<Uint8Array>> {
-    if (!this.available) throw new OpenArtifactError('no_daemon', 'This server was not started by an Open Artifact daemon.');
+    if (!this.available) throw new OpenArtifactsError('no_daemon', 'This server was not started by an Open Artifacts daemon.');
     let response: Response;
     try {
-      response = await fetch(`${this.url}/api/open-artifact.type.${TYPE_API_ROUTES.mcpPageCall}`, {
+      response = await fetch(`${this.url}/api/open-artifacts.type.${TYPE_API_ROUTES.mcpPageCall}`, {
         method: 'POST',
         headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json', accept: SAMPLE_STREAM_CONTENT_TYPE },
         body: JSON.stringify(body),
         signal,
       });
     } catch (error) {
-      throw new OpenArtifactError('daemon_failed', `The Open Artifact daemon did not answer (${error instanceof Error ? error.message : String(error)}).`);
+      throw new OpenArtifactsError('daemon_failed', `The Open Artifacts daemon did not answer (${error instanceof Error ? error.message : String(error)}).`);
     }
     if (!response.ok || !response.body) {
       const out = (await response.json().catch(() => ({}))) as { code?: unknown; message?: unknown };
-      throw new OpenArtifactError(typeof out.code === 'string' ? out.code : 'daemon_failed', typeof out.message === 'string' ? out.message : `open-artifact.type.${TYPE_API_ROUTES.mcpPageCall}: HTTP ${response.status}`);
+      throw new OpenArtifactsError(typeof out.code === 'string' ? out.code : 'daemon_failed', typeof out.message === 'string' ? out.message : `open-artifacts.type.${TYPE_API_ROUTES.mcpPageCall}: HTTP ${response.status}`);
     }
     const reader = response.body.getReader();
     return (async function* chunks(): AsyncGenerator<Uint8Array> {
@@ -333,7 +333,7 @@ export class TypeApi {
       while (!stopped) {
         controller = new AbortController();
         try {
-          const url = `${this.url}/api/open-artifact.type.${TYPE_API_ROUTES.events}?ids=${encodeURIComponent(ids.join(','))}`;
+          const url = `${this.url}/api/open-artifacts.type.${TYPE_API_ROUTES.events}?ids=${encodeURIComponent(ids.join(','))}`;
           const response = await fetch(url, { headers: { authorization: `Bearer ${this.token}` }, signal: controller.signal });
           if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
           for await (const { data } of readSse(response.body)) {

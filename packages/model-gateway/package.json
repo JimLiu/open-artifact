@@ -1,5 +1,5 @@
 {
-  "name": "@open-artifact/model-gateway",
+  "name": "@openartifactsai/model-gateway",
   "version": "0.22.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     "./testing": "./testing/fake-model.ts"
   },
   "dependencies": {
-    "@open-artifact/protocol": "0.22.0",
+    "@openartifactsai/protocol": "0.22.0",
     "@anthropic-ai/sdk": "1.14.0"
   },
   "sideEffects": false,

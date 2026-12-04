@@ -1,13 +1,13 @@
 /**
  * What the plugin's Host routes (src/server/routes.ts) and the Artifacts page (src/client) share: the route paths, and
  * the plugin's own shapes (its update, the host.open requests). The routes carry the page's calls to the daemon's
- * Library API with its token and answer in the page's shapes, which are `@open-artifact/library-page/library`'s
+ * Library API with its token and answer in the page's shapes, which are `@openartifactsai/library-page/library`'s
  * (re-exported here). No Node or DOM code here, so both bundles can import it.
  */
-export { isNewer, type ArtifactList, type DeleteAnswer, type OpenAnswer, type PageArtifact, type TypeTile } from '@open-artifact/library-page/library';
+export { isNewer, type ArtifactList, type DeleteAnswer, type OpenAnswer, type PageArtifact, type TypeTile } from '@openartifactsai/library-page/library';
 
 /** The prefix of every route the page calls. */
-export const ROUTE_BASE = '/api/open-artifact.artifacts';
+export const ROUTE_BASE = '/api/open-artifacts.artifacts';
 
 /** The Host routes, by what they do. */
 export const PATHS = Object.freeze({
@@ -38,7 +38,7 @@ export const PATHS = Object.freeze({
   shellCommand: `${ROUTE_BASE}.shell-command`,
   /** GET: whether this plugin has a newer release on its registry ({@link UpdateCheck}). */
   updates: `${ROUTE_BASE}.updates`,
-  /** GET `?upcoming=1`: the release notes of the version installed and the ones before it, and with `upcoming` of a newer release offered (`ChangelogAnswer`, `@open-artifact/library-page/library`). */
+  /** GET `?upcoming=1`: the release notes of the version installed and the ones before it, and with `upcoming` of a newer release offered (`ChangelogAnswer`, `@openartifactsai/library-page/library`). */
   changelog: `${ROUTE_BASE}.changelog`,
 });
 

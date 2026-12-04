@@ -1,7 +1,7 @@
 /** Page controls shared with the artifact frame. The standalone editor keeps its own controls. */
-import { createShellBridge, openCount } from '@open-artifact/editor-kit';
-import type { ChromeFormat } from '@open-artifact/protocol';
-import type { DocExportFormat } from '@open-artifact/runtime/doc-api';
+import { createShellBridge, openCount } from '@openartifactsai/editor-kit';
+import type { ChromeFormat } from '@openartifactsai/protocol';
+import type { DocExportFormat } from '@openartifactsai/runtime/doc-api';
 import { docComments } from '../comments/store.ts';
 import { selectionCommentable } from '../comments/actions.ts';
 import { tabNews, useReads } from '../comments/reads.ts';

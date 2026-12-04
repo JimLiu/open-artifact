@@ -3,7 +3,7 @@
  * store, so it runs under `node --test`.
  */
 
-import { ELEMENT_FRAGMENT, INLINE_VIEW_FRAGMENT, SLIDE_FRAGMENT, TAKE_OVER_OTHER_HOME, hostToShellOf, type ArtifactRequest, type RequestState, type SessionModelChoice, type SessionModelsResult } from '@open-artifact/protocol';
+import { ELEMENT_FRAGMENT, INLINE_VIEW_FRAGMENT, SLIDE_FRAGMENT, TAKE_OVER_OTHER_HOME, hostToShellOf, type ArtifactRequest, type RequestState, type SessionModelChoice, type SessionModelsResult } from '@openartifactsai/protocol';
 import {
   CHROME_PEER_KEY,
   FRAME_DENIED_REASONS,
@@ -27,7 +27,7 @@ import {
   type ShareRole,
   type ShareView,
   type ShellBoot,
-} from '@open-artifact/protocol';
+} from '@openartifactsai/protocol';
 import { isCloudShared } from '../lib/cloud.ts';
 
 /** A session the person can hand an artifact no session owns to (the Ask pane). */
@@ -204,7 +204,7 @@ export function modelGroups(list: SessionModelsResult | null | undefined): Array
 }
 
 /** Where the Shell keeps the model and effort the person last started a session with, per app (`localStorage`, JSON). */
-export const START_MODEL_KEY = 'open-artifact-start-model';
+export const START_MODEL_KEY = 'open-artifacts-start-model';
 
 /** The viewport width, px, from which the Ask pane shows beside the page; narrower, it lies over the page (`md`). */
 export const ASK_BESIDE_MIN = 768;
@@ -225,7 +225,7 @@ export function askOpensByItself(
 }
 
 /** Where the Shell keeps that the person closed the Ask pane that opened by itself (`localStorage`, `'1'`). */
-export const ASK_CLOSED_KEY = 'open-artifact-ask-closed';
+export const ASK_CLOSED_KEY = 'open-artifacts-ask-closed';
 
 /** The owner session as the library reports it. */
 export type Owner = NonNullable<ArtifactView['owner']>;
@@ -263,7 +263,7 @@ export function hostVerdict(origin: string, hosts: readonly string[] | null): 'd
 /** The host a `host_hello` makes, reduced to its fields; `null` for anything else. */
 export function hostOf(message: unknown, origin: string, declared: boolean, via: HostInfo['via'] = 'frame'): HostInfo | null {
   const hello = hostToShellOf(message);
-  if (!hello || hello.openArtifact !== 'host_hello') return null;
+  if (!hello || hello.openArtifacts !== 'host_hello') return null;
   return {
     origin,
     caps: hello.caps,
@@ -281,7 +281,7 @@ export function hostOf(message: unknown, origin: string, declared: boolean, via:
  */
 export function toHostMessage(host: HostInfo, message: ShellToHost): ShellToHost | null {
   if (host.declared) return message;
-  switch (message.openArtifact) {
+  switch (message.openArtifacts) {
     case 'new_session':
       return { ...message, prompt: '' };
     case 'comment_summon':
@@ -309,8 +309,8 @@ export function offersSwitch(host: Pick<HostInfo, 'caps'> | null): boolean {
  * The `saved` message for the host: the page's save state (`null` before it reported one, or while a page loads) and
  * whether leaving now loses work. Every host gets it, declared or not: it carries nothing the person typed.
  */
-export function savedMessage(report: Pick<ChromeReport, 'saved' | 'leaveLosesWork'>): Extract<ShellToHost, { openArtifact: 'saved' }> {
-  return { openArtifact: 'saved', state: report.saved ?? null, leaveLosesWork: report.leaveLosesWork === true };
+export function savedMessage(report: Pick<ChromeReport, 'saved' | 'leaveLosesWork'>): Extract<ShellToHost, { openArtifacts: 'saved' }> {
+  return { openArtifacts: 'saved', state: report.saved ?? null, leaveLosesWork: report.leaveLosesWork === true };
 }
 
 /** The page request a destination's pick sends the agent (data: the host's label and id, quoted). */
@@ -414,7 +414,7 @@ export function inlineView(boot: Pick<ShellBoot, 'type'>, shellHref: string, emb
 }
 
 /**
- * The page's address in the frame: the boot's page with `open_artifact_shell`, `open_artifact_id`
+ * The page's address in the frame: the boot's page with `open_artifacts_shell`, `open_artifacts_id`
  * and the `comment` thread taken from the Shell's own address. `null` when
  * there is no page.
  */
@@ -441,8 +441,8 @@ export function pageAddress(boot: Pick<ShellBoot, 'page' | 'id'> & Partial<Pick<
       if (hash) at.hash = hash;
     }
     if (boot.type === 'design' || boot.type === 'slides') {
-      if (shell.searchParams.get('open_artifact_engine') === 'off') at.searchParams.set('open_artifact_engine', 'off');
-      if (shell.searchParams.get('open_artifact_live') === 'all') at.searchParams.set('open_artifact_live', 'all');
+      if (shell.searchParams.get('open_artifacts_engine') === 'off') at.searchParams.set('open_artifacts_engine', 'off');
+      if (shell.searchParams.get('open_artifacts_live') === 'all') at.searchParams.set('open_artifacts_live', 'all');
     }
     if (thread) at.searchParams.set(SHELL_PARAMS.comment, thread);
     return at.href;
@@ -635,8 +635,8 @@ export function problemBoot(boot: ShellBoot, problem: string): ShellBoot {
  * reads as `not_open`: the address is asked for again either way.
  */
 export function frameDeniedReason(message: unknown): FrameDeniedReason | null {
-  const m = message as { openArtifact?: unknown; reason?: unknown } | null;
-  if (!m || typeof m !== 'object' || m.openArtifact !== 'frame_denied') return null;
+  const m = message as { openArtifacts?: unknown; reason?: unknown } | null;
+  if (!m || typeof m !== 'object' || m.openArtifacts !== 'frame_denied') return null;
   return (FRAME_DENIED_REASONS as readonly unknown[]).includes(m.reason) ? (m.reason as FrameDeniedReason) : 'not_open';
 }
 

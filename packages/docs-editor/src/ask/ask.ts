@@ -1,5 +1,5 @@
 /** Asking the agent from the text: an agent chip goes where the person asked, and an `@agent` comment on it carries the ask. */
-import type { JsonRecord } from '@open-artifact/runtime';
+import type { JsonRecord } from '@openartifactsai/runtime';
 import type { Node as PMNode } from 'prosemirror-model';
 import { type EditorState, TextSelection, type Transaction } from 'prosemirror-state';
 import { type DocAnchor, anchorLocation, quoteDetail, quoteLabel } from '../comments/anchor.ts';

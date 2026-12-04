@@ -1,5 +1,5 @@
 {
-  "name": "@open-artifact/shell",
+  "name": "@openartifactsai/shell",
   "version": "0.22.0",
   "private": true,
   "type": "module",
@@ -12,11 +12,11 @@
     "dev:home": "vite -c vite.home.config.ts"
   },
   "dependencies": {
-    "@open-artifact/library-page": "0.22.0",
-    "@open-artifact/model-gateway": "0.22.0",
-    "@open-artifact/protocol": "0.22.0",
-    "@open-artifact/runtime": "0.22.0",
-    "@open-artifact/ui": "0.22.0"
+    "@openartifactsai/library-page": "0.22.0",
+    "@openartifactsai/model-gateway": "0.22.0",
+    "@openartifactsai/protocol": "0.22.0",
+    "@openartifactsai/runtime": "0.22.0",
+    "@openartifactsai/ui": "0.22.0"
   },
   "license": "Apache-2.0"
 }

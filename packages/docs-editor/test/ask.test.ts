@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { type DocState, applyOps } from '@open-artifact/docs-core';
+import { type DocState, applyOps } from '@openartifactsai/docs-core';
 import type { Node as PMNode } from 'prosemirror-model';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { ASK_STARTERS, agentChip, askOnChip, chipInsertion, chipThread, emptyDocSpot, lineWords, offersAsk } from '../src/ask/ask.ts';

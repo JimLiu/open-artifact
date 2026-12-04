@@ -16,7 +16,7 @@
 
 import { Menu as BaseMenu } from '@base-ui/react/menu';
 import { Popover as BasePopover } from '@base-ui/react/popover';
-import type { CloudMember, GeneralAccess, HostDestination, ShareCloudView, ShareGuest, ShareRole, ShareView, WebShareAccountView, WebShareFacts, WebShareProgress, WebShareStatusView } from '@open-artifact/protocol';
+import type { CloudMember, GeneralAccess, HostDestination, ShareCloudView, ShareGuest, ShareRole, ShareView, WebShareAccountView, WebShareFacts, WebShareProgress, WebShareStatusView } from '@openartifactsai/protocol';
 import {
   Check,
   ChevronDown,
@@ -49,7 +49,7 @@ import {
   X,
 } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { Button, IconButton, Segmented, SelectInput, SwitchInput, TextInput, cn } from '@open-artifact/ui';
+import { Button, IconButton, Segmented, SelectInput, SwitchInput, TextInput, cn } from '@openartifactsai/ui';
 import { Avatar } from '../../components/Account.tsx';
 import { addMembersRequest, accessRequest, mayExport, memberRoleRequest, parseMembers, roleOf, settingRequest, showsRoleLinks } from '../../lib/cloud.ts';
 import { ago, avatarColor, formatKind, initials, type FormatKind } from '../../lib/format.ts';

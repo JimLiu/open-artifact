@@ -1,22 +1,22 @@
-# @open-artifact/harness-kit
+# @openartifactsai/harness-kit
 
-The SDK an agent app uses to integrate [Open Artifact](https://github.com/JimLiu/open-artifact). It finds or starts the
+The SDK an agent app uses to integrate [Open Artifacts](https://github.com/openartifactsai/open-artifacts). It finds or starts the
 local daemon, holds a Harness API connection that reconnects by itself, gives the app's agent the tools, hands comment
 wakes to the app's sessions and page opens to its UI, and reports the artifacts its sessions make.
 
-It depends only on `@open-artifact/protocol` and Node built-ins (Node 22.18+, or Electron's Node), and bundles into a
+It depends only on `@openartifactsai/protocol` and Node built-ins (Node 22.18+, or Electron's Node), and bundles into a
 single file. The guide is [docs/integrating.md](../../docs/integrating.md); this page is the summary of the package.
 
 ## Use
 
 ```ts
-import { createHarness } from '@open-artifact/harness-kit';
+import { createHarness } from '@openartifactsai/harness-kit';
 
 const harness = await createHarness({
   harness: 'my-app',                  // ^[a-z0-9][a-z0-9._-]{0,40}$
   agentName: 'Assistant',
   commands: ['artifact'],
-  runtime: { dir: '/path/to/@open-artifact/cli', version: '0.16.1' }, // starts the daemon when none runs
+  runtime: { dir: '/path/to/@openartifactsai/cli', version: '0.16.1' }, // starts the daemon when none runs
   // Give a message to a session: 'delivered' | 'resumed' | 'drafted' | 'queued' | 'held' (the daemon keeps it, you start
   // the turn) | 'failed' (the daemon keeps it),
   // or { status, session }. Only the owner's words (source.from.kind === 'owner') should become a user turn.
@@ -68,7 +68,7 @@ harness.on('artifact', ({ session, artifact, change }) => myApp.card(session, ar
 | `wrote(paths, caller)` | files the agent wrote with its own tools |
 | `open(url, caller)` | shows an artifact (through your `open` when you show pages) |
 | `view(url)` | the addresses to show one of this daemon's artifacts that the person opened in your app, with no session; shows nothing by itself (feature `view.open`; a remote page goes through `allowRemote`, `not_granted` when refused) |
-| `owns(args)` | whether a tool call is about an `open-artifact://` link |
+| `owns(args)` | whether a tool call is about an `open-artifacts://` link |
 | `viewUrl(url)`, `publicUrl(url)` | the local Shell page, and the site address when published |
 | `embedOrigins()` | the origins a view may load (feature `embed.origins`) |
 | `shellCommand(view, command)` | a host message to a top-level view's Shell (feature `shell.command`) |
@@ -149,21 +149,21 @@ default. Without `startSession`, `sessionModels` is ignored. Walk-through:
 [docs/integrating/wake.md](../../docs/integrating/wake.md#letting-the-person-pick-the-model).
 
 On the raw `HarnessClient`, `handlers` answer the daemon's calls (`wake.deliver`, `host.open`, `shell.event`,
-`sample.create`, `mcp.listTools`, `mcp.callTool`, `session.start`, `session.models`): a handler that throws an `OpenArtifactError` answers a JSON-RPC error carrying its body (`code`,
+`sample.create`, `mcp.listTools`, `mcp.callTool`, `session.start`, `session.models`): a handler that throws an `OpenArtifactsError` answers a JSON-RPC error carrying its body (`code`,
 `message`, `fix`, …) in `error.data`, any other throw a bare server error, and a handler that returns `NO_REPLY` sends
 no answer at all (a round the daemon cancelled). `onNotification` takes the daemon's other notifications
 (`sample.cancel`, `mcp.cancel`).
 
-A call that needs a feature the daemon does not list throws `unsupported`, fix line `Update the Open Artifact runtime
+A call that needs a feature the daemon does not list throws `unsupported`, fix line `Update the Open Artifacts runtime
 this computer runs.`
 
 ## Testing an adapter
 
-`@open-artifact/harness-kit/testing` runs a fake daemon in the test process: the Harness API over a real WebSocket on
+`@openartifactsai/harness-kit/testing` runs a fake daemon in the test process: the Harness API over a real WebSocket on
 an ephemeral port, and `daemon.json` in a temporary home.
 
 ```ts
-import { startFakeDaemon } from '@open-artifact/harness-kit/testing';
+import { startFakeDaemon } from '@openartifactsai/harness-kit/testing';
 
 const fake = await startFakeDaemon();                         // the real daemon's features; [] plays an older one
 const harness = await createHarness({ harness: 'my-app', home: fake.home, autoStart: false, wake });
@@ -188,7 +188,7 @@ It answers `skill.get` (the protocol's template for your caps) and `commands.lis
 
 ## Entry points
 
-- `.`: `createHarness`, `HarnessClient`, `NO_REPLY`, `SAMPLE_REFUSAL_CODES`, `MCP_REFUSAL_CODES`, `ensureDaemon`, `readDaemon`, `restartDaemon`, `stopDaemon`, `api`, `isOlderVersion`, `openArtifactHome`,
+- `.`: `createHarness`, `HarnessClient`, `NO_REPLY`, `SAMPLE_REFUSAL_CODES`, `MCP_REFUSAL_CODES`, `ensureDaemon`, `readDaemon`, `restartDaemon`, `stopDaemon`, `api`, `isOlderVersion`, `openArtifactsHome`,
   the runtime choice (`selectRuntime`, `rankRuntimes`, `runtimeCandidates`, …), `remoteGate`, `contextBlock`,
   `installSkill`, `renderSkill`, `commands`.
 - `./testing`: `startFakeDaemon` (with `sample()` and `sampleDeltas` for `sample.create`, `mcpCall()` for `mcp.callTool`, `startSession()` for `session.start`, and `sessionModels()` for `session.models`).

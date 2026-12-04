@@ -62,9 +62,9 @@ describe('filters', () => {
   it('narrows by project, wherever the folders are, and searches the project too', () => {
     const shop = '/code/shop';
     const byProject = [
-      item('Plan', { project: shop, root: '/home/me/OpenArtifact/shop/plan' }),
+      item('Plan', { project: shop, root: '/home/me/OpenArtifacts/shop/plan' }),
       item('Board', { project: shop, root: `${shop}/artifacts/board`, openedAt: '2026-11-14T09:00:00.000Z' }),
-      item('Deck', { project: '/code/site', root: '/home/me/OpenArtifact/site/deck', openedAt: '2026-11-14T08:00:00.000Z' }),
+      item('Deck', { project: '/code/site', root: '/home/me/OpenArtifacts/site/deck', openedAt: '2026-11-14T08:00:00.000Z' }),
       item('Note', { openedAt: '2026-11-14T07:00:00.000Z' }),
       item('Old', { project: '', openedAt: '2026-11-14T06:00:00.000Z' }),
     ];

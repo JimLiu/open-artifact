@@ -3,18 +3,18 @@ import type { ArtifactAppManifest } from './types.ts';
 /**
  * Where the app keeps things, decided before anything else runs.
  *
- * - The Open Artifact home (the profile: the daemon, the library, the settings): `--home <dir>`, else
- *   `$OPEN_ARTIFACT_HOME`, else `~/.agents/open-artifact`.
- * - The daemon's port: `--port <n>`, else `$OPEN_ARTIFACT_PORT`, else the daemon's own setting (4800, or the next free one).
+ * - The Open Artifacts home (the profile: the daemon, the library, the settings): `--home <dir>`, else
+ *   `$OPEN_ARTIFACTS_HOME`, else `~/.agents/open-artifacts`.
+ * - The daemon's port: `--port <n>`, else `$OPEN_ARTIFACTS_PORT`, else the daemon's own setting (4800, or the next free one).
  * - Electron's own folders (`userData`, `sessionData`, `logs`, `crashDumps`): a packaged app run by the person,
  *   Electron's defaults; a development run, or any run in test mode (the packaged app's too), `<home>/desktop/…`, so it
  *   never writes beside the installed app and does not depend on HOME.
- * - The Open Artifact folder new artifacts go into (`homeWorkspace`): the home's `settings.json`, else, in a guarded
- *   run, `$OPEN_ARTIFACT_HOME_WORKSPACE` or `<home>-workspace` (passed to the daemon), else the daemon's default
- *   (`~/OpenArtifact`). A guarded run never makes folders in the person's own one, where their agents' daemon writes.
+ * - The Open Artifacts folder new artifacts go into (`homeWorkspace`): the home's `settings.json`, else, in a guarded
+ *   run, `$OPEN_ARTIFACTS_HOME_WORKSPACE` or `<home>-workspace` (passed to the daemon), else the daemon's default
+ *   (`~/OpenArtifacts`). A guarded run never makes folders in the person's own one, where their agents' daemon writes.
  *
  * Guarded (not packaged, or in test mode: how the tests start the packaged app), two things refuse to start, before
- * the app connects to anything: the default home (`~/.agents/open-artifact`, the person's own library), and port 4800
+ * the app connects to anything: the default home (`~/.agents/open-artifacts`, the person's own library), and port 4800
  * (the person's own daemon), or no port at all (the daemon would take 4800 when it is free).
  *
  * `--shared-home` (a development run only, never a packaged app or test mode) asks for the opposite on purpose: the
@@ -28,7 +28,7 @@ import { homedir, userInfo } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, resolve } from 'node:path';
 
 /** The home the person's own agents use. */
-export const DEFAULT_HOME = '~/.agents/open-artifact';
+export const DEFAULT_HOME = '~/.agents/open-artifacts';
 /** The port the person's own daemon listens on by default. */
 export const DEFAULT_PORT = 4800;
 
@@ -103,13 +103,13 @@ export interface Profile {
 }
 export function resolveProfile({ argv = [], env = {}, packaged = false, userHome = homedir(), accountHome = accountHomeDir() }: ProfileOptions = {}): Profile {
   const problems: string[] = [];
-  const homeArg = argValue(argv, 'home') ?? env.OPEN_ARTIFACT_HOME;
+  const homeArg = argValue(argv, 'home') ?? env.OPEN_ARTIFACTS_HOME;
   const home = expandHome(homeArg || DEFAULT_HOME, userHome);
   const defaultHome = expandHome(DEFAULT_HOME, userHome);
   // The default home under HOME, and under the account's real home folder (HOME may point elsewhere).
   const defaultHomes = new Set([defaultHome, ...(accountHome ? [expandHome(DEFAULT_HOME, accountHome)] : [])]);
 
-  const portArg = argValue(argv, 'port') ?? env.OPEN_ARTIFACT_PORT;
+  const portArg = argValue(argv, 'port') ?? env.OPEN_ARTIFACTS_PORT;
   let port: number | null = null;
   if (portArg !== undefined && portArg !== '') {
     port = Number(portArg);
@@ -129,7 +129,7 @@ export function resolveProfile({ argv = [], env = {}, packaged = false, userHome
       : packaged
         ? '--shared-home is for development runs: a packaged app uses the default home already.'
         : !defaultHomes.has(home)
-          ? `--shared-home uses the default home (${defaultHome}): leave out --home and OPEN_ARTIFACT_HOME.`
+          ? `--shared-home uses the default home (${defaultHome}): leave out --home and OPEN_ARTIFACTS_HOME.`
           : null;
   if (sharedRefusal) problems.push(sharedRefusal);
   const sharedHome = sharedAsked && !sharedRefusal;
@@ -139,20 +139,20 @@ export function resolveProfile({ argv = [], env = {}, packaged = false, userHome
   if (guarded) {
     if (defaultHomes.has(home))
       problems.push(
-        `This development or test run does not use the default home (${defaultHome}): pass --home <dir> or set OPEN_ARTIFACT_HOME to a folder of its own.`,
+        `This development or test run does not use the default home (${defaultHome}): pass --home <dir> or set OPEN_ARTIFACTS_HOME to a folder of its own.`,
       );
     if (port === DEFAULT_PORT)
       problems.push(
-        `This development or test run does not use port ${DEFAULT_PORT}, the port of your own Open Artifact daemon: pass --port <n> with another port.`,
+        `This development or test run does not use port ${DEFAULT_PORT}, the port of your own Open Artifacts daemon: pass --port <n> with another port.`,
       );
     else if (port === null && !problems.some((line) => line.startsWith('--port')))
-      problems.push(`This development or test run needs a port of its own for its daemon: pass --port <n> (not ${DEFAULT_PORT}) or set OPEN_ARTIFACT_PORT.`);
+      problems.push(`This development or test run needs a port of its own for its daemon: pass --port <n> (not ${DEFAULT_PORT}) or set OPEN_ARTIFACTS_PORT.`);
   }
 
   const appDir = guarded || sharedHome ? join(home, 'desktop') : null;
-  // The Open Artifact folder (`homeWorkspace`, where new artifacts go) of a guarded run stays in its home too: the
-  // daemon's default, ~/OpenArtifact, is the person's own, which their agents' daemon also writes into.
-  const workspaceEnv = env.OPEN_ARTIFACT_HOME_WORKSPACE;
+  // The Open Artifacts folder (`homeWorkspace`, where new artifacts go) of a guarded run stays in its home too: the
+  // daemon's default, ~/OpenArtifacts, is the person's own, which their agents' daemon also writes into.
+  const workspaceEnv = env.OPEN_ARTIFACTS_HOME_WORKSPACE;
   const workspace = guarded ? (workspaceEnv ? expandHome(workspaceEnv, userHome) : `${home}-workspace`) : null;
   const debugRaw = argValue(argv, 'devtools-port') ?? env.OA_DESKTOP_DEBUG_PORT;
   const debugPort = debugRaw ? Number(debugRaw) : null;
@@ -185,8 +185,8 @@ export function resolveProfile({ argv = [], env = {}, packaged = false, userHome
     home,
     port,
     /**
-     * A guarded run: the Open Artifact folder its daemon takes while the home's `settings.json` names none,
-     * `<home>-workspace` (or `$OPEN_ARTIFACT_HOME_WORKSPACE`). null: the daemon's own default, `~/OpenArtifact`.
+     * A guarded run: the Open Artifacts folder its daemon takes while the home's `settings.json` names none,
+     * `<home>-workspace` (or `$OPEN_ARTIFACTS_HOME_WORKSPACE`). null: the daemon's own default, `~/OpenArtifacts`.
      */
     workspace,
     /** Electron's folders (null: Electron's defaults, in a packaged app the person runs). */
@@ -195,7 +195,7 @@ export function resolveProfile({ argv = [], env = {}, packaged = false, userHome
       : null,
     testMode,
     debugPort: problems.length ? null : debugPort,
-    /** Artifacts to open in tabs at start (`--open <id or open-artifact:// link>`, repeatable). */
+    /** Artifacts to open in tabs at start (`--open <id or open-artifacts:// link>`, repeatable). */
     open: argValues(argv, 'open'),
     /** Test mode: `--locale en|zh` (null: the system's language). */
     locale: testMode && (testOnly.locale === 'en' || testOnly.locale === 'zh') ? testOnly.locale : null,
@@ -225,24 +225,24 @@ export type DaemonProfile = Pick<Profile, 'home' | 'port'> & Partial<Pick<Profil
 
 /**
  * The environment the daemon starts with: this app's, without what would point it elsewhere (another daemon's entry
- * or address, an agent's harness and session), plus the home, the port and (a guarded run) the Open Artifact folder of
+ * or address, an agent's harness and session), plus the home, the port and (a guarded run) the Open Artifacts folder of
  * this profile.
  */
 export function daemonEnv(env: NodeJS.ProcessEnv, profile: DaemonProfile) {
   const out = { ...env };
   for (const name of [
-    'OPEN_ARTIFACT_DAEMON_BIN',
-    'OPEN_ARTIFACT_DAEMON_URL',
-    'OPEN_ARTIFACT_HARNESS',
-    'OPEN_ARTIFACT_SESSION',
+    'OPEN_ARTIFACTS_DAEMON_BIN',
+    'OPEN_ARTIFACTS_DAEMON_URL',
+    'OPEN_ARTIFACTS_HARNESS',
+    'OPEN_ARTIFACTS_SESSION',
     'ELECTRON_RUN_AS_NODE',
     'OA_DESKTOP_TEST',
     'OA_DESKTOP_DEBUG_PORT',
   ])
     delete out[name];
-  out.OPEN_ARTIFACT_HOME = profile.home;
-  if (profile.port) out.OPEN_ARTIFACT_PORT = String(profile.port);
-  if (profile.workspace) out.OPEN_ARTIFACT_HOME_WORKSPACE = profile.workspace;
+  out.OPEN_ARTIFACTS_HOME = profile.home;
+  if (profile.port) out.OPEN_ARTIFACTS_PORT = String(profile.port);
+  if (profile.workspace) out.OPEN_ARTIFACTS_HOME_WORKSPACE = profile.workspace;
   return out;
 }
 
@@ -307,7 +307,7 @@ export function checkArtifactApp(
     problems.push(`${ARTIFACT_APP_FILE}: artifactId is missing or not an artifact id.`);
   if (typeof raw.home !== 'string' || !isAbsolute(raw.home) || normalize(raw.home) !== raw.home || raw.home.includes('\0'))
     problems.push(`${ARTIFACT_APP_FILE}: home is missing or not an absolute folder.`);
-  else if (!exists(raw.home)) problems.push(`The Open Artifact home of this app is not there: ${raw.home}`);
+  else if (!exists(raw.home)) problems.push(`The Open Artifacts home of this app is not there: ${raw.home}`);
   if (typeof raw.templateVersion !== 'string' || !raw.templateVersion) problems.push(`${ARTIFACT_APP_FILE}: templateVersion is missing.`);
   if (problems.length) return { manifest: null, problems };
   return {
@@ -334,7 +334,7 @@ function withoutArg(argv: readonly string[], name: string) {
 
 /**
  * The profile of a single-artifact app's run (see {@link resolveProfile}): the same switches and the same guards, but
- * the home is the one its own `artifact-app.json` names, never `--home`, never `$OPEN_ARTIFACT_HOME`, never the
+ * the home is the one its own `artifact-app.json` names, never `--home`, never `$OPEN_ARTIFACTS_HOME`, never the
  * default (`ignoredHome` says what was given and not used). Electron's folders are this app's own,
  * `<home>/desktop/apps/<installId>/`, in every run (the person's too): Electron's single-instance lock is on that
  * folder, so the app never meets the desktop app's lock (which would make it a second desktop app) or another
@@ -348,9 +348,9 @@ export function resolveArtifactAppProfile({
   userHome = homedir(),
   accountHome = accountHomeDir(),
 }: ProfileOptions & { manifest: ArtifactAppManifest }) {
-  const ignoredHome = argValue(argv, 'home') ?? env.OPEN_ARTIFACT_HOME ?? null;
+  const ignoredHome = argValue(argv, 'home') ?? env.OPEN_ARTIFACTS_HOME ?? null;
   const ownEnv = { ...env };
-  delete ownEnv.OPEN_ARTIFACT_HOME;
+  delete ownEnv.OPEN_ARTIFACTS_HOME;
   const base = resolveProfile({
     argv: [...withoutArg(withoutArg(argv, 'home'), 'open'), '--home', manifest.home],
     env: ownEnv,

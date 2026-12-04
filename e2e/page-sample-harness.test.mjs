@@ -2,7 +2,7 @@
 // this process, from source, in a temporary home) and the page of e2e/fixtures/page-sample/, made the way an agent
 // makes one. Three apps, one per way the daemon reaches an app:
 //
-//   - an adapter made with @open-artifact/harness-kit that declares `sample` (each round is `sample.create`, its text
+//   - an adapter made with @openartifactsai/harness-kit that declares `sample` (each round is `sample.create`, its text
 //     streamed back as `sample.delta`);
 //   - two of a person's profiles whose `generate` runs a fake command line (packages/daemon/test/fixtures/fake-cli.mjs):
 //     one run read-only (it could still read files: allowed for one page at a time, never picked first, with a
@@ -120,7 +120,7 @@ describe('a page asks an agent app for a model (sample via the app)', { skip: sk
 
   async function makeArtifact(title, harness) {
     const caller = { harness, session: `e2e-${harness}`, workspace: ctx.workspace };
-    const made = await ctx.daemon.tools.call('Artifact', { action: 'publish', type_url: 'open-artifact://type/page', title, capabilities: { sample: true }, open: 'never' }, caller);
+    const made = await ctx.daemon.tools.call('Artifact', { action: 'publish', type_url: 'open-artifacts://type/page', title, capabilities: { sample: true }, open: 'never' }, caller);
     assert.equal(made.error, undefined, JSON.stringify(made.error));
     const wrote = await ctx.daemon.tools.call('Artifact', { action: 'publish', url: made.url, files: { 'index.html': fs.readFileSync(FIXTURE, 'utf8') } }, caller);
     assert.equal(wrote.error, undefined, JSON.stringify(wrote.error));
@@ -217,13 +217,13 @@ describe('a page asks an agent app for a model (sample via the app)', { skip: sk
     const tmp = tmpDir('page-sample-harness');
     ctx.workspace = path.join(tmp, 'workspace');
     fs.mkdirSync(ctx.workspace, { recursive: true });
-    for (const name of ['OPEN_ARTIFACT_EXTRA_TYPES', 'OPEN_ARTIFACT_SHELL_DIR', 'OPEN_ARTIFACT_HOME_DIR', 'OPEN_ARTIFACT_REMOTE', 'OPEN_ARTIFACT_REMOTE_TOKEN', 'OPEN_ARTIFACT_HARNESS', 'OPEN_ARTIFACT_SESSION']) delete process.env[name];
+    for (const name of ['OPEN_ARTIFACTS_EXTRA_TYPES', 'OPEN_ARTIFACTS_SHELL_DIR', 'OPEN_ARTIFACTS_HOME_DIR', 'OPEN_ARTIFACTS_REMOTE', 'OPEN_ARTIFACTS_REMOTE_TOKEN', 'OPEN_ARTIFACTS_HARNESS', 'OPEN_ARTIFACTS_SESSION']) delete process.env[name];
     Object.assign(process.env, {
-      OPEN_ARTIFACT_HOME: path.join(tmp, 'home'),
-      OPEN_ARTIFACT_USER_TYPES: path.join(tmp, 'types'),
-      OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmp, 'servers'),
+      OPEN_ARTIFACTS_HOME: path.join(tmp, 'home'),
+      OPEN_ARTIFACTS_USER_TYPES: path.join(tmp, 'types'),
+      OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmp, 'servers'),
     });
-    ctx.home = process.env.OPEN_ARTIFACT_HOME;
+    ctx.home = process.env.OPEN_ARTIFACTS_HOME;
     // The person's own profile: its `generate` runs the fake command line, which prints the answer line by line.
     const { addUserProfile, harnessProfile } = await import('../packages/daemon/src/harness-profiles.ts');
     addUserProfile({
@@ -321,7 +321,7 @@ describe('a page asks an agent app for a model (sample via the app)', { skip: sk
 
   it('an MCP client that declared sampling answers, in one piece', T, async () => {
     const state = JSON.parse(fs.readFileSync(path.join(ctx.home, 'daemon.json'), 'utf8'));
-    const headers = { authorization: `Bearer ${state.token}`, 'content-type': 'application/json', 'x-open-artifact-harness': 'e2e-mcp' };
+    const headers = { authorization: `Bearer ${state.token}`, 'content-type': 'application/json', 'x-open-artifacts-harness': 'e2e-mcp' };
     const init = await fetch(`${state.url}/mcp`, {
       method: 'POST',
       headers,

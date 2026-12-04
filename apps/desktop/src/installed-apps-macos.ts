@@ -47,7 +47,7 @@ import { ARTIFACT_APP_FILE } from './profile.ts';
 
 const resources = (bundle: string) => join(bundle, 'Contents', 'Resources');
 /** The bundle id of an app made by "install as app": the prefix and an install id (a UUID), nothing else. */
-const APP_BUNDLE_ID = /^dev\.openartifact\.app\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const APP_BUNDLE_ID = /^dev\.openartifacts\.app\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * Where macOS keeps an account's preferences files: `<CFFIXED_USER_HOME, else the account's home>/Library/Preferences`

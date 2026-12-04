@@ -4,7 +4,7 @@
  * daemon switches to a newer runtime by itself once nothing is open, so a tarball that only looked like a runtime would
  * leave the app with a daemon that never starts.
  *
- * No test reaches the real registry: `cleanEnv` points OPEN_ARTIFACT_REGISTRY at a closed loopback port by default.
+ * No test reaches the real registry: `cleanEnv` points OPEN_ARTIFACTS_REGISTRY at a closed loopback port by default.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,7 +25,7 @@ export function runtimeTarballOf(version: string, scratch: string) {
     const swap = (file: string) => writeFileSync(file, readFileSync(file, 'utf8').replaceAll(`"${CARRIED}"`, `"${version}"`));
     swap(join(pkg, 'package.json'));
     swap(join(pkg, 'vendor', 'runtime.json'));
-    swap(join(pkg, 'vendor', 'open-artifact.mjs'));
+    swap(join(pkg, 'vendor', 'open-artifacts.mjs'));
     const out = join(work, 'package.tgz');
     // No macOS metadata (AppleDouble files, extended attributes) in the archive.
     execFileSync('/usr/bin/tar', ['--no-mac-metadata', '--no-xattrs', '-czf', out, '-C', work, 'package'], {

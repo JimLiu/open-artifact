@@ -1,5 +1,5 @@
 /** The page bar's insert controls: a table, a picture, a checklist, and "+" for everything the slash menu offers. */
-import { ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuItem, ToolButton } from '@open-artifact/editor-kit/react';
+import { ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuItem, ToolButton } from '@openartifactsai/editor-kit/react';
 import { ImagePlus, ListChecks, Plus, Table2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useDocs } from '../app/store.ts';

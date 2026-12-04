@@ -2,7 +2,7 @@
  * Stills of a video artifact, drawn as its export draws them, by a headless Chromium driving the tools page (see
  * `./tools`). It needs only Node (22 or later: it uses the built-in WebSocket) and a Chromium: `CHROME_PATH`, else one
  * from Playwright's browser cache, else Chrome or Chromium where the system keeps it. It speaks the DevTools protocol
- * itself, so it installs nothing. Shared by `scripts/stills.mjs` and the `open-artifact stills` command.
+ * itself, so it installs nothing. Shared by `scripts/stills.mjs` and the `open-artifacts stills` command.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -10,7 +10,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BAND_TRACKS, documentsInViewRatio, filmExtraRatios, FILM_COLLECTIONS, isPlainObject, readFilmVersions, VERSION_COLLECTIONS, versionFilmDocuments, type JsonObject } from '@open-artifact/motion-core';
+import { BAND_TRACKS, documentsInViewRatio, filmExtraRatios, FILM_COLLECTIONS, isPlainObject, readFilmVersions, VERSION_COLLECTIONS, versionFilmDocuments, type JsonObject } from '@openartifactsai/motion-core';
 import type { RenderMode } from './protocol.ts';
 import type { SceneLevels, ScoreReport, ToolsFiles, ToolsLoad, ToolsLogLine } from './tools/types.ts';
 
@@ -52,7 +52,7 @@ export interface StillsJson {
 
 export const STILLS_MAX_SCALE = 4;
 
-/** The tools page's file name beside a built `open-artifact` command. */
+/** The tools page's file name beside a built `open-artifacts` command. */
 export const STILLS_TOOLS_PAGE = 'motion-tools.html';
 
 /** Played seconds, comma-separated (`0.8,2.4,5`); `null` when any is not a second of the film. */

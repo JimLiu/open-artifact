@@ -3,7 +3,7 @@
  * `HomeBoot`.
  */
 
-import { ARTIFACT_ID, shellPath, type ArtifactView, type CloudAgentView, type HomeBoot, type ShellBoot, type ShellCloud } from '@open-artifact/protocol';
+import { ARTIFACT_ID, shellPath, type ArtifactView, type CloudAgentView, type HomeBoot, type ShellBoot, type ShellCloud } from '@openartifactsai/protocol';
 import { principalRef, type CachedAccess } from '../authz/access.ts';
 import { authenticate, type Authentication } from '../auth/session.ts';
 import { SIGN_IN_PATH, SIGN_OUT_PATH } from '../auth/routes.ts';

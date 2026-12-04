@@ -1,19 +1,19 @@
 /**
- * `@open-artifact/protocol`: the typed contracts of Open Artifact.
+ * `@openartifactsai/protocol`: the typed contracts of Open Artifacts.
  *
  * - `refs.ts`: artifact / type URLs and Session Refs.
  * - `manifest.ts`: `artifact-type.json`.
- * - `library.ts`: the daemon's records and the Library API (`/api/open-artifact.*`).
+ * - `library.ts`: the daemon's records and the Library API (`/api/open-artifacts.*`).
  * - `harness.ts`: the Harness API (`/__harness`, JSON-RPC) and polling API.
- * - `type-server.ts`: `entry.start`, `/__open-artifact/*` and the Type API.
+ * - `type-server.ts`: `entry.start`, `/__open-artifacts/*` and the Type API.
  * - `wake.ts`: wake messages from pages to agent sessions.
- * - `link.ts`: the Link API between a daemon and a cloud host (`/api/open-artifact.link.*`).
+ * - `link.ts`: the Link API between a daemon and a cloud host (`/api/open-artifacts.link.*`).
  * - `share.ts`: the share service (sharing an artifact to the web, read-only, by link) and the daemon's routes for it.
  * - `archive-paths.ts`: which paths of an artifact folder an export zip and a Link sync carry.
  * - `shell.ts`: the Shell's chrome and host `postMessage` protocols.
  * - `tools.ts`: the agent tools' schemas.
  * - `prompt.ts`: the agent's system prompt.
- * - `skill.ts`: the `/open-artifact` skill as a template (`SKILL.md` is its default rendering).
+ * - `skill.ts`: the `/open-artifacts` skill as a template (`SKILL.md` is its default rendering).
  * - `settings.ts`: `settings.json`.
  * - `mcp.ts`: MCP versions, messages and one message's answer, shared by the daemon's and the host's `/mcp`.
  * - `network.ts`: which host names plain `http` is allowed for (this computer, a private network).
@@ -22,7 +22,7 @@
  * - `sample.ts`: the `sample` capability: the page API, its wire messages, `models.json`, `grants.json`, usage records.
  * - `page-mcp.ts`: the `mcp` capability of a page: its declaration, page API, wire messages and Harness bodies.
  * - `declaration.ts`: a frame type's inline `// artifact.json` declaration, read statically (never run).
- * - `type-authoring.ts`: what `open-artifact types check` asks of a type folder, and of one to share.
+ * - `type-authoring.ts`: what `open-artifacts types check` asks of a type folder, and of one to share.
  * - `type-package.ts`: type packages (`types pack`, `types install`): the share rules, the installed index, the notice.
  * - `stream.ts`: reading a streamed body: server-sent events and newline-delimited lines.
  * - `pending.ts`: a table of calls waiting for their answer, each ended once (answer, deadline, abort, disconnect).

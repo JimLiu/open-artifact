@@ -24,7 +24,7 @@
  * Two more modes, neither of which records: `--check` prints which key variables the environment holds (names only)
  * and whether the SDK is installed; `--models <provider>` prints that provider's models and what each can do.
  *
- * The SDK is not bundled. It is looked for in --sdk <dir> (or OPEN_ARTIFACT_TTS_SDK), then from the working
+ * The SDK is not bundled. It is looked for in --sdk <dir> (or OPEN_ARTIFACTS_TTS_SDK), then from the working
  * directory, then in a cache folder, where the first run installs the pinned version with npm (--no-install forbids
  * that). Needs Node 22 or later.
  */
@@ -101,7 +101,7 @@ Before recording
   --models <provider>     that provider's models: id, features (instructions, timestamps, …), languages
 
 The SDK
-  --sdk <dir>             a folder that has ${SDK} installed (also OPEN_ARTIFACT_TTS_SDK)
+  --sdk <dir>             a folder that has ${SDK} installed (also OPEN_ARTIFACTS_TTS_SDK)
   --no-install            never install it; fail if it isn't found
 
 Prints one JSON object on stdout: { model, voice, format, mime, clips: [{ n, name, file, text, dur, … }], failed }.
@@ -218,7 +218,7 @@ function findSdk(args) {
       return null;
     }
   };
-  const given = args.sdk ?? process.env.OPEN_ARTIFACT_TTS_SDK;
+  const given = args.sdk ?? process.env.OPEN_ARTIFACTS_TTS_SDK;
   if (given) {
     const found = entry(resolve(given));
     if (!found) throw new UsageError(SDK + ' is not installed in ' + given + ' (npm install --prefix "' + given + '" ' + SDK + '@' + SDK_VERSION + ')');
@@ -226,8 +226,8 @@ function findSdk(args) {
   }
   const local = entry(process.cwd());
   if (local) return local;
-  const base = process.env.OPEN_ARTIFACT_TTS_CACHE ?? join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'open-artifact', 'tts');
-  const candidates = [join(base, SDK_VERSION), join(tmpdir(), 'open-artifact-tts', SDK_VERSION)];
+  const base = process.env.OPEN_ARTIFACTS_TTS_CACHE ?? join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'open-artifacts', 'tts');
+  const candidates = [join(base, SDK_VERSION), join(tmpdir(), 'open-artifacts-tts', SDK_VERSION)];
   for (const dir of candidates) {
     const found = entry(dir);
     if (found) return found;

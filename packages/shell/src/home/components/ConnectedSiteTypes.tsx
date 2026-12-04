@@ -10,7 +10,7 @@
 
 import { Download, ExternalLink, RefreshCw } from 'lucide-react';
 import { useEffect } from 'react';
-import { Button } from '@open-artifact/ui';
+import { Button } from '@openartifactsai/ui';
 import { siteTypeOffer, type TypesSite, type TypesSiteType } from '../../lib/connected-site-types.ts';
 import { ago } from '../../lib/format.ts';
 import { t, type MessageKey } from '../../lib/i18n.ts';

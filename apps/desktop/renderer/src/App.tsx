@@ -1,11 +1,11 @@
-import type { PageArtifact } from '@open-artifact/library-page';
+import type { PageArtifact } from '@openartifactsai/library-page';
 import type { DesktopState } from '../../src/contracts.ts';
 import type { TabSnapshot } from '../../src/tabs.ts';
 import { errorInfo } from '../../src/errors.ts';
 // The window's page: the sidebar, the tab bar, and the home page (the shared `ArtifactsPage`). The home page stays
 // mounted while an artifact's tab is in front (its view covers this part of the window), so its list keeps following
 // the library and the sidebar keeps showing it.
-import { ArtifactsPage, EMPTY_SESSIONS, EnvProvider, StoreProvider, createPageStore } from '@open-artifact/library-page';
+import { ArtifactsPage, EMPTY_SESSIONS, EnvProvider, StoreProvider, createPageStore } from '@openartifactsai/library-page';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { InstallAppDialog } from './InstallAppDialog.tsx';
 import { NewDialog } from './NewDialog.tsx';
@@ -146,7 +146,7 @@ export function App({ initial }: { initial: DesktopState }) {
   useEffect(() => {
     const tab = state.tabs.find((x) => x.id === state.current);
     const title = tab ? store.getState().artifacts.find((a) => a.id === tab.id)?.title || tab.title : '';
-    document.title = title ? `${title} — Open Artifact` : 'Open Artifact';
+    document.title = title ? `${title} — Open Artifacts` : 'Open Artifacts';
   }, [state, store]);
 
   // Thumbnails can be taken again once the window is on screen: the list's reload starts them.

@@ -17,7 +17,7 @@
  * origin; the security headers and a body cap ({@link PLUGIN_ROUTE_MAX_BYTES}) apply to them too.
  */
 
-import { LINK_API_PREFIX } from '@open-artifact/protocol';
+import { LINK_API_PREFIX } from '@openartifactsai/protocol';
 import { authRoutes, signInRefusedAnswer } from '../auth/routes.ts';
 import { authenticate, hasBearer } from '../auth/session.ts';
 import { explainAccess } from '../authz/explain.ts';
@@ -66,17 +66,17 @@ export async function answerPluginRoute(request: Request, ctx: BaseCtx): Promise
 }
 
 /** The site's plugins as the list has them (`{plugins: PluginDescription[]}`; settings by name, never values). */
-export const ADMIN_PLUGINS_PATH = '/api/open-artifact.admin.plugins';
+export const ADMIN_PLUGINS_PATH = '/api/open-artifacts.admin.plugins';
 
 /**
  * Why a person has the role they have on an artifact (`?artifact=<id>&email=<address>`): the host's own rule and each
  * permission plugin's answer, as {@link explainAccess} gives them. Someone who never signed in is answered as they
  * would be once they do.
  */
-export const ADMIN_ACCESS_PATH = '/api/open-artifact.admin.access';
+export const ADMIN_ACCESS_PATH = '/api/open-artifacts.admin.access';
 
 /** Where the built Shell and home page are served (as the daemon serves them). */
-export const UI_PATHS = { shell: '/_open-artifact/shell/', home: '/_open-artifact/home/' } as const;
+export const UI_PATHS = { shell: '/_open-artifacts/shell/', home: '/_open-artifacts/home/' } as const;
 
 /**
  * The site admin's API, on both hosts: {@link ADMIN_PLUGINS_PATH}, {@link ADMIN_ACCESS_PATH} and {@link ADMIN_AUDIT_PATH} (`audit.ts`). Site
@@ -117,7 +117,7 @@ export function appRouter(options: { providers?: ProviderDeps } = {}): Router<Ap
   linkRoutes(router);
   eventRoutes(router);
   adminPluginRoutes(router);
-  router.get('/_open-artifact/*', async (request, ctx) => {
+  router.get('/_open-artifacts/*', async (request, ctx) => {
     const pathname = new URL(request.url).pathname;
     const file = await ctx.uiFile(pathname, request);
     if (!file) throw httpError('not_found', `No file ${pathname}.`, { status: 404 });
@@ -136,7 +136,7 @@ export function takesAgentToken(pathname: string): boolean {
 
 /**
  * The 401 for an agent token sent to a route that is the browser's. It says which kind of token came (looked up by its
- * hash) and where that kind works: a Link token (a computer linked with `open-artifact remote add`) only on the Link
+ * hash) and where that kind works: a Link token (a computer linked with `open-artifacts remote add`) only on the Link
  * API, an MCP token (an MCP client's OAuth sign-in) only on `/mcp`; a token the site does not know, neither.
  */
 export async function agentTokenRefused(request: Request, ctx: Pick<BaseCtx, 'catalog'>): Promise<Response> {
@@ -151,11 +151,11 @@ export async function agentTokenRefused(request: Request, ctx: Pick<BaseCtx, 'ca
     message = `The Bearer token sent is an agent token for the Link API (${LINK_API_PREFIX}*) and /mcp: it works only there. ${browser}`;
     fix = 'Send no Authorization header here: sign in in a browser, or use the Link API or /mcp with this token.';
   } else if (link) {
-    message = `The Bearer token sent is a Link token (a computer linked with \`open-artifact remote add\`): it works only on the Link API (${LINK_API_PREFIX}*), not here and not on /mcp. ${browser}`;
+    message = `The Bearer token sent is a Link token (a computer linked with \`open-artifacts remote add\`): it works only on the Link API (${LINK_API_PREFIX}*), not here and not on /mcp. ${browser}`;
     fix = 'Use it on the Link API only (the daemon does); for /mcp, connect the MCP client to /mcp so it signs in with OAuth and gets an MCP token.';
   } else if (mcp) {
     message = `The Bearer token sent is an MCP token (from an MCP client's OAuth sign-in): it works only on /mcp, not here and not on the Link API. ${browser}`;
-    fix = 'Use it on /mcp only; to publish from a computer, link it with `open-artifact remote add`.';
+    fix = 'Use it on /mcp only; to publish from a computer, link it with `open-artifacts remote add`.';
   } else {
     message = `The Bearer token sent is not one this site knows now (revoked, expired, or from another site). ${browser}`;
     fix = 'Send no Authorization header here: sign in in a browser. Link tokens work on the Link API only, MCP tokens on /mcp only.';

@@ -1,6 +1,6 @@
 /**
  * Cloud remotes: the hosts this daemon is linked to (`remotes.json`, mode 0600) and a client for each host's Link API
- * (`/api/open-artifact.link.*`, see the protocol's `link.ts`).
+ * (`/api/open-artifacts.link.*`, see the protocol's `link.ts`).
  *
  * Signing in is a device flow: the daemon asks `link.device` for a code, shows the person the approval page, and
  * polls `link.token` until they approve ({@link pollDeviceToken}). The access token it gets back is short lived;
@@ -12,7 +12,7 @@
 import {
   LINK_API_PREFIX,
   LINK_ROUTES,
-  OpenArtifactError,
+  OpenArtifactsError,
   TYPE_PUBLISHER_HEADER,
   type LinkArtifact,
   type LinkDeviceRequest,
@@ -35,7 +35,7 @@ import {
   httpAllowance,
   PRIVATE_NETWORK_HTTP_RULE,
   readSse as readSseEvents,
-} from '@open-artifact/protocol';
+} from '@openartifactsai/protocol';
 import { files, readJson, writeJson } from './paths.ts';
 
 /** How a remote is kept in `remotes.json`. */
@@ -50,7 +50,7 @@ export interface StoredRemote {
   /** The last `link.events` event this daemon handled and acknowledged. */
   lastEventId: string | null;
   addedAt: string;
-  /** Added from an install-time preset (`OPEN_ARTIFACT_REMOTE`, `preset.json`) rather than by a person. */
+  /** Added from an install-time preset (`OPEN_ARTIFACTS_REMOTE`, `preset.json`) rather than by a person. */
   preset?: boolean;
   /** SHA-256 of the preset token last tried for it: the same token is never sent twice (a refresh token works once). */
   presetToken?: string;
@@ -68,13 +68,13 @@ export const REMOTE_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/i;
 
 /** Options of {@link checkHost}. */
 export interface CheckHostOptions {
-  /** Allow plain http for any host name (`--insecure-http`, `OPEN_ARTIFACT_REMOTE_INSECURE_HTTP=1`). */
+  /** Allow plain http for any host name (`--insecure-http`, `OPEN_ARTIFACTS_REMOTE_INSECURE_HTTP=1`). */
   insecureHttp?: boolean;
 }
 
 /**
  * The warning `remote add` prints for a host reached over plain http: on a private network, a reminder; for a public
- * host name (only possible with `--insecure-http` / `OPEN_ARTIFACT_REMOTE_INSECURE_HTTP=1`), a loud one, because the
+ * host name (only possible with `--insecure-http` / `OPEN_ARTIFACTS_REMOTE_INSECURE_HTTP=1`), a loud one, because the
  * sign-in token and every published artifact then cross the internet in clear text.
  */
 export function insecureWarning(host: string): string {
@@ -85,7 +85,7 @@ export function insecureWarning(host: string): string {
     // not an origin: the stronger warning
   }
   if (httpAllowance(hostname) === 'refused') {
-    return `${host} uses plain http and is NOT on this computer or a private network: it was allowed only because of --insecure-http (OPEN_ARTIFACT_REMOTE_INSECURE_HTTP=1). The sign-in token and everything published there cross the internet unencrypted, readable and changeable by anyone on the way. Use its https address instead.`;
+    return `${host} uses plain http and is NOT on this computer or a private network: it was allowed only because of --insecure-http (OPEN_ARTIFACTS_REMOTE_INSECURE_HTTP=1). The sign-in token and everything published there cross the internet unencrypted, readable and changeable by anyone on the way. Use its https address instead.`;
   }
   return `${host} uses plain http: the connection is not encrypted, so use it only on a network you trust.`;
 }
@@ -101,15 +101,15 @@ export function checkHost(raw: unknown, options: CheckHostOptions = {}): string 
   try {
     url = new URL(String(raw ?? '').trim());
   } catch {
-    throw new OpenArtifactError('invalid_argument', `Not a host address: ${JSON.stringify(raw)}. Give it as https://host.example.com.`);
+    throw new OpenArtifactsError('invalid_argument', `Not a host address: ${JSON.stringify(raw)}. Give it as https://host.example.com.`);
   }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new OpenArtifactError('invalid_argument', `${url.origin}: a host must use https.`);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new OpenArtifactsError('invalid_argument', `${url.origin}: a host must use https.`);
   if (url.protocol === 'http:' && !options.insecureHttp && httpAllowance(url.hostname) === 'refused') {
-    throw new OpenArtifactError('invalid_argument', `${url.origin}: a host must use https (${PRIVATE_NETWORK_HTTP_RULE}).`, {
-      fix: 'Use its https address. If it really is on a network you trust and has no https, add it with --insecure-http (OPEN_ARTIFACT_REMOTE_INSECURE_HTTP=1).',
+    throw new OpenArtifactsError('invalid_argument', `${url.origin}: a host must use https (${PRIVATE_NETWORK_HTTP_RULE}).`, {
+      fix: 'Use its https address. If it really is on a network you trust and has no https, add it with --insecure-http (OPEN_ARTIFACTS_REMOTE_INSECURE_HTTP=1).',
     });
   }
-  if (url.username || url.password) throw new OpenArtifactError('invalid_argument', 'A host address carries no user name or password.');
+  if (url.username || url.password) throw new OpenArtifactsError('invalid_argument', 'A host address carries no user name or password.');
   return url.origin;
 }
 
@@ -227,7 +227,7 @@ export function refuseRedirect(
   if (response.type !== 'opaqueredirect' && !REDIRECTS.has(response.status)) return;
   void response.body?.cancel().catch(() => undefined);
   const to = response.headers.get('location');
-  throw new OpenArtifactError('redirected', `${host} answered with a redirect${to ? ` to ${to}` : ''}: ${words.what} are not sent anywhere else, so nothing was sent there.`, {
+  throw new OpenArtifactsError('redirected', `${host} answered with a redirect${to ? ` to ${to}` : ''}: ${words.what} are not sent anywhere else, so nothing was sent there.`, {
     status: response.status,
     fix: words.fix,
   });
@@ -244,12 +244,12 @@ export function decodedHeader(value: string | null): string | null {
 }
 
 /** A failure a host answered, as an error with the host's code (its body is `{code, message, fix?}`). */
-async function hostError(response: Response, what: string): Promise<OpenArtifactError> {
+async function hostError(response: Response, what: string): Promise<OpenArtifactsError> {
   type Body = { code?: unknown; message?: unknown; fix?: unknown; error?: unknown; error_description?: unknown };
   const body = (await response.json().catch(() => null)) as Body | null;
   const code = typeof body?.code === 'string' ? body.code : typeof body?.error === 'string' ? body.error : response.status === 404 ? 'not_found' : response.status === 409 ? 'conflict' : response.status === 413 ? 'too_large' : response.status === 401 ? 'unauthorized' : response.status === 403 ? 'not_granted' : 'server_failed';
   const message = typeof body?.message === 'string' ? body.message : typeof body?.error_description === 'string' ? body.error_description : `${what} answered ${response.status}.`;
-  return new OpenArtifactError(code, message, { status: response.status, ...(typeof body?.fix === 'string' ? { fix: body.fix } : {}) });
+  return new OpenArtifactsError(code, message, { status: response.status, ...(typeof body?.fix === 'string' ? { fix: body.fix } : {}) });
 }
 
 /** `POST link.device`: starts a device sign-in. */
@@ -264,13 +264,13 @@ export async function linkDevice(host: string, request: LinkDeviceRequest, fetch
       signal: AbortSignal.timeout(15_000),
     });
   } catch (error) {
-    throw new OpenArtifactError('connect_failed', `${host} is not reachable: ${(error as Error)?.message ?? error}`);
+    throw new OpenArtifactsError('connect_failed', `${host} is not reachable: ${(error as Error)?.message ?? error}`);
   }
   refuseRedirect(response, host);
   if (!response.ok) throw await hostError(response, `${host} link.device`);
   const start = (await response.json()) as Partial<LinkDeviceStart>;
   if (typeof start.device_code !== 'string' || typeof start.user_code !== 'string' || typeof start.verification_uri !== 'string') {
-    throw new OpenArtifactError('server_failed', `${host} answered link.device without a code: is it an Open Artifact host?`);
+    throw new OpenArtifactsError('server_failed', `${host} answered link.device without a code: is it an Open Artifacts host?`);
   }
   return {
     device_code: start.device_code,
@@ -294,14 +294,14 @@ export async function linkToken(host: string, request: LinkTokenRequest, fetchIm
       signal: AbortSignal.timeout(15_000),
     });
   } catch (error) {
-    throw new OpenArtifactError('connect_failed', `${host} is not reachable: ${(error as Error)?.message ?? error}`);
+    throw new OpenArtifactsError('connect_failed', `${host} is not reachable: ${(error as Error)?.message ?? error}`);
   }
   refuseRedirect(response, host);
   const body = (await response.json().catch(() => null)) as (Partial<LinkToken> & Partial<LinkTokenError>) | null;
   if (response.ok && typeof body?.access_token === 'string' && typeof body.refresh_token === 'string') {
     return { token: { access_token: body.access_token, refresh_token: body.refresh_token, expires_in: Number(body.expires_in) || 3600, user: body.user ?? { id: '', name: '' } } };
   }
-  if (response.status >= 500) throw new OpenArtifactError('server_failed', `${host} link.token answered ${response.status}.`);
+  if (response.status >= 500) throw new OpenArtifactsError('server_failed', `${host} link.token answered ${response.status}.`);
   const error = typeof body?.error === 'string' ? body.error : 'access_denied';
   return { refused: { error: error as LinkTokenError['error'], ...(typeof body?.error_description === 'string' ? { error_description: body.error_description } : {}) }, status: response.status };
 }
@@ -343,13 +343,13 @@ export async function pollDeviceToken(host: string, start: LinkDeviceStart, opti
   let interval = Math.max(50, start.interval * 1000);
   for (;;) {
     await sleep(interval, options.signal);
-    if (options.signal?.aborted) throw new OpenArtifactError('timeout', 'The sign-in was given up.');
-    if (now() > deadline) throw new OpenArtifactError('timeout', 'The sign-in code ran out before it was approved. Start again.');
+    if (options.signal?.aborted) throw new OpenArtifactsError('timeout', 'The sign-in was given up.');
+    if (now() > deadline) throw new OpenArtifactsError('timeout', 'The sign-in code ran out before it was approved. Start again.');
     let answer: Awaited<ReturnType<typeof linkToken>>;
     try {
       answer = await linkToken(host, { grant_type: 'device_code', device_code: start.device_code }, options.fetch);
     } catch (error) {
-      if ((error as OpenArtifactError).code === 'connect_failed' || (error as OpenArtifactError).code === 'server_failed') continue;
+      if ((error as OpenArtifactsError).code === 'connect_failed' || (error as OpenArtifactsError).code === 'server_failed') continue;
       throw error;
     }
     if ('token' in answer) return answer.token;
@@ -360,11 +360,11 @@ export async function pollDeviceToken(host: string, start: LinkDeviceStart, opti
         interval += options.slowDownMs ?? 5000;
         continue;
       case 'expired_token':
-        throw new OpenArtifactError('timeout', 'The sign-in code ran out before it was approved. Start again.');
+        throw new OpenArtifactsError('timeout', 'The sign-in code ran out before it was approved. Start again.');
       case 'access_denied':
-        throw new OpenArtifactError('not_granted', 'The sign-in was refused on the host.');
+        throw new OpenArtifactsError('not_granted', 'The sign-in was refused on the host.');
       default:
-        throw new OpenArtifactError('server_failed', `${host} refused the sign-in: ${answer.refused.error_description ?? answer.refused.error}.`);
+        throw new OpenArtifactsError('server_failed', `${host} refused the sign-in: ${answer.refused.error_description ?? answer.refused.error}.`);
     }
   }
 }
@@ -407,8 +407,8 @@ export interface LinkClientOptions {
  * refused (any other 4xx), or anything else.
  */
 export function remoteErrorCode(error: unknown): RemoteErrorCode {
-  const code = (error as OpenArtifactError | null)?.code;
-  const status = (error as OpenArtifactError | null)?.status;
+  const code = (error as OpenArtifactsError | null)?.code;
+  const status = (error as OpenArtifactsError | null)?.status;
   if (code === 'connect_failed' || code === 'timeout' || lostConnection(error)) return 'unreachable';
   if (code === 'unauthorized' || status === 401) return 'signed_out';
   if (code === 'conflict' || status === 409) return 'conflict';
@@ -426,7 +426,7 @@ const NETWORK_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_A
  * read after the headers came is not.
  */
 export function lostConnection(error: unknown): boolean {
-  if (!(error instanceof Error) || error instanceof OpenArtifactError) return false;
+  if (!(error instanceof Error) || error instanceof OpenArtifactsError) return false;
   if (error.name === 'TimeoutError') return true;
   const cause = (error as Error & { cause?: { code?: unknown } }).cause;
   const code = (error as Error & { code?: unknown }).code ?? cause?.code;
@@ -461,7 +461,7 @@ export class LinkClient {
 
   private stored(): StoredRemote {
     const remote = this.remotes.get(this.name);
-    if (!remote) throw new OpenArtifactError('not_found', `No remote ${this.name}.`, { fix: 'open-artifact remote list shows the remotes.' });
+    if (!remote) throw new OpenArtifactsError('not_found', `No remote ${this.name}.`, { fix: 'open-artifacts remote list shows the remotes.' });
     return remote;
   }
 
@@ -470,9 +470,9 @@ export class LinkClient {
     return this.stored().host;
   }
 
-  private notSignedIn(): OpenArtifactError {
+  private notSignedIn(): OpenArtifactsError {
     const host = this.remotes.get(this.name)?.host ?? '<host>';
-    return new OpenArtifactError('unauthorized', `not signed in to ${this.name}`, { fix: `Sign in again: open-artifact remote add ${this.name} ${host}` });
+    return new OpenArtifactsError('unauthorized', `not signed in to ${this.name}`, { fix: `Sign in again: open-artifacts remote add ${this.name} ${host}` });
   }
 
   /** A usable access token, refreshed first when it runs out soon. */
@@ -519,7 +519,7 @@ export class LinkClient {
   }
 
   private failed(error: unknown): void {
-    const code = (error as OpenArtifactError)?.code;
+    const code = (error as OpenArtifactsError)?.code;
     if (code === 'connect_failed') this.offline = true;
     this.lastError = (error as Error)?.message ?? String(error);
     this.lastCode = remoteErrorCode(error);
@@ -551,7 +551,7 @@ export class LinkClient {
         });
       } catch (error) {
         if (init.signal?.aborted) throw error;
-        const wrapped = new OpenArtifactError('connect_failed', `${this.name} (${this.stored().host}) is not reachable: ${(error as Error)?.message ?? error}`);
+        const wrapped = new OpenArtifactsError('connect_failed', `${this.name} (${this.stored().host}) is not reachable: ${(error as Error)?.message ?? error}`);
         this.failed(wrapped);
         throw wrapped;
       }
@@ -670,10 +670,10 @@ export class LinkClient {
     const declared = Number(response.headers.get('content-length'));
     if (Number.isFinite(declared) && declared > maxBytes) {
       void response.body?.cancel().catch(() => undefined);
-      throw new OpenArtifactError('too_large', `${this.name} sent a package of ${declared} bytes, more than a type package may be (${maxBytes}).`);
+      throw new OpenArtifactsError('too_large', `${this.name} sent a package of ${declared} bytes, more than a type package may be (${maxBytes}).`);
     }
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > maxBytes) throw new OpenArtifactError('too_large', `${this.name} sent more than a type package may be (${maxBytes} bytes).`);
+    if (bytes.byteLength > maxBytes) throw new OpenArtifactsError('too_large', `${this.name} sent more than a type package may be (${maxBytes} bytes).`);
     return { bytes, publisher: decodedHeader(response.headers.get(TYPE_PUBLISHER_HEADER)) };
   }
 

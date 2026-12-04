@@ -1,4 +1,4 @@
-// A copy of packages/server-sdk/src/ws.ts (this package depends on @open-artifact/protocol only); test/testing-ws.test.ts keeps the two identical.
+// A copy of packages/server-sdk/src/ws.ts (this package depends on @openartifactsai/protocol only); test/testing-ws.test.ts keeps the two identical.
 
 /**
  * A small WebSocket server side (RFC 6455) on Node built-ins only: text

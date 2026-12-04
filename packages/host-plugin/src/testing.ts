@@ -1,10 +1,10 @@
 /**
- * `@open-artifact/host-plugin/testing`: run a plugin's hooks in a unit test, with no host.
+ * `@openartifactsai/host-plugin/testing`: run a plugin's hooks in a unit test, with no host.
  *
  * ```js
  * import { test } from 'node:test';
  * import assert from 'node:assert/strict';
- * import { createPluginHarness } from '@open-artifact/host-plugin/testing';
+ * import { createPluginHarness } from '@openartifactsai/host-plugin/testing';
  * import plugin from './my-plugin.mjs';
  *
  * test('editors from the directory', async () => {

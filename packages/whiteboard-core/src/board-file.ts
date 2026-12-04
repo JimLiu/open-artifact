@@ -4,7 +4,7 @@
  *
  * ```
  * {
- *   "format": "open-artifact-whiteboard",
+ *   "format": "open-artifacts-whiteboard",
  *   "version": 1,
  *   "title": "Retro",
  *   "url": "https://…",          optional: where the board lives
@@ -24,7 +24,7 @@ import { omitAuthorshipFields, type Board, type BoardElement } from './schema.ts
 import { stripInlineMarkers, stripMarkdownLinks, tableCellGrid } from './table.ts';
 
 /** The `format` marker of a board file. */
-export const BOARD_FILE_FORMAT = 'open-artifact-whiteboard';
+export const BOARD_FILE_FORMAT = 'open-artifacts-whiteboard';
 
 /** The current board file version. */
 export const BOARD_FILE_VERSION = 1;

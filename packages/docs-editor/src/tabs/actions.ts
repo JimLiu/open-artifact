@@ -1,8 +1,8 @@
 /** What the tab list does: each sends its call, then shows the tab it made or lands on, or says what went wrong. */
-import type { DiskDoc } from '@open-artifact/docs-core';
-import { announce } from '@open-artifact/editor-kit';
-import type { DocFile, DocMember } from '@open-artifact/runtime/doc-api';
-import { toast } from '@open-artifact/ui';
+import type { DiskDoc } from '@openartifactsai/docs-core';
+import { announce } from '@openartifactsai/editor-kit';
+import type { DocFile, DocMember } from '@openartifactsai/runtime/doc-api';
+import { toast } from '@openartifactsai/ui';
 import { CallDenied, docClient } from '../app/doc-client.ts';
 import { session } from '../app/session.ts';
 import { docLinkBase } from '../selbar/navigate.ts';

@@ -1,7 +1,7 @@
 /** The home page's store: the library, the types, the host and the open dialogs. */
 
 import { create } from 'zustand';
-import type { ArtifactView, TypeView, TypesResponse, TypesSitesResponse } from '@open-artifact/protocol';
+import type { ArtifactView, TypeView, TypesResponse, TypesSitesResponse } from '@openartifactsai/protocol';
 import type { HomeHost } from './host.ts';
 import { NO_LIST_FILTERS, type ListFilters } from './model.ts';
 import type { TrashedView } from './trash.ts';
@@ -94,7 +94,7 @@ export interface HomeActions {
   uploadEvent(event: UploadEvent): void;
 }
 
-const TAB_KEY = 'open-artifact.tab';
+const TAB_KEY = 'open-artifacts.tab';
 
 /** The tab an address asks for: `/#models` and `/#settings` (where the Shell's AI models panel links) open Settings. */
 export function tabOfHash(hash: string): HomeTab | null {

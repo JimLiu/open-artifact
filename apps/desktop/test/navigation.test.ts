@@ -1,4 +1,4 @@
-import type { ArtifactView } from '@open-artifact/protocol';
+import type { ArtifactView } from '@openartifactsai/protocol';
 import type { TabInfo } from '../src/contracts.ts';
 import type { TestApp as DesktopTestApp } from './lib/app.ts';
 import { present } from './lib/assertions.ts';
@@ -216,8 +216,8 @@ describe('navigation in a tab', () => {
     // The request is not awaited in the page: the app removes the view as soon as the close arrives, which can be
     // before the page would answer, and an evaluate on a removed view never answers.
     const claimed = await view.evaluate<boolean>(`(() => {
-      const claimed = JSON.parse(sessionStorage.getItem('open-artifact.view.${first.id}'));
-      void fetch('/api/open-artifact.view', { method: 'POST', headers: { 'content-type': 'application/json' }, keepalive: true, body: JSON.stringify({ view: claimed.view, key: claimed.key, event: { openArtifact: 'close' } }) });
+      const claimed = JSON.parse(sessionStorage.getItem('open-artifacts.view.${first.id}'));
+      void fetch('/api/open-artifacts.view', { method: 'POST', headers: { 'content-type': 'application/json' }, keepalive: true, body: JSON.stringify({ view: claimed.view, key: claimed.key, event: { openArtifacts: 'close' } }) });
       return !!(claimed.view && claimed.key);
     })()`);
     assert.equal(claimed, true, 'the view had no claimed channel');
@@ -234,7 +234,7 @@ describe('navigation in a tab', () => {
   });
 
   it("a site's subframe that redirects to this computer's pages is stopped at the redirect", T, async () => {
-    // The site's page may frame its own pages and the web (its CSP decides), not this computer's Open Artifact pages.
+    // The site's page may frame its own pages and the web (its CSP decides), not this computer's Open Artifacts pages.
     // An address it may frame answering 302 with one of those is stopped there, as a direct frame of it would be.
     const daemon = `http://127.0.0.1:${port}`;
     const hops: Record<string, string> = {
@@ -343,7 +343,7 @@ describe('the guards before anything starts', () => {
       assert.match(on4800.stderr, /4800/);
       // No --home: the default home (under the profile's HOME, and the account's own) is refused.
       const noHome = spawnSync(electronBinary(), [APP, '--test-mode', '--port', String(port)], {
-        env: { ...cleanEnv(profile, port), OPEN_ARTIFACT_HOME: '' },
+        env: { ...cleanEnv(profile, port), OPEN_ARTIFACTS_HOME: '' },
         encoding: 'utf8',
         timeout: 60_000,
       });

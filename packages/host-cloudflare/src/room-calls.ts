@@ -2,7 +2,7 @@
  * The Worker's calls to an artifact's object, over the object's `fetch`: `https://room.internal/<call>?id=<artifact>`
  * with the {@link ROOM_CALL_HEADER} set. The Worker strips that header from every request it forwards from a browser,
  * so a page cannot make one (see `site.ts`). Fetch rather than RPC so a refusal keeps its code and HTTP status: an
- * error answers `{ code, message }` with its status, which {@link RoomClient} throws again as an `OpenArtifactError`.
+ * error answers `{ code, message }` with its status, which {@link RoomClient} throws again as an `OpenArtifactsError`.
  *
  * | Call | What it does |
  * | --- | --- |
@@ -21,13 +21,13 @@
  * | `POST destroy` | deletes everything the object stored (permanent deletion) |
  */
 
-import { OpenArtifactError, type LinkFile, type LinkWrite, type LinkWriteResult, type OpenArtifactErrorCode } from '@open-artifact/protocol';
-import type { PrincipalRef } from '@open-artifact/host';
-import type { ImportLimits } from '@open-artifact/type-server';
+import { OpenArtifactsError, type LinkFile, type LinkWrite, type LinkWriteResult, type OpenArtifactsErrorCode } from '@openartifactsai/protocol';
+import type { PrincipalRef } from '@openartifactsai/host';
+import type { ImportLimits } from '@openartifactsai/type-server';
 import type { ArtifactRoom, RoomStats } from './room.ts';
 
 /** Marks a request as the Worker's call to an object (never forwarded from a browser). */
-export const ROOM_CALL_HEADER = 'x-open-artifact-room-call';
+export const ROOM_CALL_HEADER = 'x-open-artifacts-room-call';
 const BASE = 'https://room.internal/';
 
 /** A Durable Object stub, as far as the calls use one. */
@@ -53,7 +53,7 @@ export function isRoomCall(request: Request): boolean {
 function statusOfError(error: unknown): number {
   const status = (error as { status?: unknown }).status;
   if (typeof status === 'number') return status;
-  if (error instanceof OpenArtifactError) return 400;
+  if (error instanceof OpenArtifactsError) return 400;
   return 500;
 }
 
@@ -159,7 +159,7 @@ export class RoomClient {
     this.#id = artifactId;
   }
 
-  /** Sends a call; a refusal is thrown as an `OpenArtifactError` with the object's code and status. */
+  /** Sends a call; a refusal is thrown as an `OpenArtifactsError` with the object's code and status. */
   async call(call: string, init: { method?: string; query?: Record<string, string>; body?: BodyInit; json?: unknown } = {}): Promise<Response> {
     const url = new URL(call, BASE);
     url.searchParams.set('id', this.#id);
@@ -173,9 +173,9 @@ export class RoomClient {
     const response = await this.#stub.fetch(new Request(url, { method: init.method ?? (body !== undefined ? 'POST' : 'GET'), headers, ...(body !== undefined ? { body } : {}) }));
     if (response.ok) return response;
     const error = (await response.json().catch(() => null)) as { code?: unknown; message?: unknown } | null;
-    const code = (typeof error?.code === 'string' ? error.code : 'server_failed') as OpenArtifactErrorCode;
+    const code = (typeof error?.code === 'string' ? error.code : 'server_failed') as OpenArtifactsErrorCode;
     const message = typeof error?.message === 'string' ? error.message : `The artifact's object answered HTTP ${response.status}.`;
-    throw new OpenArtifactError(code, message, { status: response.status });
+    throw new OpenArtifactsError(code, message, { status: response.status });
   }
 
   async importArtifact(bytes: Uint8Array): Promise<{ type: string; title: string }> {
@@ -209,7 +209,7 @@ export class RoomClient {
       const response = await this.call('file', { query: { path } });
       return { bytes: new Uint8Array(await response.arrayBuffer()), etag: response.headers.get('etag') ?? '' };
     } catch (error) {
-      if (error instanceof OpenArtifactError && error.status === 404) return null;
+      if (error instanceof OpenArtifactsError && error.status === 404) return null;
       throw error;
     }
   }

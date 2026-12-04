@@ -1,5 +1,5 @@
 {
-  "name": "@open-artifact/sheets-core",
+  "name": "@openartifactsai/sheets-core",
   "version": "0.22.0",
   "private": true,
   "type": "module",
@@ -11,8 +11,8 @@
     "./stock-charts": "./src/agent/stock-charts.ts"
   },
   "dependencies": {
-    "@open-artifact/runtime": "0.22.0",
-    "@open-artifact/wasm-sheets": "0.22.0",
+    "@openartifactsai/runtime": "0.22.0",
+    "@openartifactsai/wasm-sheets": "0.22.0",
     "acorn": "8.19.0",
     "acorn-jsx": "5.3.2"
   },

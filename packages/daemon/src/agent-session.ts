@@ -1,5 +1,5 @@
 /**
- * Whether an `open-artifact` command runs inside an agent's session, and which of the person's own decisions it then
+ * Whether an `open-artifacts` command runs inside an agent's session, and which of the person's own decisions it then
  * refuses.
  *
  * The rule (decision 14, and section 21 for a dashboard's rows): only a person publishes an artifact to a site,
@@ -24,7 +24,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { OpenArtifactSettings } from '@open-artifact/protocol';
+import type { OpenArtifactsSettings } from '@openartifactsai/protocol';
 
 /** An agent session a command runs in. */
 export interface AgentSession {
@@ -154,16 +154,16 @@ const ACT_TEXT: Record<PersonAct, { what: string; panel: string }> = {
   'harness-add': { what: 'Adding a harness profile', panel: 'read the profile and add it' },
   'harness-remove': { what: 'Removing a harness profile', panel: 'remove it' },
   // Code from the registry that the daemon will run: the person's call, like the profile.
-  'runtime-update': { what: 'Updating the Open Artifact runtime', panel: 'run the update' },
-  'runtime-pin': { what: 'Pinning the Open Artifact runtime to a version range', panel: 'set the pin' },
-  'runtime-policy': { what: 'Changing the Open Artifact runtime update policy', panel: 'set the policy' },
+  'runtime-update': { what: 'Updating the Open Artifacts runtime', panel: 'run the update' },
+  'runtime-pin': { what: 'Pinning the Open Artifacts runtime to a version range', panel: 'set the pin' },
+  'runtime-policy': { what: 'Changing the Open Artifacts runtime update policy', panel: 'set the policy' },
   // Which types run on this computer: a project's types run code from that project once it is trusted.
   'type-enable': { what: 'Turning a type on', panel: 'switch it on in the Types tab of the home page' },
   'type-disable': { what: 'Turning a type off', panel: 'switch it off in the Types tab of the home page' },
   'type-trust': { what: "Trusting a project's types", panel: 'trust the project in the Types tab of the home page' },
   'type-untrust': { what: "Taking back the trust in a project's types", panel: 'run the command' },
   // Where artifacts go and the like: standing configuration of this computer or of a repository.
-  'config-set': { what: 'Changing an Open Artifact setting', panel: 'run the command' },
+  'config-set': { what: 'Changing an Open Artifacts setting', panel: 'run the command' },
   // Another publisher's type, whose instructions agents will be given: the person reads it and decides.
   'type-install': { what: 'Installing a type', panel: 'install it from the Types tab of the home page, where they read it first' },
   'type-update': { what: 'Updating an installed type', panel: 'update it from the Types tab of the home page' },
@@ -179,27 +179,27 @@ const ACT_TEXT: Record<PersonAct, { what: string; panel: string }> = {
   'share-settings': { what: 'Changing a shared artifact’s settings on the web', panel: 'run the command' },
   'share-stop': { what: 'Stopping sharing an artifact to the web', panel: 'run the command' },
   // Every harness's connection drops and every open page reconnects: the person's call, not one session's.
-  'daemon-restart': { what: 'Restarting the Open Artifact daemon (every connected app and open page reconnects)', panel: 'restart it' },
+  'daemon-restart': { what: 'Restarting the Open Artifacts daemon (every connected app and open page reconnects)', panel: 'restart it' },
 };
 
 /**
  * Whether the person let agents do `act` on `remote`: `remotes.<remote>.agentMayPublish` for publish and unpublish;
  * nothing else has an override.
  */
-export function agentMay(act: PersonAct, remote: string | null | undefined, settings: Pick<OpenArtifactSettings, 'remotes'>): boolean {
+export function agentMay(act: PersonAct, remote: string | null | undefined, settings: Pick<OpenArtifactsSettings, 'remotes'>): boolean {
   if (act !== 'publish' && act !== 'unpublish') return false;
   return !!remote && settings.remotes?.[remote]?.agentMayPublish === true;
 }
 
 /**
  * The refusal for `act` inside `agent`, or `null` when it may go ahead (no agent session, or the person allowed it).
- * `command` is the command line to give the person, e.g. `open-artifact publish art_x --remote work`. The last
+ * `command` is the command line to give the person, e.g. `open-artifacts publish art_x --remote work`. The last
  * sentence is the one an agent acts on.
  */
 export function personOnlyRefusal(
   act: PersonAct,
   agent: AgentSession | null,
-  options: { remote?: string | null; settings: Pick<OpenArtifactSettings, 'remotes'>; command: string },
+  options: { remote?: string | null; settings: Pick<OpenArtifactsSettings, 'remotes'>; command: string },
 ): string | null {
   if (!agent || agentMay(act, options.remote, options.settings)) return null;
   const text = ACT_TEXT[act];
@@ -209,7 +209,7 @@ export function personOnlyRefusal(
   );
 }
 
-/** What `open-artifact publish` does about a dashboard's live data once the page is published. */
+/** What `open-artifacts publish` does about a dashboard's live data once the page is published. */
 export type DataChoice =
   /** Nothing to decide: no live query, or its data is published already. */
   | 'none'
@@ -231,7 +231,7 @@ export function dataChoice(options: { live: boolean; confirmed: boolean; agent: 
   return options.interactive ? 'ask' : 'no-terminal';
 }
 
-/** The question `open-artifact publish` asks at a terminal, as the Share panel does. */
+/** The question `open-artifacts publish` asks at a terminal, as the Share panel does. */
 export const DATA_QUESTION = 'This publishes the rows from your connectors to everyone the dashboard is shared with. Publish the data too? [y/N] ';
 
 /** Whether an answer to {@link DATA_QUESTION} is yes. */
@@ -239,8 +239,8 @@ export function saidYes(answer: string): boolean {
   return /^\s*y(es)?\s*$/i.test(answer);
 }
 
-/** What `open-artifact publish` prints when a dashboard went up without its rows. */
+/** What `open-artifacts publish` prints when a dashboard went up without its rows. */
 export function dataLeftOut(id: string, choice: 'no-terminal' | 'agent'): string {
-  const how = `Its live data was not published: the page there shows no figures until the person publishes the data, from the dashboard's Share panel ("Publish its data") or with \`open-artifact publish ${id}\` in their own terminal, which asks.`;
+  const how = `Its live data was not published: the page there shows no figures until the person publishes the data, from the dashboard's Share panel ("Publish its data") or with \`open-artifacts publish ${id}\` in their own terminal, which asks.`;
   return choice === 'agent' ? `${how} An agent session never publishes a dashboard's data.` : how;
 }

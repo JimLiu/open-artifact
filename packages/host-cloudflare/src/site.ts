@@ -3,7 +3,7 @@
  *
  * Routing, by Host:
  *
- * - `GET|HEAD /__open-artifact/health` on any host: the health check (once the catalog answers a query).
+ * - `GET|HEAD /__open-artifacts/health` on any host: the health check (once the catalog answers a query).
  * - A content host (`<label>.content…`): the artifact's object (`ROOMS.idFromName(id)`), with the artifact named in
  *   `ARTIFACT_HEADER`. No cookie goes in and none comes out (decision 6). An id the catalog does not know is answered
  *   404 here, so a made-up host name creates no object.
@@ -15,7 +15,7 @@
  * - Any other host (a wildcard route sends every name of the zone here, `login.example.com` too; a `workers.dev` name
  *   that is not the app origin's): 421, plain text, no cookie, in every mode.
  *
- * The platform serves `/_open-artifact/**` from static assets before the Worker runs (the editors, the Shell's and home
+ * The platform serves `/_open-artifacts/**` from static assets before the Worker runs (the editors, the Shell's and home
  * page's files, `support.js`). What still reaches the Worker under it: a file the assets do not have (404, as on
  * Node), and the two page templates (`run_worker_first`), which are answered 404 here because the pages are served
  * with their boot at `/` and `/a/<id>`.
@@ -35,7 +35,7 @@
  * {@link SiteServices} lets a test add routes or a handler asked first.
  */
 
-import { SHELL_PARAMS, SITE_TYPE_ROUTES, siteTypePagePath, type DaemonHealth } from '@open-artifact/protocol';
+import { SHELL_PARAMS, SITE_TYPE_ROUTES, siteTypePagePath, type DaemonHealth } from '@openartifactsai/protocol';
 import {
   AccessCache,
   authRoutes,
@@ -77,7 +77,7 @@ import {
   type Handler,
   type HostConfig,
   type ProviderDeps,
-} from '@open-artifact/host';
+} from '@openartifactsai/host';
 import type { ExecutionContext, ProductEnv } from './bindings.ts';
 import { parseCloudflareConfig, isLocalHostName, stringVars } from './config.ts';
 import { d1Driver, ensureMigrated, type D1Counters, type D1Driver } from './d1.ts';
@@ -89,16 +89,16 @@ import { ARTIFACT_HEADER } from './room.ts';
 import { startCloudflarePlugins, type PluginModules } from './plugins.ts';
 import { PAGE_TITLE, PAGE_TYPE, sitePagesOf, type FrameBuild, type PageNetwork } from './frames.ts';
 import { cloudflareSiteTypeServices, packageDownload, packageHead, packageStream, siteTypeRow, siteTypeRows, type SiteTypeRow } from './site-types.ts';
-import type { SiteTypeServices } from '@open-artifact/host';
+import type { SiteTypeServices } from '@openartifactsai/host';
 
 /** The health check's path (as the Node host). */
-export const HEALTH_PATH = '/__open-artifact/health';
+export const HEALTH_PATH = '/__open-artifacts/health';
 /** Costs of this isolate, the hub and one artifact's object (`?id=`), with `OA_DEBUG_STATS=1` on a localhost app origin. */
-export const STATS_PATH = '/__open-artifact/stats';
+export const STATS_PATH = '/__open-artifacts/stats';
 /** The largest uploaded archive the Cloudflare host takes, bytes (see the module comment). */
 export const CLOUDFLARE_IMPORT_MAX_BYTES = 32 * 1024 * 1024;
 /** The Library's import route. */
-export const IMPORT_PATH = '/api/open-artifact.artifacts.import';
+export const IMPORT_PATH = '/api/open-artifacts.artifacts.import';
 /** How long an artifact id found in the catalog is remembered by an isolate (for content-host routing), ms. */
 const KNOWN_MS = 60_000;
 /** How long an isolate keeps a published type's row (the Library's type title, the site's MCP), ms. */
@@ -120,7 +120,7 @@ export interface SiteBuild {
   /** The built Shell's and home page's `index.html` (with their boot placeholders). */
   shellHtml: string;
   homeHtml: string;
-  /** The file bundled as `open-artifact:plugins` (`OA_PLUGINS_MODULE`, or `deploy/cloudflare/plugins.mjs`). */
+  /** The file bundled as `open-artifacts:plugins` (`OA_PLUGINS_MODULE`, or `deploy/cloudflare/plugins.mjs`). */
   pluginsModule?: string;
   /** The frame engine's types (`page`) and where its browser files are in the static assets; none: no page runs. */
   frames?: FrameBuild;
@@ -139,7 +139,7 @@ export interface SiteOptions {
   now?: () => Date;
   /** The `fetch` of the client metadata fetcher (tests stub it; default the global one). */
   mcpFetch?: (url: string, init: RequestInit) => Promise<Response>;
-  /** The bundled plugin modules (`open-artifact:plugins`), matched to `OA_PLUGINS` by `use`. None: no plugin runs. */
+  /** The bundled plugin modules (`open-artifacts:plugins`), matched to `OA_PLUGINS` by `use`. None: no plugin runs. */
   pluginModules?: PluginModules;
 }
 
@@ -177,7 +177,7 @@ export function productRouter(site: Site, options: { providers?: ProviderDeps; s
     siteTypeRoutes(router);
   }
   router.get(EVENTS_PATH, async (request) => site.hub.stream(request));
-  router.get('/_open-artifact/*', async (request, ctx) => {
+  router.get('/_open-artifacts/*', async (request, ctx) => {
     const pathname = new URL(request.url).pathname;
     const file = await ctx.uiFile(pathname, request);
     if (!file) throw httpError('not_found', `No file ${pathname}.`, { status: 404 });
@@ -401,7 +401,7 @@ export class Site {
   /** The Worker's `fetch`. */
   async fetch(request: Request, exec: ExecutionContext): Promise<Response> {
     if (this.configError) {
-      return new Response(`Open Artifact is not configured: ${this.configError.message}\n`, { status: 500, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+      return new Response(`Open Artifacts is not configured: ${this.configError.message}\n`, { status: 500, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
     }
     const url = new URL(request.url);
     // A browser never sends the Worker's own call headers on.
@@ -427,7 +427,7 @@ export class Site {
     else response = await this.#app(request, exec);
     if (this.#statsOn()) {
       const after = this.driver.counters();
-      response = withHeader(response, 'x-open-artifact-d1', `queries=${after.queries - before.queries};read=${after.rowsRead - before.rowsRead};written=${after.rowsWritten - before.rowsWritten}`);
+      response = withHeader(response, 'x-open-artifacts-d1', `queries=${after.queries - before.queries};read=${after.rowsRead - before.rowsRead};written=${after.rowsWritten - before.rowsWritten}`);
     }
     return response;
   }
@@ -457,7 +457,7 @@ export class Site {
 
   async #health(request: Request): Promise<Response> {
     let status = 200;
-    let body: DaemonHealth | { openArtifact: 1; version: string; code: string; message: string } = { openArtifact: 1, version: this.build.version };
+    let body: DaemonHealth | { openArtifacts: 1; version: string; code: string; message: string } = { openArtifacts: 1, version: this.build.version };
     try {
       await this.ready();
       await this.driver.get('SELECT 1 AS ok');

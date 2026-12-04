@@ -18,7 +18,7 @@ const listen =
   };
 
 const desktop: DesktopBridge = {
-  /** Opens an artifact in a tab: an id or an `open-artifact://artifact/<id>` link. */
+  /** Opens an artifact in a tab: an id or an `open-artifacts://artifact/<id>` link. */
   open: (ref) => invoke('desktop:open')(String(ref)),
   select: (id) => invoke('desktop:select')(String(id)),
   move: (id, index) => invoke('desktop:move')(String(id), Number(index)),
@@ -91,7 +91,7 @@ const desktop: DesktopBridge = {
    */
   onCommand: listen<import('./contracts.ts').PageCommand>('desktop:command'),
   /**
-   * "Install as app" (an artifact as an app of its own in ~/Applications/Open Artifact Apps): `state(id)`,
+   * "Install as app" (an artifact as an app of its own in ~/Applications/Open Artifacts Apps): `state(id)`,
    * `install(id, { confirmedName, allowCopy })`, `open(id, installId)`, `reveal(id, installId)`,
    * `uninstall(id, installId)`, `refresh(id, installId, { allowCopy })`, `repair(id, installId, { allowCopy })`,
    * `forget(id, installId)` (Remove Record), each answering `{ ok, value }` or `{ ok: false, error }`.

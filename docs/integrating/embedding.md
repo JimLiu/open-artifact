@@ -3,7 +3,7 @@
 [中文](embedding.zh-CN.md)
 
 After reading this you can show an artifact's page inside your app, in a frame or in a top-level view, let in only the
-addresses that belong to Open Artifact, answer the Shell's requests, and keep thumbnails and places.
+addresses that belong to Open Artifacts, answer the Shell's requests, and keep thumbnails and places.
 
 ## How a page reaches your UI
 
@@ -13,7 +13,7 @@ daemon calls `host.open` on an adapter of the owner's harness that declared `cap
 | Field | What |
 | --- | --- |
 | `session` | the session that asked, or `null` |
-| `url` | `open-artifact://artifact/<id>`: keep this as the key |
+| `url` | `open-artifacts://artifact/<id>`: keep this as the key |
 | `viewUrl` | the Shell page, `http://127.0.0.1:<port>/a/<id>` |
 | `embedUrl` | what a top-level view loads: `viewUrl` with a one-time ticket (`?oa_view=<ticket>`), or `viewUrl` for a frame host |
 | `view` | the ticket, for a top-level view |
@@ -22,17 +22,17 @@ daemon calls `host.open` on an adapter of the owner's harness that declared `cap
 
 Return `false` when you did not show it. The daemon then falls back: the computer's browser when the profile says
 `"open": "browser"`, else the agent gives the person the link. When the person has turned on "Open agents' artifacts
-in this app" in Open Artifact Desktop (`settings.json`'s `openInDesktop`, off by default), that browser step goes to the
+in this app" in Open Artifacts Desktop (`settings.json`'s `openInDesktop`, off by default), that browser step goes to the
 app instead, and the tool result says `opened_in: "desktop"`. A host that shows the page itself is never passed over.
 
 When the person opens an artifact from your app (a recent list, a pasted link) and no agent asked, call
 `oa.view(url)` (feature `view.open`). It answers the same fields, `session` `null`, and shows nothing: put the page in
-your pane yourself. Only this daemon's artifacts are taken: `open-artifact://artifact/<id>` or its own
+your pane yourself. Only this daemon's artifacts are taken: `open-artifacts://artifact/<id>` or its own
 `http://127.0.0.1:<port>/a/<id>`; anything else is `invalid_argument`, an unknown id `not_found`. With `mode: 'view'`
 it carries a fresh ticket. A remote type's page goes through `allowRemote` as in `open`; a refusal is `not_granted`.
 
 ```js
-if (oa.features.includes('view.open')) pane.show(await oa.view('open-artifact://artifact/a1b2c3'));
+if (oa.features.includes('view.open')) pane.show(await oa.view('open-artifacts://artifact/a1b2c3'));
 ```
 
 ## Two ways to embed
@@ -51,10 +51,10 @@ const oa = await createHarness({
 ### Frame
 
 Your UI is a web page; it puts the Shell in an `<iframe>` and talks to it with `postMessage`. Use `embedArtifact` from
-`@open-artifact/harness-kit/embed` (no Node imports, it runs in the renderer):
+`@openartifactsai/harness-kit/embed` (no Node imports, it runs in the renderer):
 
 ```js
-import { embedArtifact } from '@open-artifact/harness-kit/embed';
+import { embedArtifact } from '@openartifactsai/harness-kit/embed';
 
 const view = embedArtifact(iframe, { url: viewUrl, agentName: 'My Agent', onNewSession: ({ prompt }) => draft(prompt) });
 ```
@@ -63,7 +63,7 @@ The kit answers the Shell's `shell_hello` with `host_hello`, sent to the Shell's
 from that iframe's window and that origin.
 
 **Your page's origin must be declared** in `embed.origins` (said in `hello` as `caps.open.origins`). The Shell reads the
-origins connected adapters declared (`GET /api/open-artifact.embed`, field `hosts`) and judges the host that says hello:
+origins connected adapters declared (`GET /api/open-artifacts.embed`, field `hosts`) and judges the host that says hello:
 
 | Verdict | When | The host gets |
 | --- | --- | --- |
@@ -200,16 +200,16 @@ a minute. A browser page should not hold the daemon token: send the bytes to you
 
 ## The library page
 
-`embedLibrary(iframe, { url, harness, workspace, onOpenArtifact, … })` embeds the daemon's home page, listing only your
+`embedLibrary(iframe, { url, harness, workspace, onOpenArtifacts, … })` embeds the daemon's home page, listing only your
 harness's artifacts or one workspace's (those made for the workspace's project too, wherever their folders are: see
-[where artifacts go](../settings.md)). With `onOpenArtifact`, a click sends you `open_artifact` instead of navigating,
+[where artifacts go](../settings.md)). With `onOpenArtifacts`, a click sends you `open_artifacts` instead of navigating,
 so you show the artifact in your own pane.
 
 ## A read-only snapshot for anyone with a link
 
 A page that shows a snapshot of an artifact to the public (no account, nothing can be written, no agent, no history,
 no peers) does not frame a daemon's Shell: it bundles the Shell's sources from `packages/shell`, mounts its `App` with
-a boot of its own (`window.__OPEN_ARTIFACT_BOOT__`, then `loadBoot()`), and points the capability broker at the
+a boot of its own (`window.__OPEN_ARTIFACTS_BOOT__`, then `loadBoot()`), and points the capability broker at the
 snapshot (`resetBroker(() => provider)`); `e2e/fixtures/snapshot-shell/` is a small page that does this. Give the boot
 a `snapshot` and the Shell's own bar becomes a snapshot view, so you do not hide it (`?toolbar=0`) and draw a second
 bar of your own:
@@ -234,9 +234,9 @@ yours, already translated; the Shell translates its own words.
 import { Copy, Flag, Printer } from 'lucide-react';
 import { setSnapshotActions } from '<shell>/src/shell/snapshot.ts';
 
-window.__OPEN_ARTIFACT_BOOT__ = {
+window.__OPEN_ARTIFACTS_BOOT__ = {
   ...boot, // id, title, type, page, … as for any Shell
-  snapshot: { brand: { label: 'Open Artifact', href: '/' }, updatedAt: '2026-12-04T09:30:00Z' },
+  snapshot: { brand: { label: 'Open Artifacts', href: '/' }, updatedAt: '2026-12-04T09:30:00Z' },
 };
 setSnapshotActions({
   main: {

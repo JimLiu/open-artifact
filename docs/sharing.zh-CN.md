@@ -2,7 +2,7 @@
 
 [English](sharing.md)
 
-分享会给一个作品一个链接，**任何拿到链接的人**都能在浏览器里打开：只读，不需要装 Open Artifact，也不需要账号。作品仍在你的电脑上；分享服务保存一份它的文件副本，并在这个链接上提供，直到你停止分享。
+分享会给一个作品一个链接，**任何拿到链接的人**都能在浏览器里打开：只读，不需要装 Open Artifacts，也不需要账号。作品仍在你的电脑上；分享服务保存一份它的文件副本，并在这个链接上提供，直到你停止分享。
 
 这和[把作品放到站点上](hosting.zh-CN.md)不是一回事：站点是你自己运行的服务器，大家在上面登录、评论、一起编辑。分享是官方分享服务上的一份只读副本。
 
@@ -21,18 +21,18 @@
 ## 第一次分享前：登录
 
 ```bash
-open-artifact account login            # 在浏览器里打开分享服务，在那里批准这台电脑
-open-artifact account login --no-browser   # 改为打印地址和验证码
-open-artifact account status           # 这台电脑以谁的身份登录（--json 看详情）
-open-artifact account logout           # 在本机忘掉登录，并在服务那边吊销
+open-artifacts account login            # 在浏览器里打开分享服务，在那里批准这台电脑
+open-artifacts account login --no-browser   # 改为打印地址和验证码
+open-artifacts account status           # 这台电脑以谁的身份登录（--json 看详情）
+open-artifacts account logout           # 在本机忘掉登录，并在服务那边吊销
 ```
 
-登录按电脑算。服务发的令牌保存在 `~/.agents/open-artifact/share-accounts.json`（权限 `0600`）；它不会被打印、写进日志，也不会由任何路由返回。服务说它已失效（你在账号里吊销了这台电脑）时，它会被忘掉，`account login` 会重新请求。
+登录按电脑算。服务发的令牌保存在 `~/.agents/open-artifacts/share-accounts.json`（权限 `0600`）；它不会被打印、写进日志，也不会由任何路由返回。服务说它已失效（你在账号里吊销了这台电脑）时，它会被忘掉，`account login` 会重新请求。
 
 ## 分享
 
 ```bash
-open-artifact share <id|url>
+open-artifacts share <id|url>
 ```
 
 第一次分享时，命令先说明会发送什么、哪些不会发送，再问 `Share it? [y/N]`：
@@ -45,7 +45,7 @@ open-artifact share <id|url>
 
 | 选项 | 含义 |
 | --- | --- |
-| `--no-copy` / `--copy` | 是否允许看的人把它复制到自己的 Open Artifact。 |
+| `--no-copy` / `--copy` | 是否允许看的人把它复制到自己的 Open Artifacts。 |
 | `--auto on` / `--auto off` | 你停止修改作品 30 秒后自动更新分享，最多每分钟一次。默认关闭。 |
 | `--update` | 现在发送一个新版本。只上传改过的文件，其余的服务会保留。 |
 | `--status` | 显示链接、上次更新时间和设置。分享被服务下架时，会重新询问服务，说明原因以及是否已经恢复。 |
@@ -59,18 +59,18 @@ open-artifact share <id|url>
 
 ### 分享被服务下架时
 
-分享服务可以下架一个链接（比如收到举报之后）。分享面板和 `share <id> --status` 会说明这件事和服务给出的原因；这台电脑会记住它，重启后也不丢，直到你再次分享这个作品。如果服务之后恢复了这个分享，再次分享作品（`open-artifact share <id>`，或面板里的“分享”）会把文件发到同一个分享上，原来的链接重新可用；否则再次分享会得到一个新链接。在别处停止的分享（在服务的网站上或另一台电脑上）再次分享时总是得到新链接。
+分享服务可以下架一个链接（比如收到举报之后）。分享面板和 `share <id> --status` 会说明这件事和服务给出的原因；这台电脑会记住它，重启后也不丢，直到你再次分享这个作品。如果服务之后恢复了这个分享，再次分享作品（`open-artifacts share <id>`，或面板里的“分享”）会把文件发到同一个分享上，原来的链接重新可用；否则再次分享会得到一个新链接。在别处停止的分享（在服务的网站上或另一台电脑上）再次分享时总是得到新链接。
 
 ## 设置
 
 | 键 | 默认值 | 含义 |
 | --- | --- | --- |
-| `share.endpoint` | `https://openartifact.net` | 分享服务。必须是 `https` 地址；只有本机（`localhost`、`127.0.0.1`）可以用 `http`。 |
+| `share.endpoint` | `https://open-artifacts.ai` | 分享服务。必须是 `https` 地址；只有本机（`localhost`、`127.0.0.1`）可以用 `http`。 |
 | `share.enabled` | `true` | `false` 在这台电脑上关闭分享到网上：不再新分享或更新任何东西，分享面板也不再提供它，已分享的链接仍然有效。你仍然可以停止它们（`share <id> --stop` 或面板里的“停止分享”）、查看它们（`share list`）和重新读取（`--refresh`）。 |
 
 ```bash
-open-artifact config set share.enabled false
-open-artifact config set share.endpoint https://share.example.com
+open-artifacts config set share.enabled false
+open-artifacts config set share.endpoint https://share.example.com
 ```
 
 ## 删除已分享的作品
@@ -84,6 +84,6 @@ open-artifact config set share.endpoint https://share.example.com
 ## 给 agent
 
 - 你不能把作品分享到网上，也不要尝试（没有工具能做；CLI 在你的会话里会拒绝）。
-- 用户想要网页链接时，告诉他们在作品页面上用**分享 → 任何拿到链接的人**，或者在自己的终端里运行 `open-artifact share <id>`（还没登录的话先运行 `open-artifact account login`）。
+- 用户想要网页链接时，告诉他们在作品页面上用**分享 → 任何拿到链接的人**，或者在自己的终端里运行 `open-artifacts share <id>`（还没登录的话先运行 `open-artifacts account login`）。
 - 删除已分享的作品不会撤下它的链接：删除的答复会说明（`web_share`）。告诉用户；只有他们能停止它。
-- 你可以读取状态：`open-artifact share <id> --status --json`。
+- 你可以读取状态：`open-artifacts share <id> --status --json`。

@@ -4,7 +4,7 @@ import { Button } from '../../kit/button.tsx';
 import { FieldRoot } from '../../kit/field.tsx';
 import { TextInput } from '../../kit/text-input.tsx';
 import { TooltipGroup } from '../../kit/tooltip.tsx';
-import { isComposingKey } from '@open-artifact/ui/keys';
+import { isComposingKey } from '@openartifactsai/ui/keys';
 import {
   PANE_START_ATTRIBUTE,
   PaneRow,

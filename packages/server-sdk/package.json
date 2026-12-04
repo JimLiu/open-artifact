@@ -1,11 +1,11 @@
 {
-  "name": "@open-artifact/server-sdk",
+  "name": "@openartifactsai/server-sdk",
   "version": "0.22.0",
   "private": true,
   "type": "module",
-  "description": "Shared code for Open Artifact type servers: the server skeleton, the Type API client, LAN sharing and a minimal WebSocket server.",
+  "description": "Shared code for Open Artifacts type servers: the server skeleton, the Type API client, LAN sharing and a minimal WebSocket server.",
   "bin": {
-    "open-artifact-frame-host": "bin/frame-host.ts"
+    "open-artifacts-frame-host": "bin/frame-host.ts"
   },
   "exports": {
     ".": "./src/index.ts",
@@ -31,12 +31,12 @@
     "./snapshot": "./src/snapshot.ts"
   },
   "dependencies": {
-    "@open-artifact/protocol": "0.22.0"
+    "@openartifactsai/protocol": "0.22.0"
   },
   "devDependencies": {
-    "@open-artifact/editor-kit": "0.22.0",
-    "@open-artifact/runtime": "0.22.0",
-    "@open-artifact/ui": "0.22.0"
+    "@openartifactsai/editor-kit": "0.22.0",
+    "@openartifactsai/runtime": "0.22.0",
+    "@openartifactsai/ui": "0.22.0"
   },
   "engines": {
     "node": ">=22.18"

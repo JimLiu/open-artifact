@@ -1,7 +1,7 @@
 /** What the home page's controls do: Library API calls, with results in the store and failures as toasts. */
 
-import { ARCHIVE_CONTENT_TYPE, type ArtifactView, type TypePackagePreview, type TypesNewRequest, type TypesNewResponse, type TypeView } from '@open-artifact/protocol';
-import { toast } from '@open-artifact/ui';
+import { ARCHIVE_CONTENT_TYPE, type ArtifactView, type TypePackagePreview, type TypesNewRequest, type TypesNewResponse, type TypeView } from '@openartifactsai/protocol';
+import { toast } from '@openartifactsai/ui';
 import { api, ApiError, errorText, subscribeLibraryEvents } from '../lib/api.ts';
 import { copyText } from '../lib/format.ts';
 import { t } from '../lib/i18n.ts';
@@ -22,7 +22,7 @@ export const shellHref = (id: string): string => `/a/${encodeURIComponent(id)}`;
 /** Opens an artifact: a host that shows artifacts itself (`caps.artifacts`) gets it, else its Shell here. */
 export function openArtifact(artifact: Pick<ArtifactView, 'id' | 'url' | 'title' | 'type'>): void {
   const host = useHome.getState().host;
-  if (host?.caps.artifacts) toHost({ openArtifact: 'open_artifact', url: artifact.url, id: artifact.id, title: artifact.title, type: artifact.type });
+  if (host?.caps.artifacts) toHost({ openArtifacts: 'open_artifacts', url: artifact.url, id: artifact.id, title: artifact.title, type: artifact.type });
   else location.href = shellHref(artifact.id);
 }
 
@@ -297,7 +297,7 @@ export async function purgeTrashed(item: { id: string; title: string }): Promise
 // ---- the cloud home page: uploading a zip ------------------------------------------------------------------------
 
 /** Where an uploaded zip goes (same-origin, `application/zip`). */
-export const IMPORT_URL = '/api/open-artifact.artifacts.import';
+export const IMPORT_URL = '/api/open-artifacts.artifacts.import';
 
 /**
  * Sends a zip to the host with upload progress (XHR: a fetch cannot report how far a request body is), then opens the
@@ -358,7 +358,7 @@ export async function createArtifact(type: TypeView, title: string, folder: stri
 /** Asks the host to show an artifact's owner session. */
 export function backToSession(artifact: ArtifactView): void {
   if (!artifact.owner) return;
-  toHost({ openArtifact: 'open_session', session: artifact.owner.session, harness: artifact.owner.harness });
+  toHost({ openArtifacts: 'open_session', session: artifact.owner.session, harness: artifact.owner.harness });
 }
 
 /** Reloads on library events (debounced). Returns a function that stops. */

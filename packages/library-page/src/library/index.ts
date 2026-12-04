@@ -1,5 +1,5 @@
 /**
- * `@open-artifact/library-page/library`: what a host's server and the library page share, with no DOM or React in it.
+ * `@openartifactsai/library-page/library`: what a host's server and the library page share, with no DOM or React in it.
  * The shapes the page reads (routes.ts), the Library API's answers made into them (shape.ts), the release notes read
  * out of CHANGELOG.md (changelog.ts), and how each type's thumbnail is taken (capture.ts).
  */

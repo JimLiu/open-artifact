@@ -23,7 +23,7 @@
  *   are handed in with {@link RoomFrames.noteChanges}, which does nothing while no core is open.
  * - Going quiet: with no connection and no request for `idleCloseMs`, the core is closed (its timers with it) and the
  *   host is told, as the type server's idle close does. The next request opens it again from the folder.
- * - The type's files: `page` is bundled into the Worker (`open-artifact:build`: its manifest and `artifact-type/`
+ * - The type's files: `page` is bundled into the Worker (`open-artifacts:build`: its manifest and `artifact-type/`
  *   files, a few KiB, needed synchronously); the frame client's browser files (about 950 KiB) are static assets under
  *   a content-hashed path, fetched once per isolate before a core is made ({@link assetFrameClient}). The types
  *   published to the site are the second source (`site-types.ts`): copied into the object's SQLite, read from there.
@@ -37,11 +37,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { Buffer } from 'node:buffer';
 import { readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { ConfigError, type ArtifactRole, type HostConfig, type PrincipalRef } from '@open-artifact/host';
-import { installedTypeCsp, titleInHtml } from '@open-artifact/protocol';
-import { FrameCore, frameActions, pageDeclaration, replyBytes } from '@open-artifact/server-sdk/frame/core';
-import type { FrameClientFiles, FrameEnv, FrameFile, FrameLevel, FramePerson, FrameReply, FrameRequest, FrameTypeSource, FrameViewer } from '@open-artifact/server-sdk/frame/env';
-import type { TypeApiLike } from '@open-artifact/type-server';
+import { ConfigError, type ArtifactRole, type HostConfig, type PrincipalRef } from '@openartifactsai/host';
+import { installedTypeCsp, titleInHtml } from '@openartifactsai/protocol';
+import { FrameCore, frameActions, pageDeclaration, replyBytes } from '@openartifactsai/server-sdk/frame/core';
+import type { FrameClientFiles, FrameEnv, FrameFile, FrameLevel, FramePerson, FrameReply, FrameRequest, FrameTypeSource, FrameViewer } from '@openartifactsai/server-sdk/frame/env';
+import type { TypeApiLike } from '@openartifactsai/type-server';
 import type { WebSocketPairFactory } from './bridge/ws.ts';
 import { ROOM_CHECK_MS, type CatalogFrameTypes } from './site-types.ts';
 
@@ -132,7 +132,7 @@ export function pageScaffold(id: string, title: string): Record<string, string> 
 
 // ---- the type's files and the browser files -------------------------------------------------------------------------
 
-/** A frame type as the build bundles it (`open-artifact:build` `frames.types`). */
+/** A frame type as the build bundles it (`open-artifacts:build` `frames.types`). */
 export interface BundledFrameType {
   id: string;
   /** For messages. */
@@ -151,9 +151,9 @@ export interface BundledFrameType {
   page: boolean;
 }
 
-/** The frame client's browser files as the build puts them in static assets (`open-artifact:build` `frames.client`). */
+/** The frame client's browser files as the build puts them in static assets (`open-artifacts:build` `frames.client`). */
 export interface FrameClientBuild {
-  /** The assets path they are under, versioned by their content (`/_open-artifact/frame/<hash>/`). */
+  /** The assets path they are under, versioned by their content (`/_open-artifacts/frame/<hash>/`). */
   base: string;
   /** Their names (`runtime.js`, `shell.html`, …). */
   files: readonly string[];
@@ -301,7 +301,7 @@ export interface RoomPages {
 // ---- the object's side: one artifact's core -------------------------------------------------------------------------
 
 /** Host-side state on a viewer the core keeps (a symbol: never sent to a page). */
-const PLACED = Symbol('open-artifact.cloudflare.placed');
+const PLACED = Symbol('open-artifacts.cloudflare.placed');
 type TaggedViewer = FrameViewer & { [PLACED]?: PlacedPage };
 
 /** A frame core of the site: comments reach the daemon too, but not those the host handed in itself. */
@@ -834,7 +834,7 @@ export class RoomFrames {
     this.#core?.noteChanges(paths);
   }
 
-  /** Runs a frame action for the host (`info`, `open-artifact.db.*`, `open-artifact.comments.*`). */
+  /** Runs a frame action for the host (`info`, `open-artifacts.db.*`, `open-artifacts.comments.*`). */
   async action(name: string, args: Record<string, unknown>): Promise<unknown> {
     const action = Object.hasOwn(frameActions, name) ? frameActions[name] : undefined;
     if (!action) throw Object.assign(new Error(`Page artifacts have no action ${name}.`), { code: 'unknown_action', status: 404 });

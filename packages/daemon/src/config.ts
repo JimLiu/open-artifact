@@ -1,5 +1,5 @@
 /**
- * `open-artifact config`: one place to read and set the settings that are plain values, in each of the three places
+ * `open-artifacts config`: one place to read and set the settings that are plain values, in each of the three places
  * they are kept: the person's settings file, a project's own settings file, and the person's entry for one project.
  *
  * Settings with a command of their own (trusting a project, the default site, the runtime policy…) stay with it:
@@ -10,7 +10,7 @@ import { existsSync, rmSync, rmdirSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import {
   DEFAULT_SHARE_ENDPOINT,
-  OpenArtifactError,
+  OpenArtifactsError,
   PROJECT_SETTINGS_FILE,
   PROJECT_SETTINGS_KEYS,
   type ArtifactsLocation,
@@ -18,7 +18,7 @@ import {
   type ConfigScope,
   type ConfigSetRequest,
   type ConfigSetResponse,
-} from '@open-artifact/protocol';
+} from '@openartifactsai/protocol';
 import { files, readJson, samePath, writeJson } from './paths.ts';
 import { projectMatcher, projectOf, projectPath } from './project.ts';
 import { artifactsLocationOf, artifactsPlacement, loadSettings, projectArtifactsDirOf, savedSettings } from './settings.ts';
@@ -26,7 +26,7 @@ import { checkShareEndpoint } from './web-share-client.ts';
 
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
-const bad = (message: string, fix?: string): OpenArtifactError => new OpenArtifactError('invalid_argument', message, fix ? { fix } : undefined);
+const bad = (message: string, fix?: string): OpenArtifactsError => new OpenArtifactsError('invalid_argument', message, fix ? { fix } : undefined);
 
 /** The keys `config set` sets, each with what its value must be. `project`: a project may set it too. */
 const KEYS: Record<string, { project: boolean; parse(value: string, scope: ConfigScope): unknown }> = {
@@ -94,13 +94,13 @@ function setSaved(saved: Record<string, unknown>, key: string, value: unknown): 
 
 /** Settings another command sets (it checks or confirms what a value alone cannot). */
 const ELSEWHERE: Record<string, string> = {
-  trustedProjects: 'open-artifact types trust | untrust',
-  disabledTypes: 'open-artifact types enable | disable',
-  cloud: 'open-artifact remote default | auto',
-  remotes: 'open-artifact remote add | remove',
-  runtime: 'open-artifact runtime policy | pin',
-  projects: 'open-artifact config set <key> <value> --local, in the project',
-  openInDesktop: "the Open Artifact Desktop app's settings",
+  trustedProjects: 'open-artifacts types trust | untrust',
+  disabledTypes: 'open-artifacts types enable | disable',
+  cloud: 'open-artifacts remote default | auto',
+  remotes: 'open-artifacts remote add | remove',
+  runtime: 'open-artifacts runtime policy | pin',
+  projects: 'open-artifacts config set <key> <value> --local, in the project',
+  openInDesktop: "the Open Artifacts Desktop app's settings",
 };
 
 function fail(message: string): never {
@@ -186,9 +186,9 @@ export function configList(workspace: string | null, harness: string | null, har
   const values: ConfigListResponse['values'] = {
     homeWorkspace: {
       value: settings.homeWorkspace,
-      source: typeof saved.homeWorkspace === 'string' ? 'user' : process.env.OPEN_ARTIFACT_HOME_WORKSPACE ? 'environment' : 'default',
+      source: typeof saved.homeWorkspace === 'string' ? 'user' : process.env.OPEN_ARTIFACTS_HOME_WORKSPACE ? 'environment' : 'default',
     },
-    serverPort: { value: settings.serverPort, source: process.env.OPEN_ARTIFACT_PORT ? 'environment' : from('serverPort') },
+    serverPort: { value: settings.serverPort, source: process.env.OPEN_ARTIFACTS_PORT ? 'environment' : from('serverPort') },
     'share.endpoint': { value: settings.share?.endpoint ?? DEFAULT_SHARE_ENDPOINT, source: savedValue(saved, 'share.endpoint') !== undefined ? 'user' : 'default' },
     'share.enabled': { value: settings.share?.enabled !== false, source: savedValue(saved, 'share.enabled') !== undefined ? 'user' : 'default' },
   };

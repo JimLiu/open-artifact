@@ -5,7 +5,7 @@
  * with `oa-`: nothing here reaches the app around the page.
  */
 
-/** The Open Artifact page. */
+/** The Open Artifacts page. */
 export const PAGE_CSS = `
 .oa-page{position:relative;width:100%;min-width:0;height:100%;min-height:0;color:var(--oa-page-text-primary);background:var(--oa-page-bg);font-size:14px;line-height:1.6;display:flex;flex-direction:column;overflow:hidden}
 .oa-scroll{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable}

@@ -16,8 +16,8 @@ import {
   UPDATE_CSS,
   zh,
   type PageEnv,
-} from '@open-artifact/library-page';
-import type { HomeToHost } from '@open-artifact/protocol';
+} from '@openartifactsai/library-page';
+import type { HomeToHost } from '@openartifactsai/protocol';
 import { StrictMode, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { hostsForHellos } from '../../lib/host-origins.ts';
@@ -114,10 +114,10 @@ window.addEventListener('message', (event) => {
   void helloHosts().then(({ hosts, latest }) => {
     if (!latest || (hosts?.length && !hosts.includes(event.origin))) return;
     setApp(next);
-    window.parent.postMessage({ openArtifact: 'home_ready' } satisfies HomeToHost, event.origin);
+    window.parent.postMessage({ openArtifacts: 'home_ready' } satisfies HomeToHost, event.origin);
   });
 });
-if (framed) window.parent.postMessage({ openArtifact: 'home_hello' } satisfies HomeToHost, '*');
+if (framed) window.parent.postMessage({ openArtifacts: 'home_hello' } satisfies HomeToHost, '*');
 
 const dark = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
 function subscribeTheme(listener: () => void): () => void {
@@ -142,7 +142,7 @@ function Page() {
   );
 }
 
-injectStyles('open-artifact-library/page.css', TOKEN_CSS + PAGE_CSS + UPDATE_CSS);
+injectStyles('open-artifacts-library/page.css', TOKEN_CSS + PAGE_CSS + UPDATE_CSS);
 void loadRuntimeStatus();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

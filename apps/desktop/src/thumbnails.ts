@@ -16,13 +16,13 @@ import type { Log } from './types.ts';
  * a picture of the part that is the artifact (`captureRecipe`), and gives the page the JPEG to save. The page then
  * saves it with the version it was taken at.
  */
-import { captureRecipe } from '@open-artifact/library-page/library';
+import { captureRecipe } from '@openartifactsai/library-page/library';
 import { BrowserWindow, session as electronSession, protocol } from 'electron';
 import { artifactIdOf, httpish, subframeAllowed } from './navigation.ts';
 
 export const THUMBNAIL_SCHEME = 'oa-thumbnail';
 /** The picture windows' storage: nothing kept, nothing shared with the tabs. */
-export const CAPTURE_PARTITION = 'open-artifact-thumbnails';
+export const CAPTURE_PARTITION = 'open-artifacts-thumbnails';
 /** The picture's width: twice a card's, for a Retina screen (as the DSH plugin takes them). */
 const WIDTH = 720;
 const QUALITY = 82;

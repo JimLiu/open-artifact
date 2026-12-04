@@ -2,14 +2,14 @@
 
 [English](share-service.md)
 
-`open-artifact share` 和 `open-artifact account`（[把作品分享到网上](../sharing.zh-CN.md)）背后的东西：Shell 或命令行驱动的 daemon 路由、它发出的事件、它保存的内容，以及它调用的分享服务的 HTTP API。类型在 `packages/protocol/src/share.ts`；客户端在 `packages/daemon/src/web-share*.ts`。
+`open-artifacts share` 和 `open-artifacts account`（[把作品分享到网上](../sharing.zh-CN.md)）背后的东西：Shell 或命令行驱动的 daemon 路由、它发出的事件、它保存的内容，以及它调用的分享服务的 HTTP API。类型在 `packages/protocol/src/share.ts`；客户端在 `packages/daemon/src/web-share*.ts`。
 
 ## daemon 的路由
 
-每个路由都是 daemon 上的 `/api/open-artifact.<name>`（`WEB_SHARE_ROUTES`）。它们属于用户本人：
+每个路由都是 daemon 上的 `/api/open-artifacts.<name>`（`WEB_SHARE_ROUTES`）。它们属于用户本人：
 
 - **谁可以调用：**命令行（daemon 令牌），以及 daemon 自己的 Shell 和主页。来自其他任何源的请求（包括作品页面）一律 `403` 拒绝。
-- **agent：**请求带 `X-Open-Artifact-Agent`（在 agent 会话里运行的命令）时，`webshare.signin`、`.start`、`.update`、`.stop` 和 `.settings` 被拒绝（`403 not_granted`）。没有任何 MCP 工具能到达它们。
+- **agent：**请求带 `X-Open-Artifacts-Agent`（在 agent 会话里运行的命令）时，`webshare.signin`、`.start`、`.update`、`.stop` 和 `.settings` 被拒绝（`403 not_granted`）。没有任何 MCP 工具能到达它们。
 - **关闭时：**`share.enabled` 为 false 时，除 `.account`、`.status`、`.signout`、`.signin.wait` 和 `.signin.cancel` 外，其余路由都回答 `403 share_disabled`。
 - **方法：**`.account`、`.status`、`.facts` 和 `.list` 用 `GET`；其余用 `POST`，正文为 JSON。用错方法回答 `405`。
 - **失败**是 `{ code, message, fix?, current? }`。服务的错误码原样透传；它附带的字段（`limit`、`value`、`missing`、`retry_after` 等）放在 `current` 里。

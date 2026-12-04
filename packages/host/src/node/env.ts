@@ -1,6 +1,6 @@
 /**
  * The Node host's own settings, beside the shared `HostConfig`:
- * `OA_DATA_DIR` (default `~/.open-artifact-host`), `OA_PORT` (default 4900),
+ * `OA_DATA_DIR` (default `~/.open-artifacts-host`), `OA_PORT` (default 4900),
  * `OA_BIND` (default `127.0.0.1`; the host is meant to sit behind a
  * reverse proxy) and `OA_ASSETS_DIR` (default: this checkout's built
  * `dist/server`, with the editors the embedded type server serves).
@@ -24,9 +24,9 @@ export interface NodeHostEnv {
 /** The repository's `dist/server`, resolved from this package (`packages/host/src/node/`). */
 export const DEFAULT_ASSETS_DIR = fileURLToPath(new URL('../../../../dist/server', import.meta.url));
 
-/** `OA_DATA_DIR` as an absolute folder (default `~/.open-artifact-host`). */
+/** `OA_DATA_DIR` as an absolute folder (default `~/.open-artifacts-host`). */
 export function dataDirOf(env: Record<string, string | undefined>): string {
-  return resolve(env.OA_DATA_DIR?.trim() || join(homedir(), '.open-artifact-host'));
+  return resolve(env.OA_DATA_DIR?.trim() || join(homedir(), '.open-artifacts-host'));
 }
 
 export function parseNodeEnv(env: Record<string, string | undefined>): NodeHostEnv {
@@ -42,7 +42,7 @@ export function parseNodeEnv(env: Record<string, string | undefined>): NodeHostE
       'OA_ASSETS_DIR',
       given
         ? `${assetsDir} has no editors/ folder: point it at a built dist/server.`
-        : `the editors are not built (${join(assetsDir, 'editors')} is missing): run \`npm run build\` in the Open Artifact checkout first, or set OA_ASSETS_DIR to a built dist/server.`,
+        : `the editors are not built (${join(assetsDir, 'editors')} is missing): run \`npm run build\` in the Open Artifacts checkout first, or set OA_ASSETS_DIR to a built dist/server.`,
     );
   }
   return { dataDir, port, bind, assetsDir };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BUILTIN_START, NO_PROJECT, TAKE_OVER_OTHER_HOME, projectChoices, projectName, type AdapterInfo, type ArtifactView, type ShareView, type TypeView } from '@open-artifact/protocol';
+import { BUILTIN_START, NO_PROJECT, TAKE_OVER_OTHER_HOME, projectChoices, projectName, type AdapterInfo, type ArtifactView, type ShareView, type TypeView } from '@openartifactsai/protocol';
 import {
   addressWithout,
   addressWithoutThread,
@@ -59,7 +59,7 @@ const owner = (patch: Partial<Owner> = {}): Owner => ({ harness: 'dsh', session:
 
 const artifact = (id: string, patch: Partial<ArtifactView> = {}): ArtifactView => ({
   id,
-  url: `open-artifact://artifact/${id}`,
+  url: `open-artifacts://artifact/${id}`,
   title: id,
   type: 'design',
   typeTitle: 'Design',
@@ -197,11 +197,11 @@ describe('shell model', () => {
     assert.deepEqual(all.list.map((a) => a.id), ['c', 'b', 'a']);
   });
 
-  it('builds the page address with open_artifact_shell, open_artifact_id and the comment thread', () => {
+  it('builds the page address with open_artifacts_shell, open_artifacts_id and the comment thread', () => {
     const src = pageAddress({ page: 'http://art.frame.localhost:4800/index.html?x=1', id: 'art_1' }, 'http://127.0.0.1:4800/a/art_1?comment=t9');
     const url = new URL(src!);
-    assert.equal(url.searchParams.get('open_artifact_shell'), 'http://127.0.0.1:4800');
-    assert.equal(url.searchParams.get('open_artifact_id'), 'art_1');
+    assert.equal(url.searchParams.get('open_artifacts_shell'), 'http://127.0.0.1:4800');
+    assert.equal(url.searchParams.get('open_artifacts_id'), 'art_1');
     assert.equal(url.searchParams.get('comment'), 't9');
     assert.equal(url.searchParams.get('x'), '1');
     assert.equal(pageAddress({ page: null, id: 'art_1' }, 'http://h/a/art_1'), null);
@@ -315,8 +315,8 @@ describe('home model', () => {
     assert.equal(thumbnailSrc(artifact('a1', { thumbnail: null })), null);
     assert.equal(thumbnailSrc(artifact('a1', { thumbnail: '   ' })), null);
     assert.equal(
-      thumbnailSrc(artifact('a1', { thumbnail: '/api/open-artifact.artifacts.thumbnail?id=a1&v=1' })),
-      '/api/open-artifact.artifacts.thumbnail?id=a1&v=1',
+      thumbnailSrc(artifact('a1', { thumbnail: '/api/open-artifacts.artifacts.thumbnail?id=a1&v=1' })),
+      '/api/open-artifacts.artifacts.thumbnail?id=a1&v=1',
     );
     assert.equal(
       thumbnailSrc(artifact('a1', { thumbnail: 'https://cdn.example/a1.jpg' })),
@@ -324,7 +324,7 @@ describe('home model', () => {
     );
     assert.equal(
       thumbnailSrc(artifact('a1', { thumbnail: '2026-11-29T12:00:00Z' })),
-      '/api/open-artifact.artifacts.thumbnail?id=a1&v=2026-11-29T12%3A00%3A00Z',
+      '/api/open-artifacts.artifacts.thumbnail?id=a1&v=2026-11-29T12%3A00%3A00Z',
     );
   });
 
@@ -396,7 +396,7 @@ describe('home model', () => {
 });
 
 describe('the page report (chrome protocol)', async () => {
-  const { CHROME_REQUEST } = await import('@open-artifact/protocol');
+  const { CHROME_REQUEST } = await import('@openartifactsai/protocol');
   const { MAX_FORMATS, MAX_VARIANTS, exportEntries, exportRequestId, hasExportTab, hasExports, menuActions, normalizeReport, offersArchive, saveIndicator } = await import('../src/shell/model.ts');
 
   it('keeps v1 reports as they are', () => {
@@ -579,7 +579,7 @@ describe('the Share tab', () => {
 });
 
 describe('peers and following', async () => {
-  const { MAX_CHROME_PEERS } = await import('@open-artifact/protocol');
+  const { MAX_CHROME_PEERS } = await import('@openartifactsai/protocol');
   const { followedPeer, inkOnColor, normalizeReport, offersFollow, peerColorOf, peerInitials } = await import('../src/shell/model.ts');
 
   it('keeps valid peers once each, and following as a key or null', () => {
@@ -793,8 +793,8 @@ describe('the Ask pane for an artifact no session owns', () => {
   });
 
   it('the take-over prompt names the artifact and says to adopt it first', () => {
-    const text = takeOverText({ url: 'open-artifact://artifact/art_1', title: 'Notes', typeTitle: 'Docs', root: '/w/notes' });
-    assert.ok(text.includes('Artifact {action: "adopt", url: "open-artifact://artifact/art_1"}'));
+    const text = takeOverText({ url: 'open-artifacts://artifact/art_1', title: 'Notes', typeTitle: 'Docs', root: '/w/notes' });
+    assert.ok(text.includes('Artifact {action: "adopt", url: "open-artifacts://artifact/art_1"}'));
     assert.match(text, /Docs "Notes", folder \/w\/notes/);
     assert.match(text, /read it before you change it/);
     // An agent on another home than the app's stops rather than adopt the folder (a copy the app never sees).
@@ -802,7 +802,7 @@ describe('the Ask pane for an artifact no session owns', () => {
   });
 
   it('what the person says an empty artifact should be goes before its hand-over prompt', () => {
-    const prompt = 'Take over artifact open-artifact://artifact/art_1 (Design (canvas) "Untitled design", folder /w/d): …';
+    const prompt = 'Take over artifact open-artifacts://artifact/art_1 (Design (canvas) "Untitled design", folder /w/d): …';
     assert.equal(withBrief('  A landing page for a note app\n', prompt), `A landing page for a note app\n\n${prompt}`);
     assert.equal(withBrief('', prompt), prompt);
     assert.equal(withBrief(' \n ', prompt), prompt);
@@ -811,7 +811,7 @@ describe('the Ask pane for an artifact no session owns', () => {
 
 describe('home page projects', () => {
   const list = [
-    artifact('plan', { project: '/code/shop', root: '/home/me/OpenArtifact/shop/plan' }),
+    artifact('plan', { project: '/code/shop', root: '/home/me/OpenArtifacts/shop/plan' }),
     artifact('board', { project: '/code/shop', root: '/code/shop/artifacts/board' }),
     artifact('deck', { project: '/work/app' }),
     artifact('page', { project: '/play/app' }),

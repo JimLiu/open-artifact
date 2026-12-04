@@ -1,8 +1,8 @@
 // End-to-end test of the local home page's types on the sites this computer is connected to (`types.sites`), in Chrome.
 //
-// The real Node host (`packages/host`) on a free port, and four real daemons (`open-artifact daemon run`, each its own
+// The real Node host (`packages/host`) on a free port, and four real daemons (`open-artifacts daemon run`, each its own
 // home, port and user types folder): Ada's, Ben's and Cara's, each connected to the site with a Link token minted by
-// `open-artifact-host link-token`, and one connected to nothing. The type is synthetic (e2e/fixtures/site-type/team-poll).
+// `open-artifacts-host link-token`, and one connected to nothing. The type is synthetic (e2e/fixtures/site-type/team-poll).
 //
 // - Ada publishes team-poll to the site for everyone there (`types publish --visibility site`).
 // - Ben's home page, Types tab: a section for the site (its name and host) with team-poll, who published it, and a link
@@ -27,7 +27,7 @@ import { browserOff, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
 
 const T = { timeout: 180000 };
 const MAIN = path.join(repoRoot, 'packages', 'host', 'src', 'node', 'main.ts');
-const CLI = path.join(repoRoot, 'packages', 'daemon', 'src', 'bin', 'open-artifact.ts');
+const CLI = path.join(repoRoot, 'packages', 'daemon', 'src', 'bin', 'open-artifacts.ts');
 const FIXTURE = path.join(repoRoot, 'e2e', 'fixtures', 'site-type', 'team-poll');
 const IGNORE = [/favicon\.ico/];
 
@@ -94,7 +94,7 @@ describe('the types on the connected sites, on the local home page in Chrome', {
     for (const email of ['ada@example.com', 'ben@example.com', 'cara@example.com']) {
       const minted = spawnSync(process.execPath, [MAIN, 'link-token', '--user', email, '--label', 'e2e'], { env: ctx.hostEnv, encoding: 'utf8', timeout: 60000 });
       assert.equal(minted.status, 0, `link-token failed: ${minted.stderr}`);
-      ctx.tokens[email] = /OPEN_ARTIFACT_REMOTE_TOKEN=(\S+)/.exec(minted.stdout)?.[1];
+      ctx.tokens[email] = /OPEN_ARTIFACTS_REMOTE_TOKEN=(\S+)/.exec(minted.stdout)?.[1];
       assert.ok(ctx.tokens[email], 'link-token printed no token');
     }
     ctx.log = '';
@@ -119,9 +119,9 @@ describe('the types on the connected sites, on the local home page in Chrome', {
     const types = tmpDir(`${name}-types`);
     const installed = tmpDir(`${name}-installed`);
     const port = await freePort();
-    const env = { ...process.env, OPEN_ARTIFACT_HOME: home, OPEN_ARTIFACT_USER_TYPES: types, OPEN_ARTIFACT_INSTALLED_TYPES: installed, OPEN_ARTIFACT_BROWSER: 'none', OPEN_ARTIFACT_IDLE_MS: '0' };
-    for (const v of ['OPEN_ARTIFACT_EXTRA_TYPES', 'OPEN_ARTIFACT_BUILTIN_TYPES', 'OPEN_ARTIFACT_SHELL_DIR', 'OPEN_ARTIFACT_HOME_DIR', 'CLAUDECODE', 'OPEN_ARTIFACT_PUBLISH', 'OPEN_ARTIFACT_HARNESS', 'OPEN_ARTIFACT_SESSION', 'OPEN_ARTIFACT_REMOTE', 'OPEN_ARTIFACT_REMOTE_TOKEN', 'OPEN_ARTIFACT_REMOTE_NAME', 'NODE_TEST_CONTEXT', 'NODE_OPTIONS']) delete env[v];
-    if (email) Object.assign(env, { OPEN_ARTIFACT_REMOTE: ctx.app, OPEN_ARTIFACT_REMOTE_TOKEN: ctx.tokens[email], OPEN_ARTIFACT_REMOTE_NAME: 'cloud' });
+    const env = { ...process.env, OPEN_ARTIFACTS_HOME: home, OPEN_ARTIFACTS_USER_TYPES: types, OPEN_ARTIFACTS_INSTALLED_TYPES: installed, OPEN_ARTIFACTS_BROWSER: 'none', OPEN_ARTIFACTS_IDLE_MS: '0' };
+    for (const v of ['OPEN_ARTIFACTS_EXTRA_TYPES', 'OPEN_ARTIFACTS_BUILTIN_TYPES', 'OPEN_ARTIFACTS_SHELL_DIR', 'OPEN_ARTIFACTS_HOME_DIR', 'CLAUDECODE', 'OPEN_ARTIFACTS_PUBLISH', 'OPEN_ARTIFACTS_HARNESS', 'OPEN_ARTIFACTS_SESSION', 'OPEN_ARTIFACTS_REMOTE', 'OPEN_ARTIFACTS_REMOTE_TOKEN', 'OPEN_ARTIFACTS_REMOTE_NAME', 'NODE_TEST_CONTEXT', 'NODE_OPTIONS']) delete env[v];
+    if (email) Object.assign(env, { OPEN_ARTIFACTS_REMOTE: ctx.app, OPEN_ARTIFACTS_REMOTE_TOKEN: ctx.tokens[email], OPEN_ARTIFACTS_REMOTE_NAME: 'cloud' });
     let log = '';
     const child = spawn(process.execPath, [CLI, 'daemon', 'run', '--port', String(port)], { env, cwd: workspace, stdio: ['ignore', 'pipe', 'pipe'] });
     ctx.daemons.push(child);

@@ -1,26 +1,26 @@
 /**
  * Finding and starting the local daemon, and calling its Library API.
  *
- * One daemon runs per Open Artifact home (`~/.agents/open-artifact`, or `$OPEN_ARTIFACT_HOME`); it writes where it
+ * One daemon runs per Open Artifacts home (`~/.agents/open-artifacts`, or `$OPEN_ARTIFACTS_HOME`); it writes where it
  * listens and its token to `daemon.json` there. Uses the global `fetch` (Node ≥ 22, Electron's Node).
  *
  * Which runtime starts it is chosen in `runtimes.ts` (design 10.1): the newest compatible one among the caller's own,
- * the ones adapters registered and the shared ones. `$OPEN_ARTIFACT_DAEMON_BIN` and an explicit `bin` skip the choice.
+ * the ones adapters registered and the shared ones. `$OPEN_ARTIFACTS_DAEMON_BIN` and an explicit `bin` skip the choice.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { OpenArtifactError, PROTOCOL_MAX, PROTOCOL_MIN, type DaemonHealth, type DaemonState, type ProtocolRange } from '@open-artifact/protocol';
+import { OpenArtifactsError, PROTOCOL_MAX, PROTOCOL_MIN, type DaemonHealth, type DaemonState, type ProtocolRange } from '@openartifactsai/protocol';
 import { compareVersions, rankRuntimes, readRuntimePin, realOrResolved, runtimeCandidates, runtimeEnv, within, type OwnRuntime, type RuntimeCandidate } from './runtimes.ts';
 
 /**
- * The Open Artifact home: `home` when given, else `$OPEN_ARTIFACT_HOME`, else `~/.agents/open-artifact`. A leading `~`
+ * The Open Artifacts home: `home` when given, else `$OPEN_ARTIFACTS_HOME`, else `~/.agents/open-artifacts`. A leading `~`
  * is the home folder.
  */
-export function openArtifactHome(home?: string): string {
-  const path = home || process.env.OPEN_ARTIFACT_HOME || '~/.agents/open-artifact';
+export function openArtifactsHome(home?: string): string {
+  const path = home || process.env.OPEN_ARTIFACTS_HOME || '~/.agents/open-artifacts';
   if (path === '~') return homedir();
   return resolve(path.startsWith('~/') ? join(homedir(), path.slice(2)) : path);
 }
@@ -35,11 +35,11 @@ export function isOlderVersion(a: string, b: string): boolean {
 }
 
 /**
- * The `open-artifact` entry to start when no daemon runs, as far as the kit knows it: `$OPEN_ARTIFACT_DAEMON_BIN`.
+ * The `open-artifacts` entry to start when no daemon runs, as far as the kit knows it: `$OPEN_ARTIFACTS_DAEMON_BIN`.
  * `undefined` when it is not set; a host then passes `bin` (or `runtime.dir` to `createHarness`).
  */
 export function defaultDaemonBin(): string | undefined {
-  return process.env.OPEN_ARTIFACT_DAEMON_BIN || undefined;
+  return process.env.OPEN_ARTIFACTS_DAEMON_BIN || undefined;
 }
 
 /** True when a process with this id is alive. */
@@ -53,21 +53,21 @@ function alive(pid: number): boolean {
 }
 
 /**
- * `daemon.json` of the home (see {@link openArtifactHome}) when its process is alive and answers health; `null`
+ * `daemon.json` of the home (see {@link openArtifactsHome}) when its process is alive and answers health; `null`
  * otherwise.
  */
 export async function readDaemon(home?: string): Promise<DaemonState | null> {
   let state: DaemonState | null = null;
   try {
-    state = JSON.parse(readFileSync(join(openArtifactHome(home), 'daemon.json'), 'utf8')) as DaemonState;
+    state = JSON.parse(readFileSync(join(openArtifactsHome(home), 'daemon.json'), 'utf8')) as DaemonState;
   } catch {
     return null;
   }
   if (!state?.url || !state.pid || !alive(state.pid)) return null;
   try {
-    const response = await fetch(`${state.url}/__open-artifact/health`, { signal: AbortSignal.timeout(1500) });
+    const response = await fetch(`${state.url}/__open-artifacts/health`, { signal: AbortSignal.timeout(1500) });
     const body = (await response.json()) as Partial<DaemonHealth>;
-    return body?.openArtifact === 1 ? state : null;
+    return body?.openArtifacts === 1 ? state : null;
   } catch {
     return null;
   }
@@ -80,7 +80,7 @@ export interface EnsureDaemonOptions {
   /** Environment of the started daemon. */
   env?: NodeJS.ProcessEnv;
   /**
-   * The `open-artifact` entry to run, skipping the choice of runtime (as `$OPEN_ARTIFACT_DAEMON_BIN` does). Left out:
+   * The `open-artifacts` entry to run, skipping the choice of runtime (as `$OPEN_ARTIFACTS_DAEMON_BIN` does). Left out:
    * the newest compatible runtime starts (see {@link own}).
    */
   bin?: string;
@@ -97,7 +97,7 @@ export interface EnsureDaemonOptions {
   /** The Harness API versions the caller speaks (default this kit's): a runtime that speaks none of them is not started. */
   protocols?: ProtocolRange;
   /**
-   * The Open Artifact home (default `$OPEN_ARTIFACT_HOME` of `env`, then of this process): a home of its own gives the
+   * The Open Artifacts home (default `$OPEN_ARTIFACTS_HOME` of `env`, then of this process): a home of its own gives the
    * harness its own daemon and library.
    */
   home?: string;
@@ -112,12 +112,12 @@ export interface EnsureDaemonOptions {
 
 /** What {@link EnsureDaemonOptions.spawn} is given: one daemon to start. */
 export interface DaemonStart {
-  /** The `open-artifact` entry script to run (`scripts/open-artifact.mjs` of a runtime). */
+  /** The `open-artifacts` entry script to run (`scripts/open-artifacts.mjs` of a runtime). */
   bin: string;
   /** What follows the entry on the command line: `['daemon', 'run']`. */
   args: string[];
   /**
-   * The environment to start it with: the kit's choice for this runtime (`OPEN_ARTIFACT_HOME` included when a home was
+   * The environment to start it with: the kit's choice for this runtime (`OPEN_ARTIFACTS_HOME` included when a home was
    * given). `ELECTRON_RUN_AS_NODE` is not in it: a host that runs `bin` with Node by other means does not need it.
    */
   env: NodeJS.ProcessEnv;
@@ -143,13 +143,13 @@ export interface DaemonStartPlan {
   tries: Array<{ bin: string; version?: string; env: NodeJS.ProcessEnv; candidate?: RuntimeCandidate }>;
   /** A running daemon older than this is replaced; `undefined`: any running daemon is used. */
   floor?: string;
-  /** Whether the choice was overridden (`bin`, `$OPEN_ARTIFACT_DAEMON_BIN`). */
+  /** Whether the choice was overridden (`bin`, `$OPEN_ARTIFACTS_DAEMON_BIN`). */
   override: boolean;
 }
 
 /** The entry override in `env`, unless it is the caller's own runtime (a launcher names itself there). */
 function envOverride(env: NodeJS.ProcessEnv, own: OwnRuntime | undefined): string | undefined {
-  const named = env.OPEN_ARTIFACT_DAEMON_BIN;
+  const named = env.OPEN_ARTIFACTS_DAEMON_BIN;
   if (!named) return undefined;
   if (own?.bin && realOrResolved(own.bin) === realOrResolved(named)) return undefined;
   if (own?.dir && within(own.dir, named)) return undefined;
@@ -162,7 +162,7 @@ function envOverride(env: NodeJS.ProcessEnv, own: OwnRuntime | undefined): strin
  */
 export function daemonStartPlan(options: EnsureDaemonOptions = {}): DaemonStartPlan {
   const env = options.env ?? process.env;
-  const home = openArtifactHome(options.home ?? env.OPEN_ARTIFACT_HOME ?? undefined);
+  const home = openArtifactsHome(options.home ?? env.OPEN_ARTIFACTS_HOME ?? undefined);
   const override = options.bin ?? envOverride(env, options.own);
   if (override) {
     const version = options.version ?? (options.own?.bin && realOrResolved(options.own.bin) === realOrResolved(override) ? options.own.version : undefined);
@@ -195,14 +195,14 @@ async function replaceDaemon(state: DaemonState, timeoutMs: number): Promise<voi
  */
 export function startDaemonProcess(bin: string, options: { env?: NodeJS.ProcessEnv; home?: string } = {}): ChildProcess {
   const env = options.env ?? process.env;
-  const logs = join(openArtifactHome(options.home ?? env.OPEN_ARTIFACT_HOME ?? undefined), 'logs');
+  const logs = join(openArtifactsHome(options.home ?? env.OPEN_ARTIFACTS_HOME ?? undefined), 'logs');
   mkdirSync(logs, { recursive: true });
   const fd = openSync(join(logs, 'daemon.out'), 'a');
   try {
     const child = spawn(process.execPath, [bin, 'daemon', 'run'], {
       detached: true,
       stdio: ['ignore', fd, fd],
-      env: { ...env, ...(options.home ? { OPEN_ARTIFACT_HOME: options.home } : {}), ELECTRON_RUN_AS_NODE: '1' },
+      env: { ...env, ...(options.home ? { OPEN_ARTIFACTS_HOME: options.home } : {}), ELECTRON_RUN_AS_NODE: '1' },
     });
     child.on('error', () => undefined);
     child.unref();
@@ -221,17 +221,17 @@ export function startDaemonProcess(bin: string, options: { env?: NodeJS.ProcessE
  */
 export async function ensureDaemon(options: EnsureDaemonOptions = {}): Promise<DaemonState> {
   const { timeoutMs = 15_000, env = process.env } = options;
-  const home = options.home ?? env.OPEN_ARTIFACT_HOME ?? undefined;
+  const home = options.home ?? env.OPEN_ARTIFACTS_HOME ?? undefined;
   const running = await readDaemon(home);
   const plan = daemonStartPlan({ ...options, env });
   if (running && (!plan.floor || !isOlderVersion(running.version ?? '0.0.0', plan.floor))) return running;
   if (!plan.tries.length) {
-    throw new OpenArtifactError('no_daemon', 'No open-artifact daemon is running, and there is no runtime to start one.', {
-      fix: 'Set OPEN_ARTIFACT_DAEMON_BIN to the open-artifact entry, or pass bin (createHarness: runtime.dir).',
+    throw new OpenArtifactsError('no_daemon', 'No open-artifacts daemon is running, and there is no runtime to start one.', {
+      fix: 'Set OPEN_ARTIFACTS_DAEMON_BIN to the open-artifacts entry, or pass bin (createHarness: runtime.dir).',
     });
   }
   if (running) await replaceDaemon(running, 5_000);
-  const logFile = join(openArtifactHome(home), 'logs', 'daemon.out');
+  const logFile = join(openArtifactsHome(home), 'logs', 'daemon.out');
   const deadline = Date.now() + timeoutMs;
   // What the host's own start threw, per runtime: the error names them when no daemon came up.
   const thrown: string[] = [];
@@ -241,10 +241,10 @@ export async function ensureDaemon(options: EnsureDaemonOptions = {}): Promise<D
       exited = true;
     };
     if (options.spawn) {
-      const start: DaemonStart = { bin: attempt.bin, args: ['daemon', 'run'], env: { ...attempt.env, ...(home ? { OPEN_ARTIFACT_HOME: home } : {}) }, logFile };
+      const start: DaemonStart = { bin: attempt.bin, args: ['daemon', 'run'], env: { ...attempt.env, ...(home ? { OPEN_ARTIFACTS_HOME: home } : {}) }, logFile };
       delete start.env.ELECTRON_RUN_AS_NODE;
       try {
-        mkdirSync(join(openArtifactHome(home), 'logs'), { recursive: true });
+        mkdirSync(join(openArtifactsHome(home), 'logs'), { recursive: true });
         const started = await options.spawn(start);
         if (started && typeof started.once === 'function') started.once('exit', onExit);
       } catch (error) {
@@ -266,12 +266,12 @@ export async function ensureDaemon(options: EnsureDaemonOptions = {}): Promise<D
   const state = await readDaemon(home);
   if (state) return state;
   const why = thrown.length ? ` The host's start failed: ${thrown.join('; ')}.` : '';
-  throw new OpenArtifactError('daemon_failed', `The open-artifact daemon did not start; see ${logFile}.${why}`);
+  throw new OpenArtifactsError('daemon_failed', `The open-artifacts daemon did not start; see ${logFile}.${why}`);
 }
 
 /** Options of {@link stopDaemon}. */
 export interface StopDaemonOptions {
-  /** The Open Artifact home (default `$OPEN_ARTIFACT_HOME` of `env`, then of this process). */
+  /** The Open Artifacts home (default `$OPEN_ARTIFACTS_HOME` of `env`, then of this process). */
   home?: string;
   env?: NodeJS.ProcessEnv;
   /** How long to wait for the running daemon to exit, ms. Default 10 s. */
@@ -279,20 +279,20 @@ export interface StopDaemonOptions {
 }
 
 /**
- * Stops the home's daemon (`SIGTERM`, as `open-artifact daemon stop`) and waits until its process has exited.
+ * Stops the home's daemon (`SIGTERM`, as `open-artifacts daemon stop`) and waits until its process has exited.
  * Resolves with the daemon it stopped, or `null` when none ran. Only a daemon that answers health is stopped; one that
  * runs in this very process is refused (`invalid_argument`), and one that does not exit in time fails
  * (`daemon_failed`). Starts nothing: whoever needs a daemon next (any app's kit, a command line) starts one.
  */
 export async function stopDaemon(options: StopDaemonOptions = {}): Promise<DaemonState | null> {
   const env = options.env ?? process.env;
-  const home = options.home ?? env.OPEN_ARTIFACT_HOME ?? undefined;
+  const home = options.home ?? env.OPEN_ARTIFACTS_HOME ?? undefined;
   const running = await readDaemon(home);
   if (!running) return null;
-  if (running.pid === process.pid) throw new OpenArtifactError('invalid_argument', 'The daemon runs in this process: it cannot be stopped from here.');
+  if (running.pid === process.pid) throw new OpenArtifactsError('invalid_argument', 'The daemon runs in this process: it cannot be stopped from here.');
   await replaceDaemon(running, options.stopTimeoutMs ?? 10_000);
   if (alive(running.pid)) {
-    throw new OpenArtifactError('daemon_failed', `The open-artifact daemon (pid ${running.pid}) did not exit in time.`, { fix: 'Run `open-artifact daemon status`, then try again.' });
+    throw new OpenArtifactsError('daemon_failed', `The open-artifacts daemon (pid ${running.pid}) did not exit in time.`, { fix: 'Run `open-artifacts daemon status`, then try again.' });
   }
   return running;
 }
@@ -310,7 +310,7 @@ export interface RestartDaemonResult {
 }
 
 /**
- * Restarts the home's daemon: stops the running one (`SIGTERM`, as `open-artifact daemon stop`), waits until its
+ * Restarts the home's daemon: stops the running one (`SIGTERM`, as `open-artifacts daemon stop`), waits until its
  * process has exited, then starts one as {@link ensureDaemon} does (the newest compatible runtime). With no daemon
  * running it only starts one. The harnesses connected to the old one reconnect to the new one. Only a daemon that
  * answers health is stopped; one that runs in this very process is refused (`invalid_argument`), and one that does not
@@ -329,13 +329,13 @@ export interface ApiOptions {
   /** Query parameters. */
   query?: Record<string, string | undefined>;
   signal?: AbortSignal;
-  /** More request headers (the CLI says who it is: `X-Open-Artifact-Client`, `X-Open-Artifact-Agent`). */
+  /** More request headers (the CLI says who it is: `X-Open-Artifacts-Client`, `X-Open-Artifacts-Agent`). */
   headers?: Record<string, string>;
 }
 
-/** One Library API call (`/api/open-artifact.<name>`) with the daemon token. Returns the parsed JSON body. */
+/** One Library API call (`/api/open-artifacts.<name>`) with the daemon token. Returns the parsed JSON body. */
 export async function api<T = unknown>(state: DaemonState, name: string, body?: unknown, options: ApiOptions = {}): Promise<T> {
-  const url = new URL(`/api/open-artifact.${name}`, state.url);
+  const url = new URL(`/api/open-artifacts.${name}`, state.url);
   for (const [key, value] of Object.entries(options.query ?? {})) if (value !== undefined) url.searchParams.set(key, value);
   const response = await fetch(url, {
     method: options.method ?? (body === undefined ? 'GET' : 'POST'),

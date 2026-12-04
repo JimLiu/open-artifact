@@ -1,5 +1,5 @@
 /**
- * What `@open-artifact/host-plugin` promises against what the host does, on a real Node host (`startHost`): one
+ * What `@openartifactsai/host-plugin` promises against what the host does, on a real Node host (`startHost`): one
  * plugin records every guard question and every event while the Library, the Link API, remote MCP and the upkeep do
  * each thing the contract names. Then every guarded action must have been asked on each path {@link GUARD_PATHS}
  * lists, every event sent, and each `detail` and payload must have the fields `GuardDetails` / `PluginEventMap`
@@ -14,8 +14,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { LINK_API_PREFIX, type LinkDeviceStart, type LinkToken } from '@open-artifact/protocol';
-import { HttpMcpClient, archiveEntries, writeZip } from '@open-artifact/type-server';
+import { LINK_API_PREFIX, type LinkDeviceStart, type LinkToken } from '@openartifactsai/protocol';
+import { HttpMcpClient, archiveEntries, writeZip } from '@openartifactsai/type-server';
 import { parseConfig } from '../src/core/config.ts';
 import { parseMcpConfig } from '../src/core/mcp/config.ts';
 import { GUARD_PATHS } from '../src/core/plugins/hooks.ts';
@@ -118,12 +118,12 @@ test('every guarded action is asked, and every event sent, on each promised path
     on,
   };
 
-  const dir = await mkdtemp(join(tmpdir(), 'open-artifact-host-plugin-coverage-'));
+  const dir = await mkdtemp(join(tmpdir(), 'open-artifacts-host-plugin-coverage-'));
   const assets = join(dir, 'assets');
   await mkdir(join(assets, 'editors', 'whiteboard'), { recursive: true });
   await writeFile(join(assets, 'editors', 'whiteboard', 'index.html'), '<!doctype html><html><head></head><body></body></html>');
   await mkdir(join(assets, 'shell'), { recursive: true });
-  await writeFile(join(assets, 'shell', 'index.html'), '<!doctype html><script>window.boot=/*__OPEN_ARTIFACT_BOOT__*/null;</script>');
+  await writeFile(join(assets, 'shell', 'index.html'), '<!doctype html><script>window.boot=/*__OPEN_ARTIFACTS_BOOT__*/null;</script>');
   await writeFile(join(assets, 'support.js'), '/* runtime */');
   const uiDir = join(dir, 'ui');
   await mkdir(join(uiDir, 'shell'), { recursive: true });
@@ -146,7 +146,7 @@ test('every guarded action is asked, and every event sent, on each promised path
   let client: HttpMcpClient | undefined;
   try {
     const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json', origin: app, cookie }, body: JSON.stringify(body) });
-    const api = (name: string, body: unknown): Promise<Response> => fetch(`${app}/api/open-artifact.${name}`, json(body));
+    const api = (name: string, body: unknown): Promise<Response> => fetch(`${app}/api/open-artifacts.${name}`, json(body));
     const ok = async (response: Response | Promise<Response>, status = 200): Promise<Response> => {
       const r = await response;
       assert.equal(r.status, status, `${r.url}: ${await r.clone().text()}`);
@@ -154,7 +154,7 @@ test('every guarded action is asked, and every event sent, on each promised path
     };
 
     // Sign-in by the plugin: user.created, user.signed_in.
-    const signIn = await ok(fetch(`${app}/api/open-artifact.auth.me`, { headers: { 'x-test-person': 'ada' } }));
+    const signIn = await ok(fetch(`${app}/api/open-artifacts.auth.me`, { headers: { 'x-test-person': 'ada' } }));
     const cookie = /oa_session=[^;]+/.exec(signIn.headers.get('set-cookie') ?? '')![0];
     assert.ok(cookie, 'signed in');
     await host.catalog.createUser({ name: 'Bob', email: 'bob@example.com', emailVerified: true });
@@ -163,12 +163,12 @@ test('every guarded action is asked, and every event sent, on each promised path
     const chunks: Buffer[] = [];
     await writeZip(await archiveEntries(SAMPLE), async (chunk) => void chunks.push(chunk));
     const zip = new Uint8Array(Buffer.concat(chunks));
-    const imported = (await (await ok(fetch(`${app}/api/open-artifact.artifacts.import`, { method: 'POST', headers: { 'content-type': 'application/zip', origin: app, cookie }, body: zip }), 201)).json()) as { id: string };
+    const imported = (await (await ok(fetch(`${app}/api/open-artifacts.artifacts.import`, { method: 'POST', headers: { 'content-type': 'application/zip', origin: app, cookie }, body: zip }), 201)).json()) as { id: string };
     const id = imported.id;
     await ok(api('artifacts.update', { id, title: 'Renamed' })); // artifact.changed
     await ok(api('artifact.share', { id, members: { 'email:bob@example.com': 'editor' } })); // share.change, share.changed, share.invited
     await ok(api('artifacts.ask', { id, text: 'tidy up', label: 'Tidy' })); // agent.ask, agent.requested
-    await ok(fetch(`${app}/api/open-artifact.artifact.archive?id=${id}`, { headers: { cookie } })); // artifact.export
+    await ok(fetch(`${app}/api/open-artifacts.artifact.archive?id=${id}`, { headers: { cookie } })); // artifact.export
     await ok(api('artifacts.delete', { id })); // artifact.delete (to the trash), artifact.trashed
     await ok(api('artifacts.restore', { id })); // artifact.restored
     await ok(api('artifacts.delete', { id }));
@@ -198,9 +198,9 @@ test('every guarded action is asked, and every event sent, on each promised path
     const code = new URL(approved.headers.get('location') ?? 'x:').searchParams.get('code');
     assert.ok(code, `consent approved (${approved.status})`);
     const issued = (await (await ok(fetch(`${app}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: 'e2e', redirect_uri: REDIRECT, code_verifier: verifier }) }))).json()) as { access_token: string };
-    client = new HttpMcpClient('open-artifact', { url: `${app}/mcp`, headers: { authorization: `Bearer ${issued.access_token}` } });
+    client = new HttpMcpClient('open-artifacts', { url: `${app}/mcp`, headers: { authorization: `Bearer ${issued.access_token}` } });
     const textOf = (result: { content: unknown[] }): Record<string, unknown> => JSON.parse((result.content[0] as { text: string }).text) as Record<string, unknown>;
-    const created = textOf(await client.callTool('Artifact', { action: 'publish', type_url: 'open-artifact://type/whiteboard', title: 'Retro' }));
+    const created = textOf(await client.callTool('Artifact', { action: 'publish', type_url: 'open-artifacts://type/whiteboard', title: 'Retro' }));
     assert.ok(!created.error, JSON.stringify(created));
     assert.ok(!textOf(await client.callTool('Artifact', { action: 'publish', url: created.url, files: { 'notes.md': 'hi' } })).error);
     assert.ok(!textOf(await client.callTool('Artifact', { action: 'delete', url: created.url })).error);

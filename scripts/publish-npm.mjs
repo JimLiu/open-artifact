@@ -49,7 +49,7 @@ function exists(name) {
 }
 
 /** The repository and workflow npm trusts to publish. */
-const TRUSTED = { repo: 'JimLiu/open-artifact', file: 'publish-npm.yml' };
+const TRUSTED = { repo: 'openartifactsai/open-artifacts', file: 'publish-npm.yml' };
 
 const packages = order.map((folder) => ({ folder, ...JSON.parse(readFileSync(join(OUT, folder, 'package.json'), 'utf8')) }));
 

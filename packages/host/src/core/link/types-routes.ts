@@ -1,5 +1,5 @@
 /**
- * The Link's type catalog routes (`/api/open-artifact.link.types.*`, `protocol/src/link.ts`): publishing a type
+ * The Link's type catalog routes (`/api/open-artifacts.link.types.*`, `protocol/src/link.ts`): publishing a type
  * package to the site, listing the site's types, downloading one, and unpublishing. The rules are the catalog's
  * (`catalog/site-types.ts`); the package's bytes and files are the platform's (`SiteTypeServices`).
  *
@@ -8,7 +8,7 @@
  * artifacts told, the old version's files deleted, and an audit entry.
  */
 
-import { ARCHIVE_CONTENT_TYPE, LINK_API_PREFIX, LINK_ROUTES, SITE_TYPE_VISIBILITIES, THIRD_PARTY_NOTICE, TYPE_ID, TYPE_PUBLISHER_HEADER, type LinkSiteType, type LinkTypeImportResult, type LinkTypeUnpublishResult, type LinkTypesResult, type SiteTypeVisibility } from '@open-artifact/protocol';
+import { ARCHIVE_CONTENT_TYPE, LINK_API_PREFIX, LINK_ROUTES, SITE_TYPE_VISIBILITIES, THIRD_PARTY_NOTICE, TYPE_ID, TYPE_PUBLISHER_HEADER, type LinkSiteType, type LinkTypeImportResult, type LinkTypeUnpublishResult, type LinkTypesResult, type SiteTypeVisibility } from '@openartifactsai/protocol';
 import { httpError, json, readBody, readJson, type BaseCtx, type Router } from '../http.ts';
 import type { AgentPrincipal } from '../types.ts';
 import { guards } from '../plugins/hooks.ts';

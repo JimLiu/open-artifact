@@ -1,11 +1,11 @@
-import type { PageApi, PageHost } from '@open-artifact/library-page';
+import type { PageApi, PageHost } from '@openartifactsai/library-page';
 import { errorInfo } from '../../src/errors.ts';
 import type { Reply } from '../../src/types.ts';
 import type { Translate } from './words.ts';
 // The home page's `PageApi` and `PageHost` over the preload's bridge (`window.desktop`). The page never reaches the
 // daemon itself: every call goes to the main process, which answers it with the daemon's token. Opening an artifact
 // opens its tab; making one goes through the main process too, which opens its tab once it is made.
-import { BUILTIN_START } from '@open-artifact/protocol';
+import { BUILTIN_START } from '@openartifactsai/protocol';
 
 const bridge = () => window.desktop;
 

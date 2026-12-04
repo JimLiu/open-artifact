@@ -4,7 +4,7 @@ import { errorInfo } from '../../src/errors.ts';
 import type { ServersView } from '../../src/servers.ts';
 import type { DialogProps, WordsProps } from './types.ts';
 import type { Translate } from './words.ts';
-// The servers switcher: the Open Artifact sites this computer is connected to, as the daemon keeps them (shared with
+// The servers switcher: the Open Artifacts sites this computer is connected to, as the daemon keeps them (shared with
 // the command line's `remote` and the agent apps' plugins). The title-bar button says where new artifacts go (「本机」
 // while automatic publishing is off, else the default server), the switch next to it is automatic publishing; the panel
 // lists the servers (address, account, reachable), chooses the default (only the default), adds one (address and name,

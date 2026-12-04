@@ -3,7 +3,7 @@
  * Mod-F6, Alt-F10) goes to the bar of what the cursor is in, or the page's bar, and from any bar F6 comes back.
  */
 import type { EditorView } from 'prosemirror-view';
-import { isComposingKey } from '@open-artifact/ui/keys';
+import { isComposingKey } from '@openartifactsai/ui/keys';
 
 const PAGE_BAR = '[role="toolbar"][aria-label="Page"]';
 /** Bars over the text that keep Escape for themselves. */

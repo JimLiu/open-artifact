@@ -23,7 +23,7 @@
 
 
 
-import type { ChromeAction, ChromeCommand, ChromeExportItem, ChromeFormat, ChromeReport, ChromeWhy, PageToShell, ShellToPage } from '@open-artifact/protocol';
+import type { ChromeAction, ChromeCommand, ChromeExportItem, ChromeFormat, ChromeReport, ChromeWhy, PageToShell, ShellToPage } from '@openartifactsai/protocol';
 import type { CapErrorBody, FrameEvent, FrameInit, FrameSession } from '../wire.ts';
 import type { FrameCommentsUi, PageThread } from './comments-ui/main.tsx';
 import type { McpShellHost, McpShellModule } from './mcp-shell.ts';
@@ -36,7 +36,7 @@ type Any = any;
   const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
   const params = new URLSearchParams(location.search);
   const LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d{1,5}$/;
-  const askedOuter = params.get('open_artifact_shell') || '';
+  const askedOuter = params.get('open_artifacts_shell') || '';
   // A loopback Shell is taken at once; any other only when the session names it (a site's app origin), so a page
   // that frames this one under a made-up parameter speaks to no one. Its messages until then wait in `outerEarly`.
   let outerOrigin: string | null = LOCAL_ORIGIN.test(askedOuter) ? askedOuter : null;
@@ -307,12 +307,12 @@ type Any = any;
   }
 
   /**
-   * What the shell shows is final (`data-open-artifact-shell` on <html>, which a snapshot's camera waits for): the page,
+   * What the shell shows is final (`data-open-artifacts-shell` on <html>, which a snapshot's camera waits for): the page,
    * revealed after its own load (an empty page artifact's empty state too), or the problem card. null: not yet.
    */
   function shows(state: 'revealed' | 'problem' | null): void {
-    if (state) document.documentElement.dataset.openArtifactShell = state;
-    else delete document.documentElement.dataset.openArtifactShell;
+    if (state) document.documentElement.dataset.openArtifactsShell = state;
+    else delete document.documentElement.dataset.openArtifactsShell;
   }
 
   function reveal(): void {
@@ -382,7 +382,7 @@ type Any = any;
       sendRoomState();
       sendCommentsState();
       // A page reloaded while commenting comes back into comment mode.
-      if (comments.on) toPage({ __open_artifact_comments: true, op: 'mode', on: true });
+      if (comments.on) toPage({ __open_artifacts_comments: true, op: 'mode', on: true });
       void refreshThreads();
       return;
     }
@@ -419,7 +419,7 @@ type Any = any;
     if (m.__frame_chrome_hello === true) return chromeHello();
     if (m.__frame_chrome_report === true) return chromeReport(m.snapshot);
     if (m.__frame_chrome_decline === true) return exportEnded(m.request, 'declined');
-    if (m.__open_artifact_export_done === true) return exportEnded(m.request, 'done');
+    if (m.__open_artifacts_export_done === true) return exportEnded(m.request, 'done');
     if (m.__frame_title_from_content === true && typeof m.title === 'string') {
       const out = await post('title', { title: m.title, ifUnnamed: m.ifUnnamed !== false }).catch(() => null);
       if (out && out.applied) document.title = out.title;
@@ -433,18 +433,18 @@ type Any = any;
       return;
     }
     if (m.__frame_comments_request === true) return commentsRequest(m);
-    if (m.__open_artifact_comments_placed === true) {
+    if (m.__open_artifacts_comments_placed === true) {
       if (session?.grants.includes('comments')) onPlaced(m.map);
       return;
     }
     if (m.__frame_escape === true) return onEscape();
     if (m.__frame_bare_keys_want === true) return toPage({ __frame_bare_keys: !views?.open() && !comments.listOpen });
     if (m.__frame_anchor === true || m.type === 'current_anchor') return onAnchor(m.fragment);
-    if (m.__open_artifact_console === true) {
+    if (m.__open_artifacts_console === true) {
       (m.level === 'warn' ? console.warn : console.error)('[page]', String(m.text || ''));
       return;
     }
-    if (m.__open_artifact_comments_sent === true) {
+    if (m.__open_artifacts_comments_sent === true) {
       const done = sendTickets.get(m.ticket);
       // The page has listeners and is working on it: wait for its answer (up to two minutes).
       if (m.pending === true) return done?.(m);
@@ -452,7 +452,7 @@ type Any = any;
       done?.(m);
       return;
     }
-    if (m.__open_artifact_comments_moved === true) return void onMoved(m);
+    if (m.__open_artifacts_comments_moved === true) return void onMoved(m);
     // Others (__frame_host_key, __frame_size, __frame_layout, __frame_nav, __frame_idle, analytics) need nothing here.
   }
 
@@ -545,8 +545,8 @@ type Any = any;
       link.className = 'sample-ask';
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      link.textContent = 'Allow in Open Artifact';
-      link.title = 'This page asks to use a model. Open Artifact asks you first.';
+      link.textContent = 'Allow in Open Artifacts';
+      link.title = 'This page asks to use a model. Open Artifacts asks you first.';
       // A question asked without a call (permissions.request or manage) is done once the person followed the link.
       link.addEventListener('click', () => {
         for (const key of [...asking.keys()]) if (!samples.has(key)) asking.delete(key);
@@ -598,7 +598,7 @@ type Any = any;
         resolve(state);
       };
       permissionAsks.set(id, done);
-      toOuter({ openArtifact: 'sample_permission', id, op });
+      toOuter({ openArtifacts: 'sample_permission', id, op });
     });
   }
 
@@ -776,7 +776,7 @@ type Any = any;
     shellAnswers.set(key, (ev) => {
       if (onEvent(ev)) shellAnswers.delete(key);
     });
-    toOuter({ openArtifact: 'sample_call', id: key, method, args, images: sampleImagesDeclared() });
+    toOuter({ openArtifacts: 'sample_call', id: key, method, args, images: sampleImagesDeclared() });
     return key;
   }
 
@@ -786,7 +786,7 @@ type Any = any;
       let key = '';
       const timer = setTimeout(() => {
         shellAnswers.delete(key);
-        resolve({ error: sampleError('upstream_error', 'Open Artifact did not answer.') });
+        resolve({ error: sampleError('upstream_error', 'Open Artifacts did not answer.') });
       }, 60_000);
       key = toShell(method, args, (ev) => {
         clearTimeout(timer);
@@ -798,11 +798,11 @@ type Any = any;
   }
 
   async function answerSampleViaShell(m: Any, id: string, args: unknown[], reply: (body: { result?: unknown; error?: CapErrorBody }) => void): Promise<void> {
-    // No Open Artifact page around this one (the page was opened on its own): nothing holds the viewer's key.
+    // No Open Artifacts page around this one (the page was opened on its own): nothing holds the viewer's key.
     if (!outer) {
       if (m.method === 'state' || m.method === 'request') return reply({ result: 'prompt' });
       if (m.method === 'manage' || m.method === 'imagesRefused' || m.method === 'toolResults' || m.method === 'cancelCall') return reply({ result: null });
-      return reply({ error: sampleError('capability_disabled', 'sample needs this page opened in Open Artifact on this site, where your own API key answers it.') });
+      return reply({ error: sampleError('capability_disabled', 'sample needs this page opened in Open Artifacts on this site, where your own API key answers it.') });
     }
     switch (m.method) {
       case 'sample':
@@ -856,7 +856,7 @@ type Any = any;
         samples.delete(id);
         shellAnswers.delete(key);
         // Cancelled here, or the page went away: the Shell stops the request to the endpoint.
-        if (!body || body.error?.code === 'cancelled') toOuter({ openArtifact: 'sample_call', id: `${key}.x`, method: 'cancel', args: [key] });
+        if (!body || body.error?.code === 'cancelled') toOuter({ openArtifacts: 'sample_call', id: `${key}.x`, method: 'cancel', args: [key] });
         if (body) toPage({ __frame_cap_r: true, id, ...body });
       },
     };
@@ -913,7 +913,7 @@ type Any = any;
     if (mcpShell) return Promise.resolve(mcpShell);
     if (mcpShellLoading) return mcpShellLoading;
     mcpShellLoading = new Promise((resolve) => {
-      const slot = '__openArtifactMcpShell';
+      const slot = '__openArtifactsMcpShell';
       let over = false;
       const done = (): void => {
         if (over) return;
@@ -1178,7 +1178,7 @@ type Any = any;
     if (!REQUEST.test(request)) return;
     const variant = typeof c.variant === 'string' ? c.variant : undefined;
     const state = typeof c.format === 'string' ? startExport(c.format, variant, request, true) : 'unsupported';
-    toOuter({ openArtifact: 'chrome_export', request, state });
+    toOuter({ openArtifacts: 'chrome_export', request, state });
   }
 
   /** The page declined an export, or its file was saved. */
@@ -1186,7 +1186,7 @@ type Any = any;
     const pending = chrome.pendingExport;
     if (!pending || pending.request !== request) return;
     chrome.pendingExport = null;
-    if (pending.outer) toOuter({ openArtifact: 'chrome_export', request: pending.request, state });
+    if (pending.outer) toOuter({ openArtifacts: 'chrome_export', request: pending.request, state });
   }
 
   /** `action {id}` from the outer Shell: runs a declared, enabled page action. */
@@ -1227,7 +1227,7 @@ type Any = any;
     };
   }
 
-  // ---- the Open Artifact Shell (outer) ------------------------------------------------------------------------------
+  // ---- the Open Artifacts Shell (outer) ------------------------------------------------------------------------------
 
   /**
    * Whether the owner's agent is at work: read once a page asks (`__frame_agent_activity_ask`), then every ten seconds
@@ -1259,11 +1259,11 @@ type Any = any;
       exports: exportItems().length > 0,
       ...snapshotChrome(snap),
     };
-    toOuter({ openArtifact: 'chrome_report', protocol: CHROME_PROTOCOL, report });
+    toOuter({ openArtifacts: 'chrome_report', protocol: CHROME_PROTOCOL, report });
   }
 
   function fromOuter(m: ShellToPage): void {
-    if (m.openArtifact === 'chrome_hello') {
+    if (m.openArtifacts === 'chrome_hello') {
       const draws = new Set(Array.isArray(m.draws) ? m.draws.filter((d): d is NonNullable<typeof d> => typeof d === 'string') : []);
       const before = hostDrawsSave();
       chrome.outerDraws = draws;
@@ -1275,17 +1275,17 @@ type Any = any;
       return sendReport();
     }
     // This host watches the artifact's files itself (a change reloads the page here).
-    if (m.openArtifact === 'files_changed') return toOuter({ openArtifact: 'files_changed_ok' });
-    if (m.openArtifact === 'sample_permission_r') {
+    if (m.openArtifacts === 'files_changed') return toOuter({ openArtifacts: 'files_changed_ok' });
+    if (m.openArtifacts === 'sample_permission_r') {
       const state = m.state === 'granted' || m.state === 'prompt' || m.state === 'denied' ? m.state : null;
       return permissionAsks.get(String(m.id))?.(state);
     }
-    if (m.openArtifact === 'sample_ev') return shellAnswers.get(String(m.id))?.(m.ev);
-    if (m.openArtifact !== 'chrome_cmd') return;
+    if (m.openArtifacts === 'sample_ev') return shellAnswers.get(String(m.id))?.(m.ev);
+    if (m.openArtifacts !== 'chrome_cmd') return;
     const c = m as ChromeCommand;
     if (c.cmd === 'comments_mode') setMode(c.on ?? !comments.on);
     else if (c.cmd === 'comments_list') setList(c.open ?? !comments.listOpen);
-    else if (c.cmd === 'exports') toOuter({ openArtifact: 'chrome_exports', id: c.id, items: exportItems().map((x) => x.item) });
+    else if (c.cmd === 'exports') toOuter({ openArtifacts: 'chrome_exports', id: c.id, items: exportItems().map((x) => x.item) });
     else if (c.cmd === 'export') runExport(c.label);
     else if (c.cmd === 'export_format') runExportFormat(c);
     else if (c.cmd === 'action') runAction(c.id);
@@ -1368,7 +1368,7 @@ type Any = any;
   let views: FrameCommentsUi | null | undefined;
   function ui(): FrameCommentsUi | null {
     if (views !== undefined) return views;
-    const bundle = window.__openArtifactFrameComments;
+    const bundle = window.__openArtifactsFrameComments;
     if (!bundle) return null;
     views = bundle.mount(
       $('comments-ui'),
@@ -1380,11 +1380,11 @@ type Any = any;
         activeChanged: () => pushThreads(),
         listChanged: (open) => setList(open),
         modeChanged: (on) => setMode(on),
-        composingChanged: (open) => toPage({ __open_artifact_comments: true, op: 'composing', state: open }),
+        composingChanged: (open) => toPage({ __open_artifacts_comments: true, op: 'composing', state: open }),
         reveal: (id) => {
           // The page only reveals threads it has.
           pushThreads();
-          toPage({ __open_artifact_comments: true, op: 'reveal', id });
+          toPage({ __open_artifacts_comments: true, op: 'reveal', id });
         },
         move: (id, at) => movePin(id, at),
         toast,
@@ -1428,7 +1428,7 @@ type Any = any;
       if (!comments.customPins) setPlaced({});
     }
     ui()?.setMode(on);
-    toPage({ __open_artifact_comments: true, op: 'mode', on });
+    toPage({ __open_artifacts_comments: true, op: 'mode', on });
     sendCommentsState();
     sendReport();
   }
@@ -1492,7 +1492,7 @@ type Any = any;
 
   function pushThreads(): void {
     const active = views?.active() ?? null;
-    toPage({ __open_artifact_comments: true, op: 'threads', threads: comments.threads.map((t) => ({ id: t.id, anchor: t.anchor, resolved: t.resolved, active: t.id === active })) });
+    toPage({ __open_artifacts_comments: true, op: 'threads', threads: comments.threads.map((t) => ({ id: t.id, anchor: t.anchor, resolved: t.resolved, active: t.id === active })) });
   }
 
   function commentsUi(method: string, a: Any): unknown {
@@ -1503,7 +1503,7 @@ type Any = any;
       views?.setMovable(comments.movable);
       if (!a.on) setPlaced({});
       // the current state right after registering.
-      if (a.on && comments.on) toPage({ __open_artifact_comments: true, op: 'mode', on: true });
+      if (a.on && comments.on) toPage({ __open_artifacts_comments: true, op: 'mode', on: true });
       if (a.on) pushThreads();
       return {};
     }
@@ -1557,7 +1557,7 @@ type Any = any;
     const n = ++moveSeq;
     moves.set(n, id);
     setTimeout(() => moves.delete(n), 5000);
-    toPage({ __open_artifact_comments: true, op: 'move', n, id, x: at.x, y: at.y });
+    toPage({ __open_artifacts_comments: true, op: 'move', n, id, x: at.x, y: at.y });
   }
   async function onMoved(m: Any): Promise<void> {
     const id = moves.get(m.n);
@@ -1599,7 +1599,7 @@ type Any = any;
         resolve(m);
       });
     });
-    toPage({ __open_artifact_comments: true, op: 'send', ticket, payload: a });
+    toPage({ __open_artifacts_comments: true, op: 'send', ticket, payload: a });
     const r = await asked;
     const reply = boundedCommentText(r?.reply, 500);
     if (r?.handled === true) return { status: 'handled', ...(reply && { reply }) };
@@ -1647,7 +1647,7 @@ type Any = any;
   }
   const hideProblem = (): void => {
     $('problem').hidden = true;
-    if (document.documentElement.dataset.openArtifactShell === 'problem') shows(null);
+    if (document.documentElement.dataset.openArtifactsShell === 'problem') shows(null);
   };
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
   function toast(text: string): void {

@@ -1,5 +1,5 @@
 /** The Docs page: the top bar, the open tab's text on its page, and the panels beside it. */
-import { isDeviceFont } from '@open-artifact/docs-core';
+import { isDeviceFont } from '@openartifactsai/docs-core';
 import { type CSSProperties, type ReactNode } from 'react';
 import { editorActions } from './app/actions.ts';
 import { useDisplay, useDocs } from './app/store.ts';

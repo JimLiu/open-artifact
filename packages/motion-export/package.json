@@ -1,5 +1,5 @@
 {
-  "name": "@open-artifact/motion-export",
+  "name": "@openartifactsai/motion-export",
   "version": "0.22.0",
   "private": true,
   "type": "module",
@@ -14,11 +14,11 @@
     }
   },
   "dependencies": {
-    "@open-artifact/motion-core": "0.22.0",
-    "@open-artifact/motion-audio": "0.22.0",
-    "@open-artifact/motion-stage": "0.22.0",
-    "@open-artifact/wasm-export": "0.22.0",
-    "@open-artifact/wasm-motion": "0.22.0",
+    "@openartifactsai/motion-core": "0.22.0",
+    "@openartifactsai/motion-audio": "0.22.0",
+    "@openartifactsai/motion-stage": "0.22.0",
+    "@openartifactsai/wasm-export": "0.22.0",
+    "@openartifactsai/wasm-motion": "0.22.0",
     "mediabunny": "1.63.0"
   },
   "license": "Apache-2.0"

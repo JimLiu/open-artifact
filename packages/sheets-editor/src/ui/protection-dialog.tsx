@@ -5,7 +5,7 @@ import { Form } from '../kit/form.tsx';
 import { Button } from '../kit/button.tsx';
 import { FieldCombobox, FieldTextInput } from '../kit/field.tsx';
 import { Separator } from '../kit/separator.tsx';
-import { isComposingKey } from '@open-artifact/ui/keys';
+import { isComposingKey } from '@openartifactsai/ui/keys';
 import { useLingeringValue } from '../agent/done-by-agent.tsx';
 import { swallowRestOfPress } from './press-swallow.ts';
 import { showTitleIfTextOverflows } from './card-rows.tsx';

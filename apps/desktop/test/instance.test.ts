@@ -2,10 +2,10 @@ import type { TestApp as DesktopTestApp } from './lib/app.ts';
 import { present } from './lib/assertions.ts';
 import type { TestProfile } from './lib/env.ts';
 /**
- * One app per profile, and `open-artifact://` links:
+ * One app per profile, and `open-artifacts://` links:
  *
  * - A second start in the same home hands its arguments to the app running and exits 0 at once: its `--open <id>`
- *   and its `open-artifact://artifact/<id>` open as tabs in the first; the first says it would come to the front (test
+ *   and its `open-artifacts://artifact/<id>` open as tabs in the first; the first says it would come to the front (test
  *   mode leaves the screen alone). A link of another form is refused and logged, and nothing opens.
  * - Two apps in different homes run side by side.
  * - A link as a start's argument opens its artifact; macOS's `open-url` (called as the system would, test mode's
@@ -23,9 +23,9 @@ import { daemonState, freePort, leftovers, makeProfile, stopDaemon, until } from
 
 const T = { timeout: 120_000 };
 const js = (value: unknown) => JSON.stringify(value);
-const link = (id: string) => `open-artifact://artifact/${id}`;
+const link = (id: string) => `open-artifacts://artifact/${id}`;
 
-describe('one app per profile; open-artifact:// links', () => {
+describe('one app per profile; open-artifacts:// links', () => {
   let profile: TestProfile;
   let other: TestProfile;
   let port: number;
@@ -97,9 +97,9 @@ describe('one app per profile; open-artifact:// links', () => {
     await secondStart([link(ids.Beacon)]);
     assert.ok(await until(async () => (await tabIds(first)).includes(ids.Beacon), 15_000), js(await first.state()));
     const before = await tabIds(first);
-    await secondStart([`open-artifact://artifact/${ids.Cobalt}/extra`, `open-artifact://type/docs`]);
-    await first.line(new RegExp(`link refused \\(second start\\): open-artifact://artifact/${ids.Cobalt}/extra`));
-    await first.line(/link refused \(second start\): open-artifact:\/\/type\/docs/);
+    await secondStart([`open-artifacts://artifact/${ids.Cobalt}/extra`, `open-artifacts://type/docs`]);
+    await first.line(new RegExp(`link refused \\(second start\\): open-artifacts://artifact/${ids.Cobalt}/extra`));
+    await first.line(/link refused \(second start\): open-artifacts:\/\/type\/docs/);
     assert.deepEqual(await tabIds(first), before, 'a refused link opened something');
   });
 
@@ -115,9 +115,9 @@ describe('one app per profile; open-artifact:// links', () => {
     const before = await tabIds(first);
     for (const bad of [
       `https://example.com/artifact/${ids.Ember}`,
-      `open-artifact://artifact/${ids.Ember}?x=1`,
-      'open-artifact://artifact/../../etc',
-      'open-artifact://',
+      `open-artifacts://artifact/${ids.Ember}?x=1`,
+      'open-artifacts://artifact/../../etc',
+      'open-artifacts://',
     ]) {
       assert.equal(await first.chrome.evaluate<boolean>(`desktop.test.openUrl(${js(bad)})`), false, bad);
       await first.line(new RegExp(`link refused \\(open-url\\): ${bad.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}`));
@@ -147,7 +147,7 @@ describe('one app per profile; open-artifact:// links', () => {
 
   it("a link as a start's argument opens its artifact; nothing registers the scheme", T, async () => {
     await first.quit({ force: true });
-    first = await launchApp(profile, port, { args: [link(ids.Ember), 'open-artifact://nope', '--open', ids.Fjord] });
+    first = await launchApp(profile, port, { args: [link(ids.Ember), 'open-artifacts://nope', '--open', ids.Fjord] });
     await first.line(/\[desktop\] ready /);
     await first.connect();
     assert.ok(
@@ -157,9 +157,9 @@ describe('one app per profile; open-artifact:// links', () => {
       }, 20_000),
       js(await first.state()),
     );
-    await first.line(/link refused \(arguments\): open-artifact:\/\/nope/);
+    await first.line(/link refused \(arguments\): open-artifacts:\/\/nope/);
     assert.equal(
-      first.lines.some((l) => /protocol client|lsregister|registered .*open-artifact/i.test(l)),
+      first.lines.some((l) => /protocol client|lsregister|registered .*open-artifacts/i.test(l)),
       false,
     );
   });

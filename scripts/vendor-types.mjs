@@ -1,6 +1,6 @@
 /**
  * Vendors the built-in types with one shared type server, for the bundles that carry the daemon (the skill, so the
- * plugins and @open-artifact/cli, and the DSH plugin):
+ * plugins and @openartifactsai/cli, and the DSH plugin):
  *
  *   vendor/type-server/                       the built server (scripts/build.mjs's dist/server/): cli.mjs, every
  *                                             editor, support.js, sheets.wasm, motion-tools.html, the PDF reader, the Shell
@@ -28,10 +28,10 @@ export function readBuiltinTypeIds(repo) {
   return JSON.parse(match[1].replace(/'/g, '"'));
 }
 
-/** Whether the type folder is a page type: its artifact-type.json says openArtifact.style "page". */
+/** Whether the type folder is a page type: its artifact-type.json says openArtifacts.style "page". */
 export function isPageType(dir) {
   try {
-    return JSON.parse(readFileSync(join(dir, 'artifact-type.json'), 'utf8'))?.openArtifact?.style === 'page';
+    return JSON.parse(readFileSync(join(dir, 'artifact-type.json'), 'utf8'))?.openArtifacts?.style === 'page';
   } catch {
     return false;
   }
@@ -63,12 +63,12 @@ export function missingTypeServerFiles(serverDir, serverTypes) {
     .map(({ path }) => path);
 }
 
-/** Paths missing from a built skill folder (`skills/open-artifact/`) before it can be packaged or shipped. */
+/** Paths missing from a built skill folder (`skills/open-artifacts/`) before it can be packaged or shipped. */
 export function missingSkillVendorFiles(skillDir, { repo, types = readBuiltinTypeIds(repo) }) {
   const serverTypes = serverTypeIds(repo, types);
   const required = [
-    { path: 'scripts/open-artifact.mjs', kind: 'file' },
-    { path: 'vendor/open-artifact.mjs', kind: 'file' },
+    { path: 'scripts/open-artifacts.mjs', kind: 'file' },
+    { path: 'vendor/open-artifacts.mjs', kind: 'file' },
     { path: 'vendor/runtime.json', kind: 'file' },
     { path: 'vendor/shell/index.html', kind: 'file' },
     { path: 'vendor/home/index.html', kind: 'file' },
@@ -155,7 +155,7 @@ export function vendorTypes({ repo, vendor, types, warn = console.warn, log = ()
       recursive: true,
       filter: (path) => basename(path) !== 'node_modules' && !(path + sep).startsWith(ownScripts),
     });
-    // A page type (openArtifact.style "page") has no CLI of its own: frame-host runs its artifacts.
+    // A page type (openArtifacts.style "page") has no CLI of its own: frame-host runs its artifacts.
     if (built && !isPageType(from)) {
       mkdirSync(join(to, 'scripts'), { recursive: true });
       writeFileSync(join(to, 'scripts', 'cli.mjs'), SHIM, { mode: 0o755 });

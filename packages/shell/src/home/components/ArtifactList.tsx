@@ -1,9 +1,9 @@
 /** The artifact library: a card per artifact, opening its Shell. */
 
-import { DATE_RANGES, NO_PROJECT, projectChoices, projectName, SHARINGS, type ArtifactView, type DateRange, type ProjectChoice, type Sharing } from '@open-artifact/protocol';
+import { DATE_RANGES, NO_PROJECT, projectChoices, projectName, SHARINGS, type ArtifactView, type DateRange, type ProjectChoice, type Sharing } from '@openartifactsai/protocol';
 import { Cloud, Copy, Ellipsis, ExternalLink, Folder, Globe, Link, ListFilter, MessageSquare, Pencil, Pin, PinOff, Search, Trash2, TriangleAlert, X } from 'lucide-react';
 import { useState, type MouseEvent, type ReactNode } from 'react';
-import { Button, EmptyState, IconButton, Menu, MenuCheckboxItem, MenuItem, MenuSeparator, MenuSubmenu, TextInput } from '@open-artifact/ui';
+import { Button, EmptyState, IconButton, Menu, MenuCheckboxItem, MenuItem, MenuSeparator, MenuSubmenu, TextInput } from '@openartifactsai/ui';
 import { OwnerBadge } from '../../components/OwnerBadge.tsx';
 import { ago } from '../../lib/format.ts';
 import { locale, t, type MessageKey } from '../../lib/i18n.ts';

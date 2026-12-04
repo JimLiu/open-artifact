@@ -1,4 +1,4 @@
-import type { ArtifactView } from '@open-artifact/protocol';
+import type { ArtifactView } from '@openartifactsai/protocol';
 import type { TestApp as DesktopTestApp } from './lib/app.ts';
 import { replyValue } from './lib/assertions.ts';
 import type { Page as TestPage } from './lib/cdp.ts';

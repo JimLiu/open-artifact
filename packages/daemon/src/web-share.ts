@@ -21,7 +21,7 @@ import { watch, type FSWatcher } from 'node:fs';
 import { hostname } from 'node:os';
 import {
   DEFAULT_SHARE_ENDPOINT,
-  OpenArtifactError,
+  OpenArtifactsError,
   WEB_SHARE_DISABLED,
   WEB_SHARE_PREVIEW_MAX_BYTES,
   WEB_SHARE_UPLOADS_AT_ONCE,
@@ -30,7 +30,7 @@ import {
   type ArtifactRecord,
   type ArtifactWebShare,
   type LibraryEvent,
-  type OpenArtifactSettings,
+  type OpenArtifactsSettings,
   type WebShare,
   type WebShareAccountView,
   type WebShareAutoView,
@@ -46,14 +46,14 @@ import {
   type WebShareSignInStart,
   type WebShareStatusView,
   type WebShareUser,
-} from '@open-artifact/protocol';
+} from '@openartifactsai/protocol';
 import { files, readJson, writeJson } from './paths.ts';
 import { sleepFor } from './remote.ts';
 import type { ArtifactStore } from './store.ts';
 import { WebShareClient, checkShareEndpoint, notSignedIn, pollShareDevice, webShareDetail } from './web-share-client.ts';
 import { listSharedFiles, listingDigest, manifestFiles, readShared, type HashCache, type SharedFile, type SharedListing } from './web-share-files.ts';
 
-/** How long after the folder goes quiet an automatic update runs (`OPEN_ARTIFACT_SHARE_AUTO_MS` in tests). */
+/** How long after the folder goes quiet an automatic update runs (`OPEN_ARTIFACTS_SHARE_AUTO_MS` in tests). */
 export const SHARE_AUTO_DELAY_MS = 30_000;
 
 /**
@@ -121,7 +121,7 @@ interface SignInFlow {
   expiresAt: number;
   abort: AbortController;
   done: Promise<WebShareUser>;
-  outcome: { user: WebShareUser } | { error: OpenArtifactError } | null;
+  outcome: { user: WebShareUser } | { error: OpenArtifactsError } | null;
 }
 
 /** One upload under way. */
@@ -150,7 +150,7 @@ interface AutoState {
 /** Options of {@link WebShareHub}. */
 export interface WebShareHubOptions {
   store: ArtifactStore;
-  settings: () => OpenArtifactSettings;
+  settings: () => OpenArtifactsSettings;
   /** This runtime's version: the manifest's `runtime`, and the device's client version. */
   version: string;
   /** Opens the approval page in this computer's browser; `null` never does. */
@@ -209,9 +209,9 @@ export class WebShareHub {
 
   private requireEnabled(): void {
     if (this.enabled()) return;
-    throw new OpenArtifactError(WEB_SHARE_DISABLED, 'Sharing to the web is turned off on this computer (share.enabled is false).', {
+    throw new OpenArtifactsError(WEB_SHARE_DISABLED, 'Sharing to the web is turned off on this computer (share.enabled is false).', {
       status: 403,
-      fix: 'The person turns it on: open-artifact config set share.enabled true.',
+      fix: 'The person turns it on: open-artifacts config set share.enabled true.',
     });
   }
 
@@ -295,14 +295,14 @@ export class WebShareHub {
     const endpoint = this.endpoint(options.endpoint);
     this.flows.get(endpoint)?.abort.abort();
     const client = this.client(endpoint);
-    const start = await client.deviceStart({ client: { name: hostname() || 'Open Artifact', app: options.app ?? 'cli', version: this.o.version } });
-    if (this.closed) throw new OpenArtifactError('timeout', 'The daemon is stopping.');
+    const start = await client.deviceStart({ client: { name: hostname() || 'Open Artifacts', app: options.app ?? 'cli', version: this.o.version } });
+    if (this.closed) throw new OpenArtifactsError('timeout', 'The daemon is stopping.');
     const abort = new AbortController();
     const flow: SignInFlow = { start, expiresAt: Date.now() + start.expires_in * 1000, abort, outcome: null, done: Promise.resolve({ id: '', name: '' }) };
     flow.done = pollShareDevice(client, start, { signal: abort.signal, ...(this.o.sleep ? { sleep: this.o.sleep } : {}) }).then(
       (token) => {
         if (abort.signal.aborted) {
-          flow.outcome = { error: new OpenArtifactError('cancelled', 'The sign-in was given up.') };
+          flow.outcome = { error: new OpenArtifactsError('cancelled', 'The sign-in was given up.') };
           throw flow.outcome.error;
         }
         const data = this.readAccounts();
@@ -314,7 +314,7 @@ export class WebShareHub {
         return token.user;
       },
       (error: unknown) => {
-        const failure = error instanceof OpenArtifactError ? error : new OpenArtifactError('error', message(error));
+        const failure = error instanceof OpenArtifactsError ? error : new OpenArtifactsError('error', message(error));
         flow.outcome = { error: failure };
         this.o.emit?.({ type: 'webshare/account' });
         throw failure;
@@ -338,7 +338,7 @@ export class WebShareHub {
   async signInResult(rawEndpoint: unknown, ms: number): Promise<{ status: 'done'; user: WebShareUser } | { status: 'pending' }> {
     const endpoint = this.endpoint(rawEndpoint);
     const flow = this.flows.get(endpoint);
-    if (!flow) throw new OpenArtifactError('not_found', `No sign-in to ${endpoint} is under way.`, { fix: 'open-artifact account login' });
+    if (!flow) throw new OpenArtifactsError('not_found', `No sign-in to ${endpoint} is under way.`, { fix: 'open-artifacts account login' });
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([flow.done.catch(() => undefined), new Promise((done) => (timer = setTimeout(done, Math.max(0, ms))))]);
@@ -374,7 +374,7 @@ export class WebShareHub {
     try {
       await this.client(endpoint).revoke();
     } catch (error) {
-      if ((error as OpenArtifactError).code !== 'unauthorized') {
+      if ((error as OpenArtifactsError).code !== 'unauthorized') {
         revoked = false;
         this.o.log(`share: could not revoke the token at ${endpoint}: ${message(error)}`);
       }
@@ -420,18 +420,18 @@ export class WebShareHub {
   }
 
   /** Why the service would refuse this listing before anything is sent, or `null`. */
-  private refusal(record: ArtifactRecord, listing: SharedListing, meta: WebShareMeta): OpenArtifactError | null {
+  private refusal(record: ArtifactRecord, listing: SharedListing, meta: WebShareMeta): OpenArtifactsError | null {
     if (!meta.types.includes(record.type)) {
-      return new OpenArtifactError('unsupported_type', `The share service cannot show ${record.type} artifacts yet.`, { status: 422, current: { types: meta.types } satisfies WebShareErrorDetail });
+      return new OpenArtifactsError('unsupported_type', `The share service cannot show ${record.type} artifacts yet.`, { status: 422, current: { types: meta.types } satisfies WebShareErrorDetail });
     }
     if (!webShareViewerFor(this.o.version, meta.viewers)) {
-      return new OpenArtifactError('viewer_too_new', `This Open Artifact (${this.o.version}) is newer than every viewer of the share service. Try again later.`, {
+      return new OpenArtifactsError('viewer_too_new', `This Open Artifacts (${this.o.version}) is newer than every viewer of the share service. Try again later.`, {
         status: 409,
         current: { viewers: meta.viewers } satisfies WebShareErrorDetail,
       });
     }
-    const over = (limit: string, value: number, words: string): OpenArtifactError =>
-      new OpenArtifactError('too_large', words, { status: 413, current: { limit, value } satisfies WebShareErrorDetail });
+    const over = (limit: string, value: number, words: string): OpenArtifactsError =>
+      new OpenArtifactsError('too_large', words, { status: 413, current: { limit, value } satisfies WebShareErrorDetail });
     if (listing.files.length > meta.limits.files) return over('files', listing.files.length, `It has ${listing.files.length} files; a share takes at most ${meta.limits.files}.`);
     if (listing.bytes > meta.limits.share_bytes) return over('share_bytes', listing.bytes, `It is ${listing.bytes} bytes; a share takes at most ${meta.limits.share_bytes} bytes.`);
     const big = listing.files.find((f) => f.size > meta.limits.file_bytes);
@@ -447,12 +447,12 @@ export class WebShareHub {
     const account = this.stored(endpoint);
     const listing = this.listing(record);
     let meta: WebShareMeta | null = null;
-    let refusal: OpenArtifactError | null = null;
+    let refusal: OpenArtifactsError | null = null;
     try {
       meta = await this.meta(endpoint);
       refusal = this.refusal(record, listing, meta);
     } catch (error) {
-      refusal = error instanceof OpenArtifactError ? error : new OpenArtifactError('connect_failed', message(error));
+      refusal = error instanceof OpenArtifactsError ? error : new OpenArtifactsError('connect_failed', message(error));
     }
     return {
       id: record.id,
@@ -480,7 +480,7 @@ export class WebShareHub {
     this.requireEnabled();
     const record = this.record(rawId);
     if (record.share) {
-      throw new OpenArtifactError('conflict', `${record.id} is shared already (${record.share.url}).`, { status: 409, fix: `Update it: open-artifact share ${record.id} --update.` });
+      throw new OpenArtifactsError('conflict', `${record.id} is shared already (${record.share.url}).`, { status: 409, fix: `Update it: open-artifacts share ${record.id} --update.` });
     }
     await this.run(record, 'start', options);
     return this.status(record.id);
@@ -505,7 +505,7 @@ export class WebShareHub {
    * again, so the record and `ended` say so. Quiet: the refusal itself is what the caller answers.
    */
   private async gone(id: string, error: unknown): Promise<void> {
-    const code = (error as OpenArtifactError)?.code;
+    const code = (error as OpenArtifactsError)?.code;
     if (code !== 'not_found' && code !== 'conflict' && code !== 'forbidden') return;
     if (!this.o.store.get(id)?.share || this.ops.has(id)) return;
     await this.refresh(id).catch(() => undefined);
@@ -528,7 +528,7 @@ export class WebShareHub {
       await this.client(share.endpoint).remove(share.id);
     } catch (error) {
       // Gone there already (stopped elsewhere, removed): nothing is left to stop.
-      if ((error as OpenArtifactError).code !== 'not_found') throw error;
+      if ((error as OpenArtifactsError).code !== 'not_found') throw error;
     }
     this.disarm(record.id);
     this.progress.delete(record.id);
@@ -578,7 +578,7 @@ export class WebShareHub {
       try {
         remote = (await this.client(ended.endpoint).get(ended.share)).share;
       } catch (error) {
-        if ((error as OpenArtifactError).code !== 'not_found') throw error;
+        if ((error as OpenArtifactsError).code !== 'not_found') throw error;
       }
       if (!remote) this.setEnded(record.id, { ...ended, status: 'gone' });
       return { ...this.status(record.id), remote };
@@ -587,7 +587,7 @@ export class WebShareHub {
     try {
       remote = (await this.client(share.endpoint).get(share.id)).share;
     } catch (error) {
-      if ((error as OpenArtifactError).code !== 'not_found') throw error;
+      if ((error as OpenArtifactsError).code !== 'not_found') throw error;
     }
     if (!remote || remote.status === 'revoked' || remote.status === 'removed') {
       this.disarm(record.id);
@@ -639,7 +639,7 @@ export class WebShareHub {
 
   /** Runs one start or update of the artifact; one at a time per artifact (`conflict` while another runs). */
   private async run(record: ArtifactRecord, kind: 'start' | 'update', options: { allow_copy?: boolean; title?: string }): Promise<void> {
-    if (this.ops.get(record.id)) throw new OpenArtifactError('conflict', `${record.id} is being uploaded to the share service already.`, { status: 409 });
+    if (this.ops.get(record.id)) throw new OpenArtifactsError('conflict', `${record.id} is being uploaded to the share service already.`, { status: 409 });
     const abort = new AbortController();
     const op: Operation = { kind, abort, done: Promise.resolve() };
     op.done = (async () => {
@@ -650,11 +650,11 @@ export class WebShareHub {
         for (let attempt = 0; ; attempt++) {
           const changed = await this.upload(record.id, kind, options, progress, abort.signal);
           if (!changed) break;
-          if (attempt >= 1) throw new OpenArtifactError('conflict', 'Files kept changing while they were uploaded. Try again once the artifact is quiet.', { status: 409 });
+          if (attempt >= 1) throw new OpenArtifactsError('conflict', 'Files kept changing while they were uploaded. Try again once the artifact is quiet.', { status: 409 });
         }
         this.setProgress(record.id, { ...progress, phase: 'done', error: null, code: null, at: new Date().toISOString() });
       } catch (error) {
-        const failure = error instanceof OpenArtifactError ? error : new OpenArtifactError('error', message(error));
+        const failure = error instanceof OpenArtifactsError ? error : new OpenArtifactsError('error', message(error));
         this.setProgress(record.id, { ...progress, phase: 'failed', error: failure.message, code: failure.code, at: new Date().toISOString() });
         this.o.log(`share: ${kind === 'start' ? 'sharing' : 'updating'} ${record.id} failed: ${failure.code}: ${failure.message}`);
         throw failure;
@@ -674,7 +674,7 @@ export class WebShareHub {
    */
   private async upload(id: string, kind: 'start' | 'update', options: { allow_copy?: boolean; title?: string }, progress: WebShareProgress, signal: AbortSignal): Promise<boolean> {
     const stopped = (): void => {
-      if (signal.aborted) throw new OpenArtifactError('cancelled', 'The upload was stopped.', { status: 409 });
+      if (signal.aborted) throw new OpenArtifactsError('cancelled', 'The upload was stopped.', { status: 409 });
     };
     const record = this.record(id);
     const share = record.share ?? null;
@@ -755,7 +755,7 @@ export class WebShareHub {
           return false;
         } catch (error) {
           const missing = webShareDetail(error).missing;
-          if ((error as OpenArtifactError).code !== 'incomplete' || round >= 1 || !missing?.length) throw error;
+          if ((error as OpenArtifactsError).code !== 'incomplete' || round >= 1 || !missing?.length) throw error;
           todo = send(missing);
         }
       }
@@ -808,10 +808,10 @@ export class WebShareHub {
             await client.upload(uploadUrl, file.path, bytes, sha256, both);
             break;
           } catch (error) {
-            const code = (error as OpenArtifactError).code;
+            const code = (error as OpenArtifactsError).code;
             if (both.aborted) {
               if (changed) return;
-              throw new OpenArtifactError('cancelled', 'The upload was stopped.', { status: 409 });
+              throw new OpenArtifactsError('cancelled', 'The upload was stopped.', { status: 409 });
             }
             if (!UPLOAD_RETRIES.has(code) || attempt >= UPLOAD_TRIES) throw error;
             const retryAfter = webShareDetail(error).retry_after;
@@ -829,7 +829,7 @@ export class WebShareHub {
     const results = await Promise.allSettled(workers);
     const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
     if (failed && !changed) throw failed.reason;
-    if (signal.aborted) throw new OpenArtifactError('cancelled', 'The upload was stopped.', { status: 409 });
+    if (signal.aborted) throw new OpenArtifactsError('cancelled', 'The upload was stopped.', { status: 409 });
     return changed;
   }
 
@@ -888,7 +888,7 @@ export class WebShareHub {
         await this.client(left.endpoint).remove(left.share);
         this.o.log(`share: deleted the unfinished share ${left.share} of ${id}`);
       } catch (error) {
-        const code = (error as OpenArtifactError).code;
+        const code = (error as OpenArtifactsError).code;
         if (code !== 'not_found' && code !== 'unauthorized' && code !== 'forbidden') {
           this.o.log(`share: could not delete the unfinished share ${left.share} yet: ${message(error)}`);
           continue;
@@ -1050,7 +1050,7 @@ export class WebShareHub {
       await this.run(record, 'update', {});
       Object.assign(state, { failures: 0, lastError: null, code: null, notBefore: 0, limited: 0 });
     } catch (error) {
-      const failure = error instanceof OpenArtifactError ? error : new OpenArtifactError('error', message(error));
+      const failure = error instanceof OpenArtifactsError ? error : new OpenArtifactsError('error', message(error));
       state.failures++;
       if (failure.code === 'cancelled' || AUTO_STOPS.has(failure.code)) {
         Object.assign(state, { lastError: failure.message, code: failure.code });
@@ -1077,8 +1077,8 @@ export class WebShareHub {
 }
 
 /** The refusal of a share action on an artifact that is not shared. */
-function notShared(id: string): OpenArtifactError {
-  return new OpenArtifactError('not_found', `${id} is not shared to the web.`, { status: 404, fix: `Share it: open-artifact share ${id}.` });
+function notShared(id: string): OpenArtifactsError {
+  return new OpenArtifactsError('not_found', `${id} is not shared to the web.`, { status: 404, fix: `Share it: open-artifacts share ${id}.` });
 }
 
 /** What {@link WebShareStatusView.ended} shows of a kept ending. */

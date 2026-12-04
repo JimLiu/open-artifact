@@ -1,9 +1,9 @@
 /**
- * The plugin's own words, beside the page's (`@open-artifact/library-page`): what a new session's input starts with
+ * The plugin's own words, beside the page's (`@openartifactsai/library-page`): what a new session's input starts with
  * (`prompt.*`, page-host.ts) and the chat cards (`card.*`, components/EventCards.tsx). They are registered with the
  * page's under one namespace (index.tsx), so a host translate function bound to it knows both.
  */
-import { en as pageEn, fill, zh as pageZh } from '@open-artifact/library-page/words';
+import { en as pageEn, fill, zh as pageZh } from '@openartifactsai/library-page/words';
 
 /** Chinese. The keys of the plugin's own words. */
 export const dshZh = {

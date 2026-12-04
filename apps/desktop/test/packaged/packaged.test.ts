@@ -3,12 +3,12 @@ import { present } from '../lib/assertions.ts';
 import type { TestProfile } from '../lib/env.ts';
 import type { AppPlist } from '../lib/plist.ts';
 /**
- * The packaged app (`npm run package` first: `dist/Open Artifact-darwin-arm64/Open Artifact.app`), its key checks
+ * The packaged app (`npm run package` first: `dist/Open Artifacts-darwin-arm64/Open Artifacts.app`), its key checks
  * again. Run with `npm run test:packaged`.
  *
  * Packaged, the app with no arguments uses the person's own home and port: so it is only ever started here, through
  * `launchApp(…, { binary })`, with `--home` a throwaway folder, a port that is not 4800, `--test-mode` (no shown window,
- * no Dock icon, nothing done outside the app) and the throwaway profile's HOME, OPEN_ARTIFACT_HOME and TMPDIR. The first
+ * no Dock icon, nothing done outside the app) and the throwaway profile's HOME, OPEN_ARTIFACTS_HOME and TMPDIR. The first
  * check proves that with these it uses the throwaway folder and nothing else.
  *
  * - With no `node` on PATH, a new Docs, Sheets, Slides and Whiteboard each open to their editor; the daemon and every
@@ -29,8 +29,8 @@ import { TYPES, editorFrame } from '../lib/editing.ts';
 import { APP, NO_NODE_PATH, alive, daemonState, freePort, leftovers, makeProfile, processes, stopDaemon, treeOf, until } from '../lib/env.ts';
 
 const T = { timeout: 240_000 };
-const BUNDLE = join(APP, 'dist', 'Open Artifact-darwin-arm64', 'Open Artifact.app');
-const binaryOf = (bundle: string) => join(bundle, 'Contents', 'MacOS', 'Open Artifact');
+const BUNDLE = join(APP, 'dist', 'Open Artifacts-darwin-arm64', 'Open Artifacts.app');
+const binaryOf = (bundle: string) => join(bundle, 'Contents', 'MacOS', 'Open Artifacts');
 
 describe('the packaged app', () => {
   let profile: TestProfile;
@@ -145,7 +145,7 @@ describe('the packaged app', () => {
     await stopDaemon(profile);
     const into = join(profile.root, 'moved');
     mkdirSync(into, { recursive: true });
-    moved = join(into, 'Open Artifact.app');
+    moved = join(into, 'Open Artifacts.app');
     execFileSync('/usr/bin/ditto', [BUNDLE, moved]);
     execFileSync('/usr/bin/codesign', ['--verify', '--strict', moved]);
     await start(['--open', made.sheets], moved);
@@ -155,7 +155,7 @@ describe('the packaged app', () => {
     const tree = treeOf(present(daemonState(profile)).pid, processes());
     assert.ok(tree.length >= 2, "no type server under the moved copy's daemon");
     for (const p of tree) assert.ok(p.command.startsWith(binaryOf(moved)), `not the moved copy's executable: ${p.command}`);
-    assert.match(readFileSync(join(moved, 'Contents', 'Info.plist'), 'utf8'), /dev\.openartifact\.desktop/);
+    assert.match(readFileSync(join(moved, 'Contents', 'Info.plist'), 'utf8'), /dev\.openartifacts\.desktop/);
     await stop();
   });
 });

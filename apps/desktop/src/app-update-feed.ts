@@ -1,5 +1,5 @@
 // Shared by the desktop updater and the release publisher. Desktop tags are independent of npm's v* tags/Latest.
-export const UPDATE_REPOSITORY = 'JimLiu/open-artifact';
+export const UPDATE_REPOSITORY = 'openartifactsai/open-artifacts';
 export const UPDATE_FEED = 'desktop-updates-darwin-arm64.json';
 const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 export const record = (value: unknown): Record<string, unknown> =>
@@ -28,8 +28,8 @@ export function updateFeed(version: string, size: number, sha256: string, reposi
   return {
     currentRelease: version,
     releases: [{ version, updateTo: {
-      version, name: `Open Artifact Desktop ${version}`,
-      url: `${base}/Open-Artifact-${version}-darwin-arm64.zip`, size, sha256,
+      version, name: `Open Artifacts Desktop ${version}`,
+      url: `${base}/Open-Artifacts-${version}-darwin-arm64.zip`, size, sha256,
     } }],
   };
 }
@@ -63,7 +63,7 @@ export function selectRelease(releases: unknown[], current: string): DesktopRele
     if (!stableVersion(version) || compareVersions(version, current) <= 0 || (newest && compareVersions(version, newest.version) <= 0)) continue;
     const assets = Array.isArray(release.assets) ? release.assets.map(record) : [];
     const feed = assets.find(asset => asset.name === UPDATE_FEED && asset.state === 'uploaded');
-    const zip = assets.find(asset => asset.name === `Open-Artifact-${version}-darwin-arm64.zip` && asset.state === 'uploaded');
+    const zip = assets.find(asset => asset.name === `Open-Artifacts-${version}-darwin-arm64.zip` && asset.state === 'uploaded');
     if (!feed || !zip || !Number.isSafeInteger(zip.size) || Number(zip.size) <= 0) continue;
     newest = {
       version, feed: `${releaseBase(version)}/${UPDATE_FEED}`,

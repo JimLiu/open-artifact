@@ -1,12 +1,12 @@
 /**
  * The Artifacts page's Host routes. The page is served by the DSH app at the app's origin, and the daemon answers only
- * its own origin or its token: these routes carry the page's calls to the daemon's Library API (`/api/open-artifact.*`) with the
+ * its own origin or its token: these routes carry the page's calls to the daemon's Library API (`/api/open-artifacts.*`) with the
  * token, and answer in the page's shapes (src/shared/routes.ts). Nothing here keeps state of its own: the library, the
  * opened times and the thumbnails are the daemon's, so every harness's page sees the same.
  */
-import { ensureDaemon, type EnsureDaemonOptions } from '@open-artifact/harness-kit';
-import { LIBRARY_ROUTES, hostToShellOf, type ArtifactView, type DaemonState, type HostToShell, type TypeView } from '@open-artifact/protocol';
-import { artifactList, deleteAnswer, openAnswer, pageView as shapeView, thumbnailStamp, type ChangelogAnswer, type PageArtifact } from '@open-artifact/library-page/library';
+import { ensureDaemon, type EnsureDaemonOptions } from '@openartifactsai/harness-kit';
+import { LIBRARY_ROUTES, hostToShellOf, type ArtifactView, type DaemonState, type HostToShell, type TypeView } from '@openartifactsai/protocol';
+import { artifactList, deleteAnswer, openAnswer, pageView as shapeView, thumbnailStamp, type ChangelogAnswer, type PageArtifact } from '@openartifactsai/library-page/library';
 import { PATHS, SHELL_EVENT, type UpdateCheck } from '../shared/routes.ts';
 import type { DshRoute } from './dsh.ts';
 import type { HostOpens } from './host-open.ts';
@@ -96,7 +96,7 @@ export function libraryApi(options: RouteOptions = {}): LibraryApi {
 
   const send = async (name: string, call: ApiCall = {}): Promise<Response> => {
     const attempt = async (s: Pick<DaemonState, 'url' | 'token'>) => {
-      const url = new URL(`/api/open-artifact.${name}`, s.url);
+      const url = new URL(`/api/open-artifacts.${name}`, s.url);
       for (const [key, value] of Object.entries(call.query ?? {})) if (value != null && value !== '') url.searchParams.set(key, value);
       const headers: Record<string, string> = { Authorization: `Bearer ${s.token}` };
       if (call.body !== undefined) headers['Content-Type'] = call.contentType ?? 'application/json';

@@ -1,5 +1,5 @@
 /**
- * `@open-artifact/harness-kit/embed`: browser code that puts an artifact's Shell page, or the library's home page,
+ * `@openartifactsai/harness-kit/embed`: browser code that puts an artifact's Shell page, or the library's home page,
  * into an agent app's own UI. No Node imports: it runs in the app's renderer (a web page, an Electron or Tauri view).
  *
  * Two ways to show an artifact:
@@ -44,7 +44,7 @@ import {
   type HostTheme,
   type HostToShell,
   type ShellToHost,
-} from '@open-artifact/protocol';
+} from '@openartifactsai/protocol';
 
 export type { ChromeSaved, HostDestination, HostTheme, HostToShell, ShellToHost };
 
@@ -108,7 +108,7 @@ export interface EmbedTransport {
 
 /** The artifact a Shell said hello for. */
 export interface EmbedReadyInfo {
-  /** `open-artifact://artifact/<id>`. */
+  /** `open-artifacts://artifact/<id>`. */
   artifact: string;
   id: string;
   title: string;
@@ -279,7 +279,7 @@ export function embedArtifact(target: EmbedFrame | EmbedTransport, options: Embe
     if (options.toolbar) caps.toolbar = true;
     if (options.switcher) caps.switcher = true;
     return {
-      openArtifact: 'host_hello',
+      openArtifacts: 'host_hello',
       caps,
       protocol: HOST_PROTOCOL,
       ...(options.agentName ? { agentName: options.agentName } : {}),
@@ -308,7 +308,7 @@ export function embedArtifact(target: EmbedFrame | EmbedTransport, options: Embe
   const onShellMessage = (raw: unknown): void => {
     const message: ShellToHost | null = shellToHostOf(raw);
     if (!message || stopped) return;
-    switch (message.openArtifact) {
+    switch (message.openArtifacts) {
       case 'shell_hello':
         info = { artifact: message.artifact, id: message.id, title: message.title, type: message.type, version: message.version, protocol: message.protocol };
         helloed = true;
@@ -316,7 +316,7 @@ export function embedArtifact(target: EmbedFrame | EmbedTransport, options: Embe
         break;
       case 'shell_ready': {
         // A top-level view's hello may have come before the host listened: what `shell_ready` says is enough.
-        info ??= { artifact: message.artifact, id: message.artifact.replace(/^open-artifact:\/\/artifact\//, ''), title: '', type: '', version: '', protocol: HOST_PROTOCOL };
+        info ??= { artifact: message.artifact, id: message.artifact.replace(/^open-artifacts:\/\/artifact\//, ''), title: '', type: '', version: '', protocol: HOST_PROTOCOL };
         const ready = info;
         safely(() => options.onReady?.(ready));
         resolveReady(ready);
@@ -356,12 +356,12 @@ export function embedArtifact(target: EmbedFrame | EmbedTransport, options: Embe
         break;
       }
       case 'model_use': {
-        const { openArtifact: _kind, ...use } = message;
+        const { openArtifacts: _kind, ...use } = message;
         safely(() => options.onModelUse?.(use));
         break;
       }
       case 'model_notice': {
-        const { openArtifact: _kind, ...notice } = message;
+        const { openArtifacts: _kind, ...notice } = message;
         safely(() => options.onModelNotice?.(notice));
         break;
       }
@@ -396,7 +396,7 @@ export function embedArtifact(target: EmbedFrame | EmbedTransport, options: Embe
     },
     ready,
     goto(hash) {
-      if (typeof hash === 'string' && hash) send({ openArtifact: 'goto', hash });
+      if (typeof hash === 'string' && hash) send({ openArtifacts: 'goto', hash });
     },
     setTheme(next) {
       theme = next;
@@ -432,7 +432,7 @@ export interface EmbedLibraryOptions {
   agentName?: string;
   theme?: HostTheme;
   /** Show this artifact (sets caps `artifacts`: the page sends it instead of navigating). */
-  onOpenArtifact?(artifact: LibraryArtifact): void;
+  onOpenArtifacts?(artifact: LibraryArtifact): void;
   onOpenSession?(request: { session: string | null; harness: string }): void;
   onNewSession?(request: { prompt: string; artifact: string }): void;
   /** The home page took the host's answer. */
@@ -464,12 +464,12 @@ export function embedLibrary(iframe: EmbedFrame, options: EmbedLibraryOptions = 
   const hello = (): HostToShell => {
     const caps: HostCaps = {};
     if (options.onOpenSession || options.onNewSession) caps.sessions = true;
-    if (options.onOpenArtifact) caps.artifacts = true;
+    if (options.onOpenArtifacts) caps.artifacts = true;
     const library: HostLibraryFilter = {};
     if (options.harness) library.harness = options.harness;
     if (options.workspace) library.workspace = options.workspace;
     return {
-      openArtifact: 'host_hello',
+      openArtifacts: 'host_hello',
       caps,
       protocol: HOST_PROTOCOL,
       ...(options.harness ? { harness: options.harness } : {}),
@@ -497,7 +497,7 @@ export function embedLibrary(iframe: EmbedFrame, options: EmbedLibraryOptions = 
     if (stopped || event.source !== iframe.contentWindow || event.origin !== origin) return;
     const data = event.data as Record<string, unknown> | null;
     if (!data || typeof data !== 'object') return;
-    switch (data.openArtifact) {
+    switch (data.openArtifacts) {
       case 'home_hello':
         helloed = true;
         send(hello());
@@ -505,9 +505,9 @@ export function embedLibrary(iframe: EmbedFrame, options: EmbedLibraryOptions = 
       case 'home_ready':
         safely(() => options.onReady?.());
         break;
-      case 'open_artifact': {
+      case 'open_artifacts': {
         const artifact: LibraryArtifact = { url: text(data.url, 200), id: text(data.id, 100), title: text(data.title, 500), type: text(data.type, 100) };
-        if (artifact.url) safely(() => options.onOpenArtifact?.(artifact));
+        if (artifact.url) safely(() => options.onOpenArtifacts?.(artifact));
         break;
       }
       case 'open_session':

@@ -2,8 +2,8 @@
  * The doc's name in the top bar. Someone who may edit clicks it to rename the doc in place: Enter or leaving the field
  * saves, Escape gives up. Someone who may not edit sees a badge saying what they can do instead.
  */
-import { Tip } from '@open-artifact/editor-kit/react';
-import { toast, isComposingKey } from '@open-artifact/ui';
+import { Tip } from '@openartifactsai/editor-kit/react';
+import { toast, isComposingKey } from '@openartifactsai/ui';
 import { Lock, MessageSquare } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { CallDenied, docClient } from '../app/doc-client.ts';

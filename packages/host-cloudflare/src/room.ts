@@ -14,12 +14,12 @@
  * nothing but the read-only editor assets. One shared server would keep evicted artifacts' state (and timers) alive
  * with no one to close them, and route two objects' calls through one `byId`.
  *
- * Paths: the Worker serves `/_open-artifact/editors/<type>/assets/**`, `/_open-artifact/shell/assets/**` and
+ * Paths: the Worker serves `/_open-artifacts/editors/<type>/assets/**`, `/_open-artifacts/shell/assets/**` and
  * `support.js` straight from static assets (they never reach an object). The type server reads only what it rewrites
  * or answers itself — `editors/<type>/index.html`, `shell/index.html`, and assets asked of it directly — through the
  * read-only mount at `/_assets` ({@link ASSETS_ROOT}), which fetches `env.ASSETS`.
  *
- * Internal routes (`/__open-artifact/*`, the agent's actions) are reached without a listener, through the type
+ * Internal routes (`/__open-artifacts/*`, the agent's actions) are reached without a listener, through the type
  * server's `internal(req, res)`: the in-process call is the trust. A page's event socket is a Workers `WebSocketPair`
  * handed to `connect(req, socket)` once the server admitted it (`bridge/ws.ts`).
  *
@@ -45,9 +45,9 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { dirname, join } from 'node:path';
-import type { PrincipalRef } from '@open-artifact/host';
-import type { LinkFile, LinkWrite, LinkWriteResult, OpenArtifactErrorCode } from '@open-artifact/protocol';
-import type { Viewer } from '@open-artifact/runtime/capabilities';
+import type { PrincipalRef } from '@openartifactsai/host';
+import type { LinkFile, LinkWrite, LinkWriteResult, OpenArtifactsErrorCode } from '@openartifactsai/protocol';
+import type { Viewer } from '@openartifactsai/runtime/capabilities';
 import {
   archiveEntries,
   ArchiveTooLarge,
@@ -64,8 +64,8 @@ import {
   type TypeApiLike,
   type TypeServer,
   type TypeServerHosting,
-} from '@open-artifact/type-server';
-import { createArtifactFiles } from '@open-artifact/host/files';
+} from '@openartifactsai/type-server';
+import { createArtifactFiles } from '@openartifactsai/host/files';
 import { bridgeRequest, HEARTBEAT_MS } from './bridge/http.ts';
 import { deferredSocket, type WebSocketPairFactory, type WorkersWebSocket } from './bridge/ws.ts';
 import { mount, mountAssets, type Unmount } from './fs/mounts.ts';
@@ -78,15 +78,15 @@ import { PAGE_HOSTS_TABLE, PAGE_TYPE, pageScaffold, pageTitleOf, RoomFrames, sql
 
 /** Where the editors are mounted (read-only, fetched from the assets binding). */
 export const ASSETS_ROOT = '/_assets';
-/** The assets binding's path the editors are under (`dist/server` copied to `<assets dir>/_open-artifact/`). */
-export const ASSETS_BASE = 'https://assets.invalid/_open-artifact/';
+/** The assets binding's path the editors are under (`dist/server` copied to `<assets dir>/_open-artifacts/`). */
+export const ASSETS_BASE = 'https://assets.invalid/_open-artifacts/';
 /** The request header the Worker names the artifact in (it routes by artifact id). */
-export const ARTIFACT_HEADER = 'x-open-artifact-artifact';
+export const ARTIFACT_HEADER = 'x-open-artifacts-artifact';
 /** How long an artifact stays open with no page and no request, ms (`RoomOptions.idleCloseMs`). */
 export const ROOM_IDLE_CLOSE_MS = 60_000;
 
 /** Who a page connection stands for, kept on its viewer (not sent: JSON leaves symbols out). */
-const PRINCIPAL = Symbol('open-artifact.cloudflare.principal');
+const PRINCIPAL = Symbol('open-artifacts.cloudflare.principal');
 type TaggedViewer = Viewer & { [PRINCIPAL]?: PrincipalRef };
 
 /** A principal as the host core names one. */
@@ -197,7 +197,7 @@ const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
  * Runs `fn` with the error a caller can act on: an `HttpError`-like `{ status, code, message }` as an `Error` with
  * those fields, which survives RPC as its message.
  */
-function roomError(code: OpenArtifactErrorCode | string, message: string, status = 400): Error & { code: string; status: number } {
+function roomError(code: OpenArtifactsErrorCode | string, message: string, status = 400): Error & { code: string; status: number } {
   return Object.assign(new Error(message), { code, status });
 }
 
@@ -470,14 +470,14 @@ export class ArtifactRoom {
     return this.artifactFiles().write(this.requireId(), writes, author);
   }
 
-  /** Runs an action of the type server (`/__open-artifact/actions/<name>`), or a page's frame action; its JSON answer. */
+  /** Runs an action of the type server (`/__open-artifacts/actions/<name>`), or a page's frame action; its JSON answer. */
   async action(name: string, args: Record<string, unknown> = {}): Promise<unknown> {
     const id = this.requireId();
     const server = await this.boot();
     const pages = this.host.pages;
     if (pages && (await this.runsFrames(pages))) return this.framesOf(pages).action(name, args);
     this.ownerName = await this.host.ownerName(id);
-    const request = new Request(`http://127.0.0.1/__open-artifact/actions/${encodeURIComponent(name)}`, {
+    const request = new Request(`http://127.0.0.1/__open-artifacts/actions/${encodeURIComponent(name)}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ id, root: this.rootOf(id), args }),
@@ -557,7 +557,7 @@ export class ArtifactRoom {
     const backend = this.folder?.backend;
     let open = 0;
     if (this.typeServer) {
-      const { req, res, response } = bridgeRequest(new Request('http://127.0.0.1/__open-artifact/health'));
+      const { req, res, response } = bridgeRequest(new Request('http://127.0.0.1/__open-artifacts/health'));
       this.typeServer.internal(req, res);
       open = ((await (await response).json()) as { open?: number }).open ?? 0;
     }
@@ -732,7 +732,7 @@ export class ArtifactRoom {
       daemon: host.typeApi,
       idleMs: 0,
       lanAddresses: () => [],
-      downloadsDir: '/tmp/open-artifact-downloads',
+      downloadsDir: '/tmp/open-artifacts-downloads',
       log: (line) => this.log(`[room ${id}] ${line}`),
     });
     this.typeServer = server;

@@ -11,7 +11,7 @@ import { checkZip, entryBytes, moveIntoPlace, readZip, unpackEntry, unpackEntryS
 import { rawZip, type RawEntry } from './zip-builder.ts';
 
 const RULES: ZipRules = { noun: 'a test zip', maxFiles: 10, maxBytes: 1 << 20, maxFileBytes: 1 << 19 };
-const tmp = mkdtempSync(join(tmpdir(), 'open-artifact-zip-'));
+const tmp = mkdtempSync(join(tmpdir(), 'open-artifacts-zip-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 /** checkZip refuses `entries` with `code`, its message matching `message`. */

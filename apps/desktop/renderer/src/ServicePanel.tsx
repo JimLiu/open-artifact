@@ -7,8 +7,8 @@ import type { DialogProps, WordsProps } from './types.ts';
 // The service panel: the daemon this app shares with the agent apps on this computer. What it runs (version, address,
 // process, profile folder), the apps connected, the editors (type servers) running, the runtime and its updates; the
 // person's restart, stop and start (each asked first, naming the other apps it affects), an editor's restart, the
-// logs folder and `open-artifact doctor`. Every one of them runs in the main process; this page gets display data.
-import { TypeIcon, typeStyle } from '@open-artifact/library-page';
+// logs folder and `open-artifacts doctor`. Every one of them runs in the main process; this page gets display data.
+import { TypeIcon, typeStyle } from '@openartifactsai/library-page';
 import { useEffect, useRef, useState } from 'react';
 import { CloseIcon } from './icons.tsx';
 import { listOf, runtimeDo, runtimeLine, runtimeVersion, serviceDo, uptime } from './service.ts';

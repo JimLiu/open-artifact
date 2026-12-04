@@ -1,13 +1,13 @@
 /**
  * Headless Chrome over the DevTools protocol, with Node's own WebSocket: what a doc's PDF export prints in. No Puppeteer
- * or Playwright, nothing to install; the Chrome is the user's own (`$OPEN_ARTIFACT_CHROME`, else the usual places,
+ * or Playwright, nothing to install; the Chrome is the user's own (`$OPEN_ARTIFACTS_CHROME`, else the usual places,
  * `findChrome` in ../snapshot.ts).
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { stopChild } from '@open-artifact/server-sdk/child';
+import { stopChild } from '@openartifactsai/server-sdk/child';
 
 export { findChrome } from '../snapshot.ts';
 
@@ -61,7 +61,7 @@ const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const exceptionText = (details: ExceptionDetails) => String(details.exception?.description ?? details.text);
 
 export async function launchChrome(chrome: string, args: string[] = []): Promise<Browser> {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'open-artifact-docs-chrome-'));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'open-artifacts-docs-chrome-'));
   const child: ChildProcess = spawn(
     chrome,
     [

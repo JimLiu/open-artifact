@@ -1,15 +1,15 @@
-import type { Harness, OpenRequest } from '@open-artifact/harness-kit';
+import type { Harness, OpenRequest } from '@openartifactsai/harness-kit';
 import type { IpcMainInvokeEvent } from 'electron';
 import type { BlockedRequest, DesktopIpc, DesktopQuestion, DesktopState, LibraryChange, PageCommand, SettingsSnapshot } from './contracts.ts';
 import { errorInfo, objectOf } from './errors.ts';
 import { ipcHandlers } from './ipc.ts';
 import type { MenuType } from './menu.ts';
 /**
- * Open Artifact Desktop: one window with a sidebar, a tab bar and the home page (the window's own React page,
+ * Open Artifacts Desktop: one window with a sidebar, a tab bar and the home page (the window's own React page,
  * renderer/), and one `WebContentsView` per artifact.
  *
- * The app is a host with no agent: it connects with `createHarness({ harness: 'open-artifact-desktop' })`, attaches no
- * session and registers no `wake`. It carries its own runtime (`resources/runtime`, the `@open-artifact/cli` folder)
+ * The app is a host with no agent: it connects with `createHarness({ harness: 'open-artifacts-desktop' })`, attaches no
+ * session and registers no `wake`. It carries its own runtime (`resources/runtime`, the `@openartifactsai/cli` folder)
  * and the kit starts the daemon with this app's executable and ELECTRON_RUN_AS_NODE=1, detached, so the daemon outlives
  * the app (other agent apps share it) and no Node.js needs to be installed. The daemon's token stays in this process:
  * the home page's library calls come here over the preload's bridge and are answered with it (`library.ts`).
@@ -29,15 +29,15 @@ import type { MenuType } from './menu.ts';
  *
  * One app runs per profile (Electron's single-instance lock, on its userData folder): a second start hands its
  * arguments to it and exits 0; the one running comes to the front and opens what they ask (`--open`, links).
- * `open-artifact://artifact/<id>` links (`links.ts`) come from the start's arguments, macOS's `open-url` and a second
+ * `open-artifacts://artifact/<id>` links (`links.ts`) come from the start's arguments, macOS's `open-url` and a second
  * start; the app never registers itself for the scheme.
  *
- *   electron . --home <dir> --port <n> [--open <artifact id>]… [open-artifact://artifact/<id>]…
+ *   electron . --home <dir> --port <n> [--open <artifact id>]… [open-artifacts://artifact/<id>]…
  *              [--test-mode --devtools-port <n> [--locale en|zh] [--theme light|dark] [--thumbnails] [--offline]]
  */
-import { createHarness, readDaemon, runtimeInfo } from '@open-artifact/harness-kit';
-import { thumbnailStamp } from '@open-artifact/library-page/library';
-import { LIBRARY_ROUTES } from '@open-artifact/protocol';
+import { createHarness, readDaemon, runtimeInfo } from '@openartifactsai/harness-kit';
+import { thumbnailStamp } from '@openartifactsai/library-page/library';
+import { LIBRARY_ROUTES } from '@openartifactsai/protocol';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, session, shell } from 'electron';
 import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -118,7 +118,7 @@ function takeArgs(argv: readonly string[], from: string) {
   for (const link of refused) log(`link refused (${from}): ${link.slice(0, 200)}`);
   for (const ref of refs) receive(ref, from);
 }
-/** A link from macOS (`open-url`), or test mode's command: `open-artifact://artifact/<id>` only. */
+/** A link from macOS (`open-url`), or test mode's command: `open-artifacts://artifact/<id>` only. */
 function takeLink(url: unknown, from = 'open-url') {
   const id = linkedArtifact(url);
   if (!id) {
@@ -209,7 +209,7 @@ function settingsView(): SettingsSnapshot {
     /** Where new artifacts go: the folder chosen here (empty: the library's own default, `libraryFolder`). */
     artifactsFolder: settings.get('artifactsFolder'),
     libraryFolder: libraryDefaultFolder(profile.home, { workspace: profile.workspace }),
-    /** The profile folder (the Open Artifact home) and the versions, for the Advanced section. */
+    /** The profile folder (the Open Artifacts home) and the versions, for the Advanced section. */
     home: profile.home,
     versions: { app: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, runtime: carriedVersion },
   };
@@ -252,7 +252,7 @@ async function start() {
   nativeTheme.themeSource = themeSource();
 
   const info = runtimeInfo(runtimeDir);
-  if (!info?.version) throw new Error(`No Open Artifact runtime in ${runtimeDir}: run npm run build in apps/desktop.`);
+  if (!info?.version) throw new Error(`No Open Artifacts runtime in ${runtimeDir}: run npm run build in apps/desktop.`);
   carriedVersion = info.version;
 
   // A daemon already runs for this home: a development or test run must not connect to one on 4800.
@@ -291,7 +291,7 @@ async function start() {
     height: 820,
     minWidth: 720,
     minHeight: 480,
-    title: 'Open Artifact',
+    title: 'Open Artifacts',
     show: !profile.testMode,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#ffffff',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
@@ -351,7 +351,7 @@ async function start() {
   /** The daemon's `host.open` with no session: an agent's open handed to this app ("open agents' artifacts here"). */
   let showOpen: (request: OpenRequest) => Promise<boolean> = async () => false;
   harness = await createHarness({
-    harness: 'open-artifact-desktop',
+    harness: 'open-artifacts-desktop',
     // The runtime this app carries; updates are offered, never installed without the person (a later stage). A shared
     // development run (`--shared-home`) names none: the person's daemon is used as it runs (never replaced by this
     // checkout's), one is started from the runtimes their agents' apps registered, and this checkout's runtime, which
@@ -361,7 +361,7 @@ async function start() {
     daemon: {
       env: daemonEnv(process.env, profile), timeoutMs: 60_000,
       // A development run uses this checkout even when another compatible runtime has a higher version.
-      ...(development && !profile.sharedHome ? { bin: join(runtimeDir, 'scripts', 'open-artifact.mjs') } : {}),
+      ...(development && !profile.sharedHome ? { bin: join(runtimeDir, 'scripts', 'open-artifacts.mjs') } : {}),
     },
     // Views of its own (`view.open` gives a ticket only to `embed: 'view'`); a remote type's page is not shown yet.
     embed: { origins: [], mode: 'view', remote: 'deny' },
@@ -404,7 +404,7 @@ async function start() {
       return { running: view.running, carried: view.carried, available: view.available };
     },
     // Test mode's --offline asks nowhere, as nothing else of the app reaches past this computer then.
-    sources: profile.offline ? null : releaseNotesSources(process.env.OPEN_ARTIFACT_RELEASE_NOTES),
+    sources: profile.offline ? null : releaseNotesSources(process.env.OPEN_ARTIFACTS_RELEASE_NOTES),
   });
 
   /** The daemon's origin and the page origins it lists; refused when a development build reached a daemon on 4800. */
@@ -473,7 +473,7 @@ async function start() {
     },
     // The Shell's own close asks as the bar's close does.
     requestClose: (id: string) => requestClose(id),
-    // A folder moved or renamed outside Open Artifact: the daemon's `folderMissing`.
+    // A folder moved or renamed outside Open Artifacts: the daemon's `folderMissing`.
     folderGone: async (id) => {
       try {
         const record = await library.record(id);
@@ -1208,7 +1208,7 @@ async function start() {
     const key = JSON.stringify([currentArtifact() !== null, harness.connected, tabs.overlay, menuTypes.map((type) => [type.id, type.title])]);
     if (!force && key === menuKey) return;
     menuKey = key;
-    const template = menuTemplate({ t, types: menuTypes, run: fromMenu, enabled, appName: 'Open Artifact' });
+    const template = menuTemplate({ t, types: menuTypes, run: fromMenu, enabled, appName: 'Open Artifacts' });
     for (const name of templateCommands(template)) if (!name.startsWith('new:') && !Object.hasOwn(commands, name)) log(`menu: no command ${name}`);
     Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   }

@@ -1,5 +1,5 @@
 /** The card of a thread being written: the words it will hang on (what the cells are, on several), and its text box. */
-import { ConfirmDialog } from '@open-artifact/ui';
+import { ConfirmDialog } from '@openartifactsai/ui';
 import { type ReactNode, type Ref, useState } from 'react';
 import { assignableIn, cancelComposer, createThread, mentionsAgent } from './actions.ts';
 import { Composer, type SendBoxSpec, useAssignBox } from './Composer.tsx';

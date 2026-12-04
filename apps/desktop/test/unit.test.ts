@@ -43,16 +43,16 @@ describe('profile', () => {
   });
 
   it('takes the home and the port from the environment too; arguments win', () => {
-    assert.equal(dev([], { OPEN_ARTIFACT_HOME: '/tmp/e', OPEN_ARTIFACT_PORT: '4892' }).home, '/tmp/e');
-    assert.equal(dev(['--home=/tmp/a', '--port=4893'], { OPEN_ARTIFACT_HOME: '/tmp/e', OPEN_ARTIFACT_PORT: '4892' }).port, 4893);
-    assert.equal(dev(['--home=/tmp/a', '--port=4893'], { OPEN_ARTIFACT_HOME: '/tmp/e' }).home, '/tmp/a');
+    assert.equal(dev([], { OPEN_ARTIFACTS_HOME: '/tmp/e', OPEN_ARTIFACTS_PORT: '4892' }).home, '/tmp/e');
+    assert.equal(dev(['--home=/tmp/a', '--port=4893'], { OPEN_ARTIFACTS_HOME: '/tmp/e', OPEN_ARTIFACTS_PORT: '4892' }).port, 4893);
+    assert.equal(dev(['--home=/tmp/a', '--port=4893'], { OPEN_ARTIFACTS_HOME: '/tmp/e' }).home, '/tmp/a');
   });
 
   it("a development run refuses the default home, under HOME or under the account's real home", () => {
     assert.match(dev(['--port', '4891']).problems.join(' '), /default home/);
-    assert.match(dev(['--home', '~/.agents/open-artifact', '--port', '4891']).problems.join(' '), /default home/);
+    assert.match(dev(['--home', '~/.agents/open-artifacts', '--port', '4891']).problems.join(' '), /default home/);
     const elsewhere = resolveProfile({
-      argv: ['--home', `${user}/.agents/open-artifact`, '--port', '4891'],
+      argv: ['--home', `${user}/.agents/open-artifacts`, '--port', '4891'],
       packaged: false,
       userHome: '/tmp/fake-home',
       accountHome: user,
@@ -62,7 +62,7 @@ describe('profile', () => {
 
   it('a development run refuses port 4800, and no port at all', () => {
     assert.match(dev(['--home', '/tmp/p', '--port', '4800']).problems.join(' '), /4800/);
-    assert.match(dev(['--home', '/tmp/p'], { OPEN_ARTIFACT_PORT: '4800' }).problems.join(' '), /4800/);
+    assert.match(dev(['--home', '/tmp/p'], { OPEN_ARTIFACTS_PORT: '4800' }).problems.join(' '), /4800/);
     assert.match(dev(['--home', '/tmp/p']).problems.join(' '), /needs a port/);
     assert.match(dev(['--home', '/tmp/p', '--port', 'abc']).problems.join(' '), /not a port/);
   });
@@ -72,12 +72,12 @@ describe('profile', () => {
     assert.deepEqual(profile.problems, []);
     assert.equal(profile.sharedHome, true);
     assert.equal(profile.guarded, false);
-    assert.equal(profile.home, `${user}/.agents/open-artifact`);
+    assert.equal(profile.home, `${user}/.agents/open-artifacts`);
     assert.equal(profile.port, null);
-    assert.equal(present(profile.paths).userData, `${user}/.agents/open-artifact/desktop/user-data`);
-    assert.deepEqual(dev(['--shared-home', '--home', '~/.agents/open-artifact', '--port', '4800']).problems, []);
+    assert.equal(present(profile.paths).userData, `${user}/.agents/open-artifacts/desktop/user-data`);
+    assert.deepEqual(dev(['--shared-home', '--home', '~/.agents/open-artifacts', '--port', '4800']).problems, []);
     // The account's real home folder counts as the default home too.
-    const elsewhere = resolveProfile({ argv: ['--shared-home', '--home', `${user}/.agents/open-artifact`], packaged: false, userHome: '/tmp/fake-home', accountHome: user });
+    const elsewhere = resolveProfile({ argv: ['--shared-home', '--home', `${user}/.agents/open-artifacts`], packaged: false, userHome: '/tmp/fake-home', accountHome: user });
     assert.deepEqual(elsewhere.problems, []);
     assert.equal(dev([]).sharedHome, false);
   });
@@ -86,7 +86,7 @@ describe('profile', () => {
     const other = dev(['--shared-home', '--home', '/tmp/p', '--port', '4891']);
     assert.match(other.problems.join(' '), /uses the default home/);
     assert.equal(other.sharedHome, false);
-    assert.match(dev(['--shared-home'], { OPEN_ARTIFACT_HOME: '/tmp/e' }).problems.join(' '), /uses the default home/);
+    assert.match(dev(['--shared-home'], { OPEN_ARTIFACTS_HOME: '/tmp/e' }).problems.join(' '), /uses the default home/);
     const test = dev(['--shared-home', '--test-mode']);
     assert.match(test.problems.join(' '), /not for test mode/);
     assert.match(test.problems.join(' '), /does not use the default home/);
@@ -100,7 +100,7 @@ describe('profile', () => {
   it("a packaged app runs on the default home and port, with Electron's own folders", () => {
     const profile = resolveProfile({ argv: [], env: {}, packaged: true, userHome: user, accountHome: user });
     assert.deepEqual(profile.problems, []);
-    assert.equal(profile.home, `${user}/.agents/open-artifact`);
+    assert.equal(profile.home, `${user}/.agents/open-artifacts`);
     assert.equal(profile.paths, null);
     assert.equal(profile.guarded, false);
   });
@@ -139,26 +139,26 @@ describe('profile', () => {
 
   it("the daemon starts with the profile's home and port, without another daemon's entry or an agent's session", () => {
     const env = daemonEnv(
-      { PATH: '/bin', OPEN_ARTIFACT_DAEMON_BIN: '/x', OPEN_ARTIFACT_SESSION: 's', OPEN_ARTIFACT_HARNESS: 'h', ELECTRON_RUN_AS_NODE: '1', OA_DESKTOP_TEST: '1' },
+      { PATH: '/bin', OPEN_ARTIFACTS_DAEMON_BIN: '/x', OPEN_ARTIFACTS_SESSION: 's', OPEN_ARTIFACTS_HARNESS: 'h', ELECTRON_RUN_AS_NODE: '1', OA_DESKTOP_TEST: '1' },
       { home: '/tmp/p', port: 4891 },
     );
-    assert.deepEqual(env, { PATH: '/bin', OPEN_ARTIFACT_HOME: '/tmp/p', OPEN_ARTIFACT_PORT: '4891' });
-    assert.equal(daemonEnv({}, { home: '/tmp/p', port: 4891, workspace: '/tmp/p-workspace' }).OPEN_ARTIFACT_HOME_WORKSPACE, '/tmp/p-workspace');
+    assert.deepEqual(env, { PATH: '/bin', OPEN_ARTIFACTS_HOME: '/tmp/p', OPEN_ARTIFACTS_PORT: '4891' });
+    assert.equal(daemonEnv({}, { home: '/tmp/p', port: 4891, workspace: '/tmp/p-workspace' }).OPEN_ARTIFACTS_HOME_WORKSPACE, '/tmp/p-workspace');
   });
 
-  it("a guarded run's Open Artifact folder is beside its home, never the person's ~/OpenArtifact", () => {
+  it("a guarded run's Open Artifacts folder is beside its home, never the person's ~/OpenArtifacts", () => {
     // Its daemon and the person's agents' daemon would otherwise make artifacts in the same folders, each with a
     // record the other never sees.
     assert.equal(dev(['--home', '/tmp/p/oa', '--port', '4891']).workspace, '/tmp/p/oa-workspace');
-    assert.equal(dev(['--home', '/tmp/p/oa', '--port', '4891'], { OPEN_ARTIFACT_HOME_WORKSPACE: '~/w' }).workspace, `${user}/w`);
+    assert.equal(dev(['--home', '/tmp/p/oa', '--port', '4891'], { OPEN_ARTIFACTS_HOME_WORKSPACE: '~/w' }).workspace, `${user}/w`);
     const test = resolveProfile({ argv: ['--test-mode', '--home', '/tmp/t', '--port', '4891'], env: {}, packaged: true, userHome: user, accountHome: user });
     assert.equal(test.workspace, '/tmp/t-workspace');
     // The person's own library keeps the daemon's default (or what its settings.json says).
     assert.equal(dev(['--shared-home']).workspace, null);
     assert.equal(resolveProfile({ argv: [], env: {}, packaged: true, userHome: user, accountHome: user }).workspace, null);
     const env = daemonEnv({}, dev(['--home', '/tmp/p/oa', '--port', '4891']));
-    assert.equal(env.OPEN_ARTIFACT_HOME_WORKSPACE, '/tmp/p/oa-workspace');
-    assert.equal(daemonEnv({}, dev(['--shared-home'])).OPEN_ARTIFACT_HOME_WORKSPACE, undefined);
+    assert.equal(env.OPEN_ARTIFACTS_HOME_WORKSPACE, '/tmp/p/oa-workspace');
+    assert.equal(daemonEnv({}, dev(['--shared-home'])).OPEN_ARTIFACTS_HOME_WORKSPACE, undefined);
   });
 });
 
@@ -360,7 +360,7 @@ describe('the servers switcher, as the main process keeps it', () => {
       fetchImpl: async (input, init) => {
         const url = new URL(String(input));
         const body = init?.body ? (JSON.parse(String(init.body)) as { name?: string; host?: string; default?: string; publish?: string }) : undefined;
-        return Response.json(await library.call(url.pathname.replace('/api/open-artifact.', ''), { body }));
+        return Response.json(await library.call(url.pathname.replace('/api/open-artifacts.', ''), { body }));
       },
     });
     return { calls, daemon, library: client };
@@ -543,7 +543,7 @@ describe('settings', () => {
 describe('what the home page may ask', () => {
   it('ids are artifact ids, exactly', () => {
     assert.equal(idArg('art_abc'), 'art_abc');
-    for (const bad of ['../daemon.json', 'open-artifact://artifact/art_a', '', 7, null, 'a b']) assert.throws(() => idArg(bad), LibraryError, String(bad));
+    for (const bad of ['../daemon.json', 'open-artifacts://artifact/art_a', '', 7, null, 'a b']) assert.throws(() => idArg(bad), LibraryError, String(bad));
   });
 
   it('a change is a title or pinned, nothing else', () => {
@@ -571,7 +571,7 @@ describe('what the home page may ask', () => {
     await assert.rejects(client.update('art_a', { title: 'x' }), /no such artifact/);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].auth, 'Bearer secret');
-    assert.match(sent[0].url, /^http:\/\/127\.0\.0\.1:4891\/api\/open-artifact\./);
+    assert.match(sent[0].url, /^http:\/\/127\.0\.0\.1:4891\/api\/open-artifacts\./);
     const offline = libraryClient({ state: () => null, fetchImpl });
     await assert.rejects(offline.list(), /not connected/);
     assert.equal(sent.length, 1);
@@ -604,13 +604,13 @@ describe('the service panel and the runtime, as the page is sent them', async ()
     const answer = {
       harnesses: [{ name: 'claude-code', title: 'Claude Code', token: 'no' }],
       adapters: [
-        { id: 'c1', harness: 'open-artifact-desktop', sessions: [] },
+        { id: 'c1', harness: 'open-artifacts-desktop', sessions: [] },
         { id: 'c2', harness: 'claude-code', sessions: [{ id: 's1' }, { id: 's2' }], polling: true, token: 'no' },
         { harness: 'broken' },
       ],
     };
     assert.deepEqual(appsView(answer, 'c1'), [
-      { connection: 'c1', harness: 'open-artifact-desktop', title: 'open-artifact-desktop', sessions: 0, polling: false, self: true },
+      { connection: 'c1', harness: 'open-artifacts-desktop', title: 'open-artifacts-desktop', sessions: 0, polling: false, self: true },
       { connection: 'c2', harness: 'claude-code', title: 'Claude Code', sessions: 2, polling: true, self: false },
     ]);
     assert.deepEqual(serversView({ servers: [{ type: 'docs', state: 'running', pid: 7, restarts: 1, port: 1, secret: 'x' }] }), [
@@ -692,10 +692,10 @@ describe('the service panel and the runtime, as the page is sent them', async ()
       writeFileSync(join(base, 'ferry', 'x'), '');
       assert.equal(newArtifactFolder(base, 'Ferry'), join(base, 'ferry-2'));
       // The library's default folder: the home's settings.json, else the workspace the app gives its daemon, else
-      // ~/OpenArtifact.
+      // ~/OpenArtifacts.
       const home = join(base, 'home');
       mkdirSync(home);
-      assert.equal(libraryDefaultFolder(home, { userHome: '/u' }), '/u/OpenArtifact/artifacts');
+      assert.equal(libraryDefaultFolder(home, { userHome: '/u' }), '/u/OpenArtifacts/artifacts');
       assert.equal(libraryDefaultFolder(home, { workspace: `${home}-workspace`, userHome: '/u' }), join(`${home}-workspace`, 'artifacts'));
       writeFileSync(join(home, 'settings.json'), JSON.stringify({ homeWorkspace: '~/Mine', artifactsDir: 'made' }));
       assert.equal(libraryDefaultFolder(home, { workspace: `${home}-workspace`, userHome: '/u' }), '/u/Mine/made');
@@ -780,11 +780,11 @@ describe('release notes for the library page', () => {
     }
   });
 
-  it('OPEN_ARTIFACT_RELEASE_NOTES: off asks nowhere, a URL with {version} only there, unset the repository', () => {
+  it('OPEN_ARTIFACTS_RELEASE_NOTES: off asks nowhere, a URL with {version} only there, unset the repository', () => {
     assert.equal(releaseNotesSources('off'), null);
     assert.deepEqual(present(releaseNotesSources('http://127.0.0.1:9/{version}/CHANGELOG.md'))('1.2.3'), ['http://127.0.0.1:9/1.2.3/CHANGELOG.md']);
-    assert.match(present(releaseNotesSources(undefined))('1.2.3')[0]!, /open-artifact@v1\.2\.3\/CHANGELOG\.md$/);
-    assert.match(present(releaseNotesSources('nonsense'))('1.2.3')[0]!, /open-artifact@v1\.2\.3\//);
+    assert.match(present(releaseNotesSources(undefined))('1.2.3')[0]!, /open-artifacts@v1\.2\.3\/CHANGELOG\.md$/);
+    assert.match(present(releaseNotesSources('nonsense'))('1.2.3')[0]!, /open-artifacts@v1\.2\.3\//);
   });
 });
 
@@ -794,7 +794,7 @@ describe('downloads', () => {
   allowlist.fromDaemon({ origins: ['http://docs.localhost:4891'] });
 
   it('saves what the views may show, a blob made by such a page, and a data: address from one', () => {
-    assert.equal(downloadAllowed('http://127.0.0.1:4891/api/open-artifact.artifact.archive?id=x', allowlist), true);
+    assert.equal(downloadAllowed('http://127.0.0.1:4891/api/open-artifacts.artifact.archive?id=x', allowlist), true);
     assert.equal(downloadAllowed('blob:http://127.0.0.1:4891/2f1c-uuid', allowlist), true);
     assert.equal(downloadAllowed('data:text/plain,hi', allowlist, 'http://127.0.0.1:4891/a/art_x'), true);
   });
@@ -875,11 +875,11 @@ describe('the menu bar', () => {
   it('has the app, File, Edit, View, Window and Help menus, in English and in Chinese', () => {
     assert.deepEqual(
       build('en').map((m) => m.label),
-      ['Open Artifact', 'File', 'Edit', 'View', 'Window', 'Help'],
+      ['Open Artifacts', 'File', 'Edit', 'View', 'Window', 'Help'],
     );
     assert.deepEqual(
       build('zh').map((m) => m.label),
-      ['Open Artifact', '文件', '编辑', '显示', '窗口', '帮助'],
+      ['Open Artifacts', '文件', '编辑', '显示', '窗口', '帮助'],
     );
     assert.equal(present(sub(build('zh'), '文件').find((i) => i.id === 'move')).label, '移动到…');
     assert.equal(present(sub(build('en'), 'File').find((i) => i.id === 'reveal')).label, 'Show Artifact Folder in Finder');
@@ -960,7 +960,7 @@ describe('the menu bar', () => {
     assert.equal(present(file.find((i) => i.id === 'close-tab')).accelerator, 'CmdOrCtrl+W');
     assert.equal(present(file.find((i) => i.id === 'new-dialog')).accelerator, 'CmdOrCtrl+N');
     assert.equal(present(sub(template, 'View').find((i) => i.id === 'zoom-in')).accelerator, 'CmdOrCtrl+=');
-    assert.equal(present(sub(template, 'Open Artifact').find((i) => i.id === 'settings')).accelerator, 'CmdOrCtrl+,');
+    assert.equal(present(sub(template, 'Open Artifacts').find((i) => i.id === 'settings')).accelerator, 'CmdOrCtrl+,');
   });
 });
 
@@ -1015,25 +1015,25 @@ describe('Move To…', () => {
   });
 });
 
-describe('open-artifact:// links', async () => {
+describe('open-artifacts:// links', async () => {
   const { linkedArtifact, opensOf, isLink } = await import('../src/links.ts');
   const ID = 'docs-7f3a9c';
 
-  it('only open-artifact://artifact/<id> is taken, with an id idArg accepts', () => {
-    assert.equal(linkedArtifact(`open-artifact://artifact/${ID}`), ID);
-    assert.equal(linkedArtifact(`OPEN-ARTIFACT://artifact/${ID}`), ID);
+  it('only open-artifacts://artifact/<id> is taken, with an id idArg accepts', () => {
+    assert.equal(linkedArtifact(`open-artifacts://artifact/${ID}`), ID);
+    assert.equal(linkedArtifact(`OPEN-ARTIFACTS://artifact/${ID}`), ID);
     for (const refused of [
-      'open-artifact://artifact/',
-      `open-artifact://artifact/${ID}/`,
-      `open-artifact://artifact/${ID}?x=1`,
-      `open-artifact://artifact/${ID}#top`,
-      `open-artifact://type/docs`,
-      `open-artifact://artifact/a/b`,
-      `open-artifact:artifact/${ID}`,
-      `open-artifact://artifact/..%2F..`,
-      'open-artifact://artifact/has space',
+      'open-artifacts://artifact/',
+      `open-artifacts://artifact/${ID}/`,
+      `open-artifacts://artifact/${ID}?x=1`,
+      `open-artifacts://artifact/${ID}#top`,
+      `open-artifacts://type/docs`,
+      `open-artifacts://artifact/a/b`,
+      `open-artifacts:artifact/${ID}`,
+      `open-artifacts://artifact/..%2F..`,
+      'open-artifacts://artifact/has space',
       `https://example.com/artifact/${ID}`,
-      `open-artifact://artifact/${'x'.repeat(400)}`,
+      `open-artifacts://artifact/${'x'.repeat(400)}`,
       null,
       42,
     ]) {
@@ -1042,20 +1042,20 @@ describe('open-artifact:// links', async () => {
   });
 
   it("a start's arguments: --open <ref>, --open=<ref> and bare links, in order; bad links are refused", () => {
-    assert.ok(isLink('open-artifact://x') && !isLink('--open'));
+    assert.ok(isLink('open-artifacts://x') && !isLink('--open'));
     const out = opensOf([
       '--home',
       '/h',
       '--open',
       ID,
-      `open-artifact://artifact/b-1`,
+      `open-artifacts://artifact/b-1`,
       '--open=c-2',
-      'open-artifact://nope',
+      'open-artifacts://nope',
       '--open',
-      'open-artifact://artifact/d?x',
+      'open-artifacts://artifact/d?x',
     ]);
     assert.deepEqual(out.refs, [ID, 'b-1', 'c-2']);
-    assert.deepEqual(out.refused, ['open-artifact://nope', 'open-artifact://artifact/d?x']);
+    assert.deepEqual(out.refused, ['open-artifacts://nope', 'open-artifacts://artifact/d?x']);
     assert.deepEqual(opensOf(undefined), { refs: [], refused: [] });
     assert.deepEqual(opensOf(['--open']).refs, []);
   });
@@ -1077,13 +1077,13 @@ describe('open-artifact:// links', async () => {
 describe("the package's Info.plist additions", async () => {
   const { infoPlistAdditions, urlSchemeFromEnv } = await import('../scripts/info-plist.ts');
 
-  it('nothing by default; the URL type of open-artifact:// only with OA_DESKTOP_URL_SCHEME=1', () => {
+  it('nothing by default; the URL type of open-artifacts:// only with OA_DESKTOP_URL_SCHEME=1', () => {
     assert.deepEqual(infoPlistAdditions(), {});
     assert.deepEqual(infoPlistAdditions({ urlScheme: urlSchemeFromEnv({}) }), {});
     for (const value of ['', '0', 'true', 'yes', ' 1']) assert.equal(urlSchemeFromEnv({ OA_DESKTOP_URL_SCHEME: value }), false, JSON.stringify(value));
     assert.equal(urlSchemeFromEnv({ OA_DESKTOP_URL_SCHEME: '1' }), true);
     assert.deepEqual(infoPlistAdditions({ urlScheme: true, bundleId: 'dev.openartifact.desktop' }), {
-      CFBundleURLTypes: [{ CFBundleURLName: 'dev.openartifact.desktop.link', CFBundleURLSchemes: ['open-artifact'], CFBundleTypeRole: 'Viewer' }],
+      CFBundleURLTypes: [{ CFBundleURLName: 'dev.openartifact.desktop.link', CFBundleURLSchemes: ['open-artifacts'], CFBundleTypeRole: 'Viewer' }],
     });
   });
 });

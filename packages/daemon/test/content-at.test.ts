@@ -14,7 +14,7 @@ import { startDaemon, type Daemon } from '../src/daemon.ts';
 
 let daemon: Daemon;
 before(async () => {
-  daemon = await startDaemon({ port: 0, quiet: true, shellDir: tempDir('open-artifact-shell-'), homeDir: tempDir('open-artifact-no-home-') });
+  daemon = await startDaemon({ port: 0, quiet: true, shellDir: tempDir('open-artifacts-shell-'), homeDir: tempDir('open-artifacts-no-home-') });
 });
 after(() => daemon.close());
 
@@ -34,7 +34,7 @@ function contentAt(id: string): string | null {
 }
 
 test('contentAt: _agent/, _blobs/ and history/ do not count, a content file does', () => {
-  const root = tempDir('open-artifact-content-at-');
+  const root = tempDir('open-artifacts-content-at-');
   write(root, 'index.html', '2026-01-01T00:00:00.000Z');
   const made = daemon.store.create({ root, type: 'page', typeSource: 'builtin', owner: null, title: 'Stamps' });
   assert.equal(contentAt(made.id), '2026-01-01T00:00:00.000Z');
@@ -55,7 +55,7 @@ test('contentAt: _agent/, _blobs/ and history/ do not count, a content file does
 });
 
 test('thumbnail: artifactView exposes the thumbnail API URL and GET serves the saved JPEG', async () => {
-  const root = tempDir('open-artifact-thumb-');
+  const root = tempDir('open-artifacts-thumb-');
   write(root, 'index.html', '2026-06-01T00:00:00.000Z');
   const made = daemon.store.create({ root, type: 'page', typeSource: 'builtin', owner: null, title: 'Thumb' });
   assert.equal(daemon.artifactView(made).thumbnail, null);
@@ -64,7 +64,7 @@ test('thumbnail: artifactView exposes the thumbnail API URL and GET serves the s
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
   const stamp = '2026-06-01T00:00:00.000Z';
   const save = await fetch(
-    `${state.url}/api/open-artifact.artifacts.thumbnail?id=${encodeURIComponent(made.id)}&v=${encodeURIComponent(stamp)}`,
+    `${state.url}/api/open-artifacts.artifacts.thumbnail?id=${encodeURIComponent(made.id)}&v=${encodeURIComponent(stamp)}`,
     {
       method: 'POST',
       headers: { Authorization: `Bearer ${state.token}`, 'Content-Type': 'image/jpeg' },
@@ -75,7 +75,7 @@ test('thumbnail: artifactView exposes the thumbnail API URL and GET serves the s
   const view = daemon.artifactView(made);
   assert.equal(
     view.thumbnail,
-    `/api/open-artifact.artifacts.thumbnail?id=${encodeURIComponent(made.id)}&v=${encodeURIComponent(stamp)}`,
+    `/api/open-artifacts.artifacts.thumbnail?id=${encodeURIComponent(made.id)}&v=${encodeURIComponent(stamp)}`,
   );
 
   const fetched = await fetch(`${state.url}${view.thumbnail}`);

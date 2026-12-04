@@ -4,8 +4,8 @@
  * usage summary). A source's key is never shown: its last four characters at most.
  */
 
-import type { GrantsListResponse, ModelProviderView, ModelsListResponse, ModelsTestResult, UsageSummaryResponse } from '@open-artifact/protocol';
-import { Button, ConfirmDialog, INPUT_CLASS, Segmented, SelectInput, SwitchInput, cn } from '@open-artifact/ui';
+import type { GrantsListResponse, ModelProviderView, ModelsListResponse, ModelsTestResult, UsageSummaryResponse } from '@openartifactsai/protocol';
+import { Button, ConfirmDialog, INPUT_CLASS, Segmented, SelectInput, SwitchInput, cn } from '@openartifactsai/ui';
 import { ArrowDown, CircleCheck, Download, KeyRound, LoaderCircle, Plus, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ModelSourceForm } from '../../components/ModelSourceForm.tsx';

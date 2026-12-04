@@ -21,7 +21,7 @@ export async function sha256(file: string) {
 
 /** Generated only from the final signed/notarized ZIP; uploaded with the immutable desktop release. */
 export async function writeUpdateFeed(directory: string, version: string, repository = UPDATE_REPOSITORY) {
-  const zip = join(directory, `Open-Artifact-${version}-darwin-arm64.zip`);
+  const zip = join(directory, `Open-Artifacts-${version}-darwin-arm64.zip`);
   const feed = updateFeed(version, statSync(zip).size, await sha256(zip), repository);
   writeFileSync(join(directory, UPDATE_FEED), `${JSON.stringify(feed, null, 2)}\n`);
 }
@@ -66,7 +66,7 @@ export async function validateCandidate(directory: string, expected: { tag: stri
   ensure(/^[a-f0-9]{40}$/.test(expected.source) && report.sourceCommit === expected.source, 'Candidate source differs');
   ensure(/^[A-F0-9]{40}$/.test(expected.identity) && report.signingSha1 === expected.identity && report.teamId === expected.team, 'Candidate signer differs');
   ensure(report.notarized === true && /^[a-f\d-]{36}$/i.test(report.appSubmission) && /^[a-f\d-]{36}$/i.test(report.dmgSubmission), 'Candidate is not notarized');
-  const names = ['zip', 'dmg'].map(ext => `Open-Artifact-${version}-darwin-arm64.${ext}`);
+  const names = ['zip', 'dmg'].map(ext => `Open-Artifacts-${version}-darwin-arm64.${ext}`);
   ensure(Array.isArray(report.files) && report.files.length === names.length, 'Candidate must contain ZIP and DMG');
   for (const name of names) {
     const entry = report.files.find(file => file.name === name);
@@ -91,7 +91,7 @@ async function publish(directory: string) {
   const { report, names } = await validateCandidate(directory, {
     tag, source, identity: process.env.OA_MAC_SIGNING_SHA1 ?? '', team: process.env.OA_APPLE_TEAM_ID ?? '', repository: repo,
   });
-  const work = mkdtempSync(join(tmpdir(), 'open-artifact-publish-'));
+  const work = mkdtempSync(join(tmpdir(), 'open-artifacts-publish-'));
   const gh = (...args: string[]) => command('gh', [...args, '--repo', repo]);
   const view = () => JSON.parse(gh('release', 'view', tag, '--json', 'isDraft,targetCommitish,assets')) as {
     isDraft: boolean; targetCommitish: string; assets: { name: string }[];
@@ -102,7 +102,7 @@ async function publish(directory: string) {
       const notes = command(process.execPath, ['scripts/changelog.mjs', '--notes', report.version]);
       const notesFile = join(work, 'notes.md');
       writeFileSync(notesFile, `${notes}\n\nmacOS Apple Silicon: Developer ID signed, hardened runtime, Apple notarized and stapled. ZIP and DMG checksums are attached.\n`);
-      gh('release', 'create', tag, '--verify-tag', '--target', source, '--title', `Open Artifact Desktop ${report.version}`,
+      gh('release', 'create', tag, '--verify-tag', '--target', source, '--title', `Open Artifacts Desktop ${report.version}`,
         '--notes-file', notesFile, '--draft', '--latest=false');
       release = view();
     }

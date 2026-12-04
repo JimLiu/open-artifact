@@ -1,18 +1,18 @@
 /**
- * Local Open Artifact runtime version check and self-update UI, matching the DSH plugin's update panel
- * (`@open-artifact/library-page` UpdatePanel): a non-intrusive banner at the top of the home page (foldable to one
+ * Local Open Artifacts runtime version check and self-update UI, matching the DSH plugin's update panel
+ * (`@openartifactsai/library-page` UpdatePanel): a non-intrusive banner at the top of the home page (foldable to one
  * line with Later) plus a Version & updates section in Settings.
  */
 
 import { RefreshCw } from 'lucide-react';
 import { create } from 'zustand';
-import type { RuntimeStatus } from '@open-artifact/protocol';
-import { Button, cn } from '@open-artifact/ui';
+import type { RuntimeStatus } from '@openartifactsai/protocol';
+import { Button, cn } from '@openartifactsai/ui';
 import { api, errorText } from '../../lib/api.ts';
 import { ago } from '../../lib/format.ts';
 import { t } from '../../lib/i18n.ts';
 
-const DISMISSED_KEY = 'open-artifact.update.dismissed';
+const DISMISSED_KEY = 'open-artifacts.update.dismissed';
 
 type Phase = 'idle' | 'running' | 'done' | 'failed';
 
@@ -58,7 +58,7 @@ export async function loadRuntimeStatus(): Promise<void> {
   }
 }
 
-/** Asks the daemon to check npm for a newer `@open-artifact/cli` release now. */
+/** Asks the daemon to check npm for a newer `@openartifactsai/cli` release now. */
 export async function checkForRuntimeUpdate(): Promise<void> {
   if (useRuntimeUpdate.getState().checking) return;
   useRuntimeUpdate.setState({ checking: true });
@@ -136,7 +136,7 @@ export function RuntimeUpdatePanel() {
   if (phase === 'idle' && available === dismissed) {
     return (
       <div
-        data-testid="open-artifact-update-line"
+        data-testid="open-artifacts-update-line"
         className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-fg-muted"
       >
         <span>{t('updateAvailable', { version: available })}</span>
@@ -194,7 +194,7 @@ export function RuntimeUpdatePanel() {
   return (
     <section
       role={phase === 'failed' ? 'alert' : 'status'}
-      data-testid="open-artifact-update"
+      data-testid="open-artifacts-update"
       data-phase={phase}
       className={cn(
         'mb-4 rounded-xl border px-4 py-3',

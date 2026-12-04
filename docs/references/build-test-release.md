@@ -13,7 +13,7 @@ Load this reference when building packages/plugins/WASM, running tests, or prepa
 ```bash
 npm ci                         # Install workspace dependencies
 npm run build                  # Full build: cli, support, editors, types, shell, frame, dsh
-node scripts/build-skill.mjs   # The skill (skills/open-artifact/) and its OMP rendering (plugins/omp/skills/)
+node scripts/build-skill.mjs   # The skill (skills/open-artifacts/) and its OMP rendering (plugins/omp/skills/)
 node scripts/build-plugins.mjs # Build unified skill + dist/plugins/<name>/ + marketplace manifests
 ```
 
@@ -28,8 +28,8 @@ node scripts/build-plugins.mjs # Build unified skill + dist/plugins/<name>/ + ma
   - `types` — copies `dist/server/` into every `artifact-types/<type>/scripts/`
   - `shell` — builds `dist/daemon/shell/` and `dist/daemon/home/` (the home page and, in `home/library/`, the library page MCP Apps views frame)
   - `frame` — builds `dist/daemon/frame-host/`; its `client/` holds `runtime.js`, `shell.js` and `imports.js`, plus `sample.js`, `mcp.js` and `mcp-shell.js`, which a page loads only on its first `use("sample")` or `use("mcp")`
-  - `dsh` — builds `plugins/dsh/` (`lib/`, the vendored daemon in `vendor/`, and the launcher `scripts/open-artifact.mjs` that makes the folder a runtime folder); `lib/client.js` bundles the library page from `packages/library-page`, with React left to DSH's loader
-  - `sea` — the single executable `dist/sea/open-artifact-<platform>-<arch>` for this platform (`scripts/build-sea.mjs`; `--node <file>` or `OPEN_ARTIFACT_SEA_NODE` picks the Node to embed, an official build of Node 25.5+). Never part of the full build; needs `npm run build` and `node scripts/build-skill.mjs` first.
+  - `dsh` — builds `plugins/dsh/` (`lib/`, the vendored daemon in `vendor/`, and the launcher `scripts/open-artifacts.mjs` that makes the folder a runtime folder); `lib/client.js` bundles the library page from `packages/library-page`, with React left to DSH's loader
+  - `sea` — the single executable `dist/sea/open-artifacts-<platform>-<arch>` for this platform (`scripts/build-sea.mjs`; `--node <file>` or `OPEN_ARTIFACTS_SEA_NODE` picks the Node to embed, an official build of Node 25.5+). Never part of the full build; needs `npm run build` and `node scripts/build-skill.mjs` first.
 - `node scripts/build-plugins.mjs --only <app>` — builds one plugin (`claude-code`, `codex`, `cursor`, `copilot`, `antigravity`, `grok`, `zcode`, `chatgpt`, `orca`). Pass `--no-skill` to reuse an already-built skill. `orca` carries no skill: its worker is bundled to `dist/main.mjs`.
 - `node scripts/build-wasm.mjs` — compiles Rust crates under `crates/` and updates committed output under `packages/wasm-*/generated/`.
 
@@ -54,7 +54,7 @@ The Orca plugin's panel tests (`plugins/orca/test/panel.test.tsx`) need Orca ins
 `orca plugin test plugins/orca`; they are not in `npm test`.
 
 `examples/harness-node` and `examples/harness-stdio` (Python; skipped without `python3`) run against a real daemon in a
-temporary home as part of `npm test`. `open-artifact doctor --harness <name> --session <id> --json` is the conformance
+temporary home as part of `npm test`. `open-artifacts doctor --harness <name> --session <id> --json` is the conformance
 run an agent app can put in its own CI (`docs/integrating/testing.md`).
 
 Sharing to the web is tested against a fake share service, `e2e/lib/fake-share-server.mjs` (types in
@@ -63,12 +63,12 @@ sign-in, fail the next matching request (`failNext`), revoke every token, and ta
 serves the share pages (`/a/<id>`: 200 live, 410 removed, 404 otherwise) and `/device`. `packages/daemon/test/web-share*.test.ts`
 and the Chrome suite `e2e/shell-web-share.test.mjs` (the Share panel end to end) use it; no test calls the real service.
 
-`npm test` preloads `scripts/test-env.mjs` (`node --import`), which points `OPEN_ARTIFACT_HOME_WORKSPACE` at a temporary
+`npm test` preloads `scripts/test-env.mjs` (`node --import`), which points `OPEN_ARTIFACTS_HOME_WORKSPACE` at a temporary
 folder, and `e2e/run.mjs` does the same for the suites: a test that makes an artifact without naming a folder never
-writes into the real `~/OpenArtifact`. Running one test file by hand, pass the same flag
+writes into the real `~/OpenArtifacts`. Running one test file by hand, pass the same flag
 (`node --import ./scripts/test-env.mjs --test <file>`), or use `packages/daemon/test/helpers.ts`, which sets it too.
 
-Both also point `OPEN_ARTIFACT_APP_HOME` at an empty temporary folder (unless it is set): the home folder `~/` stands
+Both also point `OPEN_ARTIFACTS_APP_HOME` at an empty temporary folder (unless it is set): the home folder `~/` stands
 for in a profile's `nudge` and `start` (`appHome` in `packages/daemon/src/nudge.ts`; default: the person's home), where
 agent apps keep their programs and the files they write while they run. A daemon under test therefore never offers,
 wakes or starts a session of an agent app it would find there, such as an Antigravity that happens to be running on the
@@ -76,7 +76,7 @@ machine (its hub file is looked for under `~/.gemini`). A command a profile name
 (Codex's `nudge`) is not looked for under it. `helpers.ts` does not set this one, so pass the preload when running a
 daemon test file by hand.
 
-Both also set `OPEN_ARTIFACT_PASEO` and `OPEN_ARTIFACT_ORCA` to `off` unless they are set, and `helpers.ts` always: a
+Both also set `OPEN_ARTIFACTS_PASEO` and `OPEN_ARTIFACTS_ORCA` to `off` unless they are set, and `helpers.ts` always: a
 daemon under test does not look for the command lines of Paseo and Orca, apps that host several agents, so it never
 offers or starts a session in one running on the machine (`hostProgram` in `packages/daemon/src/host-starters.ts`). A
 test that needs one gives the daemon a stand-in (`DaemonOptions.hostStarters`, or the variable pointed at a script).
@@ -115,7 +115,7 @@ the root runtime and skill plus Desktop, then serves the renderer through loopba
 CSS hot updates. Main/preload changes rebuild and restart Electron; runtime inputs also rebuild, stop the dedicated
 daemon and copy the runtime before restarting, so same-version source changes take effect. Defaults: gitignored
 `.desktop-dev/`, daemon port 4890, new artifacts in `<home>-workspace/` (guarded runs pass
-`OPEN_ARTIFACT_HOME_WORKSPACE`); override with `--home` / `--port`. Agents use the default home's daemon, so a
+`OPEN_ARTIFACTS_HOME_WORKSPACE`); override with `--home` / `--port`. Agents use the default home's daemon, so a
 take-over prompt copied from this run does not reach them (the agent is told so); use `--shared-home` to try that. `--shared-home` runs on the default home and the
 daemon the person's agents use instead (`profile.sharedHome`): no runtime handed to the kit (that daemon is never
 replaced, and the checkout's runtime is never registered there), no `stopDaemon`, no `runtime.pin`, runtime
@@ -137,15 +137,15 @@ npm run setup                                   # npm install + install-electron
 npm run build                                   # scripts/build-runtime.ts → resources/runtime, then build.ts → out/ (main + renderer)
 npm run typecheck                               # strict TypeScript: app, renderer, build scripts and all tests
 npm test                                        # build, then test/*.test.ts one file at a time
-npm run package                                 # build, then scripts/package.ts → dist/Open Artifact-darwin-arm64/Open Artifact.app
+npm run package                                 # build, then scripts/package.ts → dist/Open Artifacts-darwin-arm64/Open Artifacts.app
 npm run package:release                         # Developer ID + notarization → dist/release/ ZIP, DMG, checksums, report
 npm run test:release                            # release validation tests; no Apple credentials needed
 npm run test:packaged                           # test/packaged/: the packaged app's checks (package first)
 ```
 
-`scripts/build-runtime.ts` copies `skills/open-artifact` (`scripts/`, `vendor/`, `reference/`, `SKILL.md`) into
+`scripts/build-runtime.ts` copies `skills/open-artifacts` (`scripts/`, `vendor/`, `reference/`, `SKILL.md`) into
 `resources/runtime` with a `package.json` naming the CLI version, and refuses a skill that is not built or whose version
-differs from `packages/daemon`. The tests run with no `node` on PATH, a throwaway `HOME`/`OPEN_ARTIFACT_HOME`, a free
+differs from `packages/daemon`. The tests run with no `node` on PATH, a throwaway `HOME`/`OPEN_ARTIFACTS_HOME`, a free
 port other than 4800, the window hidden (`--test-mode`), and drive the app over its DevTools port; each stops the
 daemons it started by their `daemon.json` pid (see `apps/desktop/README.md`). The runtime is copied, not linked: after
 a change to the daemon or the Shell, run the root build and `node scripts/build-skill.mjs` again before
@@ -164,7 +164,7 @@ signs/notarizes/staples the DMG; both pass Gatekeeper. Release packaging also wr
 Development, local ad hoc and test builds never check or install. Packaged, the app
 with no arguments uses the person's own home and port, so `test/packaged/` only starts it with `--home`, a port other
 than 4800, `--test-mode` and a throwaway `HOME`, and checks first that it then uses those folders only. A package
-declares no URL scheme; `OA_DESKTOP_URL_SCHEME=1 npm run package` adds `open-artifact://` to its `Info.plist`
+declares no URL scheme; `OA_DESKTOP_URL_SCHEME=1 npm run package` adds `open-artifacts://` to its `Info.plist`
 (`scripts/info-plist.ts`; checked by the unit tests, never built by them), and nothing registers it.
 `test/packaged/installed-apps.test.ts`, `installed-apps-names.test.ts`, `installed-apps-manage.test.ts` and
 `installed-apps-daemon.test.ts` install artifacts as apps from that package into the throwaway `HOME`'s
@@ -205,29 +205,29 @@ checks the separate desktop-update controls, saved preferences and test-mode ref
 
 ### Website
 
-The public website (openartifact.net) is maintained outside this repository and is deployed separately after a
+The public website (open-artifacts.ai) is maintained outside this repository and is deployed separately after a
 release. Its documentation pages are rendered from `docs/` (EN and zh-CN), so a relative link in a doc has to point
 at a file that exists in this repository.
 
 ## Releasing
 
-`node scripts/build-npm.mjs` stages publishable packages into `dist/npm/`: the `@open-artifact/*` libraries, `@open-artifact/cli`, `dsh-open-artifact`, `pi-open-artifact` (copied from `plugins/pi` as it is: Pi loads its TypeScript directly) and `omp-open-artifact` (copied from `plugins/omp` as it is: OMP loads its TypeScript too, and scans its `skills/` folder as an extension package). `@open-artifact/library-page` is private and not staged: the DSH plugin bundles it into its `lib/client.js` and Open Artifact Desktop into its window page; publish it when a host outside this repository needs it.
-`@open-artifact/cli` is the skill folder: its `files` are `scripts/`, `vendor/`, `reference/` (the skill's guides, such as `new-type.md`) and `SKILL.md`.
+`node scripts/build-npm.mjs` stages publishable packages into `dist/npm/`: the `@openartifactsai/*` libraries, `@openartifactsai/cli`, `dsh-open-artifacts`, `pi-open-artifacts` (copied from `plugins/pi` as it is: Pi loads its TypeScript directly) and `omp-open-artifacts` (copied from `plugins/omp` as it is: OMP loads its TypeScript too, and scans its `skills/` folder as an extension package). `@openartifactsai/library-page` is private and not staged: the DSH plugin bundles it into its `lib/client.js` and Open Artifacts Desktop into its window page; publish it when a host outside this repository needs it.
+`@openartifactsai/cli` is the skill folder: its `files` are `scripts/`, `vendor/`, `reference/` (the skill's guides, such as `new-type.md`) and `SKILL.md`.
 The libraries are compiled with `tsc` (`rewriteRelativeImportExtensions`, which fixes `./x.ts` imports in the emitted JavaScript only); the script then rewrites relative `.ts`/`.tsx`/`.mts`/`.cts` specifiers in every staged `.d.ts` (compiled or authored) to `.js`/`.js`/`.mjs`/`.cjs` (`scripts/declaration-specifiers.mjs`, tested by `scripts/declaration-specifiers.test.mjs`) and fails the build if one is left.
 
-1. **Bump versions in lockstep**: every `@open-artifact/*` package, `plugins/dsh`, `plugins/pi`, `plugins/omp`, `plugins/hermes/plugin.yaml` (the plugin reads its version there; its test checks it against the release), every plugin manifest (`plugins/orca/orca-plugin.json` included), and marketplace manifests share one version.
+1. **Bump versions in lockstep**: every `@openartifactsai/*` package, `plugins/dsh`, `plugins/pi`, `plugins/omp`, `plugins/hermes/plugin.yaml` (the plugin reads its version there; its test checks it against the release), every plugin manifest (`plugins/orca/orca-plugin.json` included), and marketplace manifests share one version.
 2. **Gather commits**: run `node scripts/changelog.mjs` (lists commits since last `v*` tag; pass `<from> <to>` for a custom range).
 3. **Update `CHANGELOG.md`**: add `## [x.y.z] - YYYY-MM-DD` at the top with a one-line summary and user-facing `### Added`, `### Changed`, `### Fixed` (and `### Removed` when applicable) sections. Merge related commits; omit release bookkeeping and purely internal refactors. Add the compare link at the bottom:
-   `[x.y.z]: https://github.com/JimLiu/open-artifact/compare/v<prev>...vx.y.z`
+   `[x.y.z]: https://github.com/openartifactsai/open-artifacts/compare/v<prev>...vx.y.z`
    From 0.14.0, when a file in `INTEGRATOR_PATHS` (`scripts/changelog.mjs`: `packages/protocol/src/{harness,wake,shell}.ts`, `packages/harness-kit/src/`, `packages/daemon/harnesses/`, `packages/daemon/src/stdio-bridge.ts`) changed since the previous tag, the entry also needs `### Integrators` saying what changed for apps built on the Harness API or the kit (or that nothing they use did).
 4. **Verify changelog**: `node scripts/changelog.mjs --check x.y.z` (it fails a release that needs `### Integrators` and lacks it, naming the files; in a shallow clone it skips that rule with a warning). The Publish to npm workflow checks out with `fetch-depth: 0`, so there the rule is always checked.
-5. **Commit, tag, and push**: tag `vx.y.z` and push the tag. `.github/workflows/publish-npm.yml` validates the changelog entry, publishes new versions to npm via trusted publishing, attaches `open-artifact-plugins.zip` to the GitHub Release, uses the changelog entry as release notes, and—when the `ANTIGRAVITY_DEPLOY_KEY` (or `ANTIGRAVITY_REPO_TOKEN`) secret is configured—syncs `dist/plugins/antigravity/` to `JimLiu/open-artifact-agy` via `scripts/publish-antigravity-repo.mjs` (for `agy plugin install https://github.com/JimLiu/open-artifact-agy`), and—when the `GROK_PLUGIN_DEPLOY_KEY` (or `GROK_PLUGIN_REPO_TOKEN`) secret is configured—syncs `dist/plugins/grok/` to `JimLiu/open-artifact-grok` via `scripts/publish-grok-repo.mjs` (for `grok plugin install JimLiu/open-artifact-grok --trust`; that repository is what the Grok plugin marketplace lists), and—when the `ORCA_PLUGIN_DEPLOY_KEY` (or `ORCA_PLUGIN_REPO_TOKEN`) secret is configured—commits `dist/plugins/orca/` to `JimLiu/open-artifact-orca` and tags it `vx.y.z` via `scripts/publish-orca-repo.mjs` (Orca installs the newest `vX.Y.Z` tag there, for `orca plugin install JimLiu/open-artifact-orca`; the script refuses a tag whose version is not `plugins/orca/orca-plugin.json`'s), and—when the `SKILLS_DEPLOY_KEY` (or `SKILLS_REPO_TOKEN`) secret is configured—commits the built `skills/open-artifact/` to `JimLiu/open-artifact-skills` (at `skills/open-artifact/`, not the root: the Skills CLI's snapshot install keeps only `SKILL.md` of a root skill; `skills/README.md` becomes the repository's README) and tags it `vx.y.z` via `scripts/publish-skills-repo.mjs` (for `npx skills add JimLiu/open-artifact-skills`; the script refuses a tag whose version is not the skill's `vendor/runtime.json`).
+5. **Commit, tag, and push**: tag `vx.y.z` and push the tag. `.github/workflows/publish-npm.yml` validates the changelog entry, publishes new versions to npm via trusted publishing, attaches `open-artifacts-plugins.zip` to the GitHub Release, uses the changelog entry as release notes, and—when the `ANTIGRAVITY_DEPLOY_KEY` (or `ANTIGRAVITY_REPO_TOKEN`) secret is configured—syncs `dist/plugins/antigravity/` to `openartifactsai/open-artifacts-agy` via `scripts/publish-antigravity-repo.mjs` (for `agy plugin install https://github.com/openartifactsai/open-artifacts-agy`), and—when the `GROK_PLUGIN_DEPLOY_KEY` (or `GROK_PLUGIN_REPO_TOKEN`) secret is configured—syncs `dist/plugins/grok/` to `openartifactsai/open-artifacts-grok` via `scripts/publish-grok-repo.mjs` (for `grok plugin install openartifactsai/open-artifacts-grok --trust`; that repository is what the Grok plugin marketplace lists), and—when the `ORCA_PLUGIN_DEPLOY_KEY` (or `ORCA_PLUGIN_REPO_TOKEN`) secret is configured—commits `dist/plugins/orca/` to `openartifactsai/open-artifacts-orca` and tags it `vx.y.z` via `scripts/publish-orca-repo.mjs` (Orca installs the newest `vX.Y.Z` tag there, for `orca plugin install openartifactsai/open-artifacts-orca`; the script refuses a tag whose version is not `plugins/orca/orca-plugin.json`'s), and—when the `SKILLS_DEPLOY_KEY` (or `SKILLS_REPO_TOKEN`) secret is configured—commits the built `skills/open-artifacts/` to `openartifactsai/open-artifacts-skills` (at `skills/open-artifacts/`, not the root: the Skills CLI's snapshot install keeps only `SKILL.md` of a root skill; `skills/README.md` becomes the repository's README) and tags it `vx.y.z` via `scripts/publish-skills-repo.mjs` (for `npx skills add openartifactsai/open-artifacts-skills`; the script refuses a tag whose version is not the skill's `vendor/runtime.json`).
 6. **The website is not part of the release**: it is maintained outside this repository and is deployed separately after a release, so the release is done when the Publish to npm workflow has passed.
 
 Local/first-time helpers:
 - `node scripts/publish-npm.mjs --dry-run` — preview local npm publishing.
 - `node scripts/publish-npm.mjs --claim` — claim a brand-new npm package and register the GitHub Actions workflow as its trusted publisher.
-- `node scripts/publish-antigravity-repo.mjs [--build] [--dry-run]` — sync `dist/plugins/antigravity/` to `JimLiu/open-artifact-agy` and push the `v<version>` tag locally.
-- `node scripts/publish-grok-repo.mjs [--build] [--dry-run]` — sync `dist/plugins/grok/` to `JimLiu/open-artifact-grok` and push the `v<version>` tag from this computer (`--dry-run` lists the changes and pushes nothing).
-- `node scripts/publish-orca-repo.mjs [--build] [--dry-run]` — commit `dist/plugins/orca/` to `JimLiu/open-artifact-orca` and push the `v<version>` tag from this computer (`--dry-run` lists the changes and pushes nothing).
-- `node scripts/publish-skills-repo.mjs [--build] [--dry-run]` — commit the built `skills/open-artifact/` to `JimLiu/open-artifact-skills` and push the `v<version>` tag from this computer (`--dry-run` lists the changes and pushes nothing).
+- `node scripts/publish-antigravity-repo.mjs [--build] [--dry-run]` — sync `dist/plugins/antigravity/` to `openartifactsai/open-artifacts-agy` and push the `v<version>` tag locally.
+- `node scripts/publish-grok-repo.mjs [--build] [--dry-run]` — sync `dist/plugins/grok/` to `openartifactsai/open-artifacts-grok` and push the `v<version>` tag from this computer (`--dry-run` lists the changes and pushes nothing).
+- `node scripts/publish-orca-repo.mjs [--build] [--dry-run]` — commit `dist/plugins/orca/` to `openartifactsai/open-artifacts-orca` and push the `v<version>` tag from this computer (`--dry-run` lists the changes and pushes nothing).
+- `node scripts/publish-skills-repo.mjs [--build] [--dry-run]` — commit the built `skills/open-artifacts/` to `openartifactsai/open-artifacts-skills` and push the `v<version>` tag from this computer (`--dry-run` lists the changes and pushes nothing).

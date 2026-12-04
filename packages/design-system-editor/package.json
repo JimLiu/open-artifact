@@ -1,5 +1,5 @@
 {
-  "name": "@open-artifact/design-system-editor",
+  "name": "@openartifactsai/design-system-editor",
   "version": "0.22.0",
   "private": true,
   "type": "module",
@@ -9,10 +9,10 @@
     "dev": "vite"
   },
   "dependencies": {
-    "@open-artifact/design-system-core": "0.22.0",
-    "@open-artifact/editor-kit": "0.22.0",
-    "@open-artifact/runtime": "0.22.0",
-    "@open-artifact/ui": "0.22.0"
+    "@openartifactsai/design-system-core": "0.22.0",
+    "@openartifactsai/editor-kit": "0.22.0",
+    "@openartifactsai/runtime": "0.22.0",
+    "@openartifactsai/ui": "0.22.0"
   },
   "license": "Apache-2.0"
 }

@@ -35,7 +35,7 @@ import {
   useCdsRoot,
   type MenuItemSpec,
 } from './cds.tsx';
-import { isComposingKey } from '@open-artifact/ui';
+import { isComposingKey } from '@openartifactsai/ui';
 import { COMMENT_TEXT_BYTES } from '../comments.ts';
 import { AGENT_KEY } from '../mentions.ts';
 import { MentionMarks, useMentions, type MentionsSpec } from '../mentions/mention-list.tsx';

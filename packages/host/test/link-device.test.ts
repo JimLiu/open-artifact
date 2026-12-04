@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LINK_API_PREFIX, type LinkDeviceStart, type LinkToken, type LinkTokenError } from '@open-artifact/protocol';
+import { LINK_API_PREFIX, type LinkDeviceStart, type LinkToken, type LinkTokenError } from '@openartifactsai/protocol';
 import { makeLinkHost, type LinkHost } from './link-fixture.ts';
 
 const start = async (host: LinkHost, name = 'Claude Code on laptop'): Promise<LinkDeviceStart> => {

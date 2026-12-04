@@ -1,13 +1,13 @@
 /**
- * Sharing on the host: `GET`/`POST /api/open-artifact.artifact.share` (the Share panel) and `/s/<token>` (a role
+ * Sharing on the host: `GET`/`POST /api/open-artifacts.artifact.share` (the Share panel) and `/s/<token>` (a role
  * link, decisions 18 and 20).
  *
  * Every role may read the share view (the export rule reads its settings); only a manager (the owner or a site
  * admin, signed in as a person) changes it, and a change is checked whole before any of it is applied.
  */
 
-import type { CloudMember, GeneralAccess, ShareCloudView, ShareGuest, ShareRequest, ShareRole, ShareView } from '@open-artifact/protocol';
-import { shellPath } from '@open-artifact/protocol';
+import type { CloudMember, GeneralAccess, ShareCloudView, ShareGuest, ShareRequest, ShareRole, ShareView } from '@openartifactsai/protocol';
+import { shellPath } from '@openartifactsai/protocol';
 import { principalRef, refKey, type CachedAccess } from '../authz/access.ts';
 import { capRole, roleAtLeast } from '../authz/roles.ts';
 import { readForm } from '../auth/owner-key.ts';
@@ -17,7 +17,7 @@ import { authenticate, guestCookie } from '../auth/session.ts';
 import { SIGN_IN_PATH } from '../auth/routes.ts';
 import { fetchSite, httpError, isTopLevelNavigation, json, readJson, serializeCookie, type Router } from '../http.ts';
 import type { ArtifactRow, GrantRecord, GrantSubjectKind, LinkRecord, Principal, UserRecord } from '../types.ts';
-import type { ShareChanges } from '@open-artifact/host-plugin';
+import type { ShareChanges } from '@openartifactsai/host-plugin';
 import { emitEvent, eventBase, guards } from '../plugins/hooks.ts';
 import type { AppCtx } from './services.ts';
 import { personOf, reach } from './views.ts';
@@ -391,15 +391,15 @@ function auditDetail(body: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
-/** Registers `GET`/`POST /api/open-artifact.artifact.share`. */
+/** Registers `GET`/`POST /api/open-artifacts.artifact.share`. */
 export function shareRoutes(router: Router<AppCtx>): void {
-  router.get('/api/open-artifact.artifact.share', async (request, ctx) => {
+  router.get('/api/open-artifacts.artifact.share', async (request, ctx) => {
     const id = new URL(request.url).searchParams.get('id') ?? '';
     const { access } = await reach(request, ctx, id);
     return json(await shareView(ctx, access));
   });
 
-  router.post('/api/open-artifact.artifact.share', async (request, ctx) => {
+  router.post('/api/open-artifacts.artifact.share', async (request, ctx) => {
     const body = await readJson<unknown>(request, SHARE_BODY_BYTES);
     if (!isRecord(body) || typeof body.id !== 'string') throw invalid('The body is {id, …changes}.');
     const { access } = await reach(request, ctx, body.id);

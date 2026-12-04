@@ -23,8 +23,8 @@ import { APP, alive, daemonState, freePort, leftovers, makeProfile, stopDaemon, 
 
 const T = { timeout: 300_000 };
 const js = (value: unknown) => JSON.stringify(value);
-const BUNDLE = join(APP, 'dist', 'Open Artifact-darwin-arm64', 'Open Artifact.app');
-const binaryOf = (bundle: string) => join(bundle, 'Contents', 'MacOS', 'Open Artifact');
+const BUNDLE = join(APP, 'dist', 'Open Artifacts-darwin-arm64', 'Open Artifacts.app');
+const binaryOf = (bundle: string) => join(bundle, 'Contents', 'MacOS', 'Open Artifacts');
 const TITLE = '计划 #2 50%?';
 
 describe('install as app: a name with Chinese, #, ? and % (the packaged app)', () => {
@@ -35,7 +35,7 @@ describe('install as app: a name with Chinese, #, ? and % (the packaged app)', (
   let id: string;
   let installed: { bundle: string; installId: string };
 
-  const installDir = () => join(profile.home, 'Applications', 'Open Artifact Apps');
+  const installDir = () => join(profile.home, 'Applications', 'Open Artifacts Apps');
   const recordPath = (installId: string) => join(profile.oaHome, 'desktop', 'apps', `${installId}.json`);
   const startDesktop = async () => {
     desktop = await launchApp(profile, port, { binary: binaryOf(BUNDLE) });
@@ -159,7 +159,7 @@ describe('install as app: a name with Chinese, #, ? and % (the packaged app)', (
         [['artifact', id]],
         js(handoffs),
       );
-      assert.equal(button, 'action-open-artifact');
+      assert.equal(button, 'action-open-artifacts');
       assert.match(await one.page.evaluate<string>(`document.querySelector('[data-testid=status]').innerText`), /install record is missing/);
       assert.deepEqual(refusals(one), []);
       await stopApp(one, { force: true });

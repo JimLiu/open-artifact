@@ -20,7 +20,7 @@ const SOURCE = ['# Plan', '', 'Intro words with a [link](https://example.com).',
 async function clickInEditor(page, element) {
   let point;
   assert.ok(await until(async () => (point = await page.evaluate(`(() => {
-    const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+    const frame = document.querySelector('iframe[name="open-artifacts-shell"]');
     const rect = (document => (${element})?.getBoundingClientRect())(frame.contentDocument);
     const outer = frame.getBoundingClientRect();
     return rect?.width ? [outer.x + rect.x + rect.width / 2, outer.y + rect.y + rect.height / 2] : null;
@@ -43,7 +43,7 @@ describe(TYPE, { skip: skip() }, () => {
   before(async () => {
     const { dir } = install(typePath(TYPE), TYPE);
     ctx.home = tmpDir('docs-home');
-    ctx.cli = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmpDir('docs-state'), 'state'), HOME: ctx.home, OPEN_ARTIFACT_USER: 'E2E' });
+    ctx.cli = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmpDir('docs-state'), 'state'), HOME: ctx.home, OPEN_ARTIFACTS_USER: 'E2E' });
     ctx.root = path.join(tmpDir('docs-root'), 'plan');
     const source = path.join(tmpDir('docs-src'), 'plan.md');
     fs.writeFileSync(source, SOURCE);
@@ -161,7 +161,7 @@ describe(TYPE, { skip: skip() }, () => {
   });
 
   describe('a new comment on the selection', () => {
-    const WORDS = `(document.querySelector('iframe[name="open-artifact-shell"]')?.contentDocument)`;
+    const WORDS = `(document.querySelector('iframe[name="open-artifacts-shell"]')?.contentDocument)`;
     const marked = `[...(${WORDS}?.querySelectorAll('[data-comment="__new"]') ?? [])].map(el => el.textContent).join('')`;
     const composerBox = `${WORDS}?.querySelector('[data-comment-composer] textarea')`;
 
@@ -169,7 +169,7 @@ describe(TYPE, { skip: skip() }, () => {
     async function pickWord(page, word) {
       let point;
       assert.ok(await until(async () => (point = await page.evaluate(`(() => {
-        const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+        const frame = document.querySelector('iframe[name="open-artifacts-shell"]');
         const doc = frame.contentDocument;
         const walk = doc.createTreeWalker(doc.querySelector('.doc-text'), NodeFilter.SHOW_TEXT);
         for (let node; (node = walk.nextNode());) {
@@ -371,7 +371,7 @@ describe(TYPE, { skip: skip() }, () => {
         assert.ok(await guest.waitFor("document.querySelector('input[name=name]')"));
         await guest.evaluate("document.querySelector('[name=name]').value = 'Guest'; document.querySelector('form').requestSubmit()");
         assert.ok(await guest.waitFor("document.querySelector('.doc-text h1')?.textContent === 'Extra'"), role + ' failed to open the linked tab');
-        assert.equal(await guest.evaluate('window.__OPEN_ARTIFACT_BOOT__.typeServer.role'), role);
+        assert.equal(await guest.evaluate('window.__OPEN_ARTIFACTS_BOOT__.typeServer.role'), role);
         if (role === 'viewer') {
           const card = `document.querySelector('[data-comment-card="${threadId}"][data-open]')`;
           assert.ok(await guest.waitFor(card + "?.innerText.includes('Guest feedback on Extra')", 5000), 'linked comment did not open');
@@ -427,8 +427,8 @@ describe(TYPE, { skip: skip() }, () => {
 
   it('keeps the daemon library, editor title and tab links in sync when renaming and copying', { ...T, skip: chromeSkip() }, async () => {
     const overrides = {
-      OPEN_ARTIFACT_HOME: tmpDir('docs-daemon'), OPEN_ARTIFACT_TYPE_SERVER_HOME: tmpDir('docs-daemon-state'),
-      OPEN_ARTIFACT_USER_TYPES: tmpDir('docs-user-types'), OPEN_ARTIFACT_BROWSER: 'none',
+      OPEN_ARTIFACTS_HOME: tmpDir('docs-daemon'), OPEN_ARTIFACTS_TYPE_SERVER_HOME: tmpDir('docs-daemon-state'),
+      OPEN_ARTIFACTS_USER_TYPES: tmpDir('docs-user-types'), OPEN_ARTIFACTS_BROWSER: 'none',
     };
     const previous = Object.fromEntries(Object.keys(overrides).map(key => [key, process.env[key]]));
     Object.assign(process.env, overrides);
@@ -439,7 +439,7 @@ describe(TYPE, { skip: skip() }, () => {
       daemon = await startDaemon({ port: 0, idleMs: 0, quiet: true, builtinTypesDir: path.dirname(typePath('docs')) });
       const state = await readDaemon();
       const made = await api(state, 'tools.call', {
-        name: 'Artifact', arguments: { action: 'publish', type_url: 'open-artifact://type/docs', title: 'Library review' },
+        name: 'Artifact', arguments: { action: 'publish', type_url: 'open-artifacts://type/docs', title: 'Library review' },
         caller: { harness: 'e2e', session: 'docs-library', workspace: tmpDir('docs-workspace') },
       });
       assert.equal(made.error, undefined, JSON.stringify(made.error));
@@ -500,7 +500,7 @@ describe(TYPE, { skip: skip() }, () => {
     await call('delete', root, { ref: { object: 'file', id: made.acks[0].minted } });
     const { url } = await ctx.cli.json(['open', root, '--json']);
     const browser = await launch();
-    const toast = `[...document.querySelector('iframe[name="open-artifact-shell"]').contentDocument.querySelectorAll('[data-toast]')].find(toast => toast.textContent.includes('Tab restored'))`;
+    const toast = `[...document.querySelector('iframe[name="open-artifacts-shell"]').contentDocument.querySelectorAll('[data-toast]')].find(toast => toast.textContent.includes('Tab restored'))`;
     try {
       const page = await browser.load(url, { ready: textIn('Intro words'), ignore: [/\/favicon\.ico$/] });
       await clickInEditor(page, `document.querySelector('button[title="Document tabs"]')`);
@@ -547,7 +547,7 @@ describe(TYPE, { skip: skip() }, () => {
     const { f: first, second } = born.lids;
     const onDisk = async tab => (await ctx.cli.run(['export', root, '--tab', tab])).stdout;
     const { url } = await ctx.cli.json(['open', root, '--json']);
-    const editorHas = text => `document.querySelector('iframe[name="open-artifact-shell"]').contentDocument.querySelector('.doc-text')?.innerText.includes(${JSON.stringify(text)})`;
+    const editorHas = text => `document.querySelector('iframe[name="open-artifacts-shell"]').contentDocument.querySelector('.doc-text')?.innerText.includes(${JSON.stringify(text)})`;
     const typeAndLand = async (page, tab, line, key) => {
       await page.type(key);
       const want = line + key;
@@ -708,7 +708,7 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
   /** Click `element` in the editor once it holds still: the page moves its lines while its fonts and cards come in. */
   const clickStill = async (page, element) => {
     const middle = `(() => {
-      const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+      const frame = document.querySelector('iframe[name="open-artifacts-shell"]');
       const rect = (document => (${element})?.getBoundingClientRect())(frame.contentDocument);
       const outer = frame.getBoundingClientRect();
       return rect?.width ? [outer.x + rect.x + rect.width / 2, outer.y + rect.y + rect.height / 2] : null;
@@ -725,7 +725,7 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
 
   before(() => {
     const { dir } = install(typePath(TYPE), TYPE);
-    ctx.cli = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmpDir('docs-dock-state'), 'state'), HOME: tmpDir('docs-dock-home'), OPEN_ARTIFACT_USER: 'E2E' });
+    ctx.cli = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmpDir('docs-dock-state'), 'state'), HOME: tmpDir('docs-dock-home'), OPEN_ARTIFACTS_USER: 'E2E' });
   });
 
   after(async () => {
@@ -801,7 +801,7 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
     const browser = await launch();
     // Points on the page from boxes in the editor's frame.
     const onPage = selector => `(() => {
-      const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+      const frame = document.querySelector('iframe[name="open-artifacts-shell"]');
       const box = frame?.contentDocument?.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();
       const outer = frame?.getBoundingClientRect();
       return box?.width ? { x: outer.x + box.x + box.width / 2, y: outer.y + box.y + box.height / 2 } : null;
@@ -995,7 +995,7 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   /** Where `element` (in the editor's frame) is in the top page: its left edge plus `dx` (its middle when null), and its middle. */
   const placeOf = (element, dx = null) => `(() => {
-    const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+    const frame = document.querySelector('iframe[name="open-artifacts-shell"]');
     const rect = (document => (${element})?.getBoundingClientRect())(frame.contentDocument);
     const outer = frame.getBoundingClientRect();
     return rect?.width ? [outer.x + rect.x + ${dx ?? 'rect.width / 2'}, outer.y + rect.y + rect.height / 2] : null;
@@ -1044,7 +1044,7 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
       assert.deepEqual(fold, { onFirstLine: true, besideText: true });
       // The chevron as drawn: the rows it inks are centered in the button (before, it sat on the text's baseline).
       const clip = await page.evaluate(`(() => {
-        const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+        const frame = document.querySelector('iframe[name="open-artifacts-shell"]');
         const rect = (${heading.replaceAll('document', 'frame.contentDocument')}).querySelector('.doc-fold-button').getBoundingClientRect();
         const outer = frame.getBoundingClientRect();
         return { x: outer.x + rect.x, y: outer.y + rect.y, width: rect.width, height: rect.height, scale: 1 };
@@ -1340,7 +1340,7 @@ describe(`${TYPE}: long links and refused comments`, { skip: skip() }, () => {
   async function clickSteady(page, element, dy = null) {
     const where = () =>
       page.evaluate(`(() => {
-        const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+        const frame = document.querySelector('iframe[name="open-artifacts-shell"]');
         const el = (document => (${element}))(frame.contentDocument);
         el?.scrollIntoView({ block: 'nearest' });
         const rect = el?.getBoundingClientRect();
@@ -1362,7 +1362,7 @@ describe(`${TYPE}: long links and refused comments`, { skip: skip() }, () => {
 
   before(async () => {
     const { dir } = install(typePath(TYPE), TYPE);
-    ctx.cli = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmpDir('docs-links-state'), 'state'), HOME: tmpDir('docs-links-home'), OPEN_ARTIFACT_USER: 'E2E' });
+    ctx.cli = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmpDir('docs-links-state'), 'state'), HOME: tmpDir('docs-links-home'), OPEN_ARTIFACTS_USER: 'E2E' });
     ctx.root = path.join(tmpDir('docs-links-root'), 'route');
     const source = path.join(tmpDir('docs-links-src'), 'route.md');
     fs.writeFileSync(source, '# Route\n\nwhole route\n\nThe ferry leaves at nine.\n');
@@ -1562,7 +1562,7 @@ describe(`${TYPE} in Chrome: Ask Agent as a comment on an agent chip`, { skip: s
 
   before(async () => {
     const { dir } = install(typePath(TYPE), TYPE);
-    ctx.cli = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmpDir('docs-ask-state'), 'state'), HOME: tmpDir('docs-ask-home'), OPEN_ARTIFACT_USER: 'E2E' });
+    ctx.cli = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmpDir('docs-ask-state'), 'state'), HOME: tmpDir('docs-ask-home'), OPEN_ARTIFACTS_USER: 'E2E' });
     Object.assign(ctx, await make('harbour', '# Harbour\n\nThe ferry leaves at nine.\n\nTickets are sold on board.\n\nBikes ride free.\n'));
   });
 
@@ -1898,7 +1898,7 @@ describe(`${TYPE} in Chrome: unread comments, comments involving you, links to a
 
   before(async () => {
     const { dir } = install(typePath(TYPE), TYPE);
-    ctx.cli = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmpDir('docs-unread-state'), 'state'), HOME: tmpDir('docs-unread-home'), OPEN_ARTIFACT_USER: 'E2E' });
+    ctx.cli = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmpDir('docs-unread-state'), 'state'), HOME: tmpDir('docs-unread-home'), OPEN_ARTIFACTS_USER: 'E2E' });
     ctx.root = path.join(tmpDir('docs-unread-root'), 'trips');
     const source = path.join(tmpDir('docs-unread-src'), 'trips.md');
     fs.writeFileSync(source, '# Trips\n\nThe ferry leaves at nine.\n\nThe bus leaves at ten.\n\nThe train leaves at noon.\n');
@@ -2029,7 +2029,7 @@ describe(`${TYPE} in Chrome: the oldest version, copies of versions, a page relo
 
   before(async () => {
     const { dir } = install(typePath(TYPE), TYPE);
-    ctx.cli = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmpDir('docs-v-state'), 'state'), HOME: tmpDir('docs-v-home'), OPEN_ARTIFACT_USER: 'E2E' });
+    ctx.cli = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmpDir('docs-v-state'), 'state'), HOME: tmpDir('docs-v-home'), OPEN_ARTIFACTS_USER: 'E2E' });
   });
 
   after(async () => {
@@ -2107,7 +2107,7 @@ describe(`${TYPE} in Chrome: the oldest version, copies of versions, a page relo
       await pickOldest(page);
       // Copy the oldest version, then pick the newest before the copy is done.
       await page.evaluate(`(() => {
-        const editor = document.querySelector('iframe[name="open-artifact-shell"]').contentDocument;
+        const editor = document.querySelector('iframe[name="open-artifacts-shell"]').contentDocument;
         editor.querySelector('[data-testid="history-copy"]').click();
         editor.querySelector('[data-testid="history-version"] button[aria-pressed]').click();
       })()`);
@@ -2135,7 +2135,7 @@ describe(`${TYPE} in Chrome: the oldest version, copies of versions, a page relo
     try {
       assert.equal(await page.waitFor(notice, 1000), false);
       // What a page whose saving stopped leaves behind for the next load of the same tab.
-      await page.evaluate(`sessionStorage.setItem(${JSON.stringify(`open-artifact.docs.left-unsaved.${doc}.${tab}`)}, String(Date.now()))`);
+      await page.evaluate(`sessionStorage.setItem(${JSON.stringify(`open-artifacts.docs.left-unsaved.${doc}.${tab}`)}, String(Date.now()))`);
       await page.evaluate('setTimeout(() => location.reload(), 0)');
       assert.ok(await page.waitFor(`${notice}?.textContent.includes('Check that nothing is missing')`, 8000), 'no warning after the reload');
       await clickInEditor(page, `document.querySelector('[data-testid="reload-notice"] button[aria-label="Dismiss"]')`);
@@ -2157,7 +2157,7 @@ describe(`${TYPE} in Chrome: tables of contents`, { skip: skip() || chromeSkip()
 
   before(() => {
     const { dir } = install(typePath(TYPE), TYPE);
-    ctx.cli = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmpDir('docs-toc-state'), 'state'), HOME: tmpDir('docs-toc-home'), OPEN_ARTIFACT_USER: 'E2E' });
+    ctx.cli = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmpDir('docs-toc-state'), 'state'), HOME: tmpDir('docs-toc-home'), OPEN_ARTIFACTS_USER: 'E2E' });
   });
 
   after(async () => {
@@ -2262,7 +2262,7 @@ describe(`${TYPE} in Chrome: tables of contents`, { skip: skip() || chromeSkip()
 
       // A press beside its links selects it; Enter reaches them and Escape comes back.
       const blank = await page.evaluate(`(() => {
-        const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+        const frame = document.querySelector('iframe[name="open-artifacts-shell"]');
         const rect = frame.contentDocument.querySelector('.doc-text .contents-list').getBoundingClientRect();
         const outer = frame.getBoundingClientRect();
         return [outer.x + rect.right - 24, outer.y + rect.y + rect.height / 2];
@@ -2321,7 +2321,7 @@ describe(`${TYPE} in Chrome: a table of contents' bar, and what inserting says`,
 
   before(() => {
     const { dir } = install(typePath(TYPE), TYPE);
-    ctx.cli = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmpDir('docs-toc-bar-state'), 'state'), HOME: tmpDir('docs-toc-bar-home'), OPEN_ARTIFACT_USER: 'E2E' });
+    ctx.cli = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmpDir('docs-toc-bar-state'), 'state'), HOME: tmpDir('docs-toc-bar-home'), OPEN_ARTIFACTS_USER: 'E2E' });
   });
 
   after(async () => {
@@ -2347,7 +2347,7 @@ describe(`${TYPE} in Chrome: a table of contents' bar, and what inserting says`,
 
       // A press beside the second one's links selects it: its bar shows, and the selection says both ways on.
       const blank = await page.evaluate(`(() => {
-        const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+        const frame = document.querySelector('iframe[name="open-artifacts-shell"]');
         const rect = frame.contentDocument.querySelectorAll('.doc-text .contents-list')[1].getBoundingClientRect();
         const outer = frame.getBoundingClientRect();
         return [outer.x + rect.right - 24, outer.y + rect.y + rect.height - 6];
@@ -2372,7 +2372,7 @@ describe(`${TYPE} in Chrome: a table of contents' bar, and what inserting says`,
       const firstContents = `document.querySelector('.doc-text .contents-block')`;
       const selectFirst = async () => {
         const at = await page.evaluate(`(() => {
-          const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+          const frame = document.querySelector('iframe[name="open-artifacts-shell"]');
           const rect = frame.contentDocument.querySelectorAll('.doc-text .contents-list')[0].getBoundingClientRect();
           const outer = frame.getBoundingClientRect();
           return [outer.x + rect.right - 24, outer.y + rect.y + rect.height - 6];
@@ -2438,7 +2438,7 @@ describe(`${TYPE} in Chrome: the comments button's news, refused replies on sugg
   async function clickOnTop(page, element) {
     const where = () =>
       page.evaluate(`(() => {
-        const frame = document.querySelector('iframe[name="open-artifact-shell"]');
+        const frame = document.querySelector('iframe[name="open-artifacts-shell"]');
         const el = (document => (${element}))(frame.contentDocument);
         const rect = el?.getBoundingClientRect();
         if (!rect?.width) return null;
@@ -2459,7 +2459,7 @@ describe(`${TYPE} in Chrome: the comments button's news, refused replies on sugg
 
   before(async () => {
     const { dir } = install(typePath(TYPE), TYPE);
-    ctx.cli = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmpDir('docs-g2-state'), 'state'), HOME: tmpDir('docs-g2-home'), OPEN_ARTIFACT_USER: 'E2E' });
+    ctx.cli = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmpDir('docs-g2-state'), 'state'), HOME: tmpDir('docs-g2-home'), OPEN_ARTIFACTS_USER: 'E2E' });
     ctx.root = path.join(tmpDir('docs-g2-root'), 'trips');
     const source = path.join(tmpDir('docs-g2-src'), 'trips.md');
     fs.writeFileSync(source, '# Trips\n\nThe ferry leaves at nine.\n\nThe bus leaves at ten.\n');
@@ -2667,7 +2667,7 @@ describe(`${TYPE} in Chrome: word count in the More menu`, { skip: skip() || chr
 
   before(() => {
     const { dir } = install(typePath(TYPE), TYPE);
-    ctx.cli = cli(dir, { OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmpDir('docs-count-state'), 'state'), HOME: tmpDir('docs-count-home'), OPEN_ARTIFACT_USER: 'E2E' });
+    ctx.cli = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmpDir('docs-count-state'), 'state'), HOME: tmpDir('docs-count-home'), OPEN_ARTIFACTS_USER: 'E2E' });
   });
 
   after(async () => {

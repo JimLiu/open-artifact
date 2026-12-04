@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
-import type { ArtifactView, ShareView } from '@open-artifact/protocol';
+import type { ArtifactView, ShareView } from '@openartifactsai/protocol';
 import { cleanGuestName } from '../src/core/app/share.ts';
 import { guestCookie } from '../src/core/auth/session.ts';
 import type { ArtifactRow, UserRecord } from '../src/core/types.ts';
@@ -14,7 +14,7 @@ import { cookiesSet, makeApp, type TestApp } from './app-fixture.ts';
 
 type Person = { user: UserRecord; cookie: string };
 
-const SHARE = '/api/open-artifact.artifact.share';
+const SHARE = '/api/open-artifacts.artifact.share';
 
 describe('share view and changes', () => {
   let app: TestApp;
@@ -126,7 +126,7 @@ describe('share view and changes', () => {
     const audit = await app.catalog.listAudit({ artifactId: board.id });
     assert.ok(audit.some((a) => a.action === 'share.change' && a.actorId === ada.user.id));
     // Vic lost access at once (the change bumped the grants version).
-    assert.equal((await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie: vic.cookie })).status, 404);
+    assert.equal((await app.fetch(`/api/open-artifacts.artifact?id=${board.id}`, { cookie: vic.cookie })).status, 404);
   });
 
   it('refuses a bad change whole: nothing of it applies', async () => {
@@ -252,14 +252,14 @@ describe('share links', () => {
     const guests = await app.catalog.listGuests(board.id);
     assert.equal(guests.length, 1);
     assert.equal(guests[0]!.name, 'bGus/b the guest');
-    assert.equal((await (await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie })).json() as ArtifactView).role, 'commenter');
+    assert.equal((await (await app.fetch(`/api/open-artifacts.artifact?id=${board.id}`, { cookie })).json() as ArtifactView).role, 'commenter');
     // Back through the link: straight in.
     const again = await app.fetch(`/s/${tokens.commenter}`, { cookie });
     assert.equal(again.status, 303);
     // Through another link: the form (a different role is a different join).
     assert.equal((await app.fetch(`/s/${tokens.viewer}`, { cookie })).status, 200);
     const other = await app.artifact(ada.user, { generalAccess: 'link' });
-    assert.equal((await app.fetch(`/api/open-artifact.artifact?id=${other.id}`, { cookie })).status, 401);
+    assert.equal((await app.fetch(`/api/open-artifacts.artifact?id=${other.id}`, { cookie })).status, 401);
   });
 
   it('a signed-in person joins without a form or cookie, once, and the artifact is in their list', async () => {
@@ -269,7 +269,7 @@ describe('share links', () => {
     assert.deepEqual(response.headers.getSetCookie(), []);
     assert.equal((await app.fetch(`/s/${tokens.commenter}`, { cookie: sam.cookie })).status, 303);
     assert.equal((await app.catalog.listUserGuests(sam.user.id, board.id)).length, 1);
-    const list = ((await (await app.fetch('/api/open-artifact.artifacts', { cookie: sam.cookie })).json()) as { artifacts: ArtifactView[] }).artifacts;
+    const list = ((await (await app.fetch('/api/open-artifacts.artifacts', { cookie: sam.cookie })).json()) as { artifacts: ArtifactView[] }).artifacts;
     assert.equal(list.find((a) => a.id === board.id)?.role, 'commenter');
     assert.ok(app.heard['access-changed'].some((e) => e.id === board.id));
     // The share panel shows them as a guest with their user ref.
@@ -326,16 +326,16 @@ describe('share links', () => {
     const joined = await join(tokens.commenter, 'Gus');
     const cookie = Object.entries(cookiesSet(joined)).map(([k, v]) => `${k}=${v}`).join('; ');
     await app.fetch(`/s/${tokens.commenter}`, { cookie: sam.cookie });
-    assert.equal((await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie })).status, 200);
+    assert.equal((await app.fetch(`/api/open-artifacts.artifact?id=${board.id}`, { cookie })).status, 200);
     assert.equal((await app.fetch(SHARE, { cookie: ada.cookie, body: { id: board.id, access: 'restricted' } })).status, 200);
     // The guest still is who they were (their row stays), but they reach nothing.
-    assert.equal((await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie })).status, 404);
+    assert.equal((await app.fetch(`/api/open-artifacts.artifact?id=${board.id}`, { cookie })).status, 404);
     assert.equal((await app.fetch(`/a/${board.id}`, { cookie })).status, 403);
-    assert.equal((await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie: sam.cookie })).status, 404);
-    const list = ((await (await app.fetch('/api/open-artifact.artifacts', { cookie: sam.cookie })).json()) as { artifacts: ArtifactView[] }).artifacts;
+    assert.equal((await app.fetch(`/api/open-artifacts.artifact?id=${board.id}`, { cookie: sam.cookie })).status, 404);
+    const list = ((await (await app.fetch('/api/open-artifacts.artifacts', { cookie: sam.cookie })).json()) as { artifacts: ArtifactView[] }).artifacts;
     assert.ok(!list.some((a) => a.id === board.id));
     assert.equal((await app.fetch(SHARE, { cookie: ada.cookie, body: { id: board.id, access: 'link' } })).status, 200);
-    assert.equal((await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie: sam.cookie })).status, 200);
+    assert.equal((await app.fetch(`/api/open-artifacts.artifact?id=${board.id}`, { cookie: sam.cookie })).status, 200);
   });
 
   it('a reset drops both kinds of guest at once', async () => {
@@ -343,9 +343,9 @@ describe('share links', () => {
     const cookie = Object.entries(cookiesSet(joined)).map(([k, v]) => `${k}=${v}`).join('; ');
     await app.fetch(`/s/${tokens.commenter}`, { cookie: sam.cookie });
     assert.equal((await app.fetch(SHARE, { cookie: ada.cookie, body: { id: board.id, reset: 'commenter' } })).status, 200);
-    assert.equal((await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie })).status, 401);
+    assert.equal((await app.fetch(`/api/open-artifacts.artifact?id=${board.id}`, { cookie })).status, 401);
     assert.equal((await app.fetch(`/a/${board.id}`, { cookie })).status, 303);
-    assert.equal((await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie: sam.cookie })).status, 404);
+    assert.equal((await app.fetch(`/api/open-artifacts.artifact?id=${board.id}`, { cookie: sam.cookie })).status, 404);
     assert.equal((await app.fetch(`/s/${tokens.commenter}`)).status, 404, 'the old address is dead');
   });
 

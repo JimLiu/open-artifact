@@ -28,10 +28,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
-import { installedTypeCsp, titleInHtml, type ArtifactRole } from '@open-artifact/protocol';
-import { FrameCore, FrameError, frameActions, LINK_GUARD, localTypeSource, pageDeclaration, storedFile, type FrameClientFiles, type FrameEnv, type FrameLevel, type FramePerson, type FrameReply, type FrameRequest, type FrameTypeSource, type FrameViewer } from '@open-artifact/server-sdk/frame';
-import type { TypeApiLike } from '@open-artifact/server-sdk';
-import { acceptWebSocket } from '@open-artifact/server-sdk/ws';
+import { installedTypeCsp, titleInHtml, type ArtifactRole } from '@openartifactsai/protocol';
+import { FrameCore, FrameError, frameActions, LINK_GUARD, localTypeSource, pageDeclaration, storedFile, type FrameClientFiles, type FrameEnv, type FrameLevel, type FramePerson, type FrameReply, type FrameRequest, type FrameTypeSource, type FrameViewer } from '@openartifactsai/server-sdk/frame';
+import type { TypeApiLike } from '@openartifactsai/server-sdk';
+import { acceptWebSocket } from '@openartifactsai/server-sdk/ws';
 import { refKey, type AccessCache, type CachedAccess, type PrincipalRef } from '../core/authz/access.ts';
 import type { Catalog } from '../core/catalog/catalog.ts';
 import type { HostEvents } from '../core/events.ts';
@@ -77,7 +77,7 @@ export interface SiteFrameType {
   page: boolean;
   /**
    * The CSP its pages run under and the origins its `network` capability reports, when the type says (a published
-   * type: its manifest's `openArtifact.network`); absent, the site's `OA_PAGE_NETWORK`. Read when an artifact opens
+   * type: its manifest's `openArtifacts.network`); absent, the site's `OA_PAGE_NETWORK`. Read when an artifact opens
    * and again on {@link FrameEngine.typeChanged}.
    */
   policy?: { contentSecurityPolicy: string; allowedNetworkOrigins: string[] };
@@ -132,9 +132,9 @@ interface Placed {
 }
 
 /** Host-side state on a viewer the core keeps (symbols: never sent to a page). */
-const REF = Symbol('open-artifact.frame.principal');
-const ROLE = Symbol('open-artifact.frame.role');
-const OPAQUE = Symbol('open-artifact.frame.page-host');
+const REF = Symbol('open-artifacts.frame.principal');
+const ROLE = Symbol('open-artifacts.frame.role');
+const OPAQUE = Symbol('open-artifacts.frame.page-host');
 type SiteViewer = FrameViewer & { [REF]?: PrincipalRef; [ROLE]?: ArtifactRole; [OPAQUE]?: string };
 
 /** A level of the frame core for a role on the site. */
@@ -241,7 +241,7 @@ export interface FrameEngine {
   typeChanged(type: string): void;
   /** Hands the core changes the host wrote itself (a Link push, the site's MCP): open pages hear of them. */
   noteChanges(id: string, paths: string[]): void;
-  /** Runs an action on a page artifact for the host: `info`, `open-artifact.db.*`, `open-artifact.comments.*`. */
+  /** Runs an action on a page artifact for the host: `info`, `open-artifacts.db.*`, `open-artifacts.comments.*`. */
   action(id: string, name: string, args: Record<string, unknown>): Promise<unknown>;
   /** Closes one artifact (it opens again on the next request): after it was removed or replaced. */
   close(id: string): void;

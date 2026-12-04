@@ -3,8 +3,8 @@
  * the owner's pages call through the `mcp` capability.
  *
  * They are configured in `connectors.json` beside `settings.json`
- * (`$OPEN_ARTIFACT_CONNECTORS`, else `$OPEN_ARTIFACT_HOME/connectors.json`,
- * else `~/.agents/open-artifact/connectors.json`), in the usual
+ * (`$OPEN_ARTIFACTS_CONNECTORS`, else `$OPEN_ARTIFACTS_HOME/connectors.json`,
+ * else `~/.agents/open-artifacts/connectors.json`), in the usual
  * `mcpServers` shape:
  *
  *     { "mcpServers": {
@@ -21,7 +21,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { McpServerEntry, McpToolResult } from '@open-artifact/runtime/capabilities';
+import type { McpServerEntry, McpToolResult } from '@openartifactsai/runtime/capabilities';
 import { HttpMcpClient, McpError, StdioMcpClient, type ConnectorToolInfo, type McpClient, type McpClientInfo, type McpRequestControl } from './mcp-client.ts';
 
 /** One connector as {@link ConnectorsHost.listTools} lists it, its tools with their hints. */
@@ -66,8 +66,8 @@ function expandHome(path: string): string {
 
 /** Where the connectors are configured. */
 export function connectorsFile(env: NodeJS.ProcessEnv = process.env): string {
-  if (env.OPEN_ARTIFACT_CONNECTORS) return resolve(expandHome(env.OPEN_ARTIFACT_CONNECTORS));
-  return join(resolve(expandHome(env.OPEN_ARTIFACT_HOME || '~/.agents/open-artifact')), 'connectors.json');
+  if (env.OPEN_ARTIFACTS_CONNECTORS) return resolve(expandHome(env.OPEN_ARTIFACTS_CONNECTORS));
+  return join(resolve(expandHome(env.OPEN_ARTIFACTS_HOME || '~/.agents/open-artifacts')), 'connectors.json');
 }
 
 /** Replaces `${NAME}` and `${NAME:-default}` with the environment's values. */

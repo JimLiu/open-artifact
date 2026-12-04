@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * Publishes `dist/plugins/grok/` to the standalone Grok Build plugin
- * distribution repository (default: `JimLiu/open-artifact-grok`) so users can
+ * distribution repository (default: `openartifactsai/open-artifacts-grok`) so users can
  * install with:
  *
- *   grok plugin install JimLiu/open-artifact-grok --trust
+ *   grok plugin install openartifactsai/open-artifacts-grok --trust
  *
  * Usage:
  *   node scripts/publish-grok-repo.mjs [--repo owner/name] [--branch main] [--version x.y.z] [--build] [--dry-run]
@@ -23,14 +23,14 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pluginDir = join(repoRoot, 'dist', 'plugins', 'grok');
-const sourceRepoBlob = 'https://github.com/JimLiu/open-artifact/blob/main';
+const sourceRepoBlob = 'https://github.com/openartifactsai/open-artifacts/blob/main';
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? process.argv[i + 1] : undefined;
 };
 
-const targetRepo = arg('repo') || process.env.GROK_PLUGIN_REPO || 'JimLiu/open-artifact-grok';
+const targetRepo = arg('repo') || process.env.GROK_PLUGIN_REPO || 'openartifactsai/open-artifacts-grok';
 const branch = arg('branch') || 'main';
 const dryRun = process.argv.includes('--dry-run');
 const shouldBuild = process.argv.includes('--build');
@@ -48,14 +48,14 @@ const log = (msg) => console.log(`publish-grok-repo: ${msg}`);
 if (shouldBuild || !existsSync(join(pluginDir, '.grok-plugin', 'plugin.json'))) {
   log('building dist/plugins/grok...');
   const buildArgs = [join(repoRoot, 'scripts', 'build-plugins.mjs'), '--only', 'grok'];
-  if (existsSync(join(repoRoot, 'skills', 'open-artifact', 'vendor', 'open-artifact.mjs'))) {
+  if (existsSync(join(repoRoot, 'skills', 'open-artifacts', 'vendor', 'open-artifacts.mjs'))) {
     buildArgs.push('--no-skill');
   }
   const run = spawnSync(process.execPath, buildArgs, { stdio: 'inherit' });
   if (run.status !== 0) throw new Error('build-plugins.mjs failed');
 }
 
-for (const required of ['.grok-plugin/plugin.json', '.mcp.json', 'hooks/hooks.json', 'skills/open-artifact/scripts/open-artifact.mjs']) {
+for (const required of ['.grok-plugin/plugin.json', '.mcp.json', 'hooks/hooks.json', 'skills/open-artifacts/scripts/open-artifacts.mjs']) {
   if (!existsSync(join(pluginDir, required))) {
     throw new Error(`missing required plugin file: ${join(pluginDir, required)}`);
   }
@@ -71,7 +71,7 @@ const rewriteReadmeLinks = (markdown) =>
     .replace(/\]\(\.\.\/\.\.\/([^)]+)\)/g, `](${sourceRepoBlob}/$1)`)
     .replace(/\]\(\.\.\/([^)]+)\)/g, `](${sourceRepoBlob}/plugins/$1)`);
 
-const scratchDir = mkdtempSync(join(tmpdir(), 'open-artifact-grok-'));
+const scratchDir = mkdtempSync(join(tmpdir(), 'open-artifacts-grok-'));
 const workDir = join(scratchDir, 'repo');
 const gitEnv = { ...process.env };
 

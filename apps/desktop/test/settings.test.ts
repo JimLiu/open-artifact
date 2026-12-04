@@ -1,4 +1,4 @@
-import type { ArtifactView } from '@open-artifact/protocol';
+import type { ArtifactView } from '@openartifactsai/protocol';
 import { errorInfo } from '../src/errors.ts';
 import type { SettingsValues } from '../src/settings.ts';
 import type { TestApp as DesktopTestApp } from './lib/app.ts';

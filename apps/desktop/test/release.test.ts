@@ -70,7 +70,7 @@ async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'oa-release-test-'));
   const files = [];
   for (const ext of ['zip', 'dmg']) {
-    const name = `Open-Artifact-0.16.0-darwin-arm64.${ext}`;
+    const name = `Open-Artifacts-0.16.0-darwin-arm64.${ext}`;
     writeFileSync(join(directory, name), `fixture ${ext} bytes`);
     const digest = await sha256(join(directory, name));
     writeFileSync(join(directory, `${name}.sha256`), `${digest}  ${name}\n`);

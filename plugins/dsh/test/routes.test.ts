@@ -115,15 +115,15 @@ describe('routes', () => {
   });
 
   it('lists the library in the page shape, with the types a new session can make', async () => {
-    answers['/api/open-artifact.artifacts'] = () => ({
+    answers['/api/open-artifacts.artifacts'] = () => ({
       json: {
         artifacts: [
-          artifact('a1', { owner: { harness: 'dsh', session: 's1', live: true, status: 'running' }, pinned: true, thumbnail: '/api/open-artifact.artifacts.thumbnail?id=a1&v=7' }),
+          artifact('a1', { owner: { harness: 'dsh', session: 's1', live: true, status: 'running' }, pinned: true, thumbnail: '/api/open-artifacts.artifacts.thumbnail?id=a1&v=7' }),
           artifact('a2', { owner: { harness: 'other', session: 'x', live: false }, typeMissing: true }),
         ],
       },
     });
-    answers['/api/open-artifact.types'] = () => ({
+    answers['/api/open-artifacts.types'] = () => ({
       json: {
         types: [
           { id: 'design', title: 'Design', description: 'Canvas' },
@@ -152,8 +152,8 @@ describe('routes', () => {
   });
 
   it('finds a restarted daemon again when the old token is refused', async () => {
-    answers['/api/open-artifact.artifacts'] = () => ({ json: { artifacts: [] } });
-    answers['/api/open-artifact.types'] = () => ({ json: { types: [] } });
+    answers['/api/open-artifacts.artifacts'] = () => ({ json: { artifacts: [] } });
+    answers['/api/open-artifacts.types'] = () => ({ json: { types: [] } });
     const { call, found } = routesWith('stale', TOKEN);
     const response = await call(PATHS.list);
     assert.equal(response.status, 200);
@@ -173,18 +173,18 @@ describe('routes', () => {
   });
 
   it('opens without the daemon showing it itself, and answers with the session to show it in', async () => {
-    answers['/api/open-artifact.artifacts.open'] = () => ({ json: { view_url: 'http://127.0.0.1:4100/a/a1/?t=1' } });
-    answers['/api/open-artifact.artifact'] = () => ({ json: artifact('a1', { owner: { harness: 'dsh', session: 's1' } }) });
+    answers['/api/open-artifacts.artifacts.open'] = () => ({ json: { view_url: 'http://127.0.0.1:4100/a/a1/?t=1' } });
+    answers['/api/open-artifacts.artifact'] = () => ({ json: artifact('a1', { owner: { harness: 'dsh', session: 's1' } }) });
     const { call } = routesWith(TOKEN);
     const response = await call(PATHS.open, { method: 'POST', query: { id: 'a1' } });
     assert.deepEqual(await response.json(), { url: 'http://127.0.0.1:4100/a/a1/?t=1', sessionId: 's1', title: 'Artifact a1' });
-    const open = seen.find((s) => s.path === '/api/open-artifact.artifacts.open')!;
+    const open = seen.find((s) => s.path === '/api/open-artifacts.artifacts.open')!;
     assert.deepEqual(JSON.parse(open.body.toString()), { id: 'a1', host: false });
-    assert.deepEqual(seen.find((s) => s.path === '/api/open-artifact.artifact')!.query, { id: 'a1' });
+    assert.deepEqual(seen.find((s) => s.path === '/api/open-artifacts.artifact')!.query, { id: 'a1' });
   });
 
   it('passes only the fields a page may change', async () => {
-    answers['/api/open-artifact.artifacts.update'] = (s) => ({ json: artifact('a1', JSON.parse(s.body.toString())) });
+    answers['/api/open-artifacts.artifacts.update'] = (s) => ({ json: artifact('a1', JSON.parse(s.body.toString())) });
     const { call } = routesWith(TOKEN);
     const response = await call(PATHS.update, { method: 'POST', query: { id: 'a1' }, body: JSON.stringify({ pinned: true, title: 7, root: '/etc' }) });
     assert.equal(((await response.json()) as { pinned: boolean }).pinned, true);
@@ -192,8 +192,8 @@ describe('routes', () => {
   });
 
   it('deletes and restores by the trash entry', async () => {
-    answers['/api/open-artifact.artifacts.delete'] = () => ({ json: { deleted: 'trash-1', folderKept: '' } });
-    answers['/api/open-artifact.artifacts.restore'] = (s) => ({ json: artifact('a1', { restoredFrom: JSON.parse(s.body.toString()).id }) });
+    answers['/api/open-artifacts.artifacts.delete'] = () => ({ json: { deleted: 'trash-1', folderKept: '' } });
+    answers['/api/open-artifacts.artifacts.restore'] = (s) => ({ json: artifact('a1', { restoredFrom: JSON.parse(s.body.toString()).id }) });
     const { call } = routesWith(TOKEN);
     const deleted = await call(PATHS.delete, { method: 'POST', query: { id: 'a1' } });
     assert.deepEqual(await deleted.json(), { trash: 'trash-1', path: '' });
@@ -203,8 +203,8 @@ describe('routes', () => {
   });
 
   it('saves a thumbnail as JPEG bytes and answers with its version', async () => {
-    answers['/api/open-artifact.artifacts.thumbnail'] = (s) =>
-      s.method === 'POST' ? { json: { thumbnail: `/api/open-artifact.artifacts.thumbnail?id=${s.query.id}&v=${s.query.v}` } } : { status: 404, json: {} };
+    answers['/api/open-artifacts.artifacts.thumbnail'] = (s) =>
+      s.method === 'POST' ? { json: { thumbnail: `/api/open-artifacts.artifacts.thumbnail?id=${s.query.id}&v=${s.query.v}` } } : { status: 404, json: {} };
     const { call } = routesWith(TOKEN);
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
     const response = await call(PATHS.thumbnail, { method: 'POST', query: { id: 'a1', v: '42' }, body: bytes });
@@ -218,7 +218,7 @@ describe('routes', () => {
   });
 
   it('serves a thumbnail with its type', async () => {
-    answers['/api/open-artifact.artifacts.thumbnail'] = () => ({ body: Buffer.from([1, 2, 3]), type: 'image/jpeg' });
+    answers['/api/open-artifacts.artifacts.thumbnail'] = () => ({ body: Buffer.from([1, 2, 3]), type: 'image/jpeg' });
     const { call } = routesWith(TOKEN);
     const response = await call(PATHS.thumbnail, { query: { id: 'a1', v: '1' } });
     assert.equal(response.status, 200);
@@ -228,7 +228,7 @@ describe('routes', () => {
 
   it("streams the daemon's library events", async () => {
     const event = `data: ${JSON.stringify({ type: 'artifacts/changed' })}\n\n`;
-    answers['/api/open-artifact.events'] = () => ({ type: 'text/event-stream', body: event });
+    answers['/api/open-artifacts.events'] = () => ({ type: 'text/event-stream', body: event });
     const { call } = routesWith(TOKEN);
     const response = await call(PATHS.events);
     assert.equal(response.headers.get('content-type'), 'text/event-stream');

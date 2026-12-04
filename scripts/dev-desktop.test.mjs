@@ -15,7 +15,7 @@ test('Desktop launcher supplies isolated defaults and accepts explicit profile o
   assert.equal(custom.port, 14901);
   assert.deepEqual(custom.open, ['my-artifact']);
   assert.throws(() => developmentProfile(['--port', '4800']), /does not use port 4800/);
-  assert.throws(() => developmentProfile(['--home', '~/.agents/open-artifact']), /does not use the default home/);
+  assert.throws(() => developmentProfile(['--home', '~/.agents/open-artifacts']), /does not use the default home/);
   assert.throws(() => developmentProfile(['--port', 'invalid']), /not a port number/);
   assert.throws(() => developmentProfile(['--home']), /needs a value/);
 });
@@ -24,7 +24,7 @@ test('Desktop launcher --shared-home names the default home and no port of its o
   const shared = developmentProfile(['--shared-home']);
   assert.deepEqual(shared.problems, []);
   assert.equal(shared.sharedHome, true);
-  assert.equal(shared.home, join(homedir(), '.agents/open-artifact'));
+  assert.equal(shared.home, join(homedir(), '.agents/open-artifacts'));
   assert.equal(shared.port, null);
   assert.deepEqual(shared.args.slice(0, 2), ['--home', shared.home]);
   assert.ok(!shared.args.includes('4890'));

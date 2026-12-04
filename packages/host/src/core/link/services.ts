@@ -6,7 +6,7 @@
  * The Node host fills it with `nodeLinkServices` (`node/link.ts`); tests may pass fakes.
  */
 
-import type { LinkFile, LinkWrite, LinkWriteResult } from '@open-artifact/protocol';
+import type { LinkFile, LinkWrite, LinkWriteResult } from '@openartifactsai/protocol';
 import type { HostEvents } from '../events.ts';
 import type { SiteTypeCandidate, SiteTypeRow } from '../catalog/site-types.ts';
 
@@ -38,7 +38,7 @@ export interface LinkPresenceRegistry {
 export interface LinkServices {
   files: ArtifactFiles;
   /**
-   * Unpacks an archive into the new artifact's folder; answers its type and a title. Refuses (an `OpenArtifactError`)
+   * Unpacks an archive into the new artifact's folder; answers its type and a title. Refuses (an `OpenArtifactsError`)
    * anything that is not an artifact archive; `exists` (409) when the folder is there already.
    */
   importArchive(artifactId: string, bytes: Uint8Array): Promise<{ type: string; title: string }>;
@@ -81,7 +81,7 @@ export interface LinkServices {
 export interface SiteTypeServices {
   /**
    * Reads and checks a package (what `types install` checks, and that it is a type a site runs: a page type, with
-   * an `index.html` declaration and no server of its own); nothing is kept. Refuses with an `OpenArtifactError`.
+   * an `index.html` declaration and no server of its own); nothing is kept. Refuses with an `OpenArtifactsError`.
    */
   read(bytes: Uint8Array): Promise<SiteTypeCandidate>;
   /** Keeps a checked package's bytes and unpacked files as `uid`'s `version` (replacing what that version had). */

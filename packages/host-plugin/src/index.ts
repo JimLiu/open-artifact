@@ -1,5 +1,5 @@
 /**
- * `@open-artifact/host-plugin`: the plugin API of the Open Artifact cloud host, version 1.
+ * `@openartifactsai/host-plugin`: the plugin API of the Open Artifacts cloud host, version 1.
  *
  * A plugin is a plain object exported by an ES module:
  *
@@ -13,7 +13,7 @@
  *
  * It needs nothing from this package. Import it for editor help ({@link definePlugin}, the types), for the small helpers
  * at the end of this file (JSON answers, request bodies, HMAC signatures, JWTs), and for the test kit
- * (`@open-artifact/host-plugin/testing`).
+ * (`@openartifactsai/host-plugin/testing`).
  *
  * How a plugin talks to the host: only through its hooks, each `(input, ctx) => result`, with Web-standard types
  * (`Request`, `Response`, `fetch`, WebCrypto), so one plugin runs on the Node host and on Cloudflare alike.
@@ -292,7 +292,7 @@ export interface GuardDetails {
   /** A linked computer publishes or replaces an artifact. */
   'link.publish': { type: string; bytes: number; replaces: boolean };
   /**
-   * A person publishes an artifact type to the site (`open-artifact types publish`), asked once the package is read and
+   * A person publishes an artifact type to the site (`open-artifacts types publish`), asked once the package is read and
    * before anything of it is kept: its `id`, `uid` and `version`, the package's size, who may list it, and whether it
    * replaces a version already there.
    */
@@ -434,7 +434,7 @@ export interface PluginUiLink {
 /** Declarative additions to the host's pages. */
 export interface PluginUi {
   links?: PluginUiLink[];
-  /** The site's name and logo instead of Open Artifact's (the first plugin that sets one wins). */
+  /** The site's name and logo instead of Open Artifacts' (the first plugin that sets one wins). */
   brand?: { name?: string; logoUrl?: string };
 }
 

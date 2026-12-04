@@ -17,7 +17,7 @@ import {
   type SampleGrantLookup,
   type SampleUsageRecord,
   type SampleUsageTotals,
-} from '@open-artifact/protocol';
+} from '@openartifactsai/protocol';
 import type { Locale, MessageKey } from './i18n.ts';
 
 /** The `t` of the pages, or `translate` bound to a locale in tests. */
@@ -333,10 +333,10 @@ export function usageCsv(rows: readonly UsageRow[]): string {
   return `${[header.join(','), ...lines].join('\r\n')}\r\n`;
 }
 
-/** The file name of an export: `open-artifact-usage-2026-11-28.csv`. */
+/** The file name of an export: `open-artifacts-usage-2026-11-28.csv`. */
 export function usageFileName(format: 'json' | 'csv', now: Date): string {
   const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  return `open-artifact-usage-${day}.${format}`;
+  return `open-artifacts-usage-${day}.${format}`;
 }
 
 /**

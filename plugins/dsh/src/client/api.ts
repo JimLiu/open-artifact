@@ -2,8 +2,8 @@
  * The page's calls to its Host routes (src/server/routes.ts). Paths are fetched relative to the document, as the app's
  * own pages call their routes, so the page works under whatever prefix the app is served at.
  */
-import type { ChangelogReader, PageApi } from '@open-artifact/library-page';
-import type { ChangelogAnswer } from '@open-artifact/library-page/library';
+import type { ChangelogReader, PageApi } from '@openartifactsai/library-page';
+import type { ChangelogAnswer } from '@openartifactsai/library-page/library';
 import { PATHS, type ArtifactList, type DeleteAnswer, type OpenAnswer, type PageArtifact } from '../shared/routes.ts';
 
 /** A route path as the page fetches it. */

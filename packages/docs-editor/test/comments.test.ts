@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { type DocState, applyOps } from '@open-artifact/docs-core';
-import type { CommentThread } from '@open-artifact/runtime';
+import { type DocState, applyOps } from '@openartifactsai/docs-core';
+import type { CommentThread } from '@openartifactsai/runtime';
 import { idsOfRange, rangeOfBlock, rangeOfIds, textUnits, unitRange, unitsCovering } from '../src/comments/anchor-map.ts';
 import { parseAnchor, quoteLabel, serializeAnchor, withPlace, withoutPlace } from '../src/comments/anchor.ts';
 import { stackCards } from '../src/margin/stack.ts';

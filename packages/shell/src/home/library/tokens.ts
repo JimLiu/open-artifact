@@ -1,6 +1,6 @@
 /**
- * The library page's tokens (`--oa-page-*`, `@open-artifact/library-page`'s README lists them), light and dark, the
- * same values Open Artifact Desktop gives its home page. `data-theme` on the root picks the dark ones.
+ * The library page's tokens (`--oa-page-*`, `@openartifactsai/library-page`'s README lists them), light and dark, the
+ * same values Open Artifacts Desktop gives its home page. `data-theme` on the root picks the dark ones.
  */
 
 /** Each token's light and dark value. */

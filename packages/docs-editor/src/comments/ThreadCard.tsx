@@ -1,8 +1,8 @@
 /** A thread's card: the words it is on, its messages, the agent's progress and the reply box; a reaction shows as a chip. */
-import type { CommentThread } from '@open-artifact/runtime';
-import { draftedText, queuedNote } from '@open-artifact/editor-kit';
-import { Tip } from '@open-artifact/editor-kit/react';
-import { ConfirmDialog, cn } from '@open-artifact/ui';
+import type { CommentThread } from '@openartifactsai/runtime';
+import { draftedText, queuedNote } from '@openartifactsai/editor-kit';
+import { Tip } from '@openartifactsai/editor-kit/react';
+import { ConfirmDialog, cn } from '@openartifactsai/ui';
 import { CircleCheck, UserRound } from 'lucide-react';
 import { type ReactNode, type Ref, type RefCallback, useCallback, useEffect, useState } from 'react';
 import { assignableIn, mentionsAgent, pressReactionThread, reply, replyGoesToAgent } from './actions.ts';

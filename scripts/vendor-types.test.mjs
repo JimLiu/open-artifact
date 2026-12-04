@@ -1,5 +1,5 @@
 /**
- * `scripts/vendor-types.mjs`: completeness checks for `dist/server/` and `skills/open-artifact/vendor/`.
+ * `scripts/vendor-types.mjs`: completeness checks for `dist/server/` and `skills/open-artifacts/vendor/`.
  *
  * Run: node --test scripts/vendor-types.test.mjs
  */
@@ -41,7 +41,7 @@ function makeFakeRepo({ builtEditors = ['design', 'whiteboard', 'motion'] } = {}
     `export const BUILTIN_TYPE_IDS: readonly string[] = Object.freeze(${JSON.stringify(types)});\n`,
   );
   for (const type of types) {
-    const manifest = type === 'page' ? { openArtifact: { style: 'page' } } : { openArtifact: { style: 'db' } };
+    const manifest = type === 'page' ? { openArtifacts: { style: 'page' } } : { openArtifacts: { style: 'db' } };
     touch(join(repo, 'artifact-types', type, 'artifact-type.json'), JSON.stringify(manifest));
   }
   const server = join(repo, 'dist', 'server');
@@ -65,7 +65,7 @@ describe('vendor-types completeness checks', () => {
 
   it('refuses a partial dist/server/ missing any built-in editor (e.g. interrupted build)', () => {
     const { repo, types } = makeFakeRepo({ builtEditors: ['design', 'whiteboard'] });
-    const vendor = join(repo, 'skills', 'open-artifact', 'vendor');
+    const vendor = join(repo, 'skills', 'open-artifacts', 'vendor');
     assert.deepEqual(missingTypeServerFiles(join(repo, 'dist', 'server'), ['design', 'whiteboard', 'motion']), ['editors/motion/index.html']);
     assert.throws(
       () => vendorTypes({ repo, vendor, types }),
@@ -76,7 +76,7 @@ describe('vendor-types completeness checks', () => {
 
   it('vendors a complete dist/server/ and creates shims for server-backed types only', () => {
     const { repo, types } = makeFakeRepo({ builtEditors: ['design', 'whiteboard', 'motion'] });
-    const skill = join(repo, 'skills', 'open-artifact');
+    const skill = join(repo, 'skills', 'open-artifacts');
     const vendor = join(skill, 'vendor');
     vendorTypes({ repo, vendor, types });
     assert.equal(existsSync(join(vendor, 'type-server', 'editors', 'motion', 'index.html')), true);
@@ -84,8 +84,8 @@ describe('vendor-types completeness checks', () => {
     assert.equal(existsSync(join(vendor, 'artifact-types', 'page', 'scripts', 'cli.mjs')), false);
 
     // Populate the rest of the skill vendor files and confirm completeness check passes.
-    touch(join(skill, 'scripts', 'open-artifact.mjs'));
-    touch(join(vendor, 'open-artifact.mjs'));
+    touch(join(skill, 'scripts', 'open-artifacts.mjs'));
+    touch(join(vendor, 'open-artifacts.mjs'));
     touch(join(vendor, 'runtime.json'), '{}');
     touch(join(vendor, 'shell', 'index.html'));
     touch(join(vendor, 'home', 'index.html'));

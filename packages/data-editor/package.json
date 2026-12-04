@@ -1,5 +1,5 @@
 {
-  "name": "@open-artifact/data-editor",
+  "name": "@openartifactsai/data-editor",
   "version": "0.22.0",
   "private": true,
   "type": "module",
@@ -9,13 +9,13 @@
     "dev": "vite"
   },
   "dependencies": {
-    "@open-artifact/data-core": "0.22.0",
-    "@open-artifact/editor-kit": "0.22.0",
-    "@open-artifact/export-kit": "0.22.0",
-    "@open-artifact/live-store": "0.22.0",
-    "@open-artifact/runtime": "0.22.0",
-    "@open-artifact/ui": "0.22.0",
-    "@open-artifact/wasm-export": "0.22.0",
+    "@openartifactsai/data-core": "0.22.0",
+    "@openartifactsai/editor-kit": "0.22.0",
+    "@openartifactsai/export-kit": "0.22.0",
+    "@openartifactsai/live-store": "0.22.0",
+    "@openartifactsai/runtime": "0.22.0",
+    "@openartifactsai/ui": "0.22.0",
+    "@openartifactsai/wasm-export": "0.22.0",
     "d3-array": "3.2.4",
     "d3-axis": "3.0.0",
     "d3-brush": "3.0.0",

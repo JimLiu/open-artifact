@@ -3,7 +3,7 @@
  * marks a table cut off on its left or right, opens the cell menu on a right-click or the Menu key inside a table, and on
  * Mod-Y, with nothing to redo, inserts again the row or column last inserted.
  */
-import { announce } from '@open-artifact/editor-kit';
+import { announce } from '@openartifactsai/editor-kit';
 import { redo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import type { Node as PMNode } from 'prosemirror-model';

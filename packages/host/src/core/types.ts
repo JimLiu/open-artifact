@@ -6,7 +6,7 @@
  * Platform neutral: no Node or DOM-only APIs.
  */
 
-import type { ArtifactRole, ShareRole, TypesPublishPolicy } from '@open-artifact/protocol';
+import type { ArtifactRole, ShareRole, TypesPublishPolicy } from '@openartifactsai/protocol';
 
 export type { ArtifactRole, ShareRole };
 

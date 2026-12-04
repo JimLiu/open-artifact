@@ -10,7 +10,7 @@ import type { TestProfile } from './lib/env.ts';
  * zoom, previous and next tab, the Edit items on the editor in front (a contenteditable one and a text field), logs,
  * doctor, Settings and the new-artifact dialog. Test mode shows no dialog: the folder or file is the test's.
  */
-import { BUILTIN_START } from '@open-artifact/protocol';
+import { BUILTIN_START } from '@openartifactsai/protocol';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -61,13 +61,13 @@ describe('the menu bar', () => {
     const menu = await app.menu();
     assert.deepEqual(
       present(menu).map((m) => m.label),
-      ['Open Artifact', 'File', 'Edit', 'View', 'Window', 'Help'],
+      ['Open Artifacts', 'File', 'Edit', 'View', 'Window', 'Help'],
     );
     const ids = (label: string) =>
       present(present(present(menu).find((m) => m.label === label)).submenu)
         .filter((i) => i.type !== 'separator')
         .map((i) => i.id ?? i.role);
-    assert.deepEqual(ids('Open Artifact'), ['about', 'check-updates', 'settings', 'services', 'hide', 'hideothers', 'unhide', 'quit']);
+    assert.deepEqual(ids('Open Artifacts'), ['about', 'check-updates', 'settings', 'services', 'hide', 'hideothers', 'unhide', 'quit']);
     assert.deepEqual(ids('File'), ['new', 'new-dialog', 'open-folder', 'import', 'reveal', 'move', 'install-app', 'close-tab']);
     assert.deepEqual(ids('Edit'), ['edit:undo', 'edit:redo', 'edit:cut', 'edit:copy', 'edit:paste', 'edit:paste-plain', 'edit:delete', 'edit:select-all']);
     assert.deepEqual(ids('View'), ['reload', 'toggle-sidebar', 'zoom-reset', 'zoom-in', 'zoom-out', 'fullscreen']);
@@ -78,7 +78,7 @@ describe('the menu bar', () => {
     assert.equal(present(by('close-tab')).accelerator, 'CmdOrCtrl+W');
     assert.equal(present(by('settings')).accelerator, 'CmdOrCtrl+,');
     assert.equal(present(by('reload')).accelerator, 'CmdOrCtrl+R');
-    assert.equal(present(all.find((i) => i.role === 'quit')).label, 'Quit Open Artifact');
+    assert.equal(present(all.find((i) => i.role === 'quit')).label, 'Quit Open Artifacts');
     // File ▸ New: the dialog's two groups, in its order, under its headings.
     const types = present(present(by('new')).submenu)
       .filter((i) => i.id)
@@ -241,7 +241,7 @@ describe('the menu bar', () => {
     assert.equal(rec.owner, null);
     // A zip of the doc, from the daemon's archive.
     const state = daemonState(profile);
-    const zip = await fetch(`${present(state).url}/api/open-artifact.artifact.archive?id=${doc}`, {
+    const zip = await fetch(`${present(state).url}/api/open-artifacts.artifact.archive?id=${doc}`, {
       headers: { Authorization: `Bearer ${present(state).token}` },
     });
     assert.equal(zip.status, 200);

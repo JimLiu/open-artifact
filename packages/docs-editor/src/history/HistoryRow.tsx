@@ -1,6 +1,6 @@
 /** One row of the history list: a version, the current one, a restore, or a folded run of one author's edits. */
-import type { DocVersion } from '@open-artifact/runtime/doc-api';
-import { Button } from '@open-artifact/ui';
+import type { DocVersion } from '@openartifactsai/runtime/doc-api';
+import { Button } from '@openartifactsai/ui';
 import { ChevronRight } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { useDocs } from '../app/store.ts';

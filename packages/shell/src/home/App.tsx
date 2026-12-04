@@ -2,7 +2,7 @@
 
 import { Plus, TriangleAlert } from 'lucide-react';
 import { useEffect } from 'react';
-import { Button, Tabs, Tooltip } from '@open-artifact/ui';
+import { Button, Tabs, Tooltip } from '@openartifactsai/ui';
 import { t } from '../lib/i18n.ts';
 import { loadArtifacts, loadTypes, startEvents } from './actions.ts';
 import { ArtifactList } from './components/ArtifactList.tsx';

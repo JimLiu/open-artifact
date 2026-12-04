@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, statSync, utimesSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
-import { DEFAULT_SETTINGS, type LibraryEvent, type OpenArtifactSettings, type ShareSettings } from '@open-artifact/protocol';
+import { DEFAULT_SETTINGS, type LibraryEvent, type OpenArtifactsSettings, type ShareSettings } from '@openartifactsai/protocol';
 import { files, writeJson } from '../src/paths.ts';
 import { ArtifactStore } from '../src/store.ts';
 import { WebShareHub, type WebShareHubOptions } from '../src/web-share.ts';
@@ -44,7 +44,7 @@ async function rig(fakeOptions: FakeShareOptions = {}, hubOptions: Partial<WebSh
   const share: ShareSettings = { endpoint: fake.origin };
   const logs: string[] = [];
   const events: LibraryEvent[] = [];
-  const settings = (): OpenArtifactSettings => ({ ...DEFAULT_SETTINGS, share });
+  const settings = (): OpenArtifactsSettings => ({ ...DEFAULT_SETTINGS, share });
   const hub = new WebShareHub({ store, settings, version: VERSION, browse: null, log: (line) => logs.push(line), emit: (e) => events.push(e), watch: false, retryMs: 5, autoDelayMs: 60, autoMinIntervalMs: 0, ...hubOptions });
   hubs.push(hub);
   return { fake, hub, share, logs, events, said: () => JSON.stringify({ logs, events }) };
@@ -59,7 +59,7 @@ async function signIn(r: Rig): Promise<void> {
 }
 
 function artifact(filesIn: Record<string, string>, type = 'slides'): string {
-  const root = tempDir('open-artifact-shared-');
+  const root = tempDir('open-artifacts-shared-');
   for (const [path, text] of Object.entries(filesIn)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);

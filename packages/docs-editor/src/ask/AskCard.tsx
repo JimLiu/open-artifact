@@ -1,6 +1,6 @@
 /** The ask prompts: one under the line where Ask Agent was picked from the @ menu, one docked under an empty doc. */
-import { ChromeButton } from '@open-artifact/editor-kit/react';
-import { isComposingKey } from '@open-artifact/ui';
+import { ChromeButton } from '@openartifactsai/editor-kit/react';
+import { isComposingKey } from '@openartifactsai/ui';
 import { ArrowUp, LoaderCircle, Sparkles, X } from 'lucide-react';
 import { type ReactNode, type RefObject, useEffect, useRef } from 'react';
 import { useDocs } from '../app/store.ts';

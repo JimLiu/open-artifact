@@ -1,9 +1,9 @@
-import type { PageArtifact } from '@open-artifact/library-page';
+import type { PageArtifact } from '@openartifactsai/library-page';
 import type { ArtifactAction, ArtifactMenu, DialogProps, InstallApp, WindowProps, WordsProps } from './types.ts';
 // The sidebar: the window's controls (room for the macOS window buttons, collapse, back, forward), New, Search, the
 // library, the pinned artifacts and the ones changed last. Its lists are the home page's store: they follow every
 // change the page sees (made, renamed, pinned, deleted), at once.
-import { ArtifactsIcon, TypeIcon, typeStyle, usePage } from '@open-artifact/library-page';
+import { ArtifactsIcon, TypeIcon, typeStyle, usePage } from '@openartifactsai/library-page';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BackIcon, ChevronIcon, ForwardIcon, PlusIcon, SearchIcon, SettingsIcon, SidebarIcon } from './icons.tsx';
 import { SidebarUpdateButton } from './AppUpdate.tsx';
