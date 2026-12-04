@@ -6,7 +6,21 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { whatsNew } from '../src/changelog-state.ts';
-import { artifactList, deleteAnswer, inlinePieces, isNewer, latestOf, openAnswer, pageView, parseChangelog, releasesBetween, thumbnailStamp, typeTiles } from '../src/library/index.ts';
+import {
+  artifactList,
+  deleteAnswer,
+  fetchReleaseNotes,
+  inlinePieces,
+  isNewer,
+  latestOf,
+  openAnswer,
+  pageView,
+  parseChangelog,
+  releasesBetween,
+  repositoryChangelogSources,
+  thumbnailStamp,
+  typeTiles,
+} from '../src/library/index.ts';
 
 const CHANGELOG = `# Changelog
 
@@ -80,6 +94,41 @@ describe('releasesBetween', () => {
       releasesBetween(releases, '', '0.9.1').map((r) => r.version),
       ['0.9.1', '0.9.0'],
     );
+  });
+});
+
+describe('fetchReleaseNotes', () => {
+  it('asks the repository at the release tag, a CDN first', () => {
+    assert.deepEqual(repositoryChangelogSources('0.9.3'), [
+      'https://cdn.jsdelivr.net/gh/JimLiu/open-artifact@v0.9.3/CHANGELOG.md',
+      'https://raw.githubusercontent.com/JimLiu/open-artifact/v0.9.3/CHANGELOG.md',
+    ]);
+  });
+
+  it('takes the first source whose CHANGELOG.md has the release, past a failure and a stale copy', async () => {
+    const asked: string[] = [];
+    const answers: Record<string, () => Response> = {
+      'https://a/': () => {
+        throw new Error('down');
+      },
+      'https://b/': () => new Response('', { status: 404 }),
+      'https://c/': () => new Response(CHANGELOG),
+      'https://d/': () => new Response(AHEAD),
+      'https://e/': () => assert.fail('asked after one answered'),
+    };
+    const releases = await fetchReleaseNotes(Object.keys(answers), '0.9.3', async (url) => {
+      asked.push(url);
+      return answers[url]!();
+    });
+    assert.deepEqual(asked, ['https://a/', 'https://b/', 'https://c/', 'https://d/']);
+    assert.deepEqual(
+      releases.map((r) => r.version),
+      ['0.9.3', '0.9.2', '0.9.1', '0.9.0'],
+    );
+  });
+
+  it('is empty when no source has the release', async () => {
+    assert.deepEqual(await fetchReleaseNotes(['https://c/'], '0.9.3', async () => new Response(CHANGELOG)), []);
   });
 });
 

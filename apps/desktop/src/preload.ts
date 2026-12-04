@@ -65,6 +65,8 @@ const desktop: DesktopBridge = {
     do: (act, arg) => invoke('desktop:runtime-do')(String(act) as typeof act, arg === true ? true : arg === false ? false : undefined),
     onChange: listen<import('./runtime.ts').RuntimeView>('desktop:runtime'),
   },
+  /** The library page's release notes for the runtime that runs; `upcoming`: the offered runtime's too. */
+  changelog: (upcoming) => invoke('desktop:changelog')(upcoming === true),
   /** The signed desktop app's own GitHub updates and preferences (independent of the runtime's updates). */
   updates: {
     get: () => invoke('desktop:updates')(),

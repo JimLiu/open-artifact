@@ -5,7 +5,7 @@
  * signed, notarized ZIP / DMG assets in dist/release. Run `npm run build` first (`npm run package` does both).
  *
  * - The app's code is the build's `out/main.mjs`, `out/preload.cjs`, `out/notice-preload.cjs`,
- *   `out/artifact-preload.cjs` and `out/renderer/` with a package.json naming the app, staged in `dist/stage/` and packed into `Contents/Resources/app.asar`. Nothing from node_modules goes in: the
+ *   `out/artifact-preload.cjs`, `out/renderer/` and `out/CHANGELOG.md` (the library page's release notes) with a package.json naming the app, staged in `dist/stage/` and packed into `Contents/Resources/app.asar`. Nothing from node_modules goes in: the
  *   main process is one bundle (only `electron` is left out of it, which Electron provides).
  * - The runtime it carries (`resources/runtime`) is copied to `Contents/Resources/runtime`, where `main.ts` looks
  *   for it when packaged (`process.resourcesPath`).
@@ -50,7 +50,7 @@ if (release && execFileSync('git', ['status', '--porcelain', '--untracked-files=
   fail('release packaging requires committed, clean sources.');
 const signing = release ? signingConfig() : null;
 if (signing) signingPreflight(signing);
-for (const path of ['out/main.mjs', 'out/preload.cjs', 'out/renderer/index.html', 'resources/runtime/scripts/open-artifact.mjs']) {
+for (const path of ['out/main.mjs', 'out/preload.cjs', 'out/renderer/index.html', 'out/CHANGELOG.md', 'resources/runtime/scripts/open-artifact.mjs']) {
   if (!existsSync(join(here, path))) fail(`${path} is missing: run npm run build in apps/desktop first.`);
 }
 const pkg = readJson<{ name: string; version: string; description: string; license: string }>(join(here, 'package.json'));
@@ -63,7 +63,7 @@ const electronVersion = readJson<{ version: string }>(join(here, 'node_modules',
 // ---- the staged app: package.json and the build's output, nothing else ----
 rmSync(stage, { recursive: true, force: true });
 mkdirSync(join(stage, 'out'), { recursive: true });
-for (const entry of ['main.mjs', 'preload.cjs', 'notice-preload.cjs', 'artifact-preload.cjs', 'renderer'])
+for (const entry of ['main.mjs', 'preload.cjs', 'notice-preload.cjs', 'artifact-preload.cjs', 'renderer', 'CHANGELOG.md'])
   cpSync(join(here, 'out', entry), join(stage, 'out', entry), { recursive: true });
 writeFileSync(
   join(stage, 'package.json'),

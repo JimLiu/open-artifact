@@ -5,5 +5,15 @@
  */
 export { isNewer, latestOf, type ArtifactList, type DeleteAnswer, type OpenAnswer, type PageArtifact, type TypeTile } from './routes.ts';
 export { artifactList, deleteAnswer, openAnswer, pageView, thumbnailStamp, typeTiles } from './shape.ts';
-export { inlinePieces, parseChangelog, releasesBetween, type ChangelogAnswer, type Inline, type ReleaseNotes } from './changelog.ts';
+export {
+  fetchReleaseNotes,
+  inlinePieces,
+  parseChangelog,
+  releasesBetween,
+  repositoryChangelogSources,
+  type ChangelogAnswer,
+  type Inline,
+  type NotesFetch,
+  type ReleaseNotes,
+} from './changelog.ts';
 export { captureRecipe, type CaptureRecipe } from './capture.ts';

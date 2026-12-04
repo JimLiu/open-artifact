@@ -2,6 +2,7 @@
 import type { EmbedSavedState } from '@open-artifact/harness-kit/embed';
 import type { AppUpdateAction, AppUpdateView } from './app-update.ts';
 import type { ArtifactList, DeleteAnswer, PageArtifact } from '@open-artifact/library-page';
+import type { ChangelogAnswer } from '@open-artifact/library-page/library';
 import type { ArtifactWindowSnapshot } from './artifact-window.ts';
 import type { InstallOutcome, InstalledAppState, RebuildOptions } from './installed-app-types.ts';
 import type { InstalledApps } from './installed-apps.ts';
@@ -171,6 +172,8 @@ export interface DesktopBridge {
     do<K extends keyof RuntimeResults>(act: K, arg?: boolean): Promise<Reply<RuntimeResults[K]>>;
     onChange(listener: (view: RuntimeView) => void): Unsubscribe;
   };
+  /** The library page's release notes: the runtime's version and what it brings; `upcoming`: an offered one's too. */
+  changelog(upcoming?: boolean): Promise<ChangelogAnswer | null>;
   updates: {
     get(): Promise<AppUpdateView>;
     do(act: AppUpdateAction, on?: boolean): Promise<Reply<AppUpdateView | boolean>>;
@@ -273,6 +276,7 @@ export interface DesktopIpc {
   'desktop:service-do': DesktopBridge['service']['do'];
   'desktop:runtime': DesktopBridge['runtime']['get'];
   'desktop:runtime-do': DesktopBridge['runtime']['do'];
+  'desktop:changelog': DesktopBridge['changelog'];
   'desktop:updates': DesktopBridge['updates']['get'];
   'desktop:updates-do': DesktopBridge['updates']['do'];
   'desktop:servers': DesktopBridge['servers']['get'];

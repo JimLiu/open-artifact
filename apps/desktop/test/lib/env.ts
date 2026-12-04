@@ -107,6 +107,8 @@ export function cleanEnv(profile: TestProfile, port: number, extra: NodeJS.Proce
     OPEN_ARTIFACT_RUNTIME_UPDATE: 'off',
     // Never the real registry: a test that checks passes its own fake registry; anything else reaches nothing.
     OPEN_ARTIFACT_REGISTRY: 'http://127.0.0.1:9',
+    // Never the web for the library page's release notes: the copy the app carries only.
+    OPEN_ARTIFACT_RELEASE_NOTES: 'off',
     // Never the computer's policy file.
     OPEN_ARTIFACT_MACHINE_POLICY: join(profile.tmp, 'no-machine-policy.json'),
     // Never this computer's browser, and never Open Artifact Desktop started by its link, from a test's daemon.

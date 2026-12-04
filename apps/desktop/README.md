@@ -114,7 +114,13 @@ The window's page (`renderer/`, a React app bundled into `out/renderer/app.js`) 
   "It takes effect when the service restarts" with Restart now, which asks in the service panel as its Restart does.
   The service panel and Settings show the version running, the last check, a newer one and Check (the command line's
   `runtime status --json --check`). Nothing is offered or checked when updates are off for the computer or the
-  person set `bundled`; no changelog link is shown (the runtime carries none).
+  person set `bundled`.
+- **Release notes**: the library shows the version of the runtime that runs beside its title (a dot while a newer one
+  is offered; a click opens the changelog), "What's new" once after it changed, and what an offered runtime brings in
+  its offer. The notes are the repository's `CHANGELOG.md`, copied into the app by the build (`out/CHANGELOG.md`,
+  read by `src/changelog.ts` over `desktop.changelog(upcoming)`); a runtime newer than that copy, and an offered one,
+  are asked for at the repository's release tag (jsDelivr, then GitHub). `OPEN_ARTIFACT_RELEASE_NOTES=off` asks the
+  web for none, and a URL with `{version}` in it asks there instead.
 - **Settings** (the sidebar's Settings at the bottom): General (the look, at once; the language, with "Reopen" when
   it changed), Artifacts (the folder new ones go to, chosen with the system's dialog), Service and updates (the
   service's state and its panel, the runtime and Check, the "check for updates" switch: on is `prompt`, off is
@@ -474,7 +480,7 @@ npm test         # builds, then runs test/*.test.ts one file at a time
 
 Every test uses a throwaway profile (`HOME`, `OPEN_ARTIFACT_HOME`, `TMPDIR`) and a free port other than 4800, with a
 whitelisted environment (`OPEN_ARTIFACT_BROWSER=none`, `OPEN_ARTIFACT_DESKTOP_LAUNCH=off`,
-`OPEN_ARTIFACT_RUNTIME_UPDATE=off` and `OPEN_ARTIFACT_REGISTRY` on a closed loopback port
+`OPEN_ARTIFACT_RUNTIME_UPDATE=off`, `OPEN_ARTIFACT_RELEASE_NOTES=off` and `OPEN_ARTIFACT_REGISTRY` on a closed loopback port
 unless a test brings its fake registry; never the computer's policy file), and stops the daemons it started by the
 pid in their `daemon.json`. In test mode, opening a folder, Show in Finder, the folder and file dialogs, Reopen,
 About and full screen are only logged (a test gives Open Folder…, Import… and Move To… their path, and

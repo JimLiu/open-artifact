@@ -87,6 +87,9 @@ describe('runtime updates offered, downloaded and finished with a restart', () =
     assert.equal(rt.available, null);
     assert.equal(rt.toggle, 'on');
     assert.equal(await ui.exists('open-artifact-update'), false);
+    // The library says which runtime runs, beside its title, with the notes the app carries.
+    assert.ok(await ui.waitFor(`document.querySelector('[data-testid=open-artifact-version]')?.textContent === ${js(`v${CARRIED}`)}`), await ui.run<string>('document.body.innerText'));
+    assert.equal(await ui.run<string | null>(`document.querySelector('[data-testid=open-artifact-version]').dataset.update`), 'false');
     assert.equal(await ui.click('service-status'), true);
     assert.ok(await ui.waitFor(`!!document.querySelector('[data-testid=runtime-check]')`));
     assert.match(await ui.text('runtime-line'), /Not checked|还没检查|未检查/);
@@ -108,8 +111,10 @@ describe('runtime updates offered, downloaded and finished with a restart', () =
     );
     const offer = await ui.text('open-artifact-update');
     assert.ok(offer.includes(NEWER) && offer.includes(CARRIED), offer);
-    // No changelog link: the runtime carries none.
+    // No notes for the offered runtime: the tests ask the web for none (OPEN_ARTIFACT_RELEASE_NOTES=off).
     assert.equal(await ui.run<number>(`document.querySelectorAll('[data-testid=open-artifact-update] a').length`), 0);
+    // The version beside the title says an update is on offer.
+    assert.equal(await ui.run<string | null>(`document.querySelector('[data-testid=open-artifact-version]')?.dataset.update ?? null`), 'true');
   });
 
   it('Update downloads it and says a restart finishes it; Restart now asks in the service panel, then the newer runtime runs', T, async () => {
@@ -143,6 +148,11 @@ describe('runtime updates offered, downloaded and finished with a restart', () =
       await ui.text('service-version'),
     );
     assert.match(await ui.text('service-version'), /shared|共用/);
+    // The library's version follows the runtime that runs now.
+    assert.ok(
+      await ui.waitFor(`document.querySelector('[data-testid=open-artifact-version]')?.textContent === ${js(`v${NEWER}`)}`, 30_000),
+      await ui.text('open-artifact-version'),
+    );
     // The tab came back on the new daemon, and the offer is gone.
     assert.ok(await until(async () => (await app.state()).tabs.find((t) => t.id === doc.id)?.status === 'ready', 30_000));
     assert.equal(await ui.exists('open-artifact-update'), false);

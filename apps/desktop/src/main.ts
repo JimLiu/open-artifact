@@ -44,6 +44,7 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
 import { wordsFor } from '../renderer/src/words.ts';
 import { electronAppUpdates } from './app-update-electron.ts';
+import { desktopChangelog, releaseNotesSources } from './changelog.ts';
 import { daemonHostGone, daemonHostLive } from './daemon-host.ts';
 import { desktopPage, rendererUrl } from './development.ts';
 import { Downloads } from './downloads.ts';
@@ -394,6 +395,16 @@ async function start() {
     onChange: (view) => {
       if (!window.isDestroyed()) window.webContents.send('desktop:runtime', view);
     },
+  });
+  // The library page's release notes: the runtime's version, and what it and an offered one bring.
+  const changelog = desktopChangelog({
+    file: join(here, 'CHANGELOG.md'),
+    versions: () => {
+      const view = runtime.view();
+      return { running: view.running, carried: view.carried, available: view.available };
+    },
+    // Test mode's --offline asks nowhere, as nothing else of the app reaches past this computer then.
+    sources: profile.offline ? null : releaseNotesSources(process.env.OPEN_ARTIFACT_RELEASE_NOTES),
   });
 
   /** The daemon's origin and the page origins it lists; refused when a development build reached a daemon on 4800. */
@@ -921,6 +932,14 @@ async function start() {
         return runtime.setChecking(arg === true);
       default:
         throw new Error(`not a runtime action: ${act}`);
+    }
+  });
+  handle('desktop:changelog', async (upcoming) => {
+    try {
+      return await changelog(upcoming === true);
+    } catch (error) {
+      log(`changelog: ${errorInfo(error).message}`);
+      return null;
     }
   });
   // Keyboard focus back to the window's own page (from an artifact's view), for the search field.

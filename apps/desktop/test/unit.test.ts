@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { desktopChangelog, releaseNotesSources } from '../src/changelog.ts';
 import { TabHistory } from '../src/history.ts';
 import { LibraryError, createArg, idArg, libraryClient, patchArg, startsBlank } from '../src/library.ts';
 import { OriginAllowlist, decide, decideServer, externalTarget, serverSubframeAllowed, shellArtifactId, subframeAllowed } from '../src/navigation.ts';
@@ -710,6 +711,82 @@ const { onThisComputer } = await import('../src/offline.ts');
 const { menuTemplate, newGroups, templateCommands } = await import('../src/menu.ts');
 const { moveArtifact, moveTarget } = await import('../src/move.ts');
 const { wordsFor } = await import('../renderer/src/words.ts');
+
+describe('release notes for the library page', () => {
+  const note = (version: string) => `## [${version}] - 2026-12-01\n\nRelease ${version}.\n\n### Fixed\n\n- ${version}\n\n`;
+  const carriedFile = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oa-desktop-changelog-'));
+    const file = join(dir, 'CHANGELOG.md');
+    writeFileSync(file, `# Changelog\n\n${note('0.21.2')}${note('0.21.1')}`);
+    return { dir, file };
+  };
+  const versionsOf = (rows: { version: string }[]) => rows.map((r) => r.version);
+
+  it('the version is the runtime that runs, else the carried one; its notes come from the copy the app carries', async () => {
+    const { dir, file } = carriedFile();
+    try {
+      let running: string | null = null;
+      const read = desktopChangelog({
+        file,
+        versions: () => ({ running, carried: '0.21.2', available: null }),
+        fetcher: async () => assert.fail('nothing to ask the web for'),
+      });
+      const before = await read(true);
+      assert.equal(before.version, '0.21.2');
+      assert.deepEqual(versionsOf(before.releases), ['0.21.2', '0.21.1']);
+      assert.deepEqual(before.upcoming, []);
+      running = '0.21.1';
+      assert.deepEqual(versionsOf((await read(false)).releases), ['0.21.1']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a runtime newer than the copy, and an offered one, are asked for at the repository; a failure falls back to the copy', async () => {
+    const { dir, file } = carriedFile();
+    try {
+      const asked: string[] = [];
+      const web = `${note('0.22.0')}${note('0.21.3')}${note('0.21.2')}`;
+      const read = desktopChangelog({
+        file,
+        versions: () => ({ running: '0.21.3', carried: '0.21.2', available: '0.22.0' }),
+        sources: (version) => [`https://notes.test/v${version}`],
+        fetcher: async (url) => {
+          asked.push(url);
+          return new Response(web);
+        },
+      });
+      const answer = await read(true);
+      assert.equal(answer.version, '0.21.3');
+      assert.deepEqual(versionsOf(answer.releases), ['0.21.3', '0.21.2']);
+      assert.deepEqual(versionsOf(answer.upcoming), ['0.22.0']);
+      assert.deepEqual(asked, ['https://notes.test/v0.21.3', 'https://notes.test/v0.22.0']);
+      // What answered is kept.
+      await read(true);
+      assert.equal(asked.length, 2);
+
+      const offline = desktopChangelog({
+        file,
+        versions: () => ({ running: '0.21.3', carried: '0.21.2', available: '0.22.0' }),
+        sources: null,
+        fetcher: async () => assert.fail('asks nowhere'),
+      });
+      const fallback = await offline(true);
+      assert.equal(fallback.version, '0.21.3');
+      assert.deepEqual(versionsOf(fallback.releases), ['0.21.2', '0.21.1']);
+      assert.deepEqual(fallback.upcoming, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('OPEN_ARTIFACT_RELEASE_NOTES: off asks nowhere, a URL with {version} only there, unset the repository', () => {
+    assert.equal(releaseNotesSources('off'), null);
+    assert.deepEqual(present(releaseNotesSources('http://127.0.0.1:9/{version}/CHANGELOG.md'))('1.2.3'), ['http://127.0.0.1:9/1.2.3/CHANGELOG.md']);
+    assert.match(present(releaseNotesSources(undefined))('1.2.3')[0]!, /open-artifact@v1\.2\.3\/CHANGELOG\.md$/);
+    assert.match(present(releaseNotesSources('nonsense'))('1.2.3')[0]!, /open-artifact@v1\.2\.3\//);
+  });
+});
 
 describe('downloads', () => {
   const allowlist = new OriginAllowlist();

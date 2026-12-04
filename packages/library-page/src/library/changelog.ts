@@ -1,7 +1,8 @@
 /**
  * The release notes: CHANGELOG.md read into releases, for the page's "What's new" and its changelog. A host's server
- * reads its copy (the DSH plugin's: plugins/dsh/src/server/changelog.ts) and answers with them; the page draws them
- * (src/changelog.tsx). No Node or DOM code here.
+ * reads its copy (the DSH plugin's: plugins/dsh/src/server/changelog.ts; Open Artifact Desktop's main process:
+ * apps/desktop/src/changelog.ts) and answers with them, asking the web ({@link fetchReleaseNotes}) for a release it
+ * has no copy of; the page draws them (src/changelog.tsx). No Node or DOM code here.
  *
  * CHANGELOG.md is written by hand to one form (AGENTS.md, Releasing):
  *
@@ -95,6 +96,35 @@ export function releasesBetween(releases: readonly ReleaseNotes[], after: string
   return releases
     .filter((r) => !isNewer(r.version, upTo) && (after === '' || isNewer(r.version, after)))
     .sort((a, b) => (isNewer(a.version, b.version) ? -1 : isNewer(b.version, a.version) ? 1 : 0));
+}
+
+/** How a CHANGELOG.md is asked for: `fetch`, or a test's stand-in. */
+export type NotesFetch = (url: string, init: RequestInit) => Promise<Response>;
+
+/** One source that does not answer stops holding things up after this long. */
+const LOOKUP_MS = 8_000;
+
+/** Where the repository keeps a release's CHANGELOG.md, by its `v<version>` tag: a CDN's copy, then GitHub's own. */
+export function repositoryChangelogSources(version: string): string[] {
+  return [`https://cdn.jsdelivr.net/gh/JimLiu/open-artifact@v${version}/CHANGELOG.md`, `https://raw.githubusercontent.com/JimLiu/open-artifact/v${version}/CHANGELOG.md`];
+}
+
+/**
+ * Every release in the first of `sources` that answers with a CHANGELOG.md holding `version`'s entry, newest first;
+ * empty when none does. A copy without that entry (a CDN's stale one) does not count: the next source is asked.
+ */
+export async function fetchReleaseNotes(sources: readonly string[], version: string, fetcher: NotesFetch = fetch): Promise<ReleaseNotes[]> {
+  for (const url of sources) {
+    try {
+      const response = await fetcher(url, { signal: AbortSignal.timeout(LOOKUP_MS) });
+      if (!response.ok) continue;
+      const releases = parseChangelog(await response.text());
+      if (releases.some((r) => r.version === version)) return releases;
+    } catch {
+      // not there, or not answering: the next source
+    }
+  }
+  return [];
 }
 
 /** A piece of an item's Markdown: plain text, `code`, **bold** or a link. */

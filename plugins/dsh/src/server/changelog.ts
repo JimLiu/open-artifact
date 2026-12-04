@@ -9,13 +9,9 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseChangelog, releasesBetween, type ChangelogAnswer, type ReleaseNotes } from '@open-artifact/library-page/library';
+import { fetchReleaseNotes, parseChangelog, releasesBetween, type ChangelogAnswer, type NotesFetch, type ReleaseNotes } from '@open-artifact/library-page/library';
 import type { UpdateCheck } from '../shared/routes.ts';
 
-type Fetch = (url: string, init: RequestInit) => Promise<Response>;
-
-/** One source that does not answer stops holding things up after this long. */
-const LOOKUP_MS = 8_000;
 /** Where the repository keeps each release, by its `v<version>` tag. */
 const REPOSITORY_RAW = 'https://raw.githubusercontent.com/JimLiu/open-artifact';
 
@@ -35,7 +31,7 @@ export interface ChangelogOptions {
   root: string;
   /** Whether a newer release is out (the updates route's answer). */
   updates?: () => Promise<UpdateCheck>;
-  fetcher?: Fetch;
+  fetcher?: NotesFetch;
 }
 
 /** Makes the changelog route's answer: `upcoming` asks for the offered release's notes too. */
@@ -66,20 +62,9 @@ export function changelogReader({ name, root, updates, fetcher = fetch }: Change
   const notesOf = async (latest: string, registry: string): Promise<ReleaseNotes[]> => {
     const kept = remote.get(latest);
     if (kept) return kept;
-    for (const url of changelogSources(name, latest, registry)) {
-      try {
-        const response = await fetcher(url, { signal: AbortSignal.timeout(LOOKUP_MS) });
-        if (!response.ok) continue;
-        const releases = parseChangelog(await response.text());
-        // A CHANGELOG.md of another release (a CDN's stale copy) does not say what this one brings.
-        if (!releases.some((r) => r.version === latest)) continue;
-        remote.set(latest, releases);
-        return releases;
-      } catch {
-        // not there, or not answering: the next source
-      }
-    }
-    return [];
+    const releases = await fetchReleaseNotes(changelogSources(name, latest, registry), latest, fetcher);
+    if (releases.length > 0) remote.set(latest, releases);
+    return releases;
   };
 
   return async (upcoming) => {

@@ -87,7 +87,11 @@ export function App({ initial }: { initial: DesktopState }) {
       }),
     [t],
   );
-  const env = useMemo(() => ({ t, api: pageApi, sessions: EMPTY_SESSIONS, updates }), [t, updates]);
+  // The release notes, for the runtime that runs: read again (a new reader) when another one runs.
+  const running = runtime?.running ?? null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const changelog = useMemo(() => (upcoming: boolean) => window.desktop.changelog(upcoming), [running]);
+  const env = useMemo(() => ({ t, api: pageApi, sessions: EMPTY_SESSIONS, updates, changelog }), [t, updates, changelog]);
 
   useEffect(() => window.desktop.onState(setState), []);
   /** An artifact's title, from the page's store (the newest), else its tab's. */

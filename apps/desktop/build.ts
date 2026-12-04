@@ -5,7 +5,7 @@
 // page.css, the window's own → app.css, the Tailwind utilities of the UI kit's components it uses → ui.css, and
 // index.html), and bundles the probe the no-Node
 // test runs (out/test/chain-probe.mjs). It also writes the app's icon as out/icon.png, which a development run puts
-// in the Dock.
+// in the Dock, and copies the repository's CHANGELOG.md to out/ for the library page's release notes.
 //
 // The page's React is this app's own (node_modules/react, the version the workspace uses): every import of react and
 // react-dom, the shared page package's and zustand's too, is pointed at it, so the page has exactly one React.
@@ -91,6 +91,8 @@ writeFileSync(
   `/* @open-artifact/library-page PAGE_CSS and UPDATE_CSS, written by build.ts */\n${PAGE_CSS.trim()}\n${UPDATE_CSS.trim()}\n`,
 );
 copyFileSync(join(here, 'renderer', 'src', 'app.css'), join(out, 'renderer', 'app.css'));
+// The release notes the library page shows (src/changelog.ts reads them beside out/main.mjs).
+copyFileSync(join(here, '..', '..', 'CHANGELOG.md'), join(out, 'CHANGELOG.md'));
 // The UI kit's components the page uses (the tab bar's row and its menus) are styled with Tailwind: their classes,
 // and nothing else, are compiled from renderer/src/ui.css.
 const kit = join(here, '..', '..', 'packages', 'ui', 'src');
