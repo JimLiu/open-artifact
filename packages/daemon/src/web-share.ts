@@ -1,0 +1,920 @@
+/**
+ * Sharing artifacts to the web: the daemon's side of the share service (the protocol's `share.ts`,
+ * `docs/spec/share-service.md`).
+ *
+ * - The account: device sign-in per endpoint (the daemon polls; the person approves in the browser), sign-out (the
+ *   token is revoked there and forgotten here) and its status. Tokens live in `share-accounts.json` beside the settings
+ *   (mode 0600), keyed by endpoint; no route, log line or event ever carries one.
+ * - A share's life: start (create, upload what the service lacks, the preview when there is one, commit), update (a
+ *   new revision under the same link: only `missing` is uploaded), stop, its settings, and reading it again. One
+ *   upload per artifact at a time; its progress is kept and sent as `webshare/progress`. A first share that fails
+ *   before its commit is deleted at the service; one cut short by the daemon stopping is deleted at the next start
+ *   (`share-pending.json`), so no share the person never saw go live is left behind.
+ * - Automatic updates, per share and off unless the person turns them on: 30 s after the folder goes quiet, one share
+ *   at a time, backing off after a failure. Armed again when the daemon starts.
+ *
+ * Every entry here is for the person: the daemon's routes refuse an agent's session and keep an audit line; the agent
+ * tools have no way in.
+ */
+
+import { watch, type FSWatcher } from 'node:fs';
+import { hostname } from 'node:os';
+import {
+  DEFAULT_SHARE_ENDPOINT,
+  OpenArtifactError,
+  WEB_SHARE_DISABLED,
+  WEB_SHARE_PREVIEW_MAX_BYTES,
+  WEB_SHARE_UPLOADS_AT_ONCE,
+  webShareViewerFor,
+  type ArtifactRecord,
+  type ArtifactWebShare,
+  type LibraryEvent,
+  type OpenArtifactSettings,
+  type WebShare,
+  type WebShareAccountView,
+  type WebShareAutoView,
+  type WebShareDevice,
+  type WebShareDeviceStart,
+  type WebShareErrorDetail,
+  type WebShareFacts,
+  type WebShareListed,
+  type WebShareManifest,
+  type WebShareMeta,
+  type WebShareProgress,
+  type WebShareSignInStart,
+  type WebShareStatusView,
+  type WebShareUser,
+} from '@open-artifact/protocol';
+import { files, readJson, writeJson } from './paths.ts';
+import { sleepFor } from './remote.ts';
+import type { ArtifactStore } from './store.ts';
+import { WebShareClient, checkShareEndpoint, notSignedIn, pollShareDevice, webShareDetail } from './web-share-client.ts';
+import { listSharedFiles, listingDigest, manifestFiles, readShared, type HashCache, type SharedFile, type SharedListing } from './web-share-files.ts';
+
+/** How long after the folder goes quiet an automatic update runs (`OPEN_ARTIFACT_SHARE_AUTO_MS` in tests). */
+export const SHARE_AUTO_DELAY_MS = 30_000;
+
+/** The longest wait between automatic tries after failures. */
+const AUTO_BACKOFF_MAX_MS = 30 * 60_000;
+
+/** How many times one file's upload is tried. */
+const UPLOAD_TRIES = 4;
+
+/** How long the service's `meta` is kept. */
+const META_MS = 5 * 60_000;
+
+/** How often progress is sent while files go up, at most. */
+const PROGRESS_MS = 200;
+
+/** Failures an automatic update does not try again by itself: the person has to do something first. */
+const AUTO_STOPS = new Set(['unauthorized', 'forbidden', 'suspended', 'not_found', 'conflict', 'unsupported_type', 'too_large', 'quota_exceeded', 'invalid_manifest', WEB_SHARE_DISABLED]);
+
+/** Failures an upload tries again. */
+const UPLOAD_RETRIES = new Set(['connect_failed', 'server_failed', 'rate_limited', 'checksum_mismatch', 'timeout']);
+
+const message = (error: unknown): string => (error as Error)?.message ?? String(error);
+
+/** One signed-in computer, as `share-accounts.json` keeps it. */
+interface StoredAccount {
+  token: string;
+  user: WebShareUser;
+  device: WebShareDevice;
+  signedInAt: string;
+}
+
+interface AccountsFile {
+  version: 1;
+  accounts: Record<string, StoredAccount>;
+}
+
+/** A first share created at the service and not committed yet (`share-pending.json`). */
+interface PendingStart {
+  endpoint: string;
+  share: string;
+  startedAt: string;
+}
+
+/** A device sign-in under way. */
+interface SignInFlow {
+  start: WebShareDeviceStart;
+  expiresAt: number;
+  abort: AbortController;
+  done: Promise<WebShareUser>;
+  outcome: { user: WebShareUser } | { error: OpenArtifactError } | null;
+}
+
+/** One upload under way. */
+interface Operation {
+  kind: 'start' | 'update';
+  abort: AbortController;
+  done: Promise<unknown>;
+}
+
+/** Automatic updates of one share (in memory). */
+interface AutoState {
+  watcher: FSWatcher | null;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  nextAt: number | null;
+  failures: number;
+  lastError: string | null;
+  code: string | null;
+}
+
+/** Options of {@link WebShareHub}. */
+export interface WebShareHubOptions {
+  store: ArtifactStore;
+  settings: () => OpenArtifactSettings;
+  /** This runtime's version: the manifest's `runtime`, and the device's client version. */
+  version: string;
+  /** Opens the approval page in this computer's browser; `null` never does. */
+  browse: ((url: string) => boolean) | null;
+  log: (line: string) => void;
+  fetch?: typeof fetch;
+  /** The artifact's preview picture when there is a current PNG of it, else `null` (nothing is drawn for it). */
+  preview?: (record: ArtifactRecord) => Uint8Array | null;
+  /** Sends an event to the Shell (record changes come as `artifacts/changed` from the store). */
+  emit?: (event: Extract<LibraryEvent, { type: 'webshare/progress' | 'webshare/account' }>) => void;
+  /** Ms after the folder goes quiet before an automatic update. Default {@link SHARE_AUTO_DELAY_MS}. */
+  autoDelayMs?: number;
+  /** Ms of the first wait after a failure (an automatic update's, an upload's); doubled each time. Default 1000. */
+  retryMs?: number;
+  /** Watches shared folders for automatic updates (tests call {@link WebShareHub.touched} instead). Default true. */
+  watch?: boolean;
+  /** Waits between polls of a sign-in (tests pass one that does not). */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+/** The daemon's share-service side. */
+export class WebShareHub {
+  private readonly o: WebShareHubOptions;
+  private readonly flows = new Map<string, SignInFlow>();
+  private readonly ops = new Map<string, Operation>();
+  private readonly progress = new Map<string, WebShareProgress>();
+  private readonly autos = new Map<string, AutoState>();
+  private readonly caches = new Map<string, HashCache>();
+  /** The listing each artifact's live revision was made from, while the daemon runs. */
+  private readonly pushed = new Map<string, string>();
+  private readonly metas = new Map<string, { meta: WebShareMeta; at: number }>();
+  private readonly lastSent = new Map<string, number>();
+  private readonly queue: string[] = [];
+  private draining = false;
+  private closed = false;
+
+  constructor(options: WebShareHubOptions) {
+    this.o = options;
+  }
+
+  // ---- settings ------------------------------------------------------------------------------------------------------
+
+  /** `share.enabled`: true unless the person turned sharing off. */
+  enabled(): boolean {
+    return this.o.settings().share?.enabled !== false;
+  }
+
+  /** The endpoint new shares and sign-ins go to: `share.endpoint`, else the official service. */
+  endpoint(raw?: unknown): string {
+    const value = typeof raw === 'string' && raw.trim() ? raw : (this.o.settings().share?.endpoint ?? DEFAULT_SHARE_ENDPOINT);
+    return checkShareEndpoint(value);
+  }
+
+  private requireEnabled(): void {
+    if (this.enabled()) return;
+    throw new OpenArtifactError(WEB_SHARE_DISABLED, 'Sharing to the web is turned off on this computer (share.enabled is false).', {
+      status: 403,
+      fix: 'The person turns it on: open-artifact config set share.enabled true.',
+    });
+  }
+
+  // ---- tokens --------------------------------------------------------------------------------------------------------
+
+  private readAccounts(): AccountsFile {
+    const raw = readJson<Partial<AccountsFile> | null>(files.shareAccounts(), null);
+    return { version: 1, accounts: raw?.accounts && typeof raw.accounts === 'object' ? raw.accounts : {} };
+  }
+
+  private writeAccounts(data: AccountsFile): void {
+    writeJson(files.shareAccounts(), data, 0o600);
+  }
+
+  private stored(endpoint: string): StoredAccount | null {
+    const account = this.readAccounts().accounts[endpoint];
+    return account && typeof account.token === 'string' && account.token ? account : null;
+  }
+
+  /** Forgets the token of `endpoint` (signed out here, or the service no longer takes it). */
+  private forget(endpoint: string, why: string): boolean {
+    const data = this.readAccounts();
+    if (!data.accounts[endpoint]) return false;
+    delete data.accounts[endpoint];
+    this.writeAccounts(data);
+    this.o.log(`share: forgot the sign-in to ${endpoint} (${why})`);
+    this.o.emit?.({ type: 'webshare/account' });
+    return true;
+  }
+
+  private client(endpoint: string): WebShareClient {
+    return new WebShareClient({
+      endpoint,
+      token: () => this.stored(endpoint)?.token ?? null,
+      signedOut: () => this.forget(endpoint, 'the service no longer takes its token'),
+      ...(this.o.fetch ? { fetch: this.o.fetch } : {}),
+    });
+  }
+
+  private async meta(endpoint: string, fresh = false): Promise<WebShareMeta> {
+    const have = this.metas.get(endpoint);
+    if (have && !fresh && Date.now() - have.at < META_MS) return have.meta;
+    const meta = await this.client(endpoint).meta();
+    this.metas.set(endpoint, { meta, at: Date.now() });
+    return meta;
+  }
+
+  // ---- the account -----------------------------------------------------------------------------------------------------
+
+  /** Whether this computer is signed in at `endpoint`, as whom; `fresh` asks the service for the limits and usage. */
+  async account(rawEndpoint?: unknown, fresh = false): Promise<WebShareAccountView> {
+    const endpoint = this.endpoint(rawEndpoint);
+    const view: WebShareAccountView = { enabled: this.enabled(), endpoint, signedIn: false, user: null, device: null };
+    const flow = this.flows.get(endpoint);
+    if (flow && !flow.outcome) {
+      view.signIn = {
+        user_code: flow.start.user_code,
+        verification_uri: flow.start.verification_uri,
+        verification_uri_complete: flow.start.verification_uri_complete,
+        expires_at: new Date(flow.expiresAt).toISOString(),
+      };
+    }
+    const account = this.stored(endpoint);
+    if (!account) return view;
+    Object.assign(view, { signedIn: true, user: account.user, device: account.device });
+    if (fresh && this.enabled()) {
+      const me = await this.client(endpoint).me();
+      // A 401 forgot the token on the way.
+      if (!this.stored(endpoint)) return { ...view, signedIn: false, user: null, device: null };
+      Object.assign(view, { user: me.user, device: me.device ?? account.device, limits: me.limits, usage: me.usage });
+    }
+    return view;
+  }
+
+  /**
+   * Starts a device sign-in at `endpoint`; the daemon polls in the background. The approval page opens in this
+   * computer's browser unless `browse` is false (the Shell shows the link itself).
+   */
+  async signIn(options: { endpoint?: unknown; browse?: boolean; app?: 'cli' | 'desktop' } = {}): Promise<WebShareSignInStart> {
+    this.requireEnabled();
+    const endpoint = this.endpoint(options.endpoint);
+    this.flows.get(endpoint)?.abort.abort();
+    const client = this.client(endpoint);
+    const start = await client.deviceStart({ client: { name: hostname() || 'Open Artifact', app: options.app ?? 'cli', version: this.o.version } });
+    if (this.closed) throw new OpenArtifactError('timeout', 'The daemon is stopping.');
+    const abort = new AbortController();
+    const flow: SignInFlow = { start, expiresAt: Date.now() + start.expires_in * 1000, abort, outcome: null, done: Promise.resolve({ id: '', name: '' }) };
+    flow.done = pollShareDevice(client, start, { signal: abort.signal, ...(this.o.sleep ? { sleep: this.o.sleep } : {}) }).then(
+      (token) => {
+        if (abort.signal.aborted) {
+          flow.outcome = { error: new OpenArtifactError('cancelled', 'The sign-in was given up.') };
+          throw flow.outcome.error;
+        }
+        const data = this.readAccounts();
+        data.accounts[endpoint] = { token: token.token, user: token.user, device: token.device, signedInAt: new Date().toISOString() };
+        this.writeAccounts(data);
+        this.o.log(`share: signed in to ${endpoint} as ${token.user?.name || token.user?.id || 'someone'}`);
+        this.o.emit?.({ type: 'webshare/account' });
+        flow.outcome = { user: token.user };
+        return token.user;
+      },
+      (error: unknown) => {
+        const failure = error instanceof OpenArtifactError ? error : new OpenArtifactError('error', message(error));
+        flow.outcome = { error: failure };
+        this.o.emit?.({ type: 'webshare/account' });
+        throw failure;
+      },
+    );
+    flow.done.catch(() => undefined);
+    this.flows.set(endpoint, flow);
+    this.o.emit?.({ type: 'webshare/account' });
+    const opened = options.browse !== false && this.o.browse ? this.o.browse(start.verification_uri_complete) : false;
+    return {
+      endpoint,
+      user_code: start.user_code,
+      verification_uri: start.verification_uri,
+      verification_uri_complete: start.verification_uri_complete,
+      expires_in: start.expires_in,
+      opened,
+    };
+  }
+
+  /** Waits up to `ms` for a sign-in: `done` with the user, or `pending`; a refusal or a code that ran out is thrown. */
+  async signInResult(rawEndpoint: unknown, ms: number): Promise<{ status: 'done'; user: WebShareUser } | { status: 'pending' }> {
+    const endpoint = this.endpoint(rawEndpoint);
+    const flow = this.flows.get(endpoint);
+    if (!flow) throw new OpenArtifactError('not_found', `No sign-in to ${endpoint} is under way.`, { fix: 'open-artifact account login' });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([flow.done.catch(() => undefined), new Promise((done) => (timer = setTimeout(done, Math.max(0, ms))))]);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!flow.outcome) return { status: 'pending' };
+    if (this.flows.get(endpoint) === flow) this.flows.delete(endpoint);
+    if ('error' in flow.outcome) throw flow.outcome.error;
+    return { status: 'done', user: flow.outcome.user };
+  }
+
+  /** Stops a sign-in waiting for approval; `cancelled` is false when none was. */
+  cancelSignIn(rawEndpoint?: unknown): { endpoint: string; cancelled: boolean } {
+    const endpoint = this.endpoint(rawEndpoint);
+    const flow = this.flows.get(endpoint);
+    if (!flow) return { endpoint, cancelled: false };
+    this.flows.delete(endpoint);
+    flow.abort.abort();
+    this.o.emit?.({ type: 'webshare/account' });
+    return { endpoint, cancelled: !flow.outcome };
+  }
+
+  /**
+   * Signs this computer out of `endpoint`: the token is revoked there (`revoked` false when the service could not be
+   * reached; it is forgotten here all the same). Automatic updates of shares there stop trying until the next sign-in.
+   */
+  async signOut(rawEndpoint?: unknown): Promise<{ endpoint: string; signedOut: boolean; revoked: boolean }> {
+    const endpoint = this.endpoint(rawEndpoint);
+    this.cancelSignIn(endpoint);
+    if (!this.stored(endpoint)) return { endpoint, signedOut: false, revoked: false };
+    let revoked = true;
+    try {
+      await this.client(endpoint).revoke();
+    } catch (error) {
+      if ((error as OpenArtifactError).code !== 'unauthorized') {
+        revoked = false;
+        this.o.log(`share: could not revoke the token at ${endpoint}: ${message(error)}`);
+      }
+    }
+    this.forget(endpoint, 'signed out');
+    return { endpoint, signedOut: true, revoked };
+  }
+
+  // ---- reading a share's state ------------------------------------------------------------------------------------------
+
+  private record(id: unknown): ArtifactRecord {
+    return this.o.store.require(id);
+  }
+
+  private autoView(id: string, record: ArtifactRecord | null): WebShareAutoView {
+    const state = this.autos.get(id);
+    return {
+      on: record?.share?.auto === true,
+      next_at: state?.nextAt ? new Date(state.nextAt).toISOString() : null,
+      last_error: state?.lastError ?? null,
+      code: state?.code ?? null,
+    };
+  }
+
+  /** The artifact's share as kept here, its upload under way or last ended, and its automatic updates. */
+  status(rawId: unknown): WebShareStatusView {
+    const record = this.record(rawId);
+    return { id: record.id, enabled: this.enabled(), share: record.share ?? null, progress: this.progress.get(record.id) ?? null, auto: this.autoView(record.id, record) };
+  }
+
+  private listing(record: ArtifactRecord): SharedListing {
+    let cache = this.caches.get(record.id);
+    if (!cache) this.caches.set(record.id, (cache = new Map()));
+    return listSharedFiles(this.o.store.authorizedRoot(record), cache);
+  }
+
+  /** Why the service would refuse this listing before anything is sent, or `null`. */
+  private refusal(record: ArtifactRecord, listing: SharedListing, meta: WebShareMeta): OpenArtifactError | null {
+    if (!meta.types.includes(record.type)) {
+      return new OpenArtifactError('unsupported_type', `The share service cannot show ${record.type} artifacts yet.`, { status: 422, current: { types: meta.types } satisfies WebShareErrorDetail });
+    }
+    if (!webShareViewerFor(this.o.version, meta.viewers)) {
+      return new OpenArtifactError('viewer_too_new', `This Open Artifact (${this.o.version}) is newer than every viewer of the share service. Try again later.`, {
+        status: 409,
+        current: { viewers: meta.viewers } satisfies WebShareErrorDetail,
+      });
+    }
+    const over = (limit: string, value: number, words: string): OpenArtifactError =>
+      new OpenArtifactError('too_large', words, { status: 413, current: { limit, value } satisfies WebShareErrorDetail });
+    if (listing.files.length > meta.limits.files) return over('files', listing.files.length, `It has ${listing.files.length} files; a share takes at most ${meta.limits.files}.`);
+    if (listing.bytes > meta.limits.share_bytes) return over('share_bytes', listing.bytes, `It is ${listing.bytes} bytes; a share takes at most ${meta.limits.share_bytes}.`);
+    const big = listing.files.find((f) => f.size > meta.limits.file_bytes);
+    if (big) return over('file_bytes', big.size, `${big.source ?? big.path} is ${big.size} bytes; a shared file is at most ${meta.limits.file_bytes}.`);
+    return null;
+  }
+
+  /** What a first share of the artifact would upload and leave out, and whether it can go (the confirmation's facts). */
+  async facts(rawId: unknown): Promise<WebShareFacts> {
+    this.requireEnabled();
+    const record = this.record(rawId);
+    const endpoint = record.share?.endpoint ?? this.endpoint();
+    const account = this.stored(endpoint);
+    const listing = this.listing(record);
+    let meta: WebShareMeta | null = null;
+    let refusal: OpenArtifactError | null = null;
+    try {
+      meta = await this.meta(endpoint);
+      refusal = this.refusal(record, listing, meta);
+    } catch (error) {
+      refusal = error instanceof OpenArtifactError ? error : new OpenArtifactError('connect_failed', message(error));
+    }
+    return {
+      id: record.id,
+      type: record.type,
+      title: record.title,
+      endpoint,
+      signedIn: !!account,
+      user: account?.user ?? null,
+      files: listing.files.length,
+      bytes: listing.bytes,
+      left_out: listing.leftOut,
+      can_share: !refusal,
+      ...(refusal ? { refusal: { code: refusal.code, message: refusal.message, ...webShareDetail(refusal) } } : {}),
+      viewer: meta ? webShareViewerFor(this.o.version, meta.viewers) : null,
+      limits: meta?.limits ?? { share_bytes: 0, file_bytes: 0, files: 0 },
+      terms_url: meta?.terms_url ?? '',
+      privacy_url: meta?.privacy_url ?? '',
+    };
+  }
+
+  // ---- starting, updating, stopping -------------------------------------------------------------------------------------
+
+  /** Shares the artifact: create, upload, commit. Resolves once it is live. */
+  async share(rawId: unknown, options: { allow_copy?: boolean; title?: string } = {}): Promise<WebShareStatusView> {
+    this.requireEnabled();
+    const record = this.record(rawId);
+    if (record.share) {
+      throw new OpenArtifactError('conflict', `${record.id} is shared already (${record.share.url}).`, { status: 409, fix: `Update it: open-artifact share ${record.id} --update.` });
+    }
+    await this.run(record, 'start', options);
+    return this.status(record.id);
+  }
+
+  /** A new revision of a shared artifact now: only what changed is uploaded. */
+  async update(rawId: unknown): Promise<WebShareStatusView> {
+    this.requireEnabled();
+    const record = this.record(rawId);
+    if (!record.share) throw notShared(record.id);
+    await this.run(record, 'update', {});
+    return this.status(record.id);
+  }
+
+  /** Stops sharing: the link answers 404 from then on. An upload under way is stopped first. */
+  async stop(rawId: unknown): Promise<WebShareStatusView> {
+    this.requireEnabled();
+    const record = this.record(rawId);
+    const op = this.ops.get(record.id);
+    if (op) {
+      op.abort.abort();
+      await op.done.catch(() => undefined);
+    }
+    const share = this.o.store.get(record.id)?.share;
+    if (!share) throw notShared(record.id);
+    try {
+      await this.client(share.endpoint).remove(share.id);
+    } catch (error) {
+      // Gone there already (stopped elsewhere, removed): nothing is left to stop.
+      if ((error as OpenArtifactError).code !== 'not_found') throw error;
+    }
+    this.disarm(record.id);
+    this.pushed.delete(record.id);
+    this.progress.delete(record.id);
+    this.save(record.id, null);
+    this.o.log(`share: stopped sharing ${record.id} (${share.url})`);
+    return this.status(record.id);
+  }
+
+  /** Changes a share: automatic updates (`auto`), the copy button (`allow_copy`), the title. */
+  async settings(rawId: unknown, patch: { auto?: boolean; allow_copy?: boolean; title?: string }): Promise<WebShareStatusView> {
+    this.requireEnabled();
+    const record = this.record(rawId);
+    const share = record.share;
+    if (!share) throw notShared(record.id);
+    let next: ArtifactWebShare = { ...share };
+    if (patch.allow_copy !== undefined || patch.title !== undefined) {
+      const body = { ...(patch.allow_copy !== undefined ? { allow_copy: patch.allow_copy } : {}), ...(patch.title !== undefined ? { title: String(patch.title).slice(0, 200) } : {}) };
+      const answer = await this.client(share.endpoint).patch(share.id, body);
+      next = { ...next, allow_copy: answer.share.allow_copy };
+    }
+    if (patch.auto !== undefined) next.auto = patch.auto;
+    this.save(record.id, next);
+    if (patch.auto === true) this.arm(record.id, true);
+    if (patch.auto === false) this.disarm(record.id);
+    return this.status(record.id);
+  }
+
+  /**
+   * Reads the share from the service again. One stopped elsewhere, removed by the service or gone is no longer kept
+   * here; the answer's `remote` is the service's view of it.
+   */
+  async refresh(rawId: unknown): Promise<WebShareStatusView> {
+    this.requireEnabled();
+    const record = this.record(rawId);
+    const share = record.share;
+    if (!share) throw notShared(record.id);
+    let remote: WebShare | null = null;
+    try {
+      remote = (await this.client(share.endpoint).get(share.id)).share;
+    } catch (error) {
+      if ((error as OpenArtifactError).code !== 'not_found') throw error;
+    }
+    if (!remote || remote.status === 'revoked' || remote.status === 'removed') {
+      this.disarm(record.id);
+      this.save(record.id, null);
+      this.o.log(`share: ${record.id} is no longer shared at ${share.endpoint} (${remote?.status ?? 'gone'})`);
+    } else if (remote.allow_copy !== share.allow_copy || (remote.content && remote.content.id !== share.content_id)) {
+      this.save(record.id, { ...share, allow_copy: remote.allow_copy, ...(remote.content ? { content_id: remote.content.id, updated_at: remote.updated_at } : {}) });
+    }
+    return { ...this.status(record.id), remote };
+  }
+
+  /** The signed-in person's shares at the endpoint, each with the artifact here shared as it. */
+  async list(options: { all?: boolean; endpoint?: unknown } = {}): Promise<{ endpoint: string; shares: WebShareListed[] }> {
+    this.requireEnabled();
+    const endpoint = this.endpoint(options.endpoint);
+    if (!this.stored(endpoint)) throw notSignedIn(endpoint);
+    const { shares } = await this.client(endpoint).list(options.all === true);
+    const mine = new Map<string, string>();
+    for (const record of this.o.store.list()) if (record.share?.endpoint === endpoint) mine.set(record.share.id, record.id);
+    return { endpoint, shares: shares.map((share) => ({ ...share, artifact: mine.get(share.id) ?? null })) };
+  }
+
+  /** Writes the record's share without moving its `updatedAt` (a share is not an edit of the artifact). */
+  private save(id: string, share: ArtifactWebShare | null): void {
+    const record = this.o.store.get(id);
+    if (!record) return;
+    this.o.store.update(id, { share, updatedAt: record.updatedAt });
+  }
+
+  // ---- one upload ------------------------------------------------------------------------------------------------------
+
+  private setProgress(id: string, progress: WebShareProgress, force = true): void {
+    this.progress.set(id, progress);
+    const now = Date.now();
+    if (!force && now - (this.lastSent.get(id) ?? 0) < PROGRESS_MS) return;
+    this.lastSent.set(id, now);
+    this.o.emit?.({ type: 'webshare/progress', id, progress: { ...progress } });
+  }
+
+  /** Runs one start or update of the artifact; one at a time per artifact (`conflict` while another runs). */
+  private async run(record: ArtifactRecord, kind: 'start' | 'update', options: { allow_copy?: boolean; title?: string }): Promise<void> {
+    if (this.ops.get(record.id)) throw new OpenArtifactError('conflict', `${record.id} is being uploaded to the share service already.`, { status: 409 });
+    const abort = new AbortController();
+    const op: Operation = { kind, abort, done: Promise.resolve() };
+    op.done = (async () => {
+      const progress: WebShareProgress = { phase: 'listing', kind, files_done: 0, files_total: 0, bytes_done: 0, bytes_total: 0, files_kept: 0, error: null, code: null, at: new Date().toISOString() };
+      this.setProgress(record.id, progress);
+      try {
+        // A file that changed while it went up starts the revision again, once.
+        for (let attempt = 0; ; attempt++) {
+          const changed = await this.upload(record.id, kind, options, progress, abort.signal);
+          if (!changed) break;
+          if (attempt >= 1) throw new OpenArtifactError('conflict', 'Files kept changing while they were uploaded. Try again once the artifact is quiet.', { status: 409 });
+        }
+        this.setProgress(record.id, { ...progress, phase: 'done', error: null, code: null, at: new Date().toISOString() });
+      } catch (error) {
+        const failure = error instanceof OpenArtifactError ? error : new OpenArtifactError('error', message(error));
+        this.setProgress(record.id, { ...progress, phase: 'failed', error: failure.message, code: failure.code, at: new Date().toISOString() });
+        this.o.log(`share: ${kind === 'start' ? 'sharing' : 'updating'} ${record.id} failed: ${failure.code}: ${failure.message}`);
+        throw failure;
+      }
+    })();
+    this.ops.set(record.id, op);
+    try {
+      await op.done;
+    } finally {
+      if (this.ops.get(record.id) === op) this.ops.delete(record.id);
+    }
+  }
+
+  /**
+   * One revision: list, create (the share, or a new content of it), upload `missing`, the preview, commit, keep.
+   * `true` when a file changed between listing and upload (the caller starts again).
+   */
+  private async upload(id: string, kind: 'start' | 'update', options: { allow_copy?: boolean; title?: string }, progress: WebShareProgress, signal: AbortSignal): Promise<boolean> {
+    const stopped = (): void => {
+      if (signal.aborted) throw new OpenArtifactError('cancelled', 'The upload was stopped.', { status: 409 });
+    };
+    const record = this.record(id);
+    const share = record.share ?? null;
+    if (kind === 'update' && !share) throw notShared(id);
+    const endpoint = share?.endpoint ?? this.endpoint();
+    if (!this.stored(endpoint)) throw notSignedIn(endpoint);
+    const client = this.client(endpoint);
+    const meta = await this.meta(endpoint);
+    stopped();
+    const listing = this.listing(record);
+    const refused = this.refusal(record, listing, meta);
+    if (refused) throw refused;
+    const manifest: WebShareManifest = { type: record.type, type_release: record.typeRelease ?? null, runtime: this.o.version, files: manifestFiles(listing.files) };
+    const title = (options.title ?? record.title ?? '').slice(0, 200) || record.id;
+    stopped();
+    const started = share
+      ? await client.newContent(share.id, { title, manifest })
+      : await client.create({ title, ...(options.allow_copy !== undefined ? { allow_copy: options.allow_copy } : {}), manifest });
+    if (!share) this.pending(id, { endpoint, share: started.share.id, startedAt: new Date().toISOString() });
+    const forget = async (): Promise<void> => {
+      if (share) return; // an update's revision runs out by itself; the live one stays
+      try {
+        await client.remove(started.share.id);
+      } catch (error) {
+        this.o.log(`share: could not delete the unfinished share ${started.share.id}: ${message(error)}`);
+        return; // kept in share-pending.json: deleted at the next start
+      }
+      this.pending(id, null);
+    };
+    try {
+      const byPath = new Map(listing.files.map((f) => [f.path, f]));
+      const send = (paths: readonly string[]): SharedFile[] => paths.map((p) => byPath.get(p)).filter((f): f is SharedFile => !!f);
+      let todo = send(started.content.missing);
+      Object.assign(progress, {
+        phase: 'uploading',
+        files_total: todo.length,
+        bytes_total: todo.reduce((n, f) => n + f.size, 0),
+        files_kept: listing.files.length - todo.length,
+        at: new Date().toISOString(),
+      } satisfies Partial<WebShareProgress>);
+      this.setProgress(id, { ...progress });
+      for (let round = 0; ; round++) {
+        if (await this.sendFiles(id, client, started.content.upload_url, todo, progress, signal)) {
+          // A first share is deleted and made again; an update's revision is left to run out.
+          await forget();
+          return true;
+        }
+        stopped();
+        const png = this.previewOf(record);
+        if (png) await client.preview(started.share.id, started.content.id, png).catch((error) => this.o.log(`share: the preview of ${id} was not taken: ${message(error)}`));
+        Object.assign(progress, { phase: 'committing', at: new Date().toISOString() });
+        this.setProgress(id, { ...progress });
+        try {
+          const { share: live } = await client.commit(started.share.id, started.content.id);
+          this.pending(id, null);
+          const kept: ArtifactWebShare = {
+            id: live.id,
+            url: live.url,
+            endpoint,
+            content_id: live.content?.id ?? started.content.id,
+            updated_at: live.updated_at,
+            allow_copy: live.allow_copy,
+            auto: this.o.store.get(id)?.share?.auto ?? false,
+          };
+          this.save(id, kept);
+          this.pushed.set(id, listingDigest(manifest.files));
+          this.o.log(`share: ${share ? 'updated' : 'shared'} ${id} at ${live.url} (${todo.length} file(s) sent, ${progress.files_kept} kept)`);
+          return false;
+        } catch (error) {
+          const missing = webShareDetail(error).missing;
+          if ((error as OpenArtifactError).code !== 'incomplete' || round >= 1 || !missing?.length) throw error;
+          todo = send(missing);
+        }
+      }
+    } catch (error) {
+      await forget();
+      throw error;
+    }
+  }
+
+  private previewOf(record: ArtifactRecord): Uint8Array | null {
+    try {
+      const png = this.o.preview?.(record) ?? null;
+      return png && png.length <= WEB_SHARE_PREVIEW_MAX_BYTES ? png : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Uploads `todo`, {@link WEB_SHARE_UPLOADS_AT_ONCE} at a time, each tried again after a failure the network or the
+   * service may not repeat. `true` when a file is not what the manifest said any more (it changed on disk).
+   */
+  private async sendFiles(id: string, client: WebShareClient, uploadUrl: string, todo: readonly SharedFile[], progress: WebShareProgress, signal: AbortSignal): Promise<boolean> {
+    let next = 0;
+    let changed = false;
+    const inner = new AbortController();
+    const both = AbortSignal.any([signal, inner.signal]);
+    const worker = async (): Promise<void> => {
+      while (!changed && !both.aborted && next < todo.length) {
+        const file = todo[next++]!;
+        for (let attempt = 1; ; attempt++) {
+          let bytes: Uint8Array;
+          let sha256: string;
+          try {
+            ({ bytes, sha256 } = readShared(file));
+          } catch {
+            changed = true; // gone meanwhile
+            inner.abort();
+            return;
+          }
+          if (sha256 !== file.sha256 || bytes.length !== file.size) {
+            changed = true;
+            inner.abort();
+            return;
+          }
+          try {
+            await client.upload(uploadUrl, file.path, bytes, sha256, both);
+            break;
+          } catch (error) {
+            const code = (error as OpenArtifactError).code;
+            if (both.aborted) {
+              if (changed) return;
+              throw new OpenArtifactError('cancelled', 'The upload was stopped.', { status: 409 });
+            }
+            if (!UPLOAD_RETRIES.has(code) || attempt >= UPLOAD_TRIES) throw error;
+            const retryAfter = webShareDetail(error).retry_after;
+            const wait = retryAfter !== undefined ? retryAfter * 1000 : (this.o.retryMs ?? 1000) * 2 ** (attempt - 1);
+            this.o.log(`share: ${file.path} of ${id}: ${code}, trying again (${attempt}/${UPLOAD_TRIES - 1})`);
+            await sleepFor(wait, both);
+          }
+        }
+        progress.files_done++;
+        progress.bytes_done += file.size;
+        this.setProgress(id, { ...progress }, false);
+      }
+    };
+    const workers = Array.from({ length: Math.min(WEB_SHARE_UPLOADS_AT_ONCE, todo.length) }, worker);
+    const results = await Promise.allSettled(workers);
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failed && !changed) throw failed.reason;
+    if (signal.aborted) throw new OpenArtifactError('cancelled', 'The upload was stopped.', { status: 409 });
+    return changed;
+  }
+
+  // ---- first shares cut short ---------------------------------------------------------------------------------------
+
+  /** Keeps (or forgets, `null`) a first share created and not committed yet. */
+  private pending(id: string, value: PendingStart | null): void {
+    const file = files.sharePending();
+    const all = readJson<Record<string, PendingStart>>(file, {});
+    if (value) all[id] = value;
+    else if (all[id]) delete all[id];
+    else return;
+    writeJson(file, all, 0o600);
+  }
+
+  /** Deletes the first shares a stopped daemon left uncommitted (they never went live). */
+  private async cleanUp(): Promise<void> {
+    const file = files.sharePending();
+    const all = readJson<Record<string, PendingStart>>(file, {});
+    for (const [id, left] of Object.entries(all)) {
+      if (this.closed) return;
+      if (this.o.store.get(id)?.share?.id === left.share) {
+        this.pending(id, null);
+        continue;
+      }
+      try {
+        await this.client(left.endpoint).remove(left.share);
+        this.o.log(`share: deleted the unfinished share ${left.share} of ${id}`);
+      } catch (error) {
+        const code = (error as OpenArtifactError).code;
+        if (code !== 'not_found' && code !== 'unauthorized' && code !== 'forbidden') {
+          this.o.log(`share: could not delete the unfinished share ${left.share} yet: ${message(error)}`);
+          continue;
+        }
+      }
+      this.pending(id, null);
+    }
+  }
+
+  // ---- automatic updates --------------------------------------------------------------------------------------------
+
+  /**
+   * Starts: deletes first shares left unfinished, and arms automatic updates of every share that has them on. A folder
+   * changed since its share's last update gets one after the usual quiet time.
+   */
+  start(): void {
+    void this.cleanUp().catch((error) => this.o.log(`share: ${message(error)}`));
+    for (const record of this.o.store.list()) if (record.share?.auto) this.arm(record.id, false);
+  }
+
+  close(): void {
+    this.closed = true;
+    for (const flow of this.flows.values()) flow.abort.abort();
+    this.flows.clear();
+    for (const op of this.ops.values()) op.abort.abort();
+    for (const id of [...this.autos.keys()]) this.disarm(id);
+  }
+
+  /** The artifact was deleted here: its automatic updates stop (its share stays at the service until stopped there). */
+  removed(id: string): void {
+    this.disarm(id);
+    this.pushed.delete(id);
+    this.caches.delete(id);
+  }
+
+  /** Whether an upload is under way (the daemon does not stop for idleness meanwhile). */
+  busy(): boolean {
+    return this.ops.size > 0 || this.draining;
+  }
+
+  /** Watches the folder of a share with automatic updates; `now` schedules one (it was just turned on). */
+  private arm(id: string, now: boolean): void {
+    const record = this.o.store.get(id);
+    if (!record?.share?.auto || this.closed) return;
+    let state = this.autos.get(id);
+    if (!state) {
+      state = { watcher: null, timer: undefined, nextAt: null, failures: 0, lastError: null, code: null };
+      this.autos.set(id, state);
+      if (this.o.watch !== false) {
+        try {
+          state.watcher = watch(this.o.store.authorizedRoot(record), { recursive: true }, (_event, name) => {
+            const path = String(name ?? '').replaceAll('\\', '/');
+            if (/^(history|_agent)(\/|$)|^comments\.json$|(^|\/)\./.test(path)) return;
+            this.touched(id);
+          });
+          state.watcher.on('error', () => undefined);
+        } catch (error) {
+          this.o.log(`share: cannot watch ${record.root} for automatic updates: ${message(error)}`);
+        }
+      }
+    }
+    if (now) this.schedule(id, this.delay());
+    else if (this.changedSince(record)) this.schedule(id, this.delay());
+  }
+
+  private disarm(id: string): void {
+    const state = this.autos.get(id);
+    if (!state) return;
+    this.autos.delete(id);
+    clearTimeout(state.timer);
+    state.watcher?.close();
+    const at = this.queue.indexOf(id);
+    if (at >= 0) this.queue.splice(at, 1);
+  }
+
+  private delay(): number {
+    return this.o.autoDelayMs ?? SHARE_AUTO_DELAY_MS;
+  }
+
+  /** Whether a shared file of the folder changed after its share's last revision (at a start, nothing else knows). */
+  private changedSince(record: ArtifactRecord): boolean {
+    const since = Date.parse(record.share?.updated_at ?? '');
+    if (!Number.isFinite(since)) return true;
+    try {
+      this.listing(record);
+      const cache = this.caches.get(record.id);
+      for (const entry of cache?.values() ?? []) if (entry.mtimeMs > since) return true;
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
+  /** A file of the artifact changed: an automatic update, when it has them, runs once the folder is quiet. */
+  touched(id: string): void {
+    if (this.autos.has(id)) this.schedule(id, this.delay());
+  }
+
+  private schedule(id: string, ms: number): void {
+    const state = this.autos.get(id);
+    if (!state || this.closed) return;
+    clearTimeout(state.timer);
+    state.nextAt = Date.now() + ms;
+    state.timer = setTimeout(() => {
+      state.timer = undefined;
+      if (!this.queue.includes(id)) this.queue.push(id);
+      void this.drain();
+    }, ms);
+    state.timer.unref?.();
+  }
+
+  /** Runs the waiting automatic updates, one at a time. */
+  private async drain(): Promise<void> {
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      while (this.queue.length && !this.closed) await this.auto(this.queue.shift()!);
+    } finally {
+      this.draining = false;
+    }
+  }
+
+  /** One automatic update: skipped when nothing shared changed since the last one. */
+  private async auto(id: string): Promise<void> {
+    const state = this.autos.get(id);
+    if (!state) return;
+    state.nextAt = null;
+    const record = this.o.store.get(id);
+    if (!record?.share?.auto) return this.disarm(id);
+    if (!this.enabled()) {
+      Object.assign(state, { lastError: 'Sharing to the web is turned off on this computer.', code: WEB_SHARE_DISABLED });
+      return;
+    }
+    if (this.ops.has(id)) return this.schedule(id, this.delay());
+    try {
+      if (this.pushed.has(id) && listingDigest(this.listing(record).files) === this.pushed.get(id)) return;
+      await this.run(record, 'update', {});
+      Object.assign(state, { failures: 0, lastError: null, code: null });
+    } catch (error) {
+      const failure = error instanceof OpenArtifactError ? error : new OpenArtifactError('error', message(error));
+      state.failures++;
+      Object.assign(state, { lastError: failure.message, code: failure.code });
+      if (failure.code === 'cancelled' || AUTO_STOPS.has(failure.code)) return;
+      const retryAfter = webShareDetail(failure).retry_after;
+      const wait = retryAfter !== undefined ? retryAfter * 1000 : Math.min(AUTO_BACKOFF_MAX_MS, (this.o.retryMs ?? 1000) * 2 ** Math.min(state.failures, 16));
+      this.schedule(id, Math.max(wait, this.delay()));
+    }
+  }
+}
+
+/** The refusal of a share action on an artifact that is not shared. */
+function notShared(id: string): OpenArtifactError {
+  return new OpenArtifactError('not_found', `${id} is not shared to the web.`, { status: 404, fix: `Share it: open-artifact share ${id}.` });
+}

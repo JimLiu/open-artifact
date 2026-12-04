@@ -23,6 +23,7 @@ import {
   HARNESS_PATH,
   HARNESS_SUBPROTOCOL,
   LIBRARY_ROUTES,
+  WEB_SHARE_ROUTES,
   OpenArtifactError,
   PROFILE_STARTER_PREFIX,
   SHELL_FRAME_NAME,
@@ -109,6 +110,7 @@ import { embedOrigins, remoteOf, type ViewSink } from './harness-embed.ts';
 import { Inbox } from './inbox.ts';
 import { RequestLedger } from './requests.ts';
 import { LinkHub } from './link.ts';
+import { WebShareHub } from './web-share.ts';
 import { callerFromRequest, handleMcp, uiFromRequest, type McpMessage, type McpReply } from './mcp.ts';
 import { nudgeReady, nudgeSession } from './nudge.ts';
 import { startOf } from './harness-profiles.ts';
@@ -562,6 +564,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   readonly harnesses: HarnessHub;
   /** Cloud remotes and the sync of what is published to them. */
   readonly link: LinkHub;
+  /** Sharing artifacts to the web (the share service): the person's, never an agent tool's. */
+  readonly webShare: WebShareHub;
   /** Live data of published dashboards: the snapshots this computer takes for their hosts. */
   readonly data: DataRefresher;
   /** The runtimes on this computer and updates (`runtime.ts`). */
@@ -733,6 +737,16 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
         unpublished: (record) => void this.data.unpublished(record),
       },
     });
+    this.webShare = new WebShareHub({
+      store: this.store,
+      settings: () => this.settings,
+      version: VERSION,
+      browse,
+      log,
+      emit: (event) => this.libraryEvent(event),
+      preview: (record) => this.sharePreview(record),
+      ...(Number(process.env.OPEN_ARTIFACT_SHARE_AUTO_MS) > 0 ? { autoDelayMs: Number(process.env.OPEN_ARTIFACT_SHARE_AUTO_MS) } : {}),
+    });
     this.data = new DataRefresher({
       store: this.store,
       settings: () => this.settings,
@@ -837,6 +851,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
         if (this.models.forget(record.id)) this.log(`sample: forgot the model permissions of the deleted artifact ${record.id}`);
         this.pageMcp.forget(record.id);
         this.requests.forget(record.id);
+        this.webShare.removed(record.id);
       }
       this.broadcast({ type: 'artifacts/changed', id: record.id, ...(record.removed ? { removed: true } : {}) });
     });
@@ -1035,6 +1050,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     void this.remountShared();
     // Published artifacts sync again, and each remote's events come in (nothing without a remote).
     this.link.start(this.preset);
+    this.webShare.start();
     this.data.start();
     return this;
   }
@@ -1217,7 +1233,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     this.runtime.tick(now);
     if (this.closed) return;
     if (!this.idleMs) return;
-    const busy = this.harnesses.connections.size > 0 || this.mcpSampling.busy() || this.pages.size > 0 || this.eventClients.size > 0 || this.typeEventClients.size > 0 || this.link.busy();
+    const busy = this.harnesses.connections.size > 0 || this.mcpSampling.busy() || this.pages.size > 0 || this.eventClients.size > 0 || this.typeEventClients.size > 0 || this.link.busy() || this.webShare.busy();
     if (busy) this.lastActivity = Date.now();
     else if (Date.now() - this.lastActivity > this.idleMs) {
       this.close('idle');
@@ -1246,6 +1262,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     for (const id of [...this.watchers.keys()]) this.unwatch(id);
     for (const stop of [...this.pendingOpens.values()]) stop();
     this.link.close();
+    this.webShare.close();
     this.data.close();
     for (const client of this.typeEventClients) client.res.end();
     this.harnesses.close();
@@ -1284,9 +1301,9 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   /**
    * Sends an event to the Library event streams only: the Shells and the home page, not adapters or type servers. A
    * page's model use (`grant/ask`, `grant/answered`, `sample/used`) goes this way: the question is the person's to
-   * answer, so it is not handed to the agent apps.
+   * answer, so it is not handed to the agent apps. So is where an upload to the share service stands (`webshare/*`).
    */
-  libraryEvent(event: SampleLibraryEvent | PageMcpLibraryEvent): void {
+  libraryEvent(event: SampleLibraryEvent | PageMcpLibraryEvent | Extract<LibraryEvent, { type: 'webshare/progress' | 'webshare/account' }>): void {
     const line = `data: ${JSON.stringify(event)}\n\n`;
     for (const res of this.eventClients) res.write(line);
   }
@@ -1304,6 +1321,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
 
   /** Sends an event to the Library event streams, subscribed adapters and type servers. */
   broadcast(event: LibraryEvent): void {
+    // A file of a shared artifact changed: its automatic update, when it has them, waits for the folder to go quiet.
+    if (event.type === 'artifacts/changed' && event.paths?.length) this.webShare?.touched(event.id);
     const line = `data: ${JSON.stringify(event)}\n\n`;
     for (const res of this.eventClients) res.write(line);
     this.harnesses?.broadcast(event);
@@ -1818,6 +1837,21 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     return join(files.thumbnails(), `${id}.jpg`);
   }
 
+  /**
+   * The picture sent with a share as its preview: the artifact's thumbnail when it is current (taken at the folder's
+   * newest change) and a PNG, else `null` (nothing is drawn for it; the share goes without one).
+   */
+  private sharePreview(record: ArtifactRecord): Uint8Array | null {
+    const v = this.thumbnailOf(record.id);
+    if (!v || v !== this.contentAt(record)) return null;
+    try {
+      const bytes = readFileSync(this.thumbnailFile(record.id));
+      return bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 ? bytes : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** The content stamp a thumbnail was taken at, or `null`. */
   private thumbnailOf(id: string): string | null {
     return readJson<{ v?: string } | null>(join(files.thumbnails(), `${id}.json`), null)?.v ?? null;
@@ -1859,6 +1893,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       shared: this.sharedOnLan(record),
       open: this.pages.has(record.id),
       remote: record.remote ? { name: record.remote.name, host: record.remote.host, url: record.remote.url, syncedAt: record.remote.syncedAt } : null,
+      webShare: record.share ? { url: record.share.url, updated_at: record.share.updated_at, auto: record.share.auto, allow_copy: record.share.allow_copy } : null,
       ...releaseView(record, type?.version ?? null),
       ...(this.requests.has(record.id) ? { requests: this.requests.of(record.id) } : {}),
     };
@@ -2710,6 +2745,109 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     }
   }
 
+  // ---- sharing to the web -----------------------------------------------------------------------------------------
+
+  /**
+   * `webshare.*` (`WEB_SHARE_ROUTES`): the share service, for the person. Only from the command line or this daemon's
+   * own Shell and home page; signing in, sharing, updating, stopping and changing a share are refused to a caller that
+   * says it runs inside an agent's session, and each is an `audit:` line. No answer carries the device token.
+   */
+  private async webShareCall(req: IncomingMessage, res: ServerResponse, name: string, url: URL, get: boolean): Promise<void> {
+    const W = WEB_SHARE_ROUTES;
+    const refusal = this.originRefusal(req, name);
+    if (refusal) {
+      req.resume();
+      return sendJson(res, 403, { code: 'not_granted', message: refusal });
+    }
+    const reads: string[] = [W.account, W.status, W.facts, W.list];
+    if (reads.includes(name) !== get) throw new OpenArtifactError('invalid_argument', `${name} is a ${get ? 'write (POST)' : 'read (GET)'}.`, { status: 405 });
+    const personOnly: Record<string, string> = {
+      [W.signIn]: 'Signing this computer in to the share service',
+      [W.start]: 'Sharing an artifact to the web',
+      [W.update]: 'Updating an artifact shared to the web',
+      [W.stop]: 'Stopping sharing an artifact to the web',
+      [W.settings]: "Changing a shared artifact's settings",
+    };
+    if (personOnly[name] && req.headers['x-open-artifact-agent']) {
+      req.resume();
+      return sendJson(res, 403, { code: 'not_granted', message: `${personOnly[name]} is for the person to decide: they run open-artifact share or open-artifact account in their own terminal.` });
+    }
+    const body = get ? {} : await readJsonBody<Record<string, unknown>>(req);
+    const id = (): unknown => (get ? url.searchParams.get('id') : (body.id ?? body.url));
+    const endpoint = (): string | undefined => {
+      const value = get ? url.searchParams.get('endpoint') : body.endpoint;
+      return typeof value === 'string' && value ? value : undefined;
+    };
+    const bool = (value: unknown, field: string): boolean | undefined => {
+      if (value === undefined || value === null) return undefined;
+      if (typeof value !== 'boolean') throw new OpenArtifactError('invalid_argument', `${field}: true or false.`);
+      return value;
+    };
+    const hub = this.webShare;
+    switch (name) {
+      case W.account:
+        return sendJson(res, 200, await hub.account(endpoint(), url.searchParams.get('fresh') === '1'));
+      case W.signIn: {
+        const started = await hub.signIn({ endpoint: endpoint(), browse: body.browse !== false, app: body.app === 'desktop' ? 'desktop' : 'cli' });
+        this.log(`audit: signing in to the share service ${started.endpoint}, asked by ${this.askedBy(req, name)}`);
+        return sendJson(res, 200, started);
+      }
+      case W.signInWait: {
+        const ms = Math.min(Math.max(Number(body.ms) || 25_000, 0), 60_000);
+        return sendJson(res, 200, await hub.signInResult(endpoint(), ms));
+      }
+      case W.signInCancel:
+        return sendJson(res, 200, hub.cancelSignIn(endpoint()));
+      case W.signOut: {
+        const out = await hub.signOut(endpoint());
+        if (out.signedOut) this.log(`audit: signed out of the share service ${out.endpoint}, asked by ${this.askedBy(req, name)}`);
+        return sendJson(res, 200, out);
+      }
+      case W.status:
+        return sendJson(res, 200, hub.status(id()));
+      case W.facts:
+        return sendJson(res, 200, await hub.facts(id()));
+      case W.list:
+        return sendJson(res, 200, await hub.list({ all: url.searchParams.get('all') === '1', endpoint: endpoint() }));
+      case W.start: {
+        const record = this.store.require(id());
+        const allowCopy = bool(body.allow_copy, 'allow_copy');
+        this.log(`audit: sharing ${record.id} to the web, asked by ${this.askedBy(req, name)}`);
+        const view = await hub.share(record.id, { ...(allowCopy !== undefined ? { allow_copy: allowCopy } : {}), ...(typeof body.title === 'string' ? { title: body.title } : {}) });
+        return sendJson(res, 200, view);
+      }
+      case W.update: {
+        const record = this.store.require(id());
+        this.log(`audit: updating ${record.id} on the web, asked by ${this.askedBy(req, name)}`);
+        return sendJson(res, 200, await hub.update(record.id));
+      }
+      case W.stop: {
+        const record = this.store.require(id());
+        const view = await hub.stop(record.id);
+        this.log(`audit: stopped sharing ${record.id} to the web, asked by ${this.askedBy(req, name)}`);
+        return sendJson(res, 200, view);
+      }
+      case W.settings: {
+        const record = this.store.require(id());
+        const auto = bool(body.auto, 'auto');
+        const allowCopy = bool(body.allow_copy, 'allow_copy');
+        const title = typeof body.title === 'string' ? body.title : undefined;
+        const view = await hub.settings(record.id, { ...(auto !== undefined ? { auto } : {}), ...(allowCopy !== undefined ? { allow_copy: allowCopy } : {}), ...(title !== undefined ? { title } : {}) });
+        const said = [
+          ...(auto !== undefined ? [`automatic updates ${auto ? 'on' : 'off'}`] : []),
+          ...(allowCopy !== undefined ? [`copying ${allowCopy ? 'allowed' : 'not allowed'}`] : []),
+          ...(title !== undefined ? ['a new title'] : []),
+        ];
+        if (said.length) this.log(`audit: ${said.join(', ')} for ${record.id} on the web, asked by ${this.askedBy(req, name)}`);
+        return sendJson(res, 200, view);
+      }
+      case W.refresh:
+        return sendJson(res, 200, await hub.refresh(id()));
+      default:
+        throw new OpenArtifactError('not_found', `No /api/open-artifact.${name}.`);
+    }
+  }
+
   // ---- Library API ------------------------------------------------------------------------------------------------
 
   private async api(req: IncomingMessage, res: ServerResponse, name: string, url: URL): Promise<void> {
@@ -3483,6 +3621,20 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         return sendJson(res, 200, this.harnesses.pollStatus(await this.pollBody(req)));
       case 'session.detach':
         return sendJson(res, 200, this.harnesses.pollDetach(await this.pollBody(req)));
+      case WEB_SHARE_ROUTES.account:
+      case WEB_SHARE_ROUTES.signIn:
+      case WEB_SHARE_ROUTES.signInWait:
+      case WEB_SHARE_ROUTES.signInCancel:
+      case WEB_SHARE_ROUTES.signOut:
+      case WEB_SHARE_ROUTES.status:
+      case WEB_SHARE_ROUTES.facts:
+      case WEB_SHARE_ROUTES.start:
+      case WEB_SHARE_ROUTES.update:
+      case WEB_SHARE_ROUTES.stop:
+      case WEB_SHARE_ROUTES.settings:
+      case WEB_SHARE_ROUTES.refresh:
+      case WEB_SHARE_ROUTES.list:
+        return this.webShareCall(req, res, name, url, get);
       default:
         throw new OpenArtifactError('not_found', `No /api/open-artifact.${name}.`);
     }
