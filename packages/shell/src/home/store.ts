@@ -54,8 +54,11 @@ export interface HomeState {
   sitesError: string | null;
   /** The artifact the rename dialog renames, while it is open. */
   renaming: ArtifactView | null;
-  /** The artifact just deleted, while its undo shows (`trash`: on a cloud host, moved to the trash). */
-  undo: { id: string; title: string; trash?: boolean } | null;
+  /**
+   * The artifact just deleted, while its undo shows (`trash`: on a cloud host, moved to the trash; `webShared`: its
+   * web link stays live).
+   */
+  undo: { id: string; title: string; trash?: boolean; webShared?: boolean } | null;
   /** The cloud home page's tab. */
   cloudTab: CloudTab;
   /** The cloud home page's trash; `null` until loaded. */

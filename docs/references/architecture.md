@@ -814,6 +814,30 @@ conflict merged and retried, and each `files` change event read and merged in pl
   and merges them as pushed changes. A failed listing or read leaves the project as it is. The camera, the selection
   and open drafts stay; the Shell's Refresh still reloads the frame.
 
+## Sharing to the web (`webshare`)
+
+One artifact gets a read-only link at the official share service (`share.endpoint`, default
+`https://openartifact.net`). The person decides it: the command line (`open-artifact account`, `open-artifact share`,
+`packages/daemon/src/cli-share.ts`) and the Shell's Share panel ("Anyone with the link",
+`packages/shell/src/lib/web-share.ts` for its states and sentences, `SharePanel.tsx` for the section) drive the daemon's
+`webshare.*` routes; no MCP tool reaches
+them, and a request with `X-Open-Artifact-Agent` or from another origin is refused. Contract and shapes:
+`packages/protocol/src/share.ts` and [docs/spec/share-service.md](../spec/share-service.md).
+
+| Module (`packages/daemon/src/`) | Responsibility |
+| --- | --- |
+| `web-share-client.ts` | The service's HTTP API (`/api/v1`): meta, device approval, `/me`, shares, contents, uploads, commit. Never follows a redirect; turns `{error}` bodies into `OpenArtifactError` with the extras in `current`. |
+| `web-share-files.ts` | What of a folder is shared (the export's files minus history, comments, `_agent/` and dot files; uploads at `_blob/<id>`), the names left out, sha256s cached by size and mtime, the listing digest. |
+| `web-share.ts` | `WebShareHub`: tokens (`share-accounts.json`, 0600, forgotten on a 401), sign-in polling, first share, update (only what changed is uploaded; restarted once if the folder changes meanwhile), stop, settings, refresh, list; `share-pending.json` (uncommitted first shares, deleted at start); `share-ended.json` (how a share ended without this computer stopping it, kept across restarts; a removed share the service restored gets the next share's revision, so its link stays); auto-update (`fs.watch`, 30 s quiet, at most one start a minute per artifact, one at a time, backoff to 30 min, `rate_limited` waits for `retry-after` and shows only after three in a row, stops on failures waiting cannot fix). Events `webshare/progress` and `webshare/account` go to the Shell and the home page only. |
+
+The record keeps `share` (`ArtifactWebShare`, with the listing digest of the last revision sent, so a restart tells
+what changed while the daemon was off); `ArtifactView.webShare` shows it (the Share button, the home page and the
+library page mark it). `ShellBoot.webShare` says the daemon offers sharing. With `share.enabled` false, stop, refresh,
+list, status and the account still answer; share, update, facts, sign-in and settings are refused. Deleting a shared
+artifact keeps its share (the record goes to the trash and can come back): the delete answer carries
+`webShare {url, manage}` (the agent's, `web_share`). Tests use the fake service in `e2e/lib/fake-share-server.mjs` on
+`127.0.0.1` (`packages/daemon/test/web-share*.test.ts`, `e2e/shell-web-share.test.mjs`).
+
 ## Harness API & agent-product integration
 
 Agent apps integrate through the Harness API, JSON-RPC 2.0 over the WebSocket `/__harness` (subprotocol
