@@ -210,8 +210,9 @@ so you show the artifact in your own pane.
 A page that shows a snapshot of an artifact to the public (no account, nothing can be written, no agent, no history,
 no peers) does not frame a daemon's Shell: it bundles the Shell's sources from `packages/shell`, mounts its `App` with
 a boot of its own (`window.__OPEN_ARTIFACT_BOOT__`, then `loadBoot()`), and points the capability broker at the
-snapshot (`resetBroker(() => provider)`), as the website's playground does. Give the boot a `snapshot` and the Shell's
-own bar becomes a snapshot view, so you do not hide it (`?toolbar=0`) and draw a second bar of your own:
+snapshot (`resetBroker(() => provider)`); `e2e/fixtures/snapshot-shell/` is a small page that does this. Give the boot
+a `snapshot` and the Shell's own bar becomes a snapshot view, so you do not hide it (`?toolbar=0`) and draw a second
+bar of your own:
 
 - Left: your brand link (your small image, or the Open Artifact mark), the title as text, the read-only mark, and
   "Updated 27 minutes ago" (re-read as time passes; the full date and time on hover).

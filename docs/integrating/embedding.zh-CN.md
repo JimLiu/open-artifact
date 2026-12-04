@@ -155,7 +155,7 @@ if (oa.features.includes('view.context')) {
 
 ## 给持有链接者看的只读快照
 
-向公众展示作品快照的页面（不需要账号，什么都不能写，没有智能体，没有历史，没有其他在场的人）不在框架里加载 daemon 的 Shell：它打包 `packages/shell` 的源码，用自己的启动数据挂载 Shell 的 `App`（先设 `window.__OPEN_ARTIFACT_BOOT__`，再调 `loadBoot()`），并把能力代理指向这份快照（`resetBroker(() => provider)`），官网的 playground 就是这么做的。启动数据里带上 `snapshot`，Shell 自己的顶栏就变成快照视图，你不必隐藏它（`?toolbar=0`）再另画一条顶栏：
+向公众展示作品快照的页面（不需要账号，什么都不能写，没有智能体，没有历史，没有其他在场的人）不在框架里加载 daemon 的 Shell：它打包 `packages/shell` 的源码，用自己的启动数据挂载 Shell 的 `App`（先设 `window.__OPEN_ARTIFACT_BOOT__`，再调 `loadBoot()`），并把能力代理指向这份快照（`resetBroker(() => provider)`），`e2e/fixtures/snapshot-shell/` 是这样做的一个小页面。启动数据里带上 `snapshot`，Shell 自己的顶栏就变成快照视图，你不必隐藏它（`?toolbar=0`）再另画一条顶栏：
 
 - 左边：你的品牌链接（你的小图片，或 Open Artifact 标志）、纯文本标题、只读标记，以及“更新于 27 分钟前”（随时间重新计算；悬停显示完整日期和时间）。
 - 右边：最多一个主操作（带文字和图标的按钮，可以显示进度和失败），然后是“更多”菜单（⋯），里面是你的链接和操作。
