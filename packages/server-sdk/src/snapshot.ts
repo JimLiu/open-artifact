@@ -12,10 +12,11 @@
  */
 
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { stopChild } from './child.ts';
+import { activePortEndpoint, closeBrowserAt, removeProfile, waitForDevTools } from './chrome.ts';
 
 /** Chromium browsers on Windows, each as its folder under a Program Files root (or under LOCALAPPDATA) and its program. */
 const WINDOWS_BROWSERS = [
@@ -96,9 +97,9 @@ const DEFAULT_READY =
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 /**
- * How long to wait for Chrome to print its DevTools address. A cold start on a loaded CI runner can take 20 s or more
+ * How long to wait for Chrome to say where it serves DevTools. A cold start on a loaded CI runner can take 20 s or more
  * (the Linux runner also logs a D-Bus warning while it starts), so 20 s failed intermittently. A real failure still
- * shows up: a Chrome that exits is reported at once, and the whole picture stays under the 45 s budget.
+ * shows up: a Chrome that exits with an error is reported at once, and the whole picture stays under the 45 s budget.
  */
 const CHROME_START_MS = 40_000;
 
@@ -139,15 +140,8 @@ export async function snapshotPage(chrome: string, request: SnapshotRequest): Pr
   );
   closeSync(fd);
   let ws: WebSocket | null = null;
+  let endpoint: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const removeProfile = (): boolean => {
-    try {
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-      return true;
-    } catch {
-      return false;
-    }
-  };
   const cleanup = async (): Promise<void> => {
     clearTimeout(timer);
     try {
@@ -155,31 +149,23 @@ export async function snapshotPage(chrome: string, request: SnapshotRequest): Pr
     } catch {
       /* already closed */
     }
-    // Chrome's helper processes can still be writing into the profile just after the browser is killed: wait for it
-    // to exit before removing the folder, and never fail a picture already taken over a temporary folder.
+    // The browser may be a process this one never started (see ./chrome.ts): end it over DevTools first, then the
+    // child. Chrome's helper processes can still be writing into the profile just after the browser is gone: wait for
+    // the child to exit before removing the folder, and never fail a picture already taken over a temporary folder.
+    const browser = endpoint ?? activePortEndpoint(profile);
+    if (browser) await closeBrowserAt(browser);
     await stopChild(child, { graceMs: 0, settleMs: 3000 });
-    if (!removeProfile()) setTimeout(removeProfile, 2000).unref();
+    removeProfile(profile);
   };
   const work = async (): Promise<Buffer> => {
-    const endpoint = await new Promise<string>((resolveEndpoint, reject) => {
-      const started = Date.now();
-      const poll = setInterval(() => {
-        let text = '';
-        try {
-          text = readFileSync(stderr, 'utf8');
-        } catch {
-          /* not written yet */
-        }
-        const found = /DevTools listening on (ws:\/\/\S+)/.exec(text);
-        if (found) {
-          clearInterval(poll);
-          resolveEndpoint(found[1]!);
-        } else if (child.exitCode !== null || Date.now() - started > CHROME_START_MS) {
-          clearInterval(poll);
-          reject(new Error(`Chrome did not start: ${text.slice(-300)}`));
-        }
-      }, 50);
-    });
+    const readStderr = (): string => {
+      try {
+        return readFileSync(stderr, 'utf8');
+      } catch {
+        return ''; // not written yet
+      }
+    };
+    endpoint = await waitForDevTools({ child, profile, stderr: readStderr, timeoutMs: CHROME_START_MS });
     const socket = new WebSocket(endpoint);
     ws = socket;
     await new Promise<void>((opened, failed) => {

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { stopChild } from '@open-artifact/server-sdk/child';
+import { closeBrowserAt, removeProfile, waitForDevTools } from '@open-artifact/server-sdk/chrome';
 
 export { findChrome } from '../snapshot.ts';
 
@@ -86,39 +87,27 @@ export async function launchChrome(chrome: string, args: string[] = []): Promise
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },
   );
-  const removeProfile = () => fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
-  let endpoint: string;
+  let said = '';
+  child.stderr!.on('data', (chunk) => {
+    said += chunk;
+  });
+  // The browser may be a process this one never started (see server-sdk's chrome.ts): it is ended over DevTools.
+  let endpoint: string | null = null;
+  let ws: WebSocket;
   try {
-    endpoint = await new Promise<string>((resolve, reject) => {
-      let text = '';
-      const timer = setTimeout(() => reject(new Error(`Chrome did not start in 30 s: ${text.slice(-400)}`)), 30000);
-      child.stderr!.on('data', (chunk) => {
-        text += chunk;
-        const found = /DevTools listening on (ws:\/\/\S+)/.exec(text);
-        if (found) {
-          clearTimeout(timer);
-          resolve(found[1]!);
-        }
-      });
-      child.on('error', (error) => {
-        clearTimeout(timer);
-        reject(error);
-      });
-      child.on('exit', (code) => {
-        clearTimeout(timer);
-        reject(new Error(`Chrome exited (${code}): ${text.slice(-400)}`));
-      });
+    endpoint = await waitForDevTools({ child, profile, stderr: () => said, timeoutMs: 30000 });
+    ws = new WebSocket(endpoint);
+    await new Promise<void>((resolve, reject) => {
+      ws.addEventListener('open', () => resolve(), { once: true });
+      ws.addEventListener('error', () => reject(new Error('could not connect to Chrome')), { once: true });
     });
   } catch (error) {
+    if (endpoint) await closeBrowserAt(endpoint);
     void stopChild(child, { graceMs: 0 });
-    removeProfile();
+    removeProfile(profile);
     throw error;
   }
-  const ws = new WebSocket(endpoint);
-  await new Promise<void>((resolve, reject) => {
-    ws.addEventListener('open', () => resolve(), { once: true });
-    ws.addEventListener('error', () => reject(new Error('could not connect to Chrome')), { once: true });
-  });
+  const browserAt = endpoint;
 
   let nextId = 1;
   const pending = new Map<number, { resolve: (value: CdpResult) => void; reject: (error: Error) => void; method: string }>();
@@ -189,18 +178,15 @@ export async function launchChrome(chrome: string, args: string[] = []): Promise
 
   async function close(): Promise<void> {
     try {
-      await Promise.race([send('Browser.close'), sleep(3000)]);
-    } catch {
-      /* already gone */
-    }
-    try {
       ws.close();
     } catch {
       /* already closed */
     }
-    // Browser.close asked it to end: it has 3 s to, then it is killed and the profile removed without waiting further.
+    // Asked to end over DevTools, the browser hangs up once it has: it has 3 s to. The child started (gone already when
+    // the browser started itself again) has 3 s more to exit, then it is killed and the profile removed.
+    await closeBrowserAt(browserAt);
     await stopChild(child, { signal: null, graceMs: 3000, settleMs: 0 });
-    removeProfile();
+    removeProfile(profile);
   }
 
   return { page, close };
