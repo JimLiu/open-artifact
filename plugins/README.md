@@ -50,7 +50,9 @@ on a site's MCP lists and makes artifacts of the types published there, never pu
 another computer.
 Sharing an artifact to the web (`open-artifact account login`, `open-artifact share`; [Sharing an artifact to the
 web](../docs/sharing.md)) is the person's too: no tool does it, and both commands refuse inside an agent's session
-(`share <id> --status`, `--refresh` and `share list` still answer).
+(`share <id> --status`, `--refresh` and `share list` still answer). The person shares from the Share panel's "Anyone
+with the link" section or from their own terminal. Deleting a shared artifact keeps its link live, and the agent's
+delete answer says so (`web_share`).
 
 A page that asks a model (`use("sample")`) can be answered by an agent app with its own model and plan, once the
 person picks that app in the consent dialog. The daemon reaches each app by the best way it has

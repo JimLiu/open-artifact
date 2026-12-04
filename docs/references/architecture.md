@@ -803,7 +803,9 @@ conflict merged and retried, and each `files` change event read and merged in pl
 
 One artifact gets a read-only link at the official share service (`share.endpoint`, default
 `https://app.openartifact.net`). The person decides it: the command line (`open-artifact account`, `open-artifact share`,
-`packages/daemon/src/cli-share.ts`) and, later, the Shell drive the daemon's `webshare.*` routes; no MCP tool reaches
+`packages/daemon/src/cli-share.ts`) and the Shell's Share panel ("Anyone with the link",
+`packages/shell/src/lib/web-share.ts` for its states and sentences, `SharePanel.tsx` for the section) drive the daemon's
+`webshare.*` routes; no MCP tool reaches
 them, and a request with `X-Open-Artifact-Agent` or from another origin is refused. Contract and shapes:
 `packages/protocol/src/share.ts` and [docs/spec/share-service.md](../spec/share-service.md).
 
@@ -813,8 +815,13 @@ them, and a request with `X-Open-Artifact-Agent` or from another origin is refus
 | `web-share-files.ts` | What of a folder is shared (the export's files minus history, comments, `_agent/` and dot files; uploads at `_blob/<id>`), the names left out, sha256s cached by size and mtime, the listing digest. |
 | `web-share.ts` | `WebShareHub`: tokens (`share-accounts.json`, 0600, forgotten on a 401), sign-in polling, first share, update (only what changed is uploaded; restarted once if the folder changes meanwhile), stop, settings, refresh, list; `share-pending.json` (uncommitted first shares, deleted at start); auto-update (`fs.watch`, 30 s quiet, one at a time, backoff to 30 min, stops on failures waiting cannot fix). Events `webshare/progress` and `webshare/account` go to the Shell and the home page only. |
 
-The record keeps `share` (`ArtifactWebShare`); `ArtifactView.webShare` shows it. Tests use the fake service in
-`e2e/lib/fake-share-server.mjs` on `127.0.0.1`.
+The record keeps `share` (`ArtifactWebShare`, with the listing digest of the last revision sent, so a restart tells
+what changed while the daemon was off); `ArtifactView.webShare` shows it (the Share button, the home page and the
+library page mark it). `ShellBoot.webShare` says the daemon offers sharing. With `share.enabled` false, stop, refresh,
+list, status and the account still answer; share, update, facts, sign-in and settings are refused. Deleting a shared
+artifact keeps its share (the record goes to the trash and can come back): the delete answer carries
+`webShare {url, manage}` (the agent's, `web_share`). Tests use the fake service in `e2e/lib/fake-share-server.mjs` on
+`127.0.0.1` (`packages/daemon/test/web-share*.test.ts`, `e2e/shell-web-share.test.mjs`).
 
 ## Harness API & agent-product integration
 

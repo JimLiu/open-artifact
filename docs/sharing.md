@@ -9,8 +9,25 @@ files and serves them at the link until you stop sharing.
 This is not the same as [putting artifacts on a site](hosting.md): a site is a server you run, where people sign in,
 comment and edit together. A share is one read-only copy at the official share service.
 
-> **Today sharing is in the command line.** The **Share** button of the artifact's page and of Desktop comes in a later
-> release; it will use the same daemon routes, so what you set here shows there.
+You share from the **Share** button of the artifact's page (and of Desktop), or from the command line. Both use the
+same daemon routes, so what you set in one shows in the other.
+
+## From the Share panel
+
+The panel's **Anyone with the link** section, on your own computer's daemon:
+
+1. **Sign in.** The section shows a code and opens the share service in your browser; approve this computer there and
+   the panel signs in by itself. Cancel stops waiting; a refused or expired code says so, with Try again.
+2. **Share.** The confirmation says how many files and how much will be sent, what is left out, whether viewers may copy
+   it (the box), and the service's terms and privacy policy. When the service cannot take it (too large, a type it does
+   not show yet, out of quota) it says why and offers no Share button.
+3. **Shared.** The link with Copy and Open, when it was last updated, **Update now** when the artifact changed since,
+   the **Automatic updates** and **Allow copies** switches, and **Stop sharing** (it asks first). The account row
+   names who is signed in, with Sign out and **Manage all shares** (the service's own site).
+
+A failure is said in words, with what to do (sign in again, try again in a few minutes, remove big files). A share the
+service took down, or that you stopped from another computer, says so in the panel. The Share button, the home page
+and the library page mark an artifact that is shared to the web.
 
 ## Before the first share: sign in
 
@@ -66,12 +83,18 @@ the daemon starts again, a share whose files changed while it was off is updated
 | Key | Default | Means |
 | --- | --- | --- |
 | `share.endpoint` | `https://app.openartifact.net` | The share service. An `https` address; plain `http` only for this computer (`localhost`, `127.0.0.1`). |
-| `share.enabled` | `true` | `false` turns sharing to the web off on this computer: nothing is shared or updated, and links already shared keep working (turn it on again to stop or update them). |
+| `share.enabled` | `true` | `false` turns sharing to the web off on this computer: nothing new is shared or updated, the Share panel no longer offers it, and links already shared keep working. You can still stop them (`share <id> --stop`, or Stop in the panel), see them (`share list`) and read them again (`--refresh`). |
 
 ```bash
 open-artifact config set share.enabled false
 open-artifact config set share.endpoint https://share.example.com
 ```
+
+## Deleting a shared artifact
+
+Deleting moves the artifact to the trash and keeps its folder, so it can be restored; its link keeps working. The
+delete confirmation, the undo bar and the agent's answer say so. To take the link down, stop sharing first, or stop it
+later at the share service's site (Manage all shares). Restoring the artifact picks its share up again.
 
 ## Only you share
 
@@ -83,6 +106,8 @@ page, and writes each share, update, stop, settings change, sign-in and sign-out
 ## For agents
 
 - You cannot share an artifact to the web, and must not try (no tool does it; the CLI refuses in your session).
-- When the person wants a web link, tell them to run `open-artifact share <id>` in their own terminal, and
-  `open-artifact account login` first if they have not signed in.
+- When the person wants a web link, tell them to use **Share → Anyone with the link** on the artifact's page, or to run
+  `open-artifact share <id>` in their own terminal (`open-artifact account login` first if they have not signed in).
+- Deleting a shared artifact does not take its link down: the delete answer says so (`web_share`). Tell the person; only
+  they can stop it.
 - You may read the state: `open-artifact share <id> --status --json`.
