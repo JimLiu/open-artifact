@@ -846,6 +846,14 @@ of `packages/protocol/src/shell.ts`. `bridge.ts` relays the page's `saved` and `
 (deduplicated, `null` while a page loads); `caps.switcher` (`offersSwitch` in `shell/model.ts`) drops the title menu's
 Switch artifact.
 
+What the Shell's bar shows is one model, `barSlots` in `packages/shell/src/shell/bar.ts`, from the boot, the role
+(`roleOf`) and the host (`caps.toolbar`): the local owner, a type server's own Shell and its guests, a cloud site's
+roles, and the snapshot view. A page that mounts the Shell's `App` itself to show a read-only snapshot to anyone with a
+link sets `ShellBoot.snapshot` (the brand link, when it was updated) and calls `setSnapshotActions` (`shell/snapshot.ts`:
+the main action, whose state machine is `nextRunState`, and the "more" menu). The store keeps such a boot as a viewer's
+with no daemon behind it (`bootAsKept`: `typeServer: { role: 'viewer' }`), and `App` leaves out the Ask pane and the
+usage notice. See [embedding](../integrating/embedding.md#a-read-only-snapshot-for-anyone-with-a-link).
+
 Between the Shell and its framed page, `bridge.ts` speaks the chrome messages of the same file (`chrome_hello`,
 `chrome_report`, `chrome_cmd`). The Shell covers the frame while its document loads and lifts the cover on the page's
 first report, on `load` for a static page, or `FRAME_READY_FALLBACK_MS` after `load`. A static page never reports, so
