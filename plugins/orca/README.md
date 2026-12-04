@@ -32,6 +32,13 @@ the local Open Artifacts daemon. Orca shows what it asks for before you approve 
 From a source checkout: `node scripts/build-plugins.mjs --only orca --no-skill`, then
 `orca plugin dev load dist/plugins/orca --approve <fingerprint>` (Orca prints the fingerprint; run `orca plugin validate dist/plugins/orca` first).
 
+## Switching from `open-artifact`
+
+Up to 0.22 the plugin was **Open Artifact** (`open-artifact`). It keeps working until you switch. To switch, remove it in
+Settings → Plugins, then install `openartifactsai/open-artifacts-orca` as above. If you added the MCP server for
+[other agents](#other-agents) with the command `open-artifact`, install `@openartifactsai/cli` and change the server's
+name and command to `open-artifacts` (the old command works for as long as `@open-artifact/cli` stays installed).
+
 ## What it does
 
 - **Pages open in Orca.** When an agent opens an artifact, its page shows as a tab in Orca's browser, in that agent's

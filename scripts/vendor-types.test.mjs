@@ -91,6 +91,10 @@ describe('vendor-types completeness checks', () => {
     touch(join(vendor, 'home', 'index.html'));
     touch(join(vendor, 'frame-host', 'frame-host.mjs'));
     mkdirSync(join(vendor, 'harnesses'), { recursive: true });
+    // The old entry and bundle (scripts/legacy-runtime.mjs) are part of a whole runtime folder.
+    assert.deepEqual(missingSkillVendorFiles(skill, { repo, types }), ['scripts/open-artifact.mjs', 'vendor/open-artifact.mjs']);
+    touch(join(skill, 'scripts', 'open-artifact.mjs'));
+    touch(join(vendor, 'open-artifact.mjs'));
     assert.deepEqual(missingSkillVendorFiles(skill, { repo, types }), []);
     assert.doesNotThrow(() => assertSkillVendorComplete(skill, { repo, types, label: 'test' }));
 

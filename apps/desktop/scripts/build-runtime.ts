@@ -8,6 +8,10 @@
  *
  *   scripts/open-artifacts.mjs        the entry the kit starts (`runtimeInfo` looks for it); points the daemon at vendor/
  *   vendor/open-artifacts.mjs         the daemon and its CLI, one bundled file
+ *   scripts/open-artifact.mjs, vendor/open-artifact.mjs
+ *                                    the two names before the rename (shims), with the package.json field
+ *                                    `openArtifact.protocols`: what the harness-kit and daemon of 0.22, still in adapters
+ *                                    installed then, look for to take this folder for a runtime (`LEGACY_RUNTIME`)
  *   vendor/runtime.json              the version and the Harness API range (`runtimeInfo` reads it)
  *   vendor/shell/, vendor/home/      the Shell every artifact page opens in, and the daemon's home page
  *   vendor/frame-host/               the server of page types
@@ -25,6 +29,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LEGACY_RUNTIME } from '@openartifactsai/harness-kit';
 import { BUILTIN_TYPE_IDS } from '@openartifactsai/protocol';
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,6 +50,8 @@ const REQUIRED = [
   'scripts/open-artifacts.mjs',
   'vendor/open-artifacts.mjs',
   'vendor/runtime.json',
+  LEGACY_RUNTIME.entry,
+  LEGACY_RUNTIME.bundle,
   'vendor/shell/index.html',
   'vendor/home/index.html',
   'vendor/frame-host/frame-host.mjs',
@@ -91,6 +98,7 @@ const pkg = {
   engines: readJson<{ engines: { node: string } }>(join(repo, 'package.json')).engines,
   license: 'Apache-2.0',
   openArtifacts: { protocols: runtime.protocols },
+  [LEGACY_RUNTIME.packageField]: { protocols: runtime.protocols },
 };
 writeFileSync(join(out, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 console.log(`desktop runtime: ${pkg.version} in ${out}`);

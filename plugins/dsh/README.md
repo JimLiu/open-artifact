@@ -53,6 +53,12 @@ In DSH's Plugins, choose **Add plugin** and enter `dsh-open-artifacts` as the np
 dsh plugin --profile web add dsh-open-artifacts
 ```
 
+## Switching from `dsh-open-artifact`
+
+Up to 0.22 the plugin was `dsh-open-artifact`. It keeps working until you switch, and its Open Artifact page offers it
+one last update, 0.23.0, after which it offers none (see [Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)). To
+switch, remove `dsh-open-artifact` in Plugins, then add `dsh-open-artifacts` as above. Keep only one of the two.
+
 ## Settings
 
 | Setting | Default | |

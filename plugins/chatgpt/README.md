@@ -24,6 +24,9 @@ by that path, so it keeps them there ([Settings](../../docs/settings.md)).
 To upgrade, stop the connector, replace the extracted folder with the one from the new ZIP and run the same
 command again.
 
+From the folder of 0.22 or earlier (`open-artifact-plugins/`), the command changes with the new names: run the one
+above, `chatgpt/skills/open-artifacts/scripts/open-artifacts.mjs`, from the new folder.
+
 ## What it adds to the daemon's tools
 
 - **`ShowArtifact {url}`** shows the artifact as a card in the conversation, with **Open** (the page) and **Send

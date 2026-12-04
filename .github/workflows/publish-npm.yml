@@ -10,6 +10,12 @@
 # No npm token is stored here, and npm adds provenance. A new package is claimed once from a computer first:
 # `node scripts/publish-npm.mjs --claim` publishes the staged version of each package npm doesn't have (npm trusts
 # only a package it has, and refuses placeholder versions), then sets this workflow as its trusted publisher.
+#
+# The names before the rename (Open Artifact: @open-artifact/*, dsh-/pi-/omp-open-artifact) are not published here.
+# Their trusted publisher was the old repository's workflow, and `npm deprecate` takes a signed-in maintainer, so the
+# one bridge release (0.23.0) and the deprecations are steps for a computer, after this workflow published the new
+# names: `node scripts/build-npm.mjs --legacy`, `node scripts/publish-npm.mjs --legacy`, then
+# `node scripts/publish-npm.mjs --deprecate-legacy` (docs/references/build-test-release.md).
 name: Publish to npm
 
 on:

@@ -24,6 +24,17 @@ sources. Run `/reload-plugins` or start a new session to load the updated local 
 If an older Claude Code client still shows the previous version, run `claude plugin marketplace update open-artifacts`
 and `claude plugin update open-artifacts@open-artifacts`, then restart Claude Code.
 
+## Switching from `open-artifact`
+
+Up to 0.22 the plugin was named `open-artifact`. It keeps working until you switch: its runtime keeps updating
+itself, to the newest `@openartifactsai/cli` (see [Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)).
+To switch, remove the old plugin and its catalog, then follow [Install](#install) with the new ZIP:
+
+```bash
+claude plugin uninstall open-artifact@open-artifact
+claude plugin marketplace remove open-artifact
+```
+
 ## Where artifacts go
 
 New artifacts go in the folder Claude Code works in: `artifacts/<slug>`. In a Git checkout the daemon adds

@@ -37,6 +37,19 @@ In VS Code, rerun **Chat: Install Plugin from Source** with the updated `copilot
 If the installed plugin still points to a different folder, uninstall it in **Chat: Open Customizations** before
 installing from the new path.
 
+## Switching from `open-artifact`
+
+Up to 0.22 the plugin was named `open-artifact`. It keeps working until you switch: its runtime keeps updating
+itself, to the newest `@openartifactsai/cli` (see [Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)).
+To switch in Copilot CLI, remove the old plugin and its catalog, then follow [Install](#install) with the new ZIP:
+
+```bash
+copilot plugin uninstall open-artifact@open-artifact
+copilot plugin marketplace remove open-artifact
+```
+
+In VS Code, uninstall **Open Artifact** in **Chat: Open Customizations**, then install the new `copilot/` folder.
+
 ## Where artifacts go
 
 New artifacts go in the folder Copilot works in: `artifacts/<slug>`. In a Git checkout the daemon adds

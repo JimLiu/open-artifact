@@ -25,6 +25,18 @@ If you originally registered a checkout's `dist/plugins` directory, run
 `codex plugin marketplace remove open-artifacts` once, then follow the installation steps to register the extracted
 folder and install the plugin from there.
 
+## Switching from `open-artifact`
+
+Up to 0.22 the plugin was named `open-artifact`. It keeps working until you switch: its runtime keeps updating
+itself, to the newest `@openartifactsai/cli` (see [Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)).
+To switch, remove the old plugin and its catalog (or uninstall **Open Artifact** in `/plugins` or the Plugins tab),
+then follow [Install](#install) with the new ZIP:
+
+```bash
+codex plugin remove open-artifact@open-artifact
+codex plugin marketplace remove open-artifact
+```
+
 ## Where artifacts go
 
 New artifacts go under the thread's folder (`artifacts/<slug>`). In a Git checkout the daemon adds
