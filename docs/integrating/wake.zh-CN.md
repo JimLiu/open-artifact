@@ -238,7 +238,7 @@ daemon 会先整理这份列表再显示：最多 200 个模型、每个模型�
 
 harness 无法在空闲会话里运行 hook 时，profile 可以给出 `nudge`：一个程序及其参数，填入 `${session}` 和 `${text}`，不经过 shell 运行。daemon 只从随 Open Artifact 发布的 profile 文件或人自己添加的文件里读 `nudge`，绝不从适配器报告的内容里读。在 Windows 上 nudge 只运行 `.exe`：`.cmd` 或 `.bat` 会被跳过并记录日志，因为 Node 只能通过 shell 运行它们（[已知限制](limits.zh-CN.md)）。profile 里写 `"wakesIdle": false` 表示没有任何办法在空闲会话里开启回合：消息等人的下一个回合。
 
-没有适配器的 harness 回答不了 `session.start`，但它的 profile 可以给出 `start`：应用自己的、带着第一条消息新开会话的命令行。人为没有会话拥有的作品选了这个应用的“新会话”时（[见上文](#新开一个会话)），daemon 运行它，第一条消息单独作为一个参数。里面的 `models` 列表让人挑模型（没有推理强度）；`session` 路径从命令打印的 JSON 里读出新会话的 id，这个会话就立刻成为作品的所有者；没有的话，新会话按第一条消息说的自己接手作品。和 `nudge` 一样，`start` 只从随 Open Artifact 发布的 profile 文件或人自己添加的文件里读，不经过 shell 运行，在 Windows 上只运行 `.exe`。只有找得到它的程序、并且（命令要用到运行中的应用写的文件时）应用正在运行，才会提供这个应用。Antigravity 的 profile 随附了一个（[Profile 参考](../spec/profile.zh-CN.md#start)）。
+没有适配器的 harness 回答不了 `session.start`，但它的 profile 可以给出 `start`：应用自己的、带着第一条消息新开会话的命令行。人为没有会话拥有的作品选了这个应用的“新会话”时（[见上文](#新开一个会话)），daemon 运行它，第一条消息单独作为一个参数。里面的 `models` 列表让人挑模型（没有推理强度），或者用 `modelsFrom` 说明运行中的应用在哪里列出自己的模型（调用它在本机的服务）；`session` 路径从命令打印的 JSON 里读出新会话的 id，这个会话就立刻成为作品的所有者；没有的话，新会话按第一条消息说的自己接手作品。和 `nudge` 一样，`start` 只从随 Open Artifact 发布的 profile 文件或人自己添加的文件里读，不经过 shell 运行，在 Windows 上只运行 `.exe`。只有找得到它的程序、并且（命令要用到运行中的应用写的文件时）应用正在运行，才会提供这个应用。Antigravity 的 profile 随附了一个（[Profile 参考](../spec/profile.zh-CN.md#start)）。
 
 ## 轮询适配器
 

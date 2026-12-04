@@ -378,7 +378,8 @@ turn.
 A harness without an adapter cannot answer `session.start`, but its profile may give a `start`: the app's own command
 line that starts a session with a first message. The daemon runs it when the person picks the app as "New session" for
 an artifact no session owns ([above](#starting-a-new-session)), with that first message as one argument by itself. A
-`models` list in it gives the person a model to pick (no reasoning effort), and a `session` path reads the new
+`models` list in it gives the person a model to pick (no reasoning effort), or `modelsFrom` says where the running app
+lists its own models (a call to its local server), and a `session` path reads the new
 session's id from the JSON the command prints, so that session owns the artifact at once; without one the session
 adopts the artifact as its first message says. Like `nudge`, `start` is read only from a profile file that ships with
 Open Artifact or that the person added, runs without a shell, and on Windows runs only an `.exe`. The app is offered

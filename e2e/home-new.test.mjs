@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -660,9 +661,9 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
 
   /**
    * The person's own profile for an app `name`: its `start` is a script that records its arguments in `ran` and prints
-   * the session id `session`. `remove()` takes the profile away again.
+   * the session id `session`, with the fields of `start` added. `remove()` takes the profile away again.
    */
-  const launcherApp = (name, title, session) => {
+  const launcherApp = (name, title, session, start = {}) => {
     const ran = path.join(ctx.home, `${name}-ran.json`);
     const script = path.join(ctx.home, `${name}.mjs`);
     fs.writeFileSync(
@@ -682,6 +683,7 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
           args: ['new-conversation', ['--model=${model}'], ['--title=${title}'], '--', '${text}'],
           session: 'response.newConversation.conversationId',
           models: [{ id: 'fast', label: 'Fast' }, { id: 'pro', label: 'Pro' }],
+          ...start,
         },
       }),
     );
@@ -720,6 +722,61 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
     } finally {
       await page.close();
       app.remove();
+    }
+  });
+
+  it('an app whose profile says where it lists its models (modelsFrom): New session offers the running app\'s own models, and Hand over passes the one picked', T, async () => {
+    // A stand-in for the app's local server: it answers only with the token from the app's own file.
+    const asked = [];
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk));
+      req.on('end', () => {
+        asked.push({ url: req.url, method: req.method, token: req.headers['x-app-token'] ?? null, body });
+        if (req.headers['x-app-token'] !== 'hub-secret') return res.writeHead(403).end('{}');
+        res.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            response: {
+              models: { 'neon-high': { displayName: 'Neon (High)' }, 'carbon-low': { displayName: 'Carbon (Low)' }, 'hidden-worker': { displayName: 'Worker' } },
+              agentModelSorts: [{ groups: [{ modelIds: ['neon-high', 'carbon-low'] }] }],
+            },
+          }),
+        );
+      });
+    });
+    await new Promise((done) => server.listen(0, '127.0.0.1', done));
+    const hubs = path.join(ctx.home, 'e2e-lister-hubs');
+    fs.mkdirSync(hubs, { recursive: true });
+    fs.writeFileSync(path.join(hubs, 'hub_1.json'), JSON.stringify({ pid: process.pid, httpPort: server.address().port, token: 'hub-secret' }));
+    const app = launcherApp('e2e-lister', 'Lister App', 'listed-1', {
+      envFile: { dir: hubs, pattern: '^hub_\\d+\\.json$', pid: 'pid' },
+      env: { LISTER_PORT: '${file.httpPort}' },
+      modelsFrom: {
+        url: 'http://127.0.0.1:${file.httpPort}/models',
+        headers: { 'x-app-token': '${file.token}' },
+        ids: 'response.agentModelSorts.*.groups.*.modelIds.*',
+        label: 'response.models.${id}.displayName',
+      },
+    });
+    const id = await emptyOf('design', 'Lister poster');
+    const SESSION = "document.querySelector('[data-testid=empty-hand-over-session]')";
+    const MODEL = "document.querySelector('[data-testid=empty-hand-over-model]')";
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}`, { ready: "!!document.querySelector('[data-testid=empty-hand-over-box]')", ignore: [/favicon\.ico/] });
+    try {
+      await page.evaluate(pickIn(SESSION, 'app:profile:e2e-lister'));
+      // The app's models, in its order and with its labels, in place of the profile's own; the app's default first.
+      assert.ok(await page.waitFor(`${MODEL}?.options.length === 3`, 10000), 'the app\'s models are not listed');
+      assert.deepEqual(await page.evaluate(`[...${MODEL}.options].map(o => o.textContent)`), ['Default model', 'Neon (High)', 'Carbon (Low)']);
+      assert.deepEqual([asked[0]?.method, asked[0]?.url, asked[0]?.token, asked[0]?.body], ['POST', '/models', 'hub-secret', '{}']);
+      await page.evaluate(pickIn(MODEL, 'carbon-low'));
+      await clickOn(page, '[data-testid=empty-hand-over-button]');
+      assert.ok(await until(() => ctx.daemon.store.require(id).owner?.session === 'listed-1', 15000), JSON.stringify(ctx.daemon.store.require(id).owner));
+      assert.deepEqual(app.args().slice(0, 4), ['new-conversation', '--model=carbon-low', '--title=Lister poster', '--']);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+      app.remove();
+      server.close();
     }
   });
 

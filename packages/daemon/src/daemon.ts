@@ -24,6 +24,7 @@ import {
   HARNESS_SUBPROTOCOL,
   LIBRARY_ROUTES,
   OpenArtifactError,
+  PROFILE_STARTER_PREFIX,
   SHELL_FRAME_NAME,
   SHELL_PARAMS,
   TYPE_API_ROUTES,
@@ -1352,7 +1353,11 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   private async startByProfile(harness: string, app: string, request: { text: string; model?: string; title?: string }): Promise<{ harness: string; result: SessionStartResult }> {
     const out = await startProfileSession(harness, request, { log: (line) => this.log(line) });
     if (out.started) return { harness, result: { started: true, ...(out.session ? { session: out.session } : {}) } };
-    if (out.reason === 'invalid_model') throw new OpenArtifactError('invalid_argument', `${app}: ${out.message}.`);
+    if (out.reason === 'invalid_model') {
+      throw new OpenArtifactError('invalid_argument', `${request.model} is not a model ${app} offers here.`, {
+        fix: `Pick a model ${LIBRARY_ROUTES.sessionModels}?adapter=${PROFILE_STARTER_PREFIX}${harness} lists, or leave it out: the session then runs on the app's default.`,
+      });
+    }
     if (out.reason === 'unavailable') {
       throw new OpenArtifactError('unavailable', `${app} cannot start a session now: ${out.message}.`, { fix: `Open ${app} and try again.`, status: 502 });
     }
@@ -2854,9 +2859,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         if (refusal) return sendJson(res, 403, { code: 'not_granted', message: refusal });
         const adapter = url.searchParams.get('adapter') ?? '';
         if (!adapter) throw new OpenArtifactError('invalid_argument', `adapter: the id of a connected adapter, as ${R.harnesses} lists it in adapters[].id.`);
-        // An app the daemon starts itself lists its models in its profile.
+        // An app the daemon starts itself: the models the running app lists, as its profile says where, else the profile's.
         const profiled = profileStarterHarness(adapter);
-        const answer: SessionModelsResult = profiled ? profileSessionModels(profiled) : await this.harnesses.sessionModels(adapter);
+        const answer: SessionModelsResult = profiled ? await profileSessionModels(profiled, { log: (line) => this.log(line) }) : await this.harnesses.sessionModels(adapter);
         return sendJson(res, 200, answer);
       }
       case R.desktopSettings: {
@@ -3195,8 +3200,10 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const model = picked('model');
         const effort = picked('effort');
         if (effort && !model) throw new OpenArtifactError('invalid_argument', 'effort goes with model: it is one of the efforts that model offers.', { fix: 'Send model too, or leave effort out.' });
-        if (profileStart && (effort || (model && !profileStart.models?.some((m) => m.id === model)))) {
-          throw new OpenArtifactError('invalid_argument', effort ? `${app} takes a model, not a reasoning effort.` : `${model} is not a model ${app} offers here.`, {
+        // Whether an app the daemon starts itself offers the model is checked when it starts (`startByProfile`): the
+        // running app may be asked for its list.
+        if (profileStart && effort) {
+          throw new OpenArtifactError('invalid_argument', `${app} takes a model, not a reasoning effort.`, {
             fix: `Pick a model ${R.sessionModels}?adapter=${adapterId} lists, without an effort, or leave both out: the session then runs on the app's default.`,
           });
         }

@@ -496,16 +496,21 @@ in a tabbed stage and plays the replay of the one on show. See `website/README.m
   harness with a connected, non-polling adapter that says `caps.sessions.start` is skipped: the adapter is asked. The
   Shell's `handOverChoices` merges `starters` into the same list of apps (one entry per app, and an app offered this
   way is not also named as one to paste the prompt into). `harnesses.models?adapter=profile:<harness>` answers the
-  profile's `models` (`profileSessionModels`: no efforts, no default). `artifacts.start` with such an id has the same
-  refusals as for an adapter, then: `not_found` for a profile with no `start`, `invalid_argument` for an `effort` and
-  for a `model` the profile does not list, and `startProfileSession` runs the command without a shell (`execFile`,
+  models the running app lists when the profile's `start` has `modelsFrom` (`appModels` in `session-starter.ts`: a
+  `POST` to a loopback URL filled from the live `envFile`, checked again once filled; `pathValues` and
+  `modelsFromAnswer` read ids and labels from the JSON; kept `PROFILE_MODELS_TTL_MS`), else the profile's `models`
+  (`profileSessionModels`: no efforts, no default). `artifacts.start` with such an id has the same refusals as for an
+  adapter, then: `not_found` for a profile with no `start`, `invalid_argument` for an `effort`, and
+  `startProfileSession` checks that the app runs, refuses (`invalid_model`, 400) a `model` neither the profile nor the
+  running app lists, and runs the command without a shell (`execFile`,
   `PROFILE_START_TIMEOUT_MS`, 30 s; on Windows only an `.exe`, as a nudge). `startArgs` fills `${text}` (the person's
   text and `takeOverPrompt`) in as one argument and keeps a group with `${model}` or `${title}` (the title made one
   line, at most 200 characters) only when its value is there and would not begin an argument with `-`. An app that is
   not running, a missing program or a failed command answers `unavailable` (502). `startedSession` reads the new
   session's id at the profile's `session` path in the JSON printed: with one, that session becomes the owner as after
   an adapter's `session.start`; without, the session adopts the artifact itself. Shipped: `antigravity`
-  (`agentapi new-conversation`, models `flash_lite`, `flash`, `pro`). `appHome` in `nudge.ts` is the folder `~/`
+  (`agentapi new-conversation`; models from the language server's `GetAvailableModels`, else `flash_lite`, `flash`,
+  `pro`). `appHome` in `nudge.ts` is the folder `~/`
   stands for in a profile's `nudge` and `start`: `OPEN_ARTIFACT_APP_HOME`, else the person's home; the tests point it
   at an empty folder (`scripts/test-env.mjs`, `e2e/run.mjs`), so a daemon under test never offers, wakes or starts a
   session of an app it would find there (a running Antigravity, by its hub file).

@@ -373,9 +373,43 @@ export interface HarnessStart {
    * the artifact over itself, as its first message says.
    */
   session?: string;
-  /** The models the person can pick from (ids `${model}` takes); left out: the session runs on the app's default. */
+  /**
+   * The models the person can pick from (ids `${model}` takes); left out: the session runs on the app's default. With
+   * {@link modelsFrom}, what is shown when the running app does not answer with its own list.
+   */
   models?: Array<{ id: string; label: string }>;
+  /** Where the running app lists the models it offers now, which are shown in place of {@link models}. */
+  modelsFrom?: HarnessStartModelsFrom;
 }
+
+/**
+ * Where a {@link HarnessStart} reads the models its app offers now (`modelsFrom`): a POST of a JSON body to the running
+ * app on this computer, whose JSON answer names the models. `url` and the `headers` values may name fields of the
+ * start's `envFile` (`${file.<field>}`); the URL is `http:` or `https:` on a loopback host (`127.0.0.1`, `localhost`,
+ * `[::1]`), before and after they are filled in.
+ */
+export interface HarnessStartModelsFrom {
+  url: string;
+  headers?: Record<string, string>;
+  /** The JSON body (default `{}`). */
+  body?: Record<string, unknown>;
+  /**
+   * Where the model ids are in the answer: field names joined by `.`; `*` stands for every item of a list (or every
+   * value of an object). Ids that are not plain words a command line takes are skipped.
+   */
+  ids: string;
+  /** Where a model's label is, as `ids`, where a field `${id}` is that model's id; none found: the id itself. */
+  label?: string;
+}
+
+/** How long a {@link HarnessStartModelsFrom} call may take, ms. */
+export const PROFILE_MODELS_TIMEOUT_MS = 5_000;
+
+/** The most models a {@link HarnessStartModelsFrom} answer gives: the ones after are dropped. */
+export const PROFILE_MODELS_FROM_MAX = 100;
+
+/** How long the daemon keeps a {@link HarnessStartModelsFrom} answer before asking the app again, ms. */
+export const PROFILE_MODELS_TTL_MS = 60_000;
 
 /** How long a {@link HarnessStart} command may run, ms. */
 export const PROFILE_START_TIMEOUT_MS = 30_000;
