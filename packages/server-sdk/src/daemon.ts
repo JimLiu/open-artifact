@@ -36,6 +36,7 @@ import type {
   TypeApiMcpPageToolsRequest,
   TypeApiMcpToolsResponse,
 } from '@openartifactsai/protocol/page-mcp';
+import { envOrLegacy } from './legacy-env.ts';
 
 /** The `OPEN_ARTIFACTS_*` variable names of {@link TypeServerEnv}. */
 const ENV_KEYS = ['OPEN_ARTIFACTS_PROTOCOL', 'OPEN_ARTIFACTS_TYPE', 'OPEN_ARTIFACTS_TYPE_DIR', 'OPEN_ARTIFACTS_PORT', 'OPEN_ARTIFACTS_SECRET', 'OPEN_ARTIFACTS_DAEMON_URL', 'OPEN_ARTIFACTS_TYPE_TOKEN', 'OPEN_ARTIFACTS_STATE_DIR'] as const;
@@ -47,7 +48,8 @@ const ENV_KEYS = ['OPEN_ARTIFACTS_PROTOCOL', 'OPEN_ARTIFACTS_TYPE', 'OPEN_ARTIFA
 export function typeServerEnv(env: NodeJS.ProcessEnv = process.env): Partial<TypeServerEnv> {
   const out: Partial<TypeServerEnv> = {};
   for (const key of ENV_KEYS) {
-    const value = env[key];
+    // A daemon before 0.23 passes them under their old names (`OPEN_ARTIFACT_*`).
+    const value = envOrLegacy(env, key);
     if (value) out[key] = value;
   }
   return out;

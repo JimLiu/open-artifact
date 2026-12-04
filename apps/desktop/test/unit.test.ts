@@ -146,6 +146,62 @@ describe('profile', () => {
     assert.equal(daemonEnv({}, { home: '/tmp/p', port: 4891, workspace: '/tmp/p-workspace' }).OPEN_ARTIFACTS_HOME_WORKSPACE, '/tmp/p-workspace');
   });
 
+  it('reads the variables by their names before 0.23 too, and refuses the home before 0.23 as a default home', () => {
+    assert.equal(dev([], { OPEN_ARTIFACT_HOME: '/tmp/old', OPEN_ARTIFACT_PORT: '4894' }).home, '/tmp/old');
+    assert.equal(dev([], { OPEN_ARTIFACT_HOME: '/tmp/old', OPEN_ARTIFACT_PORT: '4894' }).port, 4894);
+    assert.equal(dev([], { OPEN_ARTIFACTS_HOME: '/tmp/e', OPEN_ARTIFACT_HOME: '/tmp/old' }).home, '/tmp/e');
+    assert.equal(dev(['--home', '/tmp/p', '--port', '4891'], { OPEN_ARTIFACT_HOME_WORKSPACE: '~/w' }).workspace, `${user}/w`);
+    assert.match(dev(['--home', '~/.agents/open-artifact', '--port', '4891']).problems.join(' '), /default home/);
+    assert.match(dev(['--port', '4891'], { OPEN_ARTIFACT_HOME: `${user}/.agents/open-artifact` }).problems.join(' '), /default home/);
+    assert.deepEqual(dev(['--shared-home', '--home', '~/.agents/open-artifact']).problems, []);
+  });
+
+  it("a run on the person's own home finds it with resolveHome (which moves the home before 0.23); a guarded run never does", () => {
+    const asked: string[] = [];
+    const findHome = (userHome: string) => {
+      asked.push(userHome);
+      return `${userHome}/.agents/open-artifact`;
+    };
+    const packaged = resolveProfile({ argv: [], env: {}, packaged: true, userHome: user, accountHome: user, findHome });
+    assert.equal(packaged.home, `${user}/.agents/open-artifact`);
+    assert.deepEqual(packaged.problems, []);
+    // The default home named by either name, as an older launcher does, is the person's own home too.
+    const named = resolveProfile({ argv: ['--home', `${user}/.agents/open-artifact`], env: {}, packaged: true, userHome: user, accountHome: user, findHome });
+    assert.equal(named.home, `${user}/.agents/open-artifact`);
+    const shared = resolveProfile({ argv: ['--shared-home'], env: {}, packaged: false, userHome: user, accountHome: user, findHome });
+    assert.equal(shared.home, `${user}/.agents/open-artifact`);
+    assert.equal(present(shared.paths).userData, `${user}/.agents/open-artifact/desktop/user-data`);
+    // Under the account's real home folder when HOME points elsewhere.
+    resolveProfile({ argv: ['--shared-home', '--home', `${user}/.agents/open-artifacts`], packaged: false, userHome: '/tmp/fake-home', accountHome: user, findHome });
+    assert.deepEqual(asked, [user, user, user, user]);
+    // A home of its own is used as it is; a guarded run never looks for the person's home.
+    assert.equal(resolveProfile({ argv: ['--home', '/tmp/mine'], env: {}, packaged: true, userHome: user, accountHome: user, findHome }).home, '/tmp/mine');
+    resolveProfile({ argv: ['--port', '4891'], env: {}, packaged: false, userHome: user, accountHome: user, findHome });
+    resolveProfile({ argv: ['--test-mode', '--port', '4891'], env: {}, packaged: true, userHome: user, accountHome: user, findHome });
+    assert.equal(asked.length, 4);
+  });
+
+  it('a run on the person\'s own home, by default, finds the home before 0.23 and moves it (a home of its own in a temp folder)', () => {
+    const userHome = mkdtempSync(join(tmpdir(), 'oa-unit-legacy-home-'));
+    try {
+      mkdirSync(join(userHome, '.agents', 'open-artifact'), { recursive: true });
+      writeFileSync(join(userHome, '.agents', 'open-artifact', 'settings.json'), '{}');
+      const profile = resolveProfile({ argv: [], env: {}, packaged: true, userHome: realpathSync(userHome), accountHome: null });
+      assert.equal(profile.home, join(realpathSync(userHome), '.agents', 'open-artifacts'));
+      assert.ok(existsSync(join(profile.home, 'settings.json')));
+    } finally {
+      rmSync(userHome, { recursive: true, force: true });
+    }
+  });
+
+  it("the daemon's environment loses another daemon's entry and an agent's session by their names before 0.23 too", () => {
+    const env = daemonEnv(
+      { PATH: '/bin', OPEN_ARTIFACT_DAEMON_BIN: '/x', OPEN_ARTIFACT_DAEMON_URL: 'http://x', OPEN_ARTIFACT_SESSION: 's', OPEN_ARTIFACT_HARNESS: 'h' },
+      { home: '/tmp/p', port: 4891 },
+    );
+    assert.deepEqual(env, { PATH: '/bin', OPEN_ARTIFACTS_HOME: '/tmp/p', OPEN_ARTIFACTS_PORT: '4891' });
+  });
+
   it("a guarded run's Open Artifacts folder is beside its home, never the person's ~/OpenArtifacts", () => {
     // Its daemon and the person's agents' daemon would otherwise make artifacts in the same folders, each with a
     // record the other never sees.
@@ -699,6 +755,14 @@ describe('the service panel and the runtime, as the page is sent them', async ()
       assert.equal(libraryDefaultFolder(home, { workspace: `${home}-workspace`, userHome: '/u' }), join(`${home}-workspace`, 'artifacts'));
       writeFileSync(join(home, 'settings.json'), JSON.stringify({ homeWorkspace: '~/Mine', artifactsDir: 'made' }));
       assert.equal(libraryDefaultFolder(home, { workspace: `${home}-workspace`, userHome: '/u' }), '/u/Mine/made');
+      // Nothing saved: ~/OpenArtifact, the folder before 0.23, while ~/OpenArtifacts is not there; then the new one.
+      const user = join(base, 'user');
+      const plain = join(base, 'plain-home');
+      mkdirSync(plain);
+      mkdirSync(join(user, 'OpenArtifact'), { recursive: true });
+      assert.equal(libraryDefaultFolder(plain, { userHome: user }), join(user, 'OpenArtifact', 'artifacts'));
+      mkdirSync(join(user, 'OpenArtifacts'));
+      assert.equal(libraryDefaultFolder(plain, { userHome: user }), join(user, 'OpenArtifacts', 'artifacts'));
     } finally {
       rmSync(base, { recursive: true, force: true });
     }

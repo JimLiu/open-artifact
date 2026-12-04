@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { PROJECT_SETTINGS_FILE } from '@openartifactsai/protocol';
+import { LEGACY_HOME_PROJECT_MARKER, projectSettingsFileIn } from './legacy.ts';
 import { files, readJson, samePath, writeJson } from './paths.ts';
 import { slugify } from './store.ts';
 
@@ -25,6 +26,11 @@ export interface ProjectInfo {
   dir: string;
   /** The folder that holds the project's settings file ({@link PROJECT_SETTINGS_FILE}), when there is one. */
   configDir: string | null;
+  /**
+   * That file: {@link PROJECT_SETTINGS_FILE} in {@link configDir}, or the name it had before 0.23
+   * (`.agents/open-artifact/settings.json`) when only that one is there.
+   */
+  configFile: string | null;
   /** The top of the Git checkout the workspace is in (a working tree or a worktree), when it is in one. */
   gitRoot: string | null;
 }
@@ -74,16 +80,17 @@ export function projectOf(workspace: string): ProjectInfo {
   const start = resolve(workspace);
   const home = resolve(homedir());
   const own = files.settings();
-  const hasConfig = (dir: string): boolean => {
-    const file = join(dir, PROJECT_SETTINGS_FILE);
-    return isFile(file) && !samePath(file, own);
-  };
+  const configIn = (dir: string): string | null => projectSettingsFileIn(dir, PROJECT_SETTINGS_FILE, (file) => isFile(file) && !samePath(file, own));
   let configDir: string | null = null;
+  let configFile: string | null = null;
   let gitRoot: string | null = null;
   let dir = start;
   for (let depth = 0; depth < MAX_DEPTH; depth++) {
     if (samePath(dir, home)) break;
-    if (!configDir && hasConfig(dir)) configDir = dir;
+    if (!configDir) {
+      configFile = configIn(dir);
+      if (configFile) configDir = dir;
+    }
     if (existsSync(join(dir, '.git'))) {
       gitRoot = dir;
       break;
@@ -93,11 +100,14 @@ export function projectOf(workspace: string): ProjectInfo {
     dir = parent;
   }
   // No checkout bounds the walk: a settings file found in some parent folder is not this workspace's.
-  if (!gitRoot && configDir !== start) configDir = null;
+  if (!gitRoot && configDir !== start) {
+    configDir = null;
+    configFile = null;
+  }
   const projectDir = configDir ?? gitRoot ?? start;
   const main = gitRoot ? mainWorkingTree(gitRoot) : null;
   const project = main && gitRoot ? resolve(main, relative(gitRoot, projectDir)) : projectDir;
-  return { project, dir: projectDir, configDir, gitRoot };
+  return { project, dir: projectDir, configDir, configFile, gitRoot };
 }
 
 /** A project path as a settings key names it (`~` expanded), resolved. */
@@ -148,7 +158,8 @@ export function homeProjectDir(homeWorkspace: string, project: string, reserved:
     if (candidate === name && kept.has(candidate)) continue;
     const dir = join(base, candidate);
     const marker = join(dir, HOME_PROJECT_MARKER);
-    const held = readJson<{ project?: unknown } | null>(marker, null);
+    // A folder made before 0.23 carries the marker's old name.
+    const held = readJson<{ project?: unknown } | null>(marker, null) ?? readJson<{ project?: unknown } | null>(join(dir, LEGACY_HOME_PROJECT_MARKER), null);
     if (held && typeof held.project === 'string') {
       if (samePath(held.project, project)) return dir;
       continue;

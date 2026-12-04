@@ -53,8 +53,8 @@ describe('projectOf', () => {
     const top = repo();
     const inner = join(top, 'packages', 'app');
     mkdirSync(inner, { recursive: true });
-    assert.deepEqual(projectOf(top), { project: top, dir: top, configDir: null, gitRoot: top });
-    assert.deepEqual(projectOf(inner), { project: top, dir: top, configDir: null, gitRoot: top });
+    assert.deepEqual(projectOf(top), { project: top, dir: top, configDir: null, configFile: null, gitRoot: top });
+    assert.deepEqual(projectOf(inner), { project: top, dir: top, configDir: null, configFile: null, gitRoot: top });
   });
 
   test('the nearest settings file up to the top of the checkout makes its folder the project', () => {
@@ -75,14 +75,14 @@ describe('projectOf', () => {
     const inner = join(parent, 'notes');
     mkdirSync(inner);
     projectFile(parent, { artifactsLocation: 'workspace' });
-    assert.deepEqual(projectOf(inner), { project: inner, dir: inner, configDir: null, gitRoot: null });
+    assert.deepEqual(projectOf(inner), { project: inner, dir: inner, configDir: null, configFile: null, gitRoot: null });
     assert.equal(projectOf(parent).configDir, parent);
   });
 
   test('a worktree is the project of its main working tree; its own settings file is the one read', () => {
     const main = repo();
     const wt = worktree(main);
-    assert.deepEqual(projectOf(wt), { project: main, dir: wt, configDir: null, gitRoot: wt });
+    assert.deepEqual(projectOf(wt), { project: main, dir: wt, configDir: null, configFile: null, gitRoot: wt });
     mkdirSync(join(wt, 'pkg'));
     projectFile(join(wt, 'pkg'), {});
     const info = projectOf(join(wt, 'pkg'));
@@ -93,7 +93,7 @@ describe('projectOf', () => {
   test('a .git file with no commondir (a submodule) is its own project', () => {
     const dir = tempDir('oa-submodule-');
     writeFileSync(join(dir, '.git'), 'gitdir: ../.git/modules/sub\n');
-    assert.deepEqual(projectOf(dir), { project: dir, dir, configDir: null, gitRoot: dir });
+    assert.deepEqual(projectOf(dir), { project: dir, dir, configDir: null, configFile: null, gitRoot: dir });
   });
 
   test("the person's own settings file is never a project's", () => {

@@ -110,7 +110,7 @@ every app and project on this computer. Only what you changed is in it. The keys
 | --- | --- | --- |
 | `artifactsLocation` | unset | `home` or `workspace`. Unset: the app's default, as in the table above. |
 | `artifactsDir` | `artifacts` | The folder's name under a workspace, and for home-page artifacts under the Open Artifacts folder. |
-| `homeWorkspace` | `~/OpenArtifacts` | Your Open Artifacts folder. `OPEN_ARTIFACTS_HOME_WORKSPACE` sets it when the file does not; a development or test run of Desktop sets it to `<home>-workspace`. |
+| `homeWorkspace` | `~/OpenArtifacts` | Your Open Artifacts folder. `OPEN_ARTIFACTS_HOME_WORKSPACE` sets it when the file does not; a development or test run of Desktop sets it to `<home>-workspace`. Unset, with no `~/OpenArtifacts` but a `~/OpenArtifact` (its name before 0.23): that one. |
 | `projects` | unset | Your own settings for single projects, by the project's folder: `{"~/code/shop": {"artifactsLocation": "home"}}`. Written by `config set --local`. An `artifactsDir` here is relative to the project's folder. |
 
 Its other keys (types, trusted projects, sites, the port, the runtime) have commands of their own: see
@@ -136,6 +136,10 @@ everyone who works in the repository gets the same answer. It may set two keys:
 Every other key in that file is ignored. A repository is something anyone may have written: it does not get to trust
 itself, move your Open Artifacts folder, add a site or turn publishing on. `open-artifacts config list` names the keys it
 ignored.
+
+A repository set up before 0.23 has the file at `.agents/open-artifact/settings.json`: it is read when there is no
+`.agents/open-artifacts/settings.json` beside it, and `config set --project` writes to it, so nothing in your repository
+is moved (see [Names from before 0.23](#names-from-before-023)).
 
 Open Artifacts looks for the file from the session's folder upward to the top of the Git checkout, and uses the nearest
 one. It does not look above the checkout, nor in a folder with no checkout around it other than the session's own, and
@@ -177,6 +181,22 @@ open-artifacts config unset artifactsLocation [--local | --project]
   `open-artifacts daemon restart`.
 - **Only you change settings.** Inside an agent's session `config set` and `config unset` are refused, as trusting a
   project or publishing is; `list` and `get` work anywhere. `--project` removes the file when nothing is left in it.
+
+## Names from before 0.23
+
+Before 0.23, Open Artifacts was called Open Artifact, and its folders and variables had that name. They still work, so
+an install, an older app or plugin and your own files carry on as they were. New things get the new names only.
+
+| Before 0.23 | Now | What happens |
+| --- | --- | --- |
+| The home `~/.agents/open-artifact` | `~/.agents/open-artifacts` | The first program of 0.23 or later that starts (the daemon, the command line, Desktop, an app's adapter) moves it to the new place and leaves a link at the old one (a junction on Windows), so an older version still finds your library. When the move fails (on Windows, while a program of the old version keeps a file in it open), the old folder is used and the next start tries again. When both folders are there, the old one is used and nothing is moved: `open-artifacts doctor` warns and says how to keep one. A home named with `OPEN_ARTIFACTS_HOME` or `--home` is used as it is, unless it names one of these two places. |
+| Your Open Artifacts folder `~/OpenArtifact` | `~/OpenArtifacts` | Used while your settings name no `homeWorkspace`, `~/OpenArtifacts` is not there and `~/OpenArtifact` is. Nothing is moved. |
+| A project's `.agents/open-artifact/settings.json` | `.agents/open-artifacts/settings.json` | Read when the new file is not there; `config set --project` writes to it. Rename the folder yourself once everyone who works in the repository has 0.23 or later. |
+| `.open-artifact-project.json` in a project's folder under the Open Artifacts folder | `.open-artifacts-project.json` | Still says which project the folder holds. A new folder gets the new name. |
+| Variables `OPEN_ARTIFACT_*` (`OPEN_ARTIFACT_HOME`, `OPEN_ARTIFACT_PORT`, …) | `OPEN_ARTIFACTS_*` | Each counts under the new name when that one is not set. The programs Open Artifacts starts (the daemon, type servers, the runtime's command line) get both names. |
+| The machine policy file `/Library/Application Support/Open Artifact/policy.json`, `/etc/open-artifact/policy.json`, `%ProgramData%\Open Artifact\policy.json` | `Open Artifacts`, `open-artifacts` | Read when the new file is not there ([Runtime and updates](integrating/runtime.md)). |
+| A self-hosted site's data `~/.open-artifact-host` | `~/.open-artifacts-host` | Used while `OA_DATA_DIR` is not set and only the old folder is there ([Self-hosting](hosting.md)). |
+| The Motion voice-over package in `~/.cache/open-artifact/tts` | `~/.cache/open-artifacts/tts` | Used where it is; a new install goes into the new folder. |
 
 ## Models, permissions and connectors
 
@@ -267,6 +287,9 @@ Among its checks, four are about this page:
 | `artifacts-location` | Where a session of that app in this folder keeps new artifacts, and who chose it. When that is your Open Artifacts folder and the app keeps its agent to the working folder (Claude Code, Codex, Copilot CLI, Cursor), a warning with the setting to add. For Claude Code and Codex doctor reads the app's own settings (`~/.claude/settings.json` and the project's `.claude/settings*.json`; `~/.codex/config.toml`) and says ok when they already allow the folder; it cannot see a `--add-dir` given on the command line. |
 | `project-settings` | The project's settings file and what it sets; a warning naming the keys that are not used, or a file that is not a JSON object; and your own entry for the project. |
 | `settings-projects` | A warning for entries of `projects` in your settings whose folder is gone, or that are not named by an absolute path. |
+
+Its `home` check says when the home from before 0.23 was moved, and warns when it is still in use (both folders are
+there, or it could not be moved), with what to do.
 
 doctor only reads: it changes neither your settings nor another app's.
 

@@ -27,6 +27,8 @@
  *   open-artifacts --version | -v                         print this runtime's version (as the single-file executable does)
  */
 
+// First: the variables' names from before 0.23 count, before any module below reads one.
+import './legacy-env.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve as resolvePath, sep } from 'node:path';

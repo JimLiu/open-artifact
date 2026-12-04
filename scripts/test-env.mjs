@@ -6,11 +6,16 @@
  * when nothing says otherwise. A test that starts a daemon without naming one would write into the real
  * `~/OpenArtifacts`; here it is a temporary folder, removed when the run ends.
  *
- * `OPEN_ARTIFACTS_APP_HOME`: see below.
+ * `OPEN_ARTIFACTS_APP_HOME`, and the variables' names before 0.23: see below.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+// Our variables by their names before 0.23 (`OPEN_ARTIFACT_*`), from an older plugin's session or a shell profile:
+// every process still reads them (harness-kit's `adoptLegacyEnv`), so one would point a test at this computer's own
+// home or daemon. A test of them sets them itself.
+for (const name of Object.keys(process.env)) if (name.startsWith('OPEN_ARTIFACT_')) delete process.env[name];
 
 // `OPEN_ARTIFACTS_APP_HOME`: where a profile's `nudge` and `start` look for an agent app's program and the files it
 // writes while it runs (`~/…`). Left at the real home, a daemon under test would offer, wake or start a session of an

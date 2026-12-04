@@ -159,7 +159,8 @@ Which policy is in effect, first match wins:
 
 1. **The machine.** `OPEN_ARTIFACTS_RUNTIME_UPDATE=off`, or a machine policy file with `{"runtimeUpdate": "off"}`
    (`$OPEN_ARTIFACTS_MACHINE_POLICY`, else `/Library/Application Support/Open Artifacts/policy.json`,
-   `/etc/open-artifacts/policy.json`, `%ProgramData%\Open Artifacts\policy.json`) switches checks and updates off.
+   `/etc/open-artifacts/policy.json`, `%ProgramData%\Open Artifacts\policy.json`; when that file is missing, the one
+   placed before 0.23 under `Open Artifact` or `/etc/open-artifact/`) switches checks and updates off.
 2. **The person.** `settings.json` `runtime.update`, set with `open-artifacts runtime policy auto|prompt|bundled`
    (`default` removes it).
 3. **The adapters.** The most conservative `update` of the registered runtimes; an adapter that says `bundled` abstains

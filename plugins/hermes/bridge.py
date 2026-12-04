@@ -50,11 +50,27 @@ def kill_bridge(proc: subprocess.Popen, env: Optional[dict] = None) -> None:
         pass
 
 
+def _is_junction(path: str) -> bool:
+    """A Windows junction (the link the daemon leaves there; ``os.path.islink`` does not count one before Python 3.12)."""
+    check = getattr(os.path, "isjunction", None)
+    if check:
+        return check(path)
+    try:
+        return bool(getattr(os.lstat(path), "st_file_attributes", 0) & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
+    except OSError:
+        return False
+
+
 def _daemon_pid(env: dict) -> Optional[int]:
-    """The daemon's process id from ``<home>/daemon.json``: the home is ``$OPEN_ARTIFACTS_HOME``, else
-    ``~/.agents/open-artifacts`` (a leading ``~`` is the home folder). ``None`` when the file cannot be read."""
-    path = env.get("OPEN_ARTIFACTS_HOME") or "~/.agents/open-artifacts"
+    """The daemon's process id from ``<home>/daemon.json``: the home is ``$OPEN_ARTIFACTS_HOME`` (or its name before
+    0.23, ``$OPEN_ARTIFACT_HOME``), else ``~/.agents/open-artifacts``, or the home before 0.23,
+    ``~/.agents/open-artifact``, while that is a folder and not the link the daemon leaves once it has moved it (a
+    leading ``~`` is the home folder). ``None`` when the file cannot be read."""
+    path = env.get("OPEN_ARTIFACTS_HOME") or env.get("OPEN_ARTIFACT_HOME")
     folder = env.get("USERPROFILE" if os.name == "nt" else "HOME") or os.path.expanduser("~")
+    if not path:
+        legacy = os.path.join(folder, ".agents", "open-artifact")
+        path = legacy if os.path.isdir(legacy) and not os.path.islink(legacy) and not _is_junction(legacy) else "~/.agents/open-artifacts"
     if path == "~":
         path = folder
     elif path.startswith("~/"):

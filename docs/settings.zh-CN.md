@@ -101,7 +101,7 @@ agent 用自己的文件工具写作品的文件。多数 agent 应用只让这�
 | --- | --- | --- |
 | `artifactsLocation` | 不设 | `home` 或 `workspace`。不设：用应用的默认值，见上表。 |
 | `artifactsDir` | `artifacts` | 工作区下那个文件夹的名字；主页上做的作品在 Open Artifacts 文件夹下也用它。 |
-| `homeWorkspace` | `~/OpenArtifacts` | 你的 Open Artifacts 文件夹。文件里没设时，`OPEN_ARTIFACTS_HOME_WORKSPACE` 可以指定它；Desktop 的开发或测试运行会把它设为 `<home>-workspace`。 |
+| `homeWorkspace` | `~/OpenArtifacts` | 你的 Open Artifacts 文件夹。文件里没设时，`OPEN_ARTIFACTS_HOME_WORKSPACE` 可以指定它；Desktop 的开发或测试运行会把它设为 `<home>-workspace`。不设、没有 `~/OpenArtifacts` 而有 `~/OpenArtifact`（0.23 之前的名字）时，用后者。 |
 | `projects` | 不设 | 你对单个项目的设置，按项目文件夹：`{"~/code/shop": {"artifactsLocation": "home"}}`。由 `config set --local` 写入。这里的 `artifactsDir` 相对于项目的文件夹。 |
 
 其余的键（类型、信任的项目、站点、端口、运行时）各有自己的命令，见[自己做作品类型](custom-types.zh-CN.md)、
@@ -125,6 +125,9 @@ agent 用自己的文件工具写作品的文件。多数 agent 应用只让这�
 
 这个文件里其他的键一律忽略。仓库可能是任何人写的：它不能让自己被信任，不能挪走你的 Open Artifacts 文件夹，不能
 添加站点，也不能打开发布。`open-artifacts config list` 会列出被忽略的键。
+
+0.23 之前设好的仓库，这个文件在 `.agents/open-artifact/settings.json`：旁边没有 `.agents/open-artifacts/settings.json`
+时读它，`config set --project` 也写进它，你仓库里的东西一概不挪（见 [0.23 之前的名字](#023-之前的名字)）。
 
 Open Artifacts 从会话的文件夹往上找这个文件，找到 Git 检出目录的顶层为止，用最近的那一份。它不会找到检出目录
 之外；周围没有检出目录时，只看会话自己的文件夹；它也绝不会把你自己的设置文件当成项目的。（项目的**类型**仍然
@@ -161,6 +164,22 @@ open-artifacts config unset artifactsLocation [--local | --project]
 - `set` 和 `unset` 经过 daemon，所以改动立刻生效。手动改了文件之后，重启它：`open-artifacts daemon restart`。
 - **只有你能改设置。**在 agent 的会话里，`config set` 和 `config unset` 会被拒绝，和信任项目、发布一样；`list` 和
   `get` 在哪都能用。`--project` 在文件里什么都不剩时会把文件删掉。
+
+## 0.23 之前的名字
+
+0.23 之前 Open Artifacts 叫 Open Artifact，文件夹和环境变量也用这个名字。它们照样能用：已有的安装、旧版的应用和
+插件、你自己的文件都和原来一样。新建的东西只用新名字。
+
+| 0.23 之前 | 现在 | 怎么处理 |
+| --- | --- | --- |
+| 主目录 `~/.agents/open-artifact` | `~/.agents/open-artifacts` | 0.23 及以后的程序（daemon、命令行、Desktop、应用的适配器）第一次启动时，把它挪到新位置，并在旧位置留一个链接（Windows 上是 junction），旧版本照样找得到你的作品库。挪不动时（Windows 上旧版本的程序还开着里面的文件），这次用旧目录，下次启动再试。两个目录都在时，用旧的，什么都不挪：`open-artifacts doctor` 会警告，并说明怎么只留一个。用 `OPEN_ARTIFACTS_HOME` 或 `--home` 指定的主目录原样使用，除非指的正是这两个位置之一。 |
+| Open Artifacts 文件夹 `~/OpenArtifact` | `~/OpenArtifacts` | 你的设置没指定 `homeWorkspace`、没有 `~/OpenArtifacts` 而有 `~/OpenArtifact` 时用它。不挪。 |
+| 项目的 `.agents/open-artifact/settings.json` | `.agents/open-artifacts/settings.json` | 没有新文件时读它；`config set --project` 写进它。等仓库里的每个人都用上 0.23 或更新的版本，再自己把文件夹改名。 |
+| Open Artifacts 文件夹下项目文件夹里的 `.open-artifact-project.json` | `.open-artifacts-project.json` | 仍然表明这个文件夹属于哪个项目。新建的文件夹用新名字。 |
+| 环境变量 `OPEN_ARTIFACT_*`（`OPEN_ARTIFACT_HOME`、`OPEN_ARTIFACT_PORT` 等） | `OPEN_ARTIFACTS_*` | 新名字没设时，旧名字当新名字用。Open Artifacts 启动的程序（daemon、类型服务、运行时的命令行）两套名字都拿到。 |
+| 机器策略文件 `/Library/Application Support/Open Artifact/policy.json`、`/etc/open-artifact/policy.json`、`%ProgramData%\Open Artifact\policy.json` | `Open Artifacts`、`open-artifacts` | 新文件不在时读它（[运行时与更新](integrating/runtime.zh-CN.md)）。 |
+| 自托管站点的数据 `~/.open-artifact-host` | `~/.open-artifacts-host` | 没设 `OA_DATA_DIR`、只有旧目录时用它（[自托管](hosting.zh-CN.md)）。 |
+| Motion 配音用的包 `~/.cache/open-artifact/tts` | `~/.cache/open-artifacts/tts` | 原地使用；新装的放到新目录。 |
 
 ## 模型、允许和连接器
 
@@ -238,6 +257,9 @@ open-artifacts doctor --harness claude-code      # 在项目里运行；--worksp
 | `artifacts-location` | 这个应用在这个文件夹里的会话把新作品放在哪，是谁选的。位置是你的 Open Artifacts 文件夹、而这个应用只让 agent 写工作文件夹时（Claude Code、Codex、Copilot CLI、Cursor），给出警告和要加的设置。对 Claude Code 和 Codex，doctor 会读应用自己的设置（`~/.claude/settings.json` 和项目里的 `.claude/settings*.json`；`~/.codex/config.toml`），里面已经放行这个文件夹就报 ok；命令行上给的 `--add-dir` 它看不到。 |
 | `project-settings` | 项目的设置文件和它设了什么；有没被采用的键，或者文件不是 JSON 对象时给出警告；还有你对这个项目自己的设置。 |
 | `settings-projects` | 你的设置里 `projects` 的条目，文件夹已经不在了，或者不是用绝对路径命名的，给出警告。 |
+
+它的 `home` 检查会说 0.23 之前的主目录是不是已经挪过来；旧目录还在用（两个目录都在，或者挪不动）时给出警告和
+处理办法。
 
 doctor 只读取：它不改你的设置，也不改别的应用的设置。
 

@@ -50,6 +50,7 @@ import {
 } from '@openartifactsai/protocol';
 import { HarnessClient, NO_REPLY, type HarnessConnectionState } from './client.ts';
 import { api, ensureDaemon, readDaemon, restartDaemon, stopDaemon, type EnsureDaemonOptions } from './daemon.ts';
+import { envValue } from './legacy.ts';
 import { commands, keepSkillInstalled, type InstallSkillOptions, type InstallSkillResult } from './skill.ts';
 import { contextBlock, readContext, type ArtifactContext } from './context.ts';
 import { remoteGate, remotePolicyOf, type AllowRemote, type RemotePage, type RemotePagePolicy } from './embed/remote.ts';
@@ -831,7 +832,7 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
     lifecycle = next.catch(() => undefined);
     return next;
   };
-  const homeOf = (): string | undefined => daemon.home ?? daemon.env?.OPEN_ARTIFACTS_HOME ?? undefined;
+  const homeOf = (): string | undefined => daemon.home ?? envValue(daemon.env, 'OPEN_ARTIFACTS_HOME') ?? undefined;
   const withoutToken = ({ token: _token, ...state }: DaemonState): Omit<DaemonState, 'token'> => state;
   /** The other connections of a running daemon (`harnesses`), this harness's own left out; `null` when unreadable. */
   const peersOf = async (state: DaemonState): Promise<HarnessDaemonPeer[] | null> => {

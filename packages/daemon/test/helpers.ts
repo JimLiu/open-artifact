@@ -30,6 +30,9 @@ export function tempDir(prefix = 'open-artifacts-test-'): string {
 /** The temporary Open Artifacts home of this test process. */
 export const TEST_HOME = tempDir('open-artifacts-home-');
 
+// Our variables by their names before 0.23 (OPEN_ARTIFACT_*, from an older plugin's session or a shell profile): every
+// process still reads them, so one would point a test at this computer's own home or daemon.
+for (const name of Object.keys(process.env)) if (name.startsWith('OPEN_ARTIFACT_')) delete process.env[name];
 process.env.OPEN_ARTIFACTS_HOME = TEST_HOME;
 // The person's Open Artifacts folder (`homeWorkspace`), where a session's artifacts go by default: never the real one.
 process.env.OPEN_ARTIFACTS_HOME_WORKSPACE = tempDir('open-artifacts-home-workspace-');

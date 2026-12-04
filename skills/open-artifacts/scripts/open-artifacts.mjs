@@ -23,7 +23,7 @@
  * In a repository checkout without vendor/ (before `node scripts/build-skill.mjs`), the daemon runs from source.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -42,6 +42,13 @@ if (!existsSync(bin)) {
 // ---------------------------------------------------------------- the daemon's environment
 
 const env = process.env;
+// Our variables' names before 0.23 (`OPEN_ARTIFACT_*`, when Open Artifacts was "Open Artifact"), which an older plugin,
+// hook or shell profile may still set: each counts under its new name when that one is not set.
+for (const key of Object.keys(env)) {
+  if (!key.startsWith('OPEN_ARTIFACT_')) continue;
+  const name = `OPEN_ARTIFACTS_${key.slice('OPEN_ARTIFACT_'.length)}`;
+  if (env[name] === undefined) env[name] = env[key];
+}
 /** Points a daemon variable at a vendored folder, unless the environment already names one. */
 const folder = (name, dir) => {
   if (!env[name] && existsSync(dir)) env[name] = dir;
@@ -68,8 +75,17 @@ if (!env.OPEN_ARTIFACTS_PLUGIN_DIR && basename(dirname(skillDir)) === 'skills' &
 // The harness profiles (plain JSON, read here without the daemon's code): the shipped ones, then the person's own and
 // the ones adapters reported. A harness with files in both gets the union of their variables.
 const home = (() => {
-  const named = env.OPEN_ARTIFACTS_HOME || '~/.agents/open-artifacts';
-  return resolve(named === '~' ? homedir() : named.startsWith('~/') ? join(homedir(), named.slice(2)) : named);
+  const expand = (named) => resolve(named === '~' ? homedir() : named.startsWith('~/') ? join(homedir(), named.slice(2)) : named);
+  if (env.OPEN_ARTIFACTS_HOME) return expand(env.OPEN_ARTIFACTS_HOME);
+  // The home before 0.23 while it is a folder (not the link the daemon leaves once it has moved it): the daemon uses it
+  // until it moves it, and keeps it when both are there.
+  try {
+    const old = lstatSync(expand('~/.agents/open-artifact'));
+    if (old.isDirectory() && !old.isSymbolicLink()) return expand('~/.agents/open-artifact');
+  } catch {
+    /* no old home */
+  }
+  return expand('~/.agents/open-artifacts');
 })();
 const shippedProfiles = env.OPEN_ARTIFACTS_HARNESS_PROFILES || (bin === vendoredBin ? join(vendor, 'harnesses') : resolve(dirname(sourceBin), '..', '..', 'harnesses'));
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;

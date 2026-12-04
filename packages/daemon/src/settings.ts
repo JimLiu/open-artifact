@@ -16,6 +16,7 @@ import {
   type ProjectSettings,
   type ShareSettings,
 } from '@openartifactsai/protocol';
+import { defaultHomeWorkspace } from '@openartifactsai/harness-kit/legacy';
 import { expandHome, files, readJson, writeJson } from './paths.ts';
 import type { CloudPreset } from './preset.ts';
 import { projectMatcher, projectOf, projectPath, type ProjectInfo } from './project.ts';
@@ -25,7 +26,8 @@ import { projectMatcher, projectOf, projectPath, type ProjectInfo } from './proj
  * `~` expanded. `$OPEN_ARTIFACTS_USER_TYPES`, `$OPEN_ARTIFACTS_EXTRA_TYPES` (colon separated) and
  * `$OPEN_ARTIFACTS_PORT` move the type roots and the port without touching the file
  * (tests, dev checkouts). `$OPEN_ARTIFACTS_HOME_WORKSPACE` is the person's Open Artifacts folder (`homeWorkspace`) while
- * the file does not set it, so a test never writes into the real one. `preset` (the environment's and `preset.json`'s cloud presets, `preset.ts`) fills
+ * the file does not set it, so a test never writes into the real one; without either, `~/OpenArtifacts` (or the old
+ * `~/OpenArtifact` when only that one exists). `preset` (the environment's and `preset.json`'s cloud presets, `preset.ts`) fills
  * `cloud.publish` when the file does not set it: what the person saved wins.
  */
 export function loadSettings(preset: Pick<CloudPreset, 'publish'> = {}): OpenArtifactsSettings {
@@ -42,7 +44,10 @@ export function loadSettings(preset: Pick<CloudPreset, 'publish'> = {}): OpenArt
   }
   merged.typeRoots.user = expandHome(merged.typeRoots.user);
   merged.typeRoots.extra = merged.typeRoots.extra.map(expandHome);
-  if (process.env.OPEN_ARTIFACTS_HOME_WORKSPACE && typeof saved.homeWorkspace !== 'string') merged.homeWorkspace = process.env.OPEN_ARTIFACTS_HOME_WORKSPACE;
+  if (typeof saved.homeWorkspace !== 'string') {
+    // Not saved: `~/OpenArtifacts`, or `~/OpenArtifact` for a person who has only that one (from before 0.23).
+    merged.homeWorkspace = process.env.OPEN_ARTIFACTS_HOME_WORKSPACE || defaultHomeWorkspace();
+  }
   merged.homeWorkspace = expandHome(merged.homeWorkspace);
   merged.trustedProjects = (merged.trustedProjects ?? []).map(expandHome);
   if (process.env.OPEN_ARTIFACTS_PORT) merged.serverPort = Number(process.env.OPEN_ARTIFACTS_PORT);
@@ -154,7 +159,7 @@ export function savedSettings(): Record<string, unknown> {
  */
 export function projectLayers(workspace: string): ProjectLayers {
   const info = projectOf(workspace);
-  const file = info.configDir ? join(info.configDir, PROJECT_SETTINGS_FILE) : null;
+  const file = info.configFile;
   const raw = file ? readJson<unknown>(file, null) : undefined;
   const fromFile = projectSettingsOf(raw);
   const same = projectMatcher(info.project);

@@ -10,7 +10,7 @@
  * here, in the repository, it imports the kit from the workspace.
  */
 
-import { createHarness } from '@openartifactsai/harness-kit';
+import { adoptLegacyEnv, createHarness } from '@openartifactsai/harness-kit';
 
 /** How long the reconnect backoff waits, first and at most. */
 const RECONNECT = { minMs: 1000, maxMs: 8000 };
@@ -239,6 +239,8 @@ export function createExtension(options = {}) {
 const extension = createExtension();
 
 export function activate(ctx) {
+  // Our variables' names from before 0.23 (`OPEN_ARTIFACT_*`) count, as their new ones.
+  adoptLegacyEnv();
   extension.activate(ctx);
 }
 
