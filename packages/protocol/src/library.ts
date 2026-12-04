@@ -196,7 +196,7 @@ export interface ArtifactView {
    * Set by the daemon: the artifact is shared to the web (the share service: anyone with `url` can see it, read-only),
    * or `null`. Its upload and automatic updates are `webshare.status`'s. A cloud host leaves it out.
    */
-  webShare?: Pick<ArtifactWebShare, 'url' | 'updated_at' | 'auto' | 'allow_copy'> | null;
+  webShare?: Pick<ArtifactWebShare, 'url' | 'endpoint' | 'updated_at' | 'auto' | 'allow_copy'> | null;
   /**
    * Where the requests and comment threads sent to the agent about this artifact stand, by id: those not settled and
    * those settled in the last minutes, oldest first. Left out when there are none, and by a host that keeps no such

@@ -1,7 +1,7 @@
 /** The artifact library: a card per artifact, opening its Shell. */
 
 import { NO_PROJECT, projectChoices, projectName, type ArtifactView, type ProjectChoice } from '@open-artifact/protocol';
-import { Cloud, Copy, Ellipsis, ExternalLink, Folder, Link, MessageSquare, Pencil, Pin, PinOff, Trash2, TriangleAlert } from 'lucide-react';
+import { Cloud, Copy, Ellipsis, ExternalLink, Folder, Globe, Link, MessageSquare, Pencil, Pin, PinOff, Trash2, TriangleAlert } from 'lucide-react';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { Button, EmptyState, IconButton, Menu, MenuItem, MenuSeparator } from '@open-artifact/ui';
 import { OwnerBadge } from '../../components/OwnerBadge.tsx';
@@ -67,6 +67,11 @@ function ArtifactCard({ artifact }: { artifact: ArtifactView }) {
           {web ? (
             <span title={t('pubCloudAt', { url: web })} data-home-published="" className="inline-flex shrink-0 text-accent">
               <Cloud className="size-3.5" aria-label={t('pubCloudMark')} />
+            </span>
+          ) : null}
+          {artifact.webShare?.url ? (
+            <span title={`${t('wsSharedMark')}: ${artifact.webShare.url}`} data-home-webshare="" className="inline-flex shrink-0 text-accent">
+              <Globe className="size-3.5" aria-label={t('wsSharedMark')} />
             </span>
           ) : null}
         </a>

@@ -18,6 +18,15 @@ export function thumbnailStamp(value: string | null | undefined): string | null 
   }
 }
 
+/** An address's origin (where every share of a share service is managed), or the address as it is. */
+function originOf(address: string | undefined): string {
+  try {
+    return new URL(String(address)).origin;
+  } catch {
+    return address ?? '';
+  }
+}
+
 /** One artifact of the daemon's library as the page reads one; `harness` is the host's: an owner of it is its session. */
 export function pageView(a: Partial<ArtifactView>, harness: string): PageArtifact {
   const created = a.createdAt ?? '';
@@ -36,6 +45,7 @@ export function pageView(a: Partial<ArtifactView>, harness: string): PageArtifac
     updatedAt: a.contentAt ?? a.updatedAt ?? created,
     pinned: !!a.pinned,
     shared: !!a.shared,
+    webShare: a.webShare?.url ? { url: a.webShare.url, manage: originOf(a.webShare.endpoint) } : null,
     thumbnail: thumbnailStamp(a.thumbnail),
     openable: !a.typeMissing,
     viewUrl: a.view_url ?? '',
