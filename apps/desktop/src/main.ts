@@ -88,7 +88,6 @@ const log = (line: string) => console.log(`[desktop] ${line}`);
 
 // ---- the profile, before anything else ----
 
-// rebrand-merge: call adoptLegacyEnv() from @openartifactsai/harness-kit here
 const profile = resolveProfile({ argv: process.argv.slice(1), env: process.env, packaged: app.isPackaged });
 if (profile.problems.length) {
   for (const line of profile.problems) console.error(`[desktop] ${line}`);

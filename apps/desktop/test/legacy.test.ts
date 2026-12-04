@@ -334,3 +334,13 @@ describe('the update of 0.19.x apps (checked with the update check 0.19.2 shippe
     assert.deepEqual(readdirSync(off).sort(), [`Open-Artifacts-${version}-darwin-arm64.zip`, UPDATE_FEED].sort());
   });
 });
+
+describe('variables of before the rename', () => {
+  it("the app's entry adopts OPEN_ARTIFACT_* before any other module of the desktop app or an artifact app reads one", () => {
+    const entry = readFileSync(new URL('../src/start.ts', import.meta.url), 'utf8');
+    const imports = [...entry.matchAll(/^import\s.*?['"]([^'"]+)['"];?$/gm)].map((m) => m[1]);
+    assert.equal(imports[0], './legacy-env.ts');
+    const adopt = readFileSync(new URL('../src/legacy-env.ts', import.meta.url), 'utf8');
+    assert.match(adopt, /^adoptLegacyEnv\(\);$/m);
+  });
+});
