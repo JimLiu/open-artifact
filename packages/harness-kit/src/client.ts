@@ -33,6 +33,7 @@ import {
   rpcErrorCode,
 } from '@openartifactsai/protocol';
 import { ensureDaemon, readDaemon, type EnsureDaemonOptions } from './daemon.ts';
+import { envValue } from './legacy.ts';
 
 /**
  * Connection state reported to {@link HarnessClientOptions.onState}: `disconnected` when the connection dropped (the
@@ -163,7 +164,7 @@ export class HarnessClient {
 
   private async open(): Promise<HelloResult> {
     const daemon = this.options.daemon ?? {};
-    const state = this.options.autoStart === false ? await readDaemon(daemon.home ?? daemon.env?.OPEN_ARTIFACTS_HOME) : await ensureDaemon(daemon);
+    const state = this.options.autoStart === false ? await readDaemon(daemon.home ?? envValue(daemon.env, 'OPEN_ARTIFACTS_HOME')) : await ensureDaemon(daemon);
     if (!state) throw new OpenArtifactsError('no_daemon', 'No open-artifacts daemon is running.');
     this.state = state;
     const ws = new WebSocket(`${state.url.replace(/^http/, 'ws')}${HARNESS_PATH}`, [HARNESS_SUBPROTOCOL]);

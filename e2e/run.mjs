@@ -20,6 +20,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const suites = fs.readdirSync(here).filter(f => f.endsWith('.test.mjs')).map(f => f.slice(0, -'.test.mjs'.length)).sort();
 // The suites' environment: run() below starts each suite with this process's own.
 const env = process.env;
+// Our variables by their names before 0.23 (OPEN_ARTIFACT_*), from an older plugin's session or a shell profile: every
+// process under test still reads them, so one would point a suite at this computer's own home or daemon. A suite that
+// tests them sets them itself.
+for (const name of Object.keys(env)) if (name.startsWith('OPEN_ARTIFACT_')) delete env[name];
 // The person's Open Artifacts folder (`homeWorkspace`), where a session's artifacts go when nothing says otherwise:
 // a temporary one, so no suite writes into the real ~/OpenArtifacts.
 env.OPEN_ARTIFACTS_HOME_WORKSPACE ??= fs.mkdtempSync(path.join(os.tmpdir(), 'open-artifacts-e2e-home-workspace-'));

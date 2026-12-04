@@ -290,7 +290,7 @@ made with it is still needed.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `OA_DATA_DIR` | `~/.open-artifacts-host` | The catalog (`host.db`), `artifacts/`, and `keys.json` on localhost. The Docker image sets `/data`. |
+| `OA_DATA_DIR` | `~/.open-artifacts-host` (`~/.open-artifact-host` when only that one exists: a host set up before 0.23) | The catalog (`host.db`), `artifacts/`, and `keys.json` on localhost. The Docker image sets `/data`. |
 | `OA_PORT` | `4900` | The public port. |
 | `OA_BIND` | `127.0.0.1` | The address to listen on. The Docker image sets `0.0.0.0`. |
 | `OA_TRASH_DAYS` | `30` | Days an artifact stays in the trash before the hourly upkeep deletes it for good (its folder and catalog rows). `0` keeps it until its owner deletes it from the trash. |
@@ -517,6 +517,10 @@ Some local-app features have no meaning on a shared server, so the host leaves t
 
 Data stays in `OA_DATA_DIR`, the `/data` volume in Docker, across upgrades. The catalog's schema migrates by itself
 when the new version starts. Back up first.
+
+A host set up before 0.23 without `OA_DATA_DIR` keeps its data in `~/.open-artifact-host`, the old name. It goes on
+using that folder while there is no `~/.open-artifacts-host`; nothing is moved. To use the new name, stop the host and
+rename the folder.
 
 Without Docker (each step was run here except the restart of a service):
 

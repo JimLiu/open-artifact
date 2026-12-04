@@ -583,6 +583,10 @@ once in `docker compose logs host`.) The signing key is made in the volume's `ke
   owner key signed in (303), and an artifact page answered 200.
 - **Upgrade:** back up, then `git pull && npm ci && npm run build`, then restart the service. The catalog migrates by
   itself on start. Not run here as an upgrade between two versions.
+- **A host from before 0.23:** without `OA_DATA_DIR`, its data is in `~/.open-artifact-host`, the old name. It goes on
+  using that folder while there is no `~/.open-artifacts-host`; nothing is moved. To use the new name, stop the service
+  and rename the folder (`mv ~/.open-artifact-host ~/.open-artifacts-host`); a service that sets `OA_DATA_DIR` changes
+  nothing.
 
 ## Security, plainly
 

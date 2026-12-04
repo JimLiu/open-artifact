@@ -7,6 +7,7 @@
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
+import { resolveHomeDetail, type HomeResolution } from '@openartifactsai/harness-kit/legacy';
 import { OpenArtifactsError } from '@openartifactsai/protocol';
 
 /**
@@ -52,9 +53,17 @@ export function expandHome(path: string): string {
   return path;
 }
 
-/** `~/.agents/open-artifacts`, or `$OPEN_ARTIFACTS_HOME`. */
+/**
+ * `~/.agents/open-artifacts`, or `$OPEN_ARTIFACTS_HOME`. A home from before 0.23 (`~/.agents/open-artifact`) is moved
+ * there the first time, or used where it is when that cannot be done ({@link homeResolution}).
+ */
 export function openArtifactsHome(): string {
-  return resolve(expandHome(process.env.OPEN_ARTIFACTS_HOME || '~/.agents/open-artifacts'));
+  return homeResolution().path;
+}
+
+/** How {@link openArtifactsHome} was found (found once per process): what the daemon's log and `doctor` say about it. */
+export function homeResolution(): HomeResolution {
+  return resolveHomeDetail();
 }
 
 /** A path with its links resolved as far as it exists (the rest as written). */

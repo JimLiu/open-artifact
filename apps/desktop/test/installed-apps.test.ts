@@ -637,6 +637,24 @@ describe('the single-artifact app: its file and its profile', () => {
     assert.ok(run(['--test-mode', '--port', '4800']).problems.length);
     assert.ok(run(['--test-mode', '--port', '4891'], '/Users/someone/.agents/open-artifacts').problems.length);
     assert.deepEqual(run([]).problems, [], "the person's run: any home, the default port");
+    assert.ok(run(['--test-mode', '--port', '4891'], '/Users/someone/.agents/open-artifact').problems.length, 'the home before 0.23 is a default home too');
+  });
+
+  it('an app installed before 0.23 names the old home: its run finds the home where it is now; OPEN_ARTIFACT_HOME is ignored too', () => {
+    const asked: string[] = [];
+    const profile = resolveArtifactAppProfile({
+      manifest: { ...manifest, home: '/Users/someone/.agents/open-artifact' },
+      argv: [],
+      env: { OPEN_ARTIFACT_HOME: '/tmp/env' },
+      packaged: true,
+      userHome: '/Users/someone',
+      accountHome: '/Users/someone',
+      findHome: (userHome) => (asked.push(userHome), `${userHome}/.agents/open-artifacts`),
+    });
+    assert.deepEqual(profile.problems, []);
+    assert.deepEqual(asked, ['/Users/someone']);
+    assert.equal(profile.home, '/Users/someone/.agents/open-artifacts');
+    assert.equal(profile.ignoredHome, '/tmp/env');
   });
 
   it('the package of an executable, and where the desktop app keeps its settings', () => {

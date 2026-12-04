@@ -10,19 +10,35 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { OpenArtifactsError, PROTOCOL_MAX, PROTOCOL_MIN, type DaemonHealth, type DaemonState, type ProtocolRange } from '@openartifactsai/protocol';
+import { adoptLegacyEnv, homeFromEnv, resolveHome, withLegacyEnv } from './legacy.ts';
 import { compareVersions, rankRuntimes, readRuntimePin, realOrResolved, runtimeCandidates, runtimeEnv, within, type OwnRuntime, type RuntimeCandidate } from './runtimes.ts';
 
 /**
  * The Open Artifacts home: `home` when given, else `$OPEN_ARTIFACTS_HOME`, else `~/.agents/open-artifacts`. A leading `~`
- * is the home folder.
+ * is the home folder. A home from before 0.23 (`~/.agents/open-artifact`) is moved there once (see `resolveHome`).
  */
 export function openArtifactsHome(home?: string): string {
-  const path = home || process.env.OPEN_ARTIFACTS_HOME || '~/.agents/open-artifacts';
-  if (path === '~') return homedir();
-  return resolve(path.startsWith('~/') ? join(homedir(), path.slice(2)) : path);
+  return resolveHome(home ? { home } : {});
+}
+
+/**
+ * The environment a daemon is started with: both spellings of every variable (the runtime may be older than 0.23),
+ * and the old `OPEN_ARTIFACT_HOME` naming the home this kit found when no home is named, so an older runtime uses
+ * that one too.
+ */
+function daemonEnv(env: NodeJS.ProcessEnv, home: string | undefined): NodeJS.ProcessEnv {
+  const out = withLegacyEnv(home ? { ...env, OPEN_ARTIFACTS_HOME: home } : env);
+  if (!homeFromEnv(out)) out.OPEN_ARTIFACT_HOME = resolveHome({ env: out });
+  return out;
+}
+
+/** `env` with the old names of its variables adopted, as a copy (the caller's object is left alone). */
+function adopted(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const copy = { ...env };
+  adoptLegacyEnv(copy);
+  return copy;
 }
 
 /**
@@ -161,7 +177,7 @@ function envOverride(env: NodeJS.ProcessEnv, own: OwnRuntime | undefined): strin
  * of the home, newest first (`runtimes.ts`).
  */
 export function daemonStartPlan(options: EnsureDaemonOptions = {}): DaemonStartPlan {
-  const env = options.env ?? process.env;
+  const env = adopted(options.env ?? process.env);
   const home = openArtifactsHome(options.home ?? env.OPEN_ARTIFACTS_HOME ?? undefined);
   const override = options.bin ?? envOverride(env, options.own);
   if (override) {
@@ -194,7 +210,7 @@ async function replaceDaemon(state: DaemonState, timeoutMs: number): Promise<voi
  * this process's executable (`ELECTRON_RUN_AS_NODE` lets an Electron host's run plain Node).
  */
 export function startDaemonProcess(bin: string, options: { env?: NodeJS.ProcessEnv; home?: string } = {}): ChildProcess {
-  const env = options.env ?? process.env;
+  const env = adopted(options.env ?? process.env);
   const logs = join(openArtifactsHome(options.home ?? env.OPEN_ARTIFACTS_HOME ?? undefined), 'logs');
   mkdirSync(logs, { recursive: true });
   const fd = openSync(join(logs, 'daemon.out'), 'a');
@@ -202,7 +218,7 @@ export function startDaemonProcess(bin: string, options: { env?: NodeJS.ProcessE
     const child = spawn(process.execPath, [bin, 'daemon', 'run'], {
       detached: true,
       stdio: ['ignore', fd, fd],
-      env: { ...env, ...(options.home ? { OPEN_ARTIFACTS_HOME: options.home } : {}), ELECTRON_RUN_AS_NODE: '1' },
+      env: { ...daemonEnv(env, options.home), ELECTRON_RUN_AS_NODE: '1' },
     });
     child.on('error', () => undefined);
     child.unref();
@@ -220,7 +236,8 @@ export function startDaemonProcess(bin: string, options: { env?: NodeJS.ProcessE
  * switches to it by itself once idle.
  */
 export async function ensureDaemon(options: EnsureDaemonOptions = {}): Promise<DaemonState> {
-  const { timeoutMs = 15_000, env = process.env } = options;
+  const { timeoutMs = 15_000 } = options;
+  const env = adopted(options.env ?? process.env);
   const home = options.home ?? env.OPEN_ARTIFACTS_HOME ?? undefined;
   const running = await readDaemon(home);
   const plan = daemonStartPlan({ ...options, env });
@@ -241,7 +258,7 @@ export async function ensureDaemon(options: EnsureDaemonOptions = {}): Promise<D
       exited = true;
     };
     if (options.spawn) {
-      const start: DaemonStart = { bin: attempt.bin, args: ['daemon', 'run'], env: { ...attempt.env, ...(home ? { OPEN_ARTIFACTS_HOME: home } : {}) }, logFile };
+      const start: DaemonStart = { bin: attempt.bin, args: ['daemon', 'run'], env: daemonEnv(attempt.env, home), logFile };
       delete start.env.ELECTRON_RUN_AS_NODE;
       try {
         mkdirSync(join(openArtifactsHome(home), 'logs'), { recursive: true });
@@ -285,8 +302,7 @@ export interface StopDaemonOptions {
  * (`daemon_failed`). Starts nothing: whoever needs a daemon next (any app's kit, a command line) starts one.
  */
 export async function stopDaemon(options: StopDaemonOptions = {}): Promise<DaemonState | null> {
-  const env = options.env ?? process.env;
-  const home = options.home ?? env.OPEN_ARTIFACTS_HOME ?? undefined;
+  const home = options.home ?? homeFromEnv(options.env ?? process.env);
   const running = await readDaemon(home);
   if (!running) return null;
   if (running.pid === process.pid) throw new OpenArtifactsError('invalid_argument', 'The daemon runs in this process: it cannot be stopped from here.');

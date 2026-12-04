@@ -67,6 +67,31 @@ print(json.dumps({"harness": m.HARNESS, "hello": a.bridge._hello}))
     assert.equal(hello.kit.version, version);
   });
 
+  it('reads the names from before 0.23: OPEN_ARTIFACT_* variables, and its old data folder while there is no new one', { skip: skip ?? false }, () => {
+    const hermesHome = mkdtempSync(join(tmpdir(), 'oa-hermes-legacy-'));
+    try {
+      const load = () => {
+        const env = { ...process.env, HERMES_HOME: hermesHome, OPEN_ARTIFACT_HERMES_AGENT_NAME: 'Old name', PYTHONDONTWRITEBYTECODE: '1' };
+        for (const key of ['OPEN_ARTIFACTS_HERMES_AGENT_NAME', 'OPEN_ARTIFACTS_HERMES_DATA', 'OPEN_ARTIFACT_HERMES_DATA']) delete env[key];
+        const run = spawnSync('python3', ['-c', `
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("oa_hermes", sys.argv[1] + "/__init__.py", submodule_search_locations=[sys.argv[1]])
+m = importlib.util.module_from_spec(spec); sys.modules["oa_hermes"] = m; spec.loader.exec_module(m)
+print(json.dumps({"agent": m.AGENT_NAME, "data": str(m._data_dir())}))
+`, plugin], { encoding: 'utf8', env });
+        assert.equal(run.status, 0, run.stderr);
+        return JSON.parse(run.stdout);
+      };
+      assert.deepEqual(load(), { agent: 'Old name', data: join(hermesHome, 'plugin_data', 'open-artifacts') });
+      mkdirSync(join(hermesHome, 'plugin_data', 'open-artifact'), { recursive: true });
+      assert.equal(load().data, join(hermesHome, 'plugin_data', 'open-artifact'));
+      mkdirSync(join(hermesHome, 'plugin_data', 'open-artifacts'));
+      assert.equal(load().data, join(hermesHome, 'plugin_data', 'open-artifacts'));
+    } finally {
+      rmSync(hermesHome, { recursive: true, force: true });
+    }
+  });
+
   // 2026-11-27: the release's hermes/ folder carries the runtime, but the plugin ran only the `open-artifacts` on the
   // PATH, so a folder installed as the README says answered every tool call `unavailable`.
   it('runs the runtime its folder carries, else the one on the PATH, unless OPEN_ARTIFACTS_CLI says otherwise', { skip: skip ?? false }, () => {
@@ -117,7 +142,7 @@ describe('the Hermes plugin\'s bridge', { skip: skip ?? false }, () => {
   it('fails only the requests of the process that ended, gives up a write the child does not take, and on Windows ends the bridge below the shell but not the daemon', { timeout: 60_000 }, () => {
     const run = spawnSync('python3', [join(here, 'bridge_cases.py')], { encoding: 'utf8', timeout: 50_000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
-    assert.deepEqual(run.stdout.trim().split(/\r?\n/), ['stale-exit ok', 'stuck-write ok', ...(process.platform === 'win32' ? ['tree-kill ok'] : [])]);
+    assert.deepEqual(run.stdout.trim().split(/\r?\n/), ['stale-exit ok', 'stuck-write ok', 'legacy-home ok', ...(process.platform === 'win32' ? ['tree-kill ok'] : [])]);
   });
 });
 

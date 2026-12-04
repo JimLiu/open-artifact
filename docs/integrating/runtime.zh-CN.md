@@ -113,7 +113,7 @@ thread 模式的限制：
 
 生效的策略按以下顺序，第一个匹配的为准：
 
-1. **机器。** `OPEN_ARTIFACTS_RUNTIME_UPDATE=off`，或一个内容为 `{"runtimeUpdate": "off"}` 的机器策略文件（`$OPEN_ARTIFACTS_MACHINE_POLICY`，否则 `/Library/Application Support/Open Artifacts/policy.json`、`/etc/open-artifacts/policy.json`、`%ProgramData%\Open Artifacts\policy.json`），会关闭检查和更新。
+1. **机器。** `OPEN_ARTIFACTS_RUNTIME_UPDATE=off`，或一个内容为 `{"runtimeUpdate": "off"}` 的机器策略文件（`$OPEN_ARTIFACTS_MACHINE_POLICY`，否则 `/Library/Application Support/Open Artifacts/policy.json`、`/etc/open-artifacts/policy.json`、`%ProgramData%\Open Artifacts\policy.json`；这个文件不存在时，读 0.23 之前放在 `Open Artifact` 或 `/etc/open-artifact/` 下的那个），会关闭检查和更新。
 2. **人。** `settings.json` 的 `runtime.update`，用 `open-artifacts runtime policy auto|prompt|bundled` 设置（`default` 删除它）。
 3. **适配器。** 已登记运行时里最保守的 `update`；说 `bundled` 的适配器弃权，除非所有适配器都说 `bundled`。
 4. `prompt`。

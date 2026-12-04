@@ -34,7 +34,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cp } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import {
   LEGACY_PROTOCOLS,
@@ -73,6 +73,7 @@ import {
   type RuntimeUpdatePolicy,
   type RuntimeUpdateResult,
 } from '@openartifactsai/protocol';
+import { legacyMachinePolicyFile, newOrLegacy } from './legacy.ts';
 import { ensureDir, files, openArtifactsHome, readJson, writeJson } from './paths.ts';
 
 /** The npm package a runtime is. */
@@ -139,12 +140,16 @@ export function saveRuntimeSettings(patch: { [K in keyof RuntimeSettings]?: Runt
   writeJson(files.settings(), next);
 }
 
-/** The machine policy file this computer's administrator may place. */
-export function machinePolicyFile(env: NodeJS.ProcessEnv = process.env): string {
+/** The machine policy file this computer's administrator may place (the one placed before 0.23 when only that is there). */
+export function machinePolicyFile(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
   if (env.OPEN_ARTIFACTS_MACHINE_POLICY) return env.OPEN_ARTIFACTS_MACHINE_POLICY;
-  if (process.platform === 'darwin') return '/Library/Application Support/Open Artifacts/policy.json';
-  if (process.platform === 'win32') return join(env.ProgramData || 'C:\\ProgramData', 'Open Artifacts', 'policy.json');
-  return '/etc/open-artifacts/policy.json';
+  const file =
+    platform === 'darwin'
+      ? '/Library/Application Support/Open Artifacts/policy.json'
+      : platform === 'win32'
+        ? win32.join(env.ProgramData || 'C:\\ProgramData', 'Open Artifacts', 'policy.json')
+        : '/etc/open-artifacts/policy.json';
+  return newOrLegacy(file, legacyMachinePolicyFile(env, platform));
 }
 
 /** Whether updates are off for the whole computer, and by what. */

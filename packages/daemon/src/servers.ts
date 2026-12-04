@@ -31,7 +31,8 @@ import {
   type TypeServerStatus,
 } from '@openartifactsai/protocol';
 import { nodeChildren, startChild, type NodeChild, type NodeChildrenMode } from './node-children.ts';
-import { ensureDir, files, readJson, writeJson } from './paths.ts';
+import { adoptLegacyEnv, withLegacyEnv } from '@openartifactsai/harness-kit/legacy';
+import { ensureDir, files, openArtifactsHome, readJson, writeJson } from './paths.ts';
 import { isLoopbackUrl, typeLocation, type TypeInfo } from './types.ts';
 
 const KILL_MS = 5_000;
@@ -528,7 +529,11 @@ export class TypeServers {
       OPEN_ARTIFACTS_TYPE_RESTRICTED: type.trusted ? '0' : '1',
     };
     // `node` is this process's own runtime (startChild): a child process, or a worker thread with its own copy of `env`.
-    const env: NodeJS.ProcessEnv = { ...process.env, ...start.env, ...openArtifactsEnv };
+    // The home is the one this daemon found (`connectors.json` is there). Each variable goes under its name from
+    // before 0.23 too, for a type server built with an older SDK; a manifest's `start.env` may still use that name.
+    const typeEnv: NodeJS.ProcessEnv = { ...start.env };
+    adoptLegacyEnv(typeEnv);
+    const env: NodeJS.ProcessEnv = withLegacyEnv({ ...process.env, OPEN_ARTIFACTS_HOME: openArtifactsHome(), ...typeEnv, ...openArtifactsEnv });
     const readyMs = Number(process.env.OPEN_ARTIFACTS_SERVER_READY_MS) || READY_TIMEOUT_MS;
     return new Promise((resolveReady, rejectReady) => {
       let child: NodeChild;

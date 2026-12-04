@@ -43,6 +43,13 @@ except ImportError:  # loaded by path in tests
 
 logger = logging.getLogger(__name__)
 
+# Our variables' names before 0.23 (``OPEN_ARTIFACT_*``, when Open Artifacts was "Open Artifact"), which a Hermes
+# config or shell profile may still set: each counts under its new name when that one is not set. Read first, before
+# anything below reads a variable.
+for _key, _value in list(os.environ.items()):
+    if _key.startswith("OPEN_ARTIFACT_"):
+        os.environ.setdefault("OPEN_ARTIFACTS_" + _key[len("OPEN_ARTIFACT_"):], _value)
+
 PLUGIN_DIR = Path(__file__).resolve().parent
 HARNESS = os.environ.get("OPEN_ARTIFACTS_HERMES_HARNESS", "hermes")
 TOOLSET = "open_artifacts"
@@ -83,7 +90,10 @@ def _data_dir() -> Path:
     if base:
         return Path(base)
     home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
-    return home / "plugin_data" / "open-artifacts"
+    folder = home / "plugin_data" / "open-artifacts"
+    # Kept by the plugin before 0.23 (its sessions and cached tools): used while there is no new one.
+    legacy = home / "plugin_data" / "open-artifact"
+    return legacy if not folder.exists() and legacy.is_dir() else folder
 
 
 def _write_json(path: Path, data: Any) -> None:

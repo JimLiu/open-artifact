@@ -19,6 +19,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 import type { HarnessNudge, SessionRef } from '@openartifactsai/protocol';
+import { withLegacyEnv } from '@openartifactsai/harness-kit/legacy';
 import { nudgeOf } from './harness-profiles.ts';
 
 /** How long a nudge command may run, ms. */
@@ -197,7 +198,8 @@ export function commandEnv(
   home: string,
   alive: (pid: number) => boolean = defaultAlive,
 ): { env: NodeJS.ProcessEnv } | { missing: string } {
-  const env: NodeJS.ProcessEnv = { ...process.env };
+  // Our variables under their names from before 0.23 too: the app may run an older plugin or hook of ours.
+  const env: NodeJS.ProcessEnv = withLegacyEnv(process.env);
   const needs = [...new Set(Object.values(spec.env ?? {}).flatMap((value) => [...String(value).matchAll(/\$\{file\.([A-Za-z0-9_]+)\}/g)].map((m) => m[1]!)))];
   if (!spec.env) return { env };
   const file = spec.envFile ? liveEnvFile(spec.envFile, needs, home, alive) : needs.length ? null : {};

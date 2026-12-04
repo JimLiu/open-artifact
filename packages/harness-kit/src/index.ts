@@ -5,8 +5,9 @@
  * connection, hands messages to sessions and pages to the app's UI. `HarnessClient` is the connection under it, for an
  * app that wants the calls themselves; `ensureDaemon`, `readDaemon` and `api` find the daemon and call its Library API.
  *
- * Entry points: `.` (this file), `./testing` (a fake daemon for an adapter's tests) and `./embed` (browser code that
- * puts a Shell page or the home page into the app's own UI: `embedArtifact`, `embedLibrary`).
+ * Entry points: `.` (this file), `./testing` (a fake daemon for an adapter's tests), `./embed` (browser code that
+ * puts a Shell page or the home page into the app's own UI: `embedArtifact`, `embedLibrary`) and `./legacy` (the
+ * names before 0.23 that are still read: `adoptLegacyEnv`, `resolveHome`; also exported here).
  */
 
 export { api, daemonStartPlan, defaultDaemonBin, ensureDaemon, isOlderVersion, openArtifactsHome, readDaemon, restartDaemon, startDaemonProcess, stopDaemon, type ApiOptions, type DaemonExitSource, type DaemonSpawn, type DaemonStart, type DaemonStartPlan, type EnsureDaemonOptions, type RestartDaemonOptions, type RestartDaemonResult, type StopDaemonOptions } from './daemon.ts';
@@ -36,6 +37,26 @@ export {
   type RuntimeRecord,
   type RuntimesFile,
 } from './runtimes.ts';
+export {
+  DEFAULT_HOME,
+  DEFAULT_HOME_WORKSPACE,
+  ENV_PREFIX,
+  LEGACY_ENV_PREFIX,
+  LEGACY_HOME,
+  LEGACY_HOME_WORKSPACE,
+  adoptLegacyEnv,
+  defaultHomeWorkspace,
+  envValue,
+  expandUserHome,
+  homeFromEnv,
+  legacyEnvName,
+  resolveHome,
+  resolveHomeDetail,
+  withLegacyEnv,
+  type HomeChoice,
+  type HomeResolution,
+  type ResolveHomeOptions,
+} from './legacy.ts';
 export { HarnessClient, NO_REPLY, type ClientCallHandlers, type HarnessClientOptions, type HarnessConnectionState, type HelloExtras } from './client.ts';
 export {
   KIT,

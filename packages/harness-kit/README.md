@@ -196,3 +196,11 @@ It answers `skill.get` (the protocol's template for your caps) and `commands.lis
   top-level view; `switcher` hides the Shell's artifact switcher, `onSaved` and `saved` give the page's save state,
   `onModelUse` and `onModelNotice` what the hidden Shell bar's AI mark and notice would show) and
   `embedLibrary` (the home page). Reference: [docs/spec/embed.md](../../docs/spec/embed.md).
+- `./legacy` (also exported from `.`): the names from before 0.23, when Open Artifacts was "Open Artifact", that
+  installs still use. `adoptLegacyEnv(env)` copies each `OPEN_ARTIFACT_*` variable to its `OPEN_ARTIFACTS_*` name when
+  that one is unset (call it first thing in a process's entry; `ensureDaemon` and `createHarness` also read both).
+  `resolveHome()` finds the home: a named home as is; else `~/.agents/open-artifacts`, after renaming
+  `~/.agents/open-artifact` to it and leaving a link at the old path when only the old one exists; the old one when
+  both are folders (nothing is moved, and `open-artifacts doctor` says so). `resolveHomeDetail()` also says which
+  case it was. `withLegacyEnv(env)` gives a child process both spellings, and `defaultHomeWorkspace()` is
+  `~/OpenArtifacts`, or `~/OpenArtifact` when only that one exists.

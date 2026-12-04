@@ -194,7 +194,7 @@ It is a Harness API host like the examples, built on `@openartifactsai/harness-k
   the browser when neither worked, or the running app declined. A host that shows the page itself (`host.open` of the
   caller) comes first and is unaffected. `Artifact open` answers `opened_in: "desktop"`; doctor's conformance open
   step warns on it. The launcher has unit tests only, no run on a real machine.
-- **Profile**: a development build refuses the default home and port 4800 and keeps Electron's folders under
+- **Profile**: a development build refuses the default home (and the one from before 0.23) and port 4800 and keeps Electron's folders under
   `<home>/desktop/`; so does a test-mode run of the packaged app. Test mode only: `--locale`, `--theme` (both before
   the settings), `--thumbnails`, `--offline` (every session's requests past this computer refused and listed).
 - **Packaging** (`apps/desktop/scripts/package.ts`): a folder-form arm64 `.app`, the code in `app.asar`, the runtime
@@ -577,6 +577,34 @@ at a file that exists in this repository.
   `similarTo` and `relatedTo` to it. `inFolder` makes an artifact at a workspace's top count as the workspace's (in
   every mode). A refused precondition (`if_match` conflict) carries `executionStatus: "not_executed"`, set by the
   dispatcher only (an action's own is removed). Tested in `e2e/workspace-confinement.test.mjs`.
+- **Names from before 0.23** (when Open Artifacts was "Open Artifact"): the new names are the only ones written; the
+  old ones are read where installs, older runtimes or a person's files still use them, and are defined only in
+  `packages/harness-kit/src/legacy.ts` (exported as `@openartifactsai/harness-kit/legacy` and from `.`),
+  `packages/daemon/src/legacy.ts` and one small module per other package. Every process entry first imports a
+  side-effect module that calls `adoptLegacyEnv` (each `OPEN_ARTIFACT_*` variable copied to its `OPEN_ARTIFACTS_*`
+  name when that one is unset; an empty value counts as set): `packages/daemon/src/bin/legacy-env.ts`,
+  `packages/type-server/src/legacy-env.ts` (the same rule inline, so the self-hosted site, which imports the type
+  server, does not depend on the kit), the skill's `open-artifacts.mjs`, the plugins' servers and extensions, the
+  examples, and the kit's `createHarness`/`ensureDaemon` for the env they are given; a type server built with the SDK
+  reads either name (`envOrLegacy` in `packages/server-sdk/src/legacy-env.ts`, for a daemon of 0.22). Children get
+  both spellings (`withLegacyEnv`: the daemon's type servers in `servers.ts`, the kit's daemon start, which also sets
+  `OPEN_ARTIFACT_HOME` to the home it found so an older runtime uses the same one). `resolveHomeDetail` finds the home
+  (`paths.ts` `homeResolution()` keeps it): a named home that is not one of the two defaults is used as is; else, with
+  `~/.agents/open-artifacts` a folder, it is used unless `~/.agents/open-artifact` is a real folder too, then the old
+  one is used and nothing moves (`both`); with only the old one, it is renamed to the new path and a link (a junction
+  on Windows) is left at the old one (`moved`; if the link cannot be made the rename is undone, and a failed rename
+  uses the old one, `move-failed`); with neither, the new one. It checks the new folder before the old one so a
+  process that lost a race to rename sees the winner's folder; the result is cached per user home. The daemon logs the
+  choice's `note` to `daemon.log`, and the `home` doctor check warns with its `fix` for `both` and `move-failed`.
+  Desktop's `profile.ts` resolves it only for an unguarded run (`findHome`), and a guarded one refuses either default.
+  Also read: the project file `.agents/open-artifact/settings.json` when the new one is missing
+  (`projectSettingsFileIn`; `config set --project` writes whichever exists), the project marker
+  `.open-artifact-project.json`, `~/OpenArtifact` as the default `homeWorkspace` when `~/OpenArtifacts` is missing
+  (`defaultHomeWorkspace`, also Desktop's `folders.ts`), the machine policy file under `Open Artifact`/`open-artifact`
+  (`newOrLegacy`), the host's `~/.open-artifact-host` (`dataDirOf`) and the motion type's old TTS cache. Tested in
+  `packages/harness-kit/test/legacy.test.ts`, `packages/daemon/test/legacy-names.test.ts`,
+  `packages/type-server/test/legacy-env.test.ts`, `packages/host/test/data-dir.test.ts` and
+  `e2e/legacy-home.test.mjs`. User docs: `docs/settings.md#names-from-before-023`.
 
 - **Types people make**: `open-artifacts types new | check | from | enable | disable | trust | untrust | list` and the
   Library routes `types.new`, `types.check`, `types.from`, `types.enable`, `types.disable`, `types.trust`
@@ -859,7 +887,7 @@ Agent apps integrate through the Harness API, JSON-RPC 2.0 over the WebSocket `/
 
 The kit (`packages/harness-kit/src/`) mirrors this from the app side: `harness.ts` (`createHarness`), `client.ts`
 (the JSON-RPC client), `runtimes.ts` (which runtime to start), `daemon.ts` (`ensureDaemon`; a host's `daemon.spawn` starts
-the process itself, as an Electron app does with `utilityProcess.fork`), `skill.ts`, `context.ts`, `embed/` and `testing.ts`.
+the process itself, as an Electron app does with `utilityProcess.fork`), `skill.ts`, `context.ts`, `legacy.ts` (the names before 0.23), `embed/` and `testing.ts`.
 Shell-side, `packages/shell/src/shell/bridge.ts`, `view-channel.ts` and `lib/host-origins.ts` speak the host messages
 of `packages/protocol/src/shell.ts`. `bridge.ts` relays the page's `saved` and `leaveLosesWork` to the host as `saved`
 (deduplicated, `null` while a page loads); `caps.switcher` (`offersSwitch` in `shell/model.ts`) drops the title menu's

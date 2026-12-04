@@ -35,6 +35,14 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+// Our variables' names before 0.23 (`OPEN_ARTIFACT_*`, when Open Artifacts was "Open Artifact"), which an older skill
+// or a shell profile may still set: each counts under its new name when that one is not set.
+for (const key of Object.keys(process.env)) {
+  if (!key.startsWith('OPEN_ARTIFACT_')) continue;
+  const name = 'OPEN_ARTIFACTS_' + key.slice('OPEN_ARTIFACT_'.length);
+  if (process.env[name] === undefined) process.env[name] = process.env[key];
+}
+
 const SDK = '@speech-sdk/core';
 const SDK_VERSION = '0.38.0';
 const MOST_LINES = 100;
@@ -226,9 +234,12 @@ function findSdk(args) {
   }
   const local = entry(process.cwd());
   if (local) return local;
-  const base = process.env.OPEN_ARTIFACTS_TTS_CACHE ?? join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'open-artifacts', 'tts');
+  const cache = process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache');
+  const base = process.env.OPEN_ARTIFACTS_TTS_CACHE ?? join(cache, 'open-artifacts', 'tts');
   const candidates = [join(base, SDK_VERSION), join(tmpdir(), 'open-artifacts-tts', SDK_VERSION)];
-  for (const dir of candidates) {
+  // Installed before 0.23, into the cache folders' old names: used where they are (a new install goes into the new one).
+  const legacy = [...(process.env.OPEN_ARTIFACTS_TTS_CACHE ? [] : [join(cache, 'open-artifact', 'tts', SDK_VERSION)]), join(tmpdir(), 'open-artifact-tts', SDK_VERSION)];
+  for (const dir of [...candidates, ...legacy]) {
     const found = entry(dir);
     if (found) return found;
   }

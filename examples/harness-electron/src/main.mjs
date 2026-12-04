@@ -10,6 +10,7 @@
  */
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { join } from 'node:path';
+import { adoptLegacyEnv } from '@openartifactsai/harness-kit';
 import { ScriptedAgent } from '../../harness-node/agent.mjs';
 import { OriginAllowlist } from '../../harness-node/allowlist.mjs';
 import { followArtifacts } from '../../harness-node/artifacts.mjs';
@@ -20,6 +21,9 @@ import { registerTools } from '../../harness-node/tools.mjs';
 import { describeWake, wakeHandler } from '../../harness-node/wakes.mjs';
 import { spawnDaemonInUtilityProcess, stopDaemonUtilityProcess } from './daemon-spawn.mjs';
 import { ArtifactPane } from './pane.mjs';
+
+// First: variables set under their names from before 0.23 (`OPEN_ARTIFACT_*`) count as their new ones.
+adoptLegacyEnv();
 
 // The bundle sits in `out/`, beside `preload.cjs`; the renderer is in `../renderer`.
 const here = import.meta.dirname;

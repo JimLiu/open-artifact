@@ -17,7 +17,7 @@ import { REMOTE_CHECKS } from './doctor-remote.ts';
 import { ownRuntime } from './client.ts';
 import { generateOf, harnessProfile } from './harness-profiles.ts';
 import { cliAvailable } from './models/cli/provider.ts';
-import { files, runnerFacts } from './paths.ts';
+import { files, homeResolution, runnerFacts } from './paths.ts';
 import { runtimeStatus } from './runtime.ts';
 import { loadSettings } from './settings.ts';
 import { TypeRegistry } from './types.ts';
@@ -50,7 +50,10 @@ const home: DoctorCheck = {
     } catch {
       return { status: 'fail', message: `The home ${home} is not writable`, fix: `Give your user write access to ${home} (or set OPEN_ARTIFACTS_HOME to a folder of yours).` };
     }
-    return { status: 'ok', message: `Home ${home}` };
+    // The home from before 0.23 (`~/.agents/open-artifact`) kept where it is: both folders are there, or it could not move.
+    const found = homeResolution();
+    if (found.path === home && found.fix && (found.choice === 'both' || found.choice === 'move-failed')) return { status: 'warn', message: found.note ?? `Home ${home}`, fix: found.fix };
+    return { status: 'ok', message: found.path === home && found.note ? `Home ${home}. ${found.note}` : `Home ${home}` };
   },
 };
 

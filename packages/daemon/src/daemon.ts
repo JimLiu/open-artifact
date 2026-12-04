@@ -118,7 +118,7 @@ import { startOf } from './harness-profiles.ts';
 import { profileSessionModels, profileStarterHarness, profileStarters, startProfileSession } from './session-starter.ts';
 import { HostStarters, hostStarterOf } from './host-starters.ts';
 import { HOME_HARNESS, Ownership, ownerGoneMs } from './ownership.ts';
-import { ensureDir, expandHome, files, inside, openArtifactsHome, readJson, realInside, writeJson } from './paths.ts';
+import { ensureDir, expandHome, files, homeResolution, inside, openArtifactsHome, readJson, realInside, writeJson } from './paths.ts';
 import { ACTION_CALL_MS, TypeServers } from './servers.ts';
 import { badModeVariable, nodeChildren } from './node-children.ts';
 import { readPreset, type CloudPreset } from './preset.ts';
@@ -1047,6 +1047,9 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     this.timer = setInterval(() => this.tick(), 30_000);
     this.timer.unref?.();
     this.log(`daemon ${VERSION} listening at ${this.origin} (home ${openArtifactsHome()})`);
+    // The home from before 0.23: moved here, or kept where it is (and why).
+    const homeNote = homeResolution().note;
+    if (homeNote) this.log(homeNote);
     const badChildren = badModeVariable();
     if (badChildren) this.log(badChildren);
     try {
