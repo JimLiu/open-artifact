@@ -11,6 +11,7 @@ import type { CloudInfo, ConnectStart, RemoteInfo } from '../lib/publish.ts';
 import { withAsk, withoutAsks } from './grant.ts';
 import { hasExportTab, normalizeReport, type HostInfo, type SentMessage } from './model.ts';
 import { noticeOnEvent, type UsageNotice } from './usage.ts';
+import { bootAsKept } from './snapshot.ts';
 
 /** Which tab of the Share panel shows. */
 export type ShareTab = 'share' | 'export';
@@ -144,7 +145,10 @@ export interface ShellState {
 
 /** Changes to the Shell's state. */
 export interface ShellActions {
-  /** Sets the boot (a new frame); `canRetry` offers to try again from its problem state. */
+  /**
+   * Sets the boot (a new frame); `canRetry` offers to try again from its problem state. A snapshot view's boot is kept
+   * as a viewer's with no daemon behind it (`bootAsKept`).
+   */
   setBoot(boot: ShellBoot | null, error?: string | null, canRetry?: boolean): void;
   setPageReady(ready: boolean): void;
   setArtifact(artifact: ArtifactDetail | null): void;
@@ -223,11 +227,14 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   usagePanelOpen: false,
   usageNotice: null,
 
-  setBoot: (boot, error = null, canRetry = false) => set((state) => ({
-    boot, bootError: error, canRetry, bootGen: state.bootGen + 1,
-    pageReady: !boot?.pending && (!boot?.page || !!boot.empty || !!boot.problem),
-    report: {}, rememberedChrome: boot && (boot.pending || (boot.page && !boot.empty && !boot.problem)) ? restoreSlots(boot.id) : {},
-  })),
+  setBoot: (given, error = null, canRetry = false) => set((state) => {
+    const boot = given && bootAsKept(given);
+    return {
+      boot, bootError: error, canRetry, bootGen: state.bootGen + 1,
+      pageReady: !boot?.pending && (!boot?.page || !!boot.empty || !!boot.problem),
+      report: {}, rememberedChrome: boot && (boot.pending || (boot.page && !boot.empty && !boot.problem)) ? restoreSlots(boot.id) : {},
+    };
+  }),
   setFrameLoading: () => set({ report: {}, pageReady: false }),
   setPageReady: (pageReady) => set({ pageReady }),
   setArtifact: (artifact) => set({ artifact }),

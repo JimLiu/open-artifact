@@ -839,6 +839,28 @@ export interface ShellBoot {
    * or a cloud host (which always saves in the browser).
    */
   computer?: ShellComputer;
+  /**
+   * The Shell shows a read-only snapshot of the artifact to anyone with a link ({@link ShellSnapshot}): its bar has
+   * no title menu, Share, History, comments, Ask, peers, save state, account or Close, only the brand link, the title,
+   * the read-only mark, when the snapshot was updated, and the embedding page's own main action and menu
+   * (`setSnapshotActions` in the Shell's `snapshot.ts`). Set only by a page that mounts the Shell itself with a
+   * capability broker that answers from the snapshot; the Shell then reads the boot as a viewer's with no daemon behind
+   * it (`typeServer: { role: 'viewer' }`, whatever `typeServer` says) and leaves out the Ask pane. Absent: the bar as
+   * the role and the host give it.
+   */
+  snapshot?: ShellSnapshot;
+}
+
+/** {@link ShellBoot.snapshot}: the static part of a snapshot view's bar. Every string is the embedding page's, already translated. */
+export interface ShellSnapshot {
+  /**
+   * The bar's "home" control at its left: a link (same tab) with the embedding page's small image, or the Open
+   * Artifact mark when `logoUrl` is absent. `href` and `logoUrl`: an `https:`/`http:` URL or a path on this origin
+   * (anything else is dropped). `label` is the link's name (shown beside the mark on a wide bar). Absent: no mark.
+   */
+  brand?: { label: string; href: string; logoUrl?: string };
+  /** When the snapshot was last updated (ISO 8601): "Updated 27 minutes ago", the full date and time on hover. Absent: not said. */
+  updatedAt?: string;
 }
 
 /** {@link ShellBoot.computer}: what the Shell needs to know of the computer its server runs on. */
