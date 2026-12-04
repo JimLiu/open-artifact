@@ -102,6 +102,7 @@ import {
   type SessionStartResult,
   type AdapterSampleCaps,
   TAKE_OVER_OTHER_HOME,
+  webShareAccountUrl,
 } from '@open-artifact/protocol';
 import { archiveEntries, sendArchive as sendFolderArchive, zipBytes } from '@open-artifact/server-sdk/zip';
 import { DATA_TYPE, DataRefresher } from './data-refresh.ts';
@@ -3419,7 +3420,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const record = this.store.require(body.id ?? body.url);
         this.store.remove(record.id);
         // Deleting is undone by restoring the record: a share to the web stays live, and the answer says where it stops.
-        const shared = record.share ? { webShare: { url: record.share.url, manage: new URL(record.share.endpoint).origin } } : {};
+        const shared = record.share ? { webShare: { url: record.share.url, manage: webShareAccountUrl(record.share.endpoint) } } : {};
         if (record.share) this.log(`share: ${record.id} was deleted here; its share ${record.share.url} stays live until the person stops it`);
         return sendJson(res, 200, { deleted: record.id, folderKept: record.root, ...shared });
       }

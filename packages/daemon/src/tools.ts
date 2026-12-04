@@ -56,6 +56,7 @@ import {
   publishFilesOfList,
   findCommentThread,
   restrictedTypeNotice,
+  webShareAccountUrl,
 } from '@open-artifact/protocol';
 import { WorkspaceDirectory } from '@open-artifact/protocol/workspace-files';
 import type { HarnessHub } from './harness.ts';
@@ -655,7 +656,7 @@ export class Tools {
         this.o.store.remove(record.id);
         // A share to the web is the person's: an agent's delete never stops it, and says that it stays live.
         const shared = record.share
-          ? ` It is still shared to the web at ${record.share.url}: anyone with that link can still open it. Tell the person; only they can stop it (in the share service's dashboard, ${new URL(record.share.endpoint).origin}).`
+          ? ` It is still shared to the web at ${record.share.url}: anyone with that link can still open it. Tell the person; only they can stop it (on the share service's page for their shares, ${webShareAccountUrl(record.share.endpoint)}).`
           : '';
         return { deleted: artifactUrl(record.id), note: `The record is gone; the folder ${record.root} stays.${shared}`, ...(record.share ? { web_share: record.share.url } : {}) };
       }

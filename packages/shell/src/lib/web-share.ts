@@ -5,6 +5,7 @@
  * The section never shows an error code by itself: every failure is a sentence that says what happened and what to do.
  */
 
+import { webShareAccountUrl } from '@open-artifact/protocol';
 import type { ShellBoot, WebShareAccountView, WebShareEnded, WebShareErrorDetail, WebShareFacts, WebShareLeftOut, WebShareProgress, WebShareStatusView } from '@open-artifact/protocol';
 import { bytesText } from './format.ts';
 import { hostLabel, type Said } from './publish.ts';
@@ -218,11 +219,7 @@ export function endedText(ended: WebShareEnded): Said {
   return { key: 'wsGoneElsewhere' };
 }
 
-/** Where all of the person's shares are managed: the share service's own site (its origin). */
+/** Where all of the person's shares are managed: the share service's own page for them. */
 export function manageUrl(endpoint: string): string {
-  try {
-    return new URL(endpoint).origin;
-  } catch {
-    return endpoint;
-  }
+  return webShareAccountUrl(endpoint);
 }

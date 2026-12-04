@@ -249,7 +249,7 @@ test('deleting a shared artifact keeps its link (deleting is undone by a restore
   const share = daemon.store.require(deck.id).share!;
   const deleted = await api<{ deleted: string; folderKept: string; webShare?: { url: string; manage: string } }>(state, LIBRARY_ROUTES.delete, { id: deck.id });
   assert.equal(deleted.deleted, deck.id);
-  assert.deepEqual(deleted.webShare, { url: share.url, manage: fake.origin });
+  assert.deepEqual(deleted.webShare, { url: share.url, manage: `${fake.origin}/account` });
   assert.equal(fake.shares.get(share.id)?.status, 'live', 'the share is not stopped');
   assert.equal((await fetch(share.url)).status, 200);
   // Restored: the record has its share again, and stopping still works.

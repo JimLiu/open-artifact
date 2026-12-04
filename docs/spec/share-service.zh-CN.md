@@ -55,7 +55,7 @@
 
 ## 服务的 API
 
-客户端使用协议 `1`，位于 `<endpoint>/api/v1` 下。正文是 JSON；失败是 `{ "error": { "code", "message", … } }`。除 `meta` 和设备相关调用外，每个调用都带 `Authorization: Bearer <token>`。从不跟随重定向。
+客户端使用协议 `1`，位于 `<endpoint>/api/v1` 下。正文是 JSON；失败是 `{ "error": { "code", "message", … } }`。除 `meta` 和设备相关调用外，每个调用都带 `Authorization: Bearer <token>`。从不跟随重定向。客户端自己拼出的地址只有一个：管理这个人所有分享的页面 `<endpoint>/account`（**管理所有分享**）。
 
 | 调用 | 作用 |
 | --- | --- |

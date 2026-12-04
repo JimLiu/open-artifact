@@ -29,10 +29,10 @@ import {
 const en = (said: Said): string => translate('en', said.key, said.vars);
 const zh = (said: Said): string => translate('zh-CN', said.key, said.vars);
 
-const account = (over: Partial<WebShareAccountView> = {}): WebShareAccountView => ({ enabled: true, endpoint: 'https://app.openartifact.net', signedIn: true, user: { id: 'u', name: 'Pat' }, device: null, ...over });
+const account = (over: Partial<WebShareAccountView> = {}): WebShareAccountView => ({ enabled: true, endpoint: 'https://openartifact.net', signedIn: true, user: { id: 'u', name: 'Pat' }, device: null, ...over });
 const progress = (over: Partial<WebShareProgress> = {}): WebShareProgress => ({ phase: 'uploading', kind: 'start', files_done: 1, files_total: 4, bytes_done: 250, bytes_total: 1000, files_kept: 0, error: null, code: null, at: '2026-01-01T00:00:00.000Z', ...over });
 const status = (over: Partial<WebShareStatusView> = {}): WebShareStatusView => ({ id: 'art_1', enabled: true, share: null, progress: null, auto: { on: false, next_at: null, last_error: null, code: null }, behind: false, ended: null, ...over });
-const share = { id: 's1', url: 'https://openartifacts.net/a/s1', endpoint: 'https://app.openartifact.net', content_id: 'c1', updated_at: '2026-01-01T00:00:00.000Z', allow_copy: true, auto: false, digest: 'd' };
+const share = { id: 's1', url: 'https://openartifacts.net/a/s1', endpoint: 'https://openartifact.net', content_id: 'c1', updated_at: '2026-01-01T00:00:00.000Z', allow_copy: true, auto: false, digest: 'd' };
 
 describe('when the section shows', () => {
   it('only on the local daemon that can share: not a cloud host, not a type server, not an older daemon', () => {
@@ -89,7 +89,7 @@ describe('the upload and the confirmation', () => {
 });
 
 describe('failures as sentences', () => {
-  const host = 'https://app.openartifact.net';
+  const host = 'https://openartifact.net';
   it('every service code and the daemon’s own become a sentence that is not the code', () => {
     const codes = [...WEB_SHARE_ERROR_CODES, 'share_disabled', 'not_granted', 'connect_failed', 'cancelled', 'error', 'server_failed', 'invalid_argument'];
     for (const code of codes) {
@@ -117,9 +117,9 @@ describe('failures as sentences', () => {
   });
 
   it('signed out, suspended, offline, the daemon not answering, a share gone or taken down', () => {
-    assert.equal(en(webShareFailure({ code: 'unauthorized', message: '', status: 401 }, host)), 'You are signed out of app.openartifact.net. Sign in again, then try again.');
-    assert.equal(en(webShareFailure({ code: 'suspended', message: '', status: 403 }, host)), 'Your account on app.openartifact.net is suspended, so nothing can be shared or updated.');
-    assert.equal(en(webShareFailure({ code: 'connect_failed', message: '', status: 502 }, host)), "Can't reach app.openartifact.net. Check your connection, then try again.");
+    assert.equal(en(webShareFailure({ code: 'unauthorized', message: '', status: 401 }, host)), 'You are signed out of openartifact.net. Sign in again, then try again.');
+    assert.equal(en(webShareFailure({ code: 'suspended', message: '', status: 403 }, host)), 'Your account on openartifact.net is suspended, so nothing can be shared or updated.');
+    assert.equal(en(webShareFailure({ code: 'connect_failed', message: '', status: 502 }, host)), "Can't reach openartifact.net. Check your connection, then try again.");
     assert.equal(webShareFailure({ code: 'whatever', message: '', status: 0 }, host).key, 'pubNoDaemon');
     assert.equal(webShareFailure({ code: 'conflict', message: 'art_1 is shared already (x).', status: 409 }, host).key, 'wsAlreadyShared');
     assert.equal(webShareFailure({ code: 'conflict', message: 'The share is removed.', status: 409 }, host).key, 'wsGone');
@@ -144,8 +144,9 @@ describe('failures as sentences', () => {
     for (const key of keys) assert.notEqual(translate('zh-CN', key), translate('en', key), key);
   });
 
-  it('manage all shares is the service’s own site', () => {
-    assert.equal(manageUrl('https://app.openartifact.net/api'), 'https://app.openartifact.net');
+  it('manage all shares is the service’s own page for them', () => {
+    assert.equal(manageUrl('https://openartifact.net/api'), 'https://openartifact.net/account');
+    assert.equal(manageUrl('http://localhost:8788'), 'http://localhost:8788/account');
     assert.equal(manageUrl('not a url'), 'not a url');
   });
 });

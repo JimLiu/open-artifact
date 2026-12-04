@@ -23,7 +23,7 @@ The panel's **Anyone with the link** section, on your own computer's daemon:
    not show yet, out of quota) it says why and offers no Share button.
 3. **Shared.** The link with Copy and Open, when it was last updated, **Update now** when the artifact changed since,
    the **Automatic updates** and **Allow copies** switches, and **Stop sharing** (it asks first). The account row
-   names who is signed in, with Sign out and **Manage all shares** (the service's own site).
+   names who is signed in, with Sign out and **Manage all shares** (the service's page for them, `<endpoint>/account`).
 
 A failure is said in words, with what to do (sign in again, try again in a few minutes, remove big files). A share the
 service took down, or that you stopped from another computer, says so in the panel. The Share button, the home page
@@ -95,7 +95,7 @@ link. A share stopped elsewhere (at the service's site or from another computer)
 
 | Key | Default | Means |
 | --- | --- | --- |
-| `share.endpoint` | `https://app.openartifact.net` | The share service. An `https` address; plain `http` only for this computer (`localhost`, `127.0.0.1`). |
+| `share.endpoint` | `https://openartifact.net` | The share service. An `https` address; plain `http` only for this computer (`localhost`, `127.0.0.1`). |
 | `share.enabled` | `true` | `false` turns sharing to the web off on this computer: nothing new is shared or updated, the Share panel no longer offers it, and links already shared keep working. You can still stop them (`share <id> --stop`, or Stop in the panel), see them (`share list`) and read them again (`--refresh`). |
 
 ```bash

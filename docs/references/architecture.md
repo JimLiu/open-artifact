@@ -802,7 +802,7 @@ conflict merged and retried, and each `files` change event read and merged in pl
 ## Sharing to the web (`webshare`)
 
 One artifact gets a read-only link at the official share service (`share.endpoint`, default
-`https://app.openartifact.net`). The person decides it: the command line (`open-artifact account`, `open-artifact share`,
+`https://openartifact.net`). The person decides it: the command line (`open-artifact account`, `open-artifact share`,
 `packages/daemon/src/cli-share.ts`) and the Shell's Share panel ("Anyone with the link",
 `packages/shell/src/lib/web-share.ts` for its states and sentences, `SharePanel.tsx` for the section) drive the daemon's
 `webshare.*` routes; no MCP tool reaches

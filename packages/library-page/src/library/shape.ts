@@ -1,6 +1,7 @@
 /**
  * The daemon's Library API answers, in the page's shapes (routes.ts): what a host's routes answer the page with.
  */
+import { webShareAccountUrl } from '@open-artifact/protocol';
 import type { ArtifactView, TypeView } from '@open-artifact/protocol';
 import type { ArtifactList, DeleteAnswer, OpenAnswer, PageArtifact, TypeTile } from './routes.ts';
 
@@ -15,15 +16,6 @@ export function thumbnailStamp(value: string | null | undefined): string | null 
     return new URL(value, 'http://localhost').searchParams.get('v') ?? value;
   } catch {
     return value;
-  }
-}
-
-/** An address's origin (where every share of a share service is managed), or the address as it is. */
-function originOf(address: string | undefined): string {
-  try {
-    return new URL(String(address)).origin;
-  } catch {
-    return address ?? '';
   }
 }
 
@@ -45,7 +37,7 @@ export function pageView(a: Partial<ArtifactView>, harness: string): PageArtifac
     updatedAt: a.contentAt ?? a.updatedAt ?? created,
     pinned: !!a.pinned,
     shared: !!a.shared,
-    webShare: a.webShare?.url ? { url: a.webShare.url, manage: originOf(a.webShare.endpoint) } : null,
+    webShare: a.webShare?.url ? { url: a.webShare.url, manage: webShareAccountUrl(a.webShare.endpoint) } : null,
     thumbnail: thumbnailStamp(a.thumbnail),
     openable: !a.typeMissing,
     viewUrl: a.view_url ?? '',

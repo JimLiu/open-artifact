@@ -3,7 +3,8 @@
  *
  * The service is one HTTP API (version 1) at its API origin, `share.endpoint` in the settings
  * ({@link DEFAULT_SHARE_ENDPOINT}). The client (the daemon, for the Shell and the CLI) learns every other address from
- * the API's answers and never builds one itself.
+ * the API's answers and never builds one itself, except the person's own page on the service
+ * ({@link webShareAccountUrl}).
  *
  * - A computer signs in with device approval ({@link WebShareDeviceStart}): the person approves it in the browser; the
  *   daemon keeps the token, per endpoint, in a file of its own (mode 0600). The token is never printed, logged or
@@ -20,13 +21,25 @@
  */
 
 /** The share service's API origin when the settings name none. */
-export const DEFAULT_SHARE_ENDPOINT = 'https://app.openartifact.net';
+export const DEFAULT_SHARE_ENDPOINT = 'https://openartifact.net';
 
 /** The protocol version this client speaks (`GET /api/v1/meta`'s `protocol`). */
 export const WEB_SHARE_PROTOCOL = 1;
 
 /** Where the service's API lives under its origin. */
 export const WEB_SHARE_API_PREFIX = '/api/v1';
+
+/** Where the person manages every share of theirs (and their computers) on the service's origin. */
+export const WEB_SHARE_ACCOUNT_PATH = '/account';
+
+/** The page where every share made at `endpoint` is managed, or `endpoint` as it is when it is not an address. */
+export function webShareAccountUrl(endpoint: string | undefined): string {
+  try {
+    return `${new URL(String(endpoint)).origin}${WEB_SHARE_ACCOUNT_PATH}`;
+  } catch {
+    return endpoint ?? '';
+  }
+}
 
 /** How many files a client uploads at once, at most. */
 export const WEB_SHARE_UPLOADS_AT_ONCE = 6;

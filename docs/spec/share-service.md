@@ -67,7 +67,8 @@ An artifact's view (`ArtifactView.webShare`) carries `{ url, updated_at, auto, a
 
 The client speaks protocol `1`, under `<endpoint>/api/v1`. Bodies are JSON; a failure is
 `{ "error": { "code", "message", … } }`. Every call but `meta` and the device calls carries
-`Authorization: Bearer <token>`. A redirect is never followed.
+`Authorization: Bearer <token>`. A redirect is never followed. The one address the client builds itself is the
+person's page for their shares, `<endpoint>/account` (**Manage all shares**).
 
 | Call | What |
 | --- | --- |
