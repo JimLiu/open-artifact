@@ -365,6 +365,16 @@ describe(TYPE, { skip: skip() }, () => {
       await click("document.querySelector('[aria-label=\"General access\"]')");
       await click("[...document.querySelectorAll('[data-share-menu] [role^=menuitem]')].find(el => el.textContent.includes('Only this computer'))");
       assert.ok(await shell.waitFor("!document.querySelector('[data-share-dot]')"));
+      // 2026-12-04: the Share tab grew taller than the room under the Share button, and the panel moved beside the
+      // button over the sheet, then back under it when Export was picked: a click on an export row just after missed.
+      const panelBox = `(() => { const panel = document.querySelector('[role=dialog][aria-label="Share this artifact"]'); const r = panel.getBoundingClientRect();
+        return { side: panel.dataset.side, x: Math.round(r.x), y: Math.round(r.y), under: r.top >= (${share}).getBoundingClientRect().bottom }; })()`;
+      const onShare = await shell.evaluate(panelBox);
+      assert.deepEqual([onShare.side, onShare.under], ['bottom', true], 'the Share panel is not under its button: ' + JSON.stringify(onShare));
+      await click(textButton('Export'));
+      await new Promise(done => setTimeout(done, 200));
+      const onExport = await shell.evaluate(panelBox);
+      assert.deepEqual([onExport.x, onExport.y], [onShare.x, onShare.y], 'the Share panel moved when Export was picked');
       const downloads = path.join(overrides.HOME, 'Downloads');
       for (const [label, suffix] of [['Excel', '.xlsx'], ['CSV', '.csv']]) {
         if (label === 'CSV') await click(share);

@@ -1923,7 +1923,9 @@ export function SharePanel() {
         }
       />
       <BasePopover.Portal>
-        <BasePopover.Positioner side="bottom" align="end" sideOffset={10} collisionPadding={12} className="z-[1000]">
+        {/* Always under its button: a Share tab taller than the room below scrolls inside the panel, rather than the
+            panel moving beside the button over the page and back under it when the shorter Export tab is picked. */}
+        <BasePopover.Positioner side="bottom" align="end" sideOffset={10} collisionPadding={12} collisionAvoidance={{ fallbackAxisSide: 'none' }} className="z-[1000]">
           <BasePopover.Popup
             aria-label={t('shareTitle')}
             className="relative flex max-h-[min(var(--available-height),calc(100vh-24px))] w-[min(460px,calc(100vw-24px))] origin-[var(--transform-origin)] flex-col rounded-2xl bg-surface text-[13px] text-fg shadow-popup outline-none transition-[opacity,transform] duration-100 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0"
