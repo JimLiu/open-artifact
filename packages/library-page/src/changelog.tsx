@@ -3,6 +3,7 @@
  *
  *   - {@link WhatsNewPanel}: once a new version is installed, what it brings, at the top of the page until Got it;
  *   - {@link UpcomingNotes}: in the update's offer (updates.tsx), what the offered version brings;
+ *   - {@link VersionBadge}: the version installed, beside the page's title, with a dot when an update is on offer;
  *   - {@link ChangelogFooter} and {@link ChangelogView}: the version at the foot of the page, and every release in a
  *     dialog, the offered one first.
  */
@@ -20,7 +21,7 @@ import {
 import { usePageEnv, useUpdates, type PageEnv } from './env.tsx';
 import { isKey, type Translate } from './i18n.ts';
 import { inlinePieces, type ReleaseNotes } from './library/changelog.ts';
-import { latestOf } from './library/routes.ts';
+import { isNewer, latestOf } from './library/routes.ts';
 
 export const useChangelog = () => useSyncExternalStore(subscribeChangelog, changelogState);
 
@@ -174,6 +175,23 @@ export function UpcomingNotes() {
         {t('changelog.all')}
       </button>
     </div>
+  );
+}
+
+/** The version installed, beside the page's title: opens the changelog; a dot says an update is on offer. */
+export function VersionBadge() {
+  const { t } = usePageEnv();
+  const { version } = useChangelog();
+  const { updates, offer } = useUpdates();
+  if (version === '') return null;
+  const latest = latestOf(updates);
+  const update = latest !== '' && isNewer(latest, version);
+  const label = update ? `${t('changelog.version', { version })} · ${offer.t('available', { version: latest })}` : t('changelog.version', { version });
+  return (
+    <button type="button" className="oa-version" title={`${label} · ${t('changelog.title')}`} aria-label={label} data-update={update} onClick={openChangelog} data-testid="open-artifact-version">
+      v{version}
+      {update && <span className="oa-version-dot" aria-hidden="true" />}
+    </button>
   );
 }
 

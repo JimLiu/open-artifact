@@ -13,6 +13,11 @@ export const PAGE_CSS = `
 .oa-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;padding-top:28px;margin-bottom:24px}
 :where(.oa-page)[data-platform=darwin] .oa-heading{padding-top:calc(28px + var(--oa-page-top-clearance,0px))}
 .oa-heading h1{margin:0;font-size:20px;font-weight:500;line-height:28px}
+.oa-title{display:flex;align-items:center;gap:8px;min-width:0}
+.oa-version{position:relative;flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border:0;border-radius:10px;background:var(--oa-page-hover-bg);color:var(--oa-page-text-tertiary);font:inherit;font-size:12px;line-height:20px;font-variant-numeric:tabular-nums;cursor:pointer}
+.oa-version:hover{color:var(--oa-page-text-secondary)}
+.oa-version:focus-visible{outline:2px solid var(--oa-page-accent);outline-offset:2px}
+.oa-version-dot{position:absolute;top:-1px;right:-1px;width:7px;height:7px;border-radius:50%;background:var(--oa-page-accent);box-shadow:0 0 0 2px var(--oa-page-bg,transparent)}
 .oa-tools{display:flex;align-items:center;gap:4px;margin-left:auto}
 .oa-tool{position:relative;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:none;color:var(--oa-page-text-secondary);cursor:pointer}
 .oa-tool:hover,.oa-tool[aria-expanded=true]{background:var(--oa-page-hover-bg);color:var(--oa-page-text-primary)}

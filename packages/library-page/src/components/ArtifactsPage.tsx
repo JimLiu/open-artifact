@@ -27,7 +27,7 @@ import { countByType, DATES, isFiltered, NO_FILTERS, NO_PROJECT, projectChoices,
 import { isKey, type Translate } from '../i18n.ts';
 import { ArtifactsIcon, BETA, Doodle, Drawn, Icon, ICON, inTypeOrder, svg, TypeIcon, typeStyle } from '../look.tsx';
 import { usePage } from '../store.ts';
-import { ChangelogFooter, ChangelogView, closeChangelog, useChangelog, WhatsNewPanel } from '../changelog.tsx';
+import { ChangelogFooter, ChangelogView, closeChangelog, useChangelog, VersionBadge, WhatsNewPanel } from '../changelog.tsx';
 import { UpdatePanel } from '../updates.tsx';
 import { ago, useNow } from '../time.ts';
 
@@ -863,7 +863,10 @@ export function ArtifactsPage({ canCreate, theme, platform, searchButton = true,
       <div className="oa-scroll">
         <div className="oa-content">
           <div className="oa-heading">
-            <h1>{t('title')}</h1>
+            <div className="oa-title">
+              <h1>{t('title')}</h1>
+              <VersionBadge />
+            </div>
             <div className="oa-tools">
               {headingTools}
               {searching || query ? (
