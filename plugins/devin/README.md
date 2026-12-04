@@ -26,6 +26,16 @@ Replace the extracted folder at the same path with the one from the new ZIP, the
 install reads the folder it was linked to, so there is nothing to reinstall. To move it elsewhere, run
 `devin plugins remove open-artifacts --local` and install the new path.
 
+## Switching from `open-artifact`
+
+Up to 0.22 the plugin was named `open-artifact`. It keeps working until you switch: its runtime keeps updating
+itself, to the newest `@openartifactsai/cli` (see [Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)).
+To switch, remove the old plugin, then install the new `devin/` folder as in [Install](#install):
+
+```bash
+devin plugins remove open-artifact --local
+```
+
 ## Where artifacts go
 
 New artifacts go in the folder Devin works in: `artifacts/<slug>`. In a Git checkout the daemon adds

@@ -13,10 +13,13 @@
 export { api, daemonStartPlan, defaultDaemonBin, ensureDaemon, isOlderVersion, openArtifactsHome, readDaemon, restartDaemon, startDaemonProcess, stopDaemon, type ApiOptions, type DaemonExitSource, type DaemonSpawn, type DaemonStart, type DaemonStartPlan, type EnsureDaemonOptions, type RestartDaemonOptions, type RestartDaemonResult, type StopDaemonOptions } from './daemon.ts';
 export {
   LEGACY_PROTOCOLS,
+  LEGACY_RUNTIME,
+  LEGACY_RUNTIME_VARIABLES,
   RUNTIME_ENTRY,
   compareVersions,
   isPrerelease,
   missingRuntimes,
+  packageProtocols,
   parseVersion,
   protocolRangeOf,
   rangesMeet,

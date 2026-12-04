@@ -96,6 +96,11 @@ To upgrade, download the new ZIP, replace the extracted folder at the same path,
 update steps in the linked guide. If your marketplace still points to a source checkout, register the extracted
 folder using the migration steps in your app's guide.
 
+Coming from Open Artifact (0.22 and earlier), whose plugins were named `open-artifact`: the old plugin keeps
+working, and its runtime keeps updating, until you switch. To switch, uninstall it and install `open-artifacts` as
+above; [Switching from the `open-artifact` plugin](plugins/README.md#switching-from-the-open-artifact-plugin) has the
+details, and each app's guide the commands.
+
 In DeepSeek Harness, use **Update** on the Open Artifacts page when a new version is offered. If you previously
 linked a local checkout, remove the linked plugin in Plugins and add `dsh-open-artifacts` from npm.
 
@@ -221,6 +226,12 @@ JavaScript with type declarations), `@openartifactsai/cli` (the `open-artifacts`
 A package npm doesn't have yet is claimed once from a computer before its first release:
 `node scripts/publish-npm.mjs --claim` publishes its staged version and sets the workflow as its trusted publisher.
 `node scripts/publish-npm.mjs` publishes from a computer too (`--dry-run` to look first).
+
+0.23.0, the first release as Open Artifacts, is also published once under the old names, from a computer, so that what
+was installed by them updates onto it: `node scripts/build-npm.mjs --legacy` stages `@open-artifact/cli`,
+`dsh-open-artifact`, `pi-open-artifact` and `omp-open-artifact`, `node scripts/publish-npm.mjs --legacy` publishes
+them, and `node scripts/publish-npm.mjs --deprecate-legacy` then marks the old names deprecated (see
+[Build, test and release](docs/references/build-test-release.md#releasing)).
 
 Open Artifacts Desktop uses the same version, with separate `desktop-v<version>` tags. Its [Desktop macOS workflow](.github/workflows/desktop-macos.yml)
 signs with Developer ID, notarizes and publishes ZIP / DMG assets and update metadata to GitHub. The signed macOS Apple Silicon app

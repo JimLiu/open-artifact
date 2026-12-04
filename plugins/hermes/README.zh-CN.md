@@ -26,6 +26,16 @@ node ~/.hermes/plugins/open-artifacts/skills/open-artifacts/scripts/open-artifac
 
 正在运行的 gateway 在插件启用时就会加载它；启用前已经开着的会话，从下一个会话起才看到这些工具。不做第 2 步，工具照样能用，评论会等到会话的下一轮。
 
+## 从 `open-artifact` 换过来
+
+0.22 及以前插件链接在 `~/.hermes/plugins/open-artifact`，skill 是 `/open-artifact`。换之前它照常能用：它启动的运行时会自己更新到最新的 `@openartifactsai/cli`（见[Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)）。换装：关掉旧插件，删掉它的链接和 skill，再用新 ZIP 按[安装](#安装)做一遍：
+
+```bash
+hermes plugins disable open-artifact
+rm ~/.hermes/plugins/open-artifact       # 删的是链接，不是它指向的文件夹
+rm -r ~/.hermes/skills/open-artifact
+```
+
 ## 给 Hermes 带来什么
 
 | 部分 | 作用 |

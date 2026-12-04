@@ -27,6 +27,17 @@ pi install ./plugins/pi
 
 To try it for one run without installing it, use `pi -e ./plugins/pi`. Upgrade with `pi update --extensions`.
 
+## Switching from `pi-open-artifact`
+
+Up to 0.22 this package was `pi-open-artifact`, with the `/open-artifact` command. It keeps working until you switch,
+and `pi update --extensions` brings it one last update, 0.23.0 (see
+[Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)). To switch, then start a new Pi session:
+
+```bash
+pi remove npm:pi-open-artifact
+pi install npm:pi-open-artifacts
+```
+
 ## What it gives Pi
 
 | Part | Does |

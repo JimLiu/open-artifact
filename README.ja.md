@@ -92,6 +92,11 @@ DeepSeek Harness は、ビルド済みのパッケージを npm から直接イ�
 アプリごとの更新手順に従ってください。マーケットプレイスがまだソースのチェックアウトを指している場合は、アプリのガイドにある移行手順で
 展開したフォルダーを登録してください。
 
+Open Artifact（0.22 以前、プラグイン名は `open-artifact`）から移る場合：切り替えるまで古いプラグインはそのまま動き、
+ランタイムも自動で更新され続けます。切り替えは、古いプラグインをアンインストールしてから、上の表のとおり `open-artifacts` を
+インストールします。詳しくは [Switching from the `open-artifact` plugin](plugins/README.md#switching-from-the-open-artifact-plugin)、
+アプリごとのコマンドは各ガイドにあります。
+
 DeepSeek Harness では、新しいバージョンが提供されたら、Open Artifacts のページで **Update** を使います。以前に
 ローカルのチェックアウトをリンクしていた場合は、Plugins でリンクしたプラグインを削除し、npm から `dsh-open-artifacts` を追加してください。
 
@@ -206,6 +211,11 @@ JavaScript にコンパイル）、`@openartifactsai/cli`（デーモンを同�
 npm にまだ存在しないパッケージは、最初のリリースの前に一度だけコンピューターから名前を確保します。
 `node scripts/publish-npm.mjs --claim` は、用意したバージョンを公開し、ワークフローを trusted publisher として設定します。
 `node scripts/publish-npm.mjs` でもコンピューターから公開できます（`--dry-run` で事前に確認できます）。
+
+Open Artifacts として最初のリリースである 0.23.0 は、古い名前でインストールされたものがそこへ更新できるよう、古い名前でも一度だけ
+コンピューターから公開します。`node scripts/build-npm.mjs --legacy` が `@open-artifact/cli`、`dsh-open-artifact`、`pi-open-artifact`、
+`omp-open-artifact` を用意し、`node scripts/publish-npm.mjs --legacy` が公開し、そのあと `node scripts/publish-npm.mjs --deprecate-legacy`
+が古い名前を deprecated にします（[Build, test and release](docs/references/build-test-release.md#releasing) を参照）。
 
 ## リポジトリの構成
 

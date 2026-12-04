@@ -35,6 +35,16 @@ grok plugin update open-artifacts
 
 or run the install command again. Start a new session afterwards.
 
+## Switching from `open-artifact`
+
+Up to 0.22 the plugin was named `open-artifact`. It keeps working until you switch: its runtime keeps updating
+itself, to the newest `@openartifactsai/cli` (see [Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)).
+To switch, remove the old plugin, then install `open-artifacts` as in [Install](#install):
+
+```bash
+grok plugin uninstall open-artifact
+```
+
 ## Where artifacts go
 
 New artifacts go in the folder Grok works in: `artifacts/<slug>`. In a Git checkout the daemon adds

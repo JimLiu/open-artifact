@@ -11,6 +11,9 @@
  *   scripts/open-artifacts.mjs  the open-artifacts skill's launcher (skills/open-artifacts/scripts/open-artifacts.mjs), so this
  *                  folder is a runtime folder: the daemon records it from the plugin's `hello`, and another harness on
  *                  this computer can start it
+ *   scripts/open-artifact.mjs, vendor/open-artifact.mjs  the entry's and the bundle's names before the rename, shims
+ *                  that run the two above, so the harness-kit and daemon of 0.22 take the folder for a runtime too
+ *                  (scripts/legacy-runtime.mjs)
  *   LICENSE, NOTICE the repository's license files, copied here so the npm package carries them
  *   CHANGELOG.md   the repository's release notes: the page's "What's new" and changelog (src/server/changelog.ts)
  *   skills/open-artifacts/SKILL.md  the skill from the protocol's template, the file the skill candidate's `path` names
@@ -25,6 +28,7 @@ import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildSync } from 'esbuild';
 import { PROTOCOL_MAX, PROTOCOL_MIN } from '../../../packages/protocol/src/harness.ts';
+import { LEGACY_RUNTIME_FILES, writeLegacyBundle } from '../../../scripts/legacy-runtime.mjs';
 import { readBuiltinTypeIds, vendorTypes } from '../../../scripts/vendor-types.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -150,6 +154,10 @@ function buildRuntimeFolder(vendor) {
   if (!existsSync(join(vendor, 'open-artifacts.mjs'))) return;
   if (!existsSync(launcher)) return warn('the launcher: skills/open-artifacts/scripts/open-artifacts.mjs is not there; scripts/open-artifacts.mjs skipped.');
   cpSync(launcher, join(root, 'scripts', 'open-artifacts.mjs'));
+  // The 0.22 entry beside it (the skill's tracked shim) and the 0.22 bundle name beside the daemon.
+  const [legacyEntry] = LEGACY_RUNTIME_FILES;
+  cpSync(join(repo, 'skills', 'open-artifacts', legacyEntry), join(root, legacyEntry));
+  writeLegacyBundle(vendor);
   writeFileSync(join(vendor, 'runtime.json'), `${JSON.stringify({ version: pkg.version, protocols: { min: PROTOCOL_MIN, max: PROTOCOL_MAX } }, null, 2)}\n`);
 }
 

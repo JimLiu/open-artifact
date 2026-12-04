@@ -881,13 +881,17 @@ Agent apps integrate through the Harness API, JSON-RPC 2.0 over the WebSocket `/
 | `harness-skill.ts` | `skill.get` and `commands.list`: the skill and the per-type commands rendered for a harness. |
 | `harness-embed.ts`, `harness-view.ts` | Declared host origins and view tickets for top-level views; `view.open` (this daemon's own artifacts only, `localArtifactIdOf`; no session); `view.context` for the owner session. |
 | `ownership.ts`, `release-guard.ts` | Which session owns an artifact (and when that moves); artifacts written by a newer type release are read-only. |
-| `runtime.ts`, `cli-runtime.ts`, `sea.ts` | Runtimes on this computer, update policy and checked updates, `open-artifacts runtime …`; the single executable's entry (`scripts/build-sea.mjs`). |
+| `runtime.ts`, `cli-runtime.ts`, `sea.ts` | Runtimes on this computer, update policy and checked updates, `open-artifacts runtime …`; the single executable's entry (`scripts/build-sea.mjs`). Updates always come from `@openartifactsai/cli`, also when the running runtime is the bridge `@open-artifact/cli` 0.23.0 (`REGISTRY_SCOPES`: an `.npmrc` registry for either scope, the new one first); a runtime registered by a 0.22 adapter is copied in as well. |
 | `doctor.ts`, `doctor-checks.ts`, `doctor-location.ts`, `doctor-remote.ts`, `doctor-conformance.ts` | `open-artifacts doctor`: setup checks (including `node-children`, how type servers run), where artifacts go (`home-workspace`, `artifacts-location`, `project-settings`, `settings-projects`, for `--workspace` or the current folder), remote-type probes, and with `--session` the conformance run of a running app. |
 | `servers.ts`, `node-children.ts` | Type servers: start, ready, restart on a type change, idle stop. A server whose command is `node` runs as a child process (the daemon's executable with `ELECTRON_RUN_AS_NODE=1`) or, when the daemon runs inside an Electron process (`process.type` set, as in a utility process, which an app with the `RunAsNode` fuse off uses), in a worker thread of the daemon; decided from how the daemon runs, nothing is started to find out. `OPEN_ARTIFACTS_NODE_CHILDREN=process\|threads` forces one; the choice is in `/__open-artifacts/health` as `nodeChildren`. |
 
 The kit (`packages/harness-kit/src/`) mirrors this from the app side: `harness.ts` (`createHarness`), `client.ts`
 (the JSON-RPC client), `runtimes.ts` (which runtime to start), `daemon.ts` (`ensureDaemon`; a host's `daemon.spawn` starts
 the process itself, as an Electron app does with `utilityProcess.fork`), `skill.ts`, `context.ts`, `legacy.ts` (the names before 0.23), `embed/` and `testing.ts`.
+A runtime folder built here also answers to its names before the rename (`LEGACY_RUNTIME` in `runtimes.ts`; the folder's
+`scripts/open-artifact.mjs`, `vendor/open-artifact.mjs` and `openArtifact.protocols`, see
+`docs/references/build-test-release.md`), so the kit and daemon of 0.22 inside plugins installed then find, copy and
+start it; this kit reads either entry and either field, and keeps the old runtime variables out of a started daemon.
 Shell-side, `packages/shell/src/shell/bridge.ts`, `view-channel.ts` and `lib/host-origins.ts` speak the host messages
 of `packages/protocol/src/shell.ts`. `bridge.ts` relays the page's `saved` and `leaveLosesWork` to the host as `saved`
 (deduplicated, `null` while a page loads); `caps.switcher` (`offersSwitch` in `shell/model.ts`) drops the title menu's

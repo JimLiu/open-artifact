@@ -29,6 +29,10 @@ Node.js 进程里以你的用户权限运行，这样才能连上本机的 Open 
 从源码检出：`node scripts/build-plugins.mjs --only orca --no-skill`，然后
 `orca plugin dev load dist/plugins/orca --approve <fingerprint>`（Orca 会打印 fingerprint；先跑 `orca plugin validate dist/plugins/orca`）。
 
+## 从 `open-artifact` 换过来
+
+0.22 及以前这个插件叫 **Open Artifact**（`open-artifact`）。换之前它照常能用。换装：在 设置 → 插件 里移除它，再按上面的步骤安装 `openartifactsai/open-artifacts-orca`。如果你给[其他 agent](#其他-agent) 加过命令为 `open-artifact` 的 MCP server，装上 `@openartifactsai/cli` 后把这个 server 的名字和命令改成 `open-artifacts`（只要 `@open-artifact/cli` 还装着，旧命令就还能用）。
+
 ## 它做什么
 
 - **页面在 Orca 里打开。** agent 打开 artifact 时，页面会作为标签页出现在 Orca 浏览器里，落在那个 agent 的工作区；

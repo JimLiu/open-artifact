@@ -16,6 +16,7 @@
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, sep } from 'node:path';
+import { LEGACY_RUNTIME_FILES } from './legacy-runtime.mjs';
 
 const isDir = (path) => existsSync(path) && statSync(path).isDirectory();
 const isFile = (path) => existsSync(path) && statSync(path).isFile();
@@ -70,6 +71,8 @@ export function missingSkillVendorFiles(skillDir, { repo, types = readBuiltinTyp
     { path: 'scripts/open-artifacts.mjs', kind: 'file' },
     { path: 'vendor/open-artifacts.mjs', kind: 'file' },
     { path: 'vendor/runtime.json', kind: 'file' },
+    // The old entry and bundle, so the harness-kit and daemon of 0.22 still take the folder for a runtime.
+    ...LEGACY_RUNTIME_FILES.map((path) => ({ path, kind: 'file' })),
     { path: 'vendor/shell/index.html', kind: 'file' },
     { path: 'vendor/home/index.html', kind: 'file' },
     { path: 'vendor/frame-host/frame-host.mjs', kind: 'file' },

@@ -107,6 +107,20 @@ to `openartifactsai/open-artifacts-skills` and tags it, with `scripts/publish-sk
 [quick start](../README.md#1-as-a-plugin-in-your-agent-app-recommended) covers installation from npm for DeepSeek Harness,
 Pi and OMP.
 
+### Switching from the `open-artifact` plugin
+
+Up to 0.22 this project was called Open Artifact, and its plugins were named `open-artifact` (on npm
+`dsh-open-artifact`, `pi-open-artifact` and `omp-open-artifact`; the command line was `@open-artifact/cli`). From 0.23
+the plugins are named `open-artifacts`, and the catalogs in `open-artifacts-plugins.zip` list only those, so an
+upgrade in place does not reach them: switch once. Until you do, the old plugin keeps working. Its runtime updates
+itself as before, to the last release under the old name (0.23.0, the same code as `@openartifactsai/cli` 0.23.0) and
+from there to each new release of `@openartifactsai/cli`. Your artifacts and settings stay where they are.
+
+To switch, uninstall the old plugin, then install `open-artifacts` the way your app's guide says: each guide's
+"Switching from …" section has the commands. Keep only one of the two, since both give the agent the same tools and
+the old `/open-artifact` skill would stay beside `/open-artifacts`. The command line moves the same way:
+`npm uninstall -g @open-artifact/cli && npm install -g @openartifactsai/cli`, and the command is `open-artifacts`.
+
 ## Build from source
 
 ```bash
@@ -117,7 +131,10 @@ node scripts/build-plugins.mjs     # builds the skill, then dist/plugins/<name>/
 `dist/plugins/` is then a marketplace folder for Claude Code (`.claude-plugin/marketplace.json`), Codex
 (`.agents/plugins/marketplace.json`), Cursor (`.cursor-plugin/marketplace.json`) and the Copilot CLI
 (`.github/plugin/marketplace.json`), and for Grok Build (`.grok-plugin/marketplace.json`), with one installable folder per
-plugin. Each plugin carries the skill with the daemon vendored in `skills/open-artifacts/vendor/`.
+plugin. Each plugin carries the skill with the daemon vendored in `skills/open-artifacts/vendor/`. The skill folder, like
+every runtime folder built here, also has `scripts/open-artifact.mjs` and `vendor/open-artifact.mjs` (small files that
+run the new entry and bundle) and the `openArtifact.protocols` field beside `openArtifacts.protocols`: an
+`open-artifact` plugin of 0.22 still installed on the same computer finds and starts this runtime by those names.
 
 `node scripts/build-plugins.mjs --only codex` builds one; `--no-skill` reuses the built skill.
 

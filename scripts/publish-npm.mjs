@@ -17,23 +17,58 @@
  *   node scripts/publish-npm.mjs --trust [<name>…]
  *                                             make the workflow each package's trusted publisher on npmjs.com (once per
  *                                             package, after its first publish; npm asks you to sign in for each)
+ *
+ * The old names (Open Artifact 0.22 and earlier; scripts/legacy-runtime.mjs), once, from a computer:
+ *
+ *   node scripts/publish-npm.mjs --legacy [--dry-run]
+ *                                             publish the bridge packages staged in dist/npm-legacy/
+ *                                             (`node scripts/build-npm.mjs --legacy`): only at the bridge version, and
+ *                                             only once the new packages they run on are on npm
+ *   node scripts/publish-npm.mjs --deprecate-legacy [--dry-run]
+ *                                             mark the old names deprecated, each naming its new package (every version;
+ *                                             `@open-artifact/cli` only below the bridge, which 0.22 runtimes update to)
+ *
+ * Both are steps for a computer, not the workflow: npm trusts the workflow of the new repository for the new names
+ * only, and `npm deprecate` takes a signed-in maintainer (trusted publishing covers `npm publish` alone).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BRIDGE_VERSION, deprecations } from './legacy-runtime.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = join(ROOT, 'dist', 'npm');
+const legacy = process.argv.includes('--legacy');
+const OUT = join(ROOT, 'dist', legacy ? 'npm-legacy' : 'npm');
 const dryRun = process.argv.includes('--dry-run');
 const ci = !!process.env.GITHUB_ACTIONS;
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+const buildNpm = (...args) => execFileSync(process.execPath, [join(ROOT, 'scripts', 'build-npm.mjs'), ...args], { encoding: 'utf8' }).split('\n').filter(Boolean);
 
-const order = execFileSync(process.execPath, [join(ROOT, 'scripts', 'build-npm.mjs'), '--order'], { encoding: 'utf8' })
-  .split('\n')
-  .filter(Boolean);
+if (process.argv.includes('--deprecate-legacy')) {
+  const plan = deprecations(buildNpm('--names'));
+  const failed = [];
+  for (const { name, range, message } of plan) {
+    console.log(`npm deprecate: ${name}@${range} "${message}"${dryRun ? ' (dry run)' : ''}`);
+    if (dryRun) continue;
+    // A name npm never had (a library added after 0.22) has nothing to deprecate.
+    if (!exists(name)) {
+      console.log(`npm deprecate: ${name} is not on npm; nothing to do`);
+      continue;
+    }
+    if (spawnSync(npm, ['deprecate', `${name}@${range}`, message, '--auth-type=web'], { stdio: 'inherit' }).status !== 0) failed.push(name);
+  }
+  if (failed.length) {
+    console.error(`npm deprecate: not done for ${failed.join(' ')}; run again`);
+    process.exit(1);
+  }
+  console.log(`npm deprecate: ${plan.length} package${plan.length === 1 ? '' : 's'} ${dryRun ? 'to deprecate' : 'deprecated'}`);
+  process.exit(0);
+}
+
+const order = buildNpm('--order', ...(legacy ? ['--legacy'] : []));
 if (!order.length) {
-  console.error('npm publish: dist/npm/ is empty; run node scripts/build-npm.mjs first');
+  console.error(`npm publish: dist/${legacy ? 'npm-legacy' : 'npm'}/ is empty; run node scripts/build-npm.mjs${legacy ? ' --legacy' : ''} first`);
   process.exit(1);
 }
 
@@ -97,6 +132,25 @@ if (process.argv.includes('--trust')) {
   }
   console.log('npm trust: done');
   process.exit(0);
+}
+
+if (legacy) {
+  // The bridges are published once, from a computer (see above), after the new packages they point at.
+  if (ci) {
+    console.error('npm publish --legacy: publish the bridge packages from a computer; the workflow is trusted for the new names only');
+    process.exit(1);
+  }
+  const problems = [];
+  for (const { name, version, dependencies } of packages) {
+    if (version !== BRIDGE_VERSION) problems.push(`${name} is ${version}; the bridge packages are published at ${BRIDGE_VERSION} only`);
+    for (const [dep, wanted] of Object.entries(dependencies ?? {})) {
+      if (!published(dep, wanted)) problems.push(`${name} needs ${dep}@${wanted}, which npm does not have yet: publish the new packages first`);
+    }
+  }
+  if (problems.length) {
+    for (const line of problems) console.error(`npm publish --legacy: ${line}`);
+    if (!dryRun) process.exit(1);
+  }
 }
 
 let count = 0;

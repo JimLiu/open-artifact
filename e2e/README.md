@@ -461,6 +461,16 @@ service.
 - The collaborator's and the system's wakes (a custom message, never a user message), Esc during a call, the status, `agent.wrote` and the command are covered by the unit tests in `plugins/pi/test/`.
 - `OA_E2E_PI_EXTENSION=<folder>` runs the suite against another copy of the extension, such as the staged `dist/npm/pi-open-artifacts` packed and installed with npm, to check the package as Pi users get it.
 
+**Runtimes across the rename** (`legacy-runtime.test.mjs`, no browser; skipped, and says why, without git, without the `v0.22.0` tag, or before `npm run build` and `node scripts/build-skill.mjs`)
+
+- The plugins installed with Open Artifact 0.22 carry its harness-kit and daemon, which know a runtime by the old names. The suite runs that code itself: `packages/harness-kit`, `packages/protocol` and the daemon's `runtime.ts` and `paths.ts`, taken from the tag with `git show` into a temporary folder, with the old `OPEN_ARTIFACT_*` variables. The bridge packages are staged with `node scripts/build-npm.mjs --legacy --out <temporary folder>` and `npm pack`ed; a fake npm registry on 127.0.0.1 serves `@open-artifact/cli` (the bridge) and `@openartifactsai/cli` 99.0.0. Nothing reaches the network.
+- (a) The 0.22 daemon's `updateRuntime` takes the bridge as an update of `@open-artifact/cli` (its `openArtifact.protocols`, the sha512 checked) and installs it in `<home>/runtime/<version>/`.
+- (b) The 0.22 kit's `daemonStartPlan` picks that folder by its old entry, `scripts/open-artifact.mjs`, with the protocols of the `openArtifact` field. Its `startDaemonProcess`, with the home and port in `OPEN_ARTIFACT_HOME` and `OPEN_ARTIFACT_PORT`, starts this release's daemon: it writes `daemon.json` in that home, listens on that port, answers `/__open-artifacts/health` with the bridge's version, and runs from the installed folder.
+- (c) The 0.22 kit's `readDaemon` and `ensureDaemon` find that daemon and reuse it. They read `/__open-artifact/health`: until the daemon answers that route, the case says so and is skipped.
+- (d) The installed bridge, run through its old entry (`runtime status --json --check`, the registry in `OPEN_ARTIFACT_REGISTRY`), finds `@openartifactsai/cli` 99.0.0 as its update and asks the registry for no other package.
+- (e) The built skill folder, registered in `runtimes.json` as an adapter of this release registers its runtime, is a candidate for the 0.22 kit by its old entry and `vendor/runtime.json`.
+- The pieces (the shims, the bridge packages, the deprecations, a 0.22 runtime beside a new one, an update of the bridge, the old `.npmrc` scope, the profiles of 0.22) have unit tests in `scripts/legacy-runtime.test.mjs`, `packages/daemon/test/runtime-legacy.test.ts` and `packages/daemon/test/harness-profiles-legacy.test.ts`.
+
 **Type servers in worker threads** (`node-threads.test.mjs`, no browser)
 
 - A real daemon (`open-artifacts daemon run` from source, in a temporary `OPEN_ARTIFACTS_HOME` on a free port) with `OPEN_ARTIFACTS_NODE_CHILDREN=threads`, the mode an Electron app with its `RunAsNode` fuse off ends up in. Its built-in types are copies of `slides` and `docs`; a host connects with `createHarness`.

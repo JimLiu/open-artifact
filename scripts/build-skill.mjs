@@ -11,8 +11,11 @@
  *                                                  folder of an installed extension package; an installed copy's
  *                                                  extension rewrites it with the installed types (never in this repo)
  *   skills/open-artifacts/scripts/open-artifacts.mjs the command the agent runs: points the daemon at vendor/ (tracked)
+ *   skills/open-artifacts/scripts/open-artifact.mjs  the entry's name before the rename, a shim that runs the one above,
+ *                                                  for the harness-kit and daemon of 0.22 (tracked; scripts/legacy-runtime.mjs)
  *   skills/open-artifacts/vendor/                   built here, git ignores it:
  *     open-artifacts.mjs                            the daemon and its CLI, one Node ESM file
+ *     open-artifact.mjs                             the bundle's name before the rename: a shim, for the 0.22 daemon
  *     shell/, home/                                the Shell every artifact page opens in, and the home page
  *     frame-host/                                  the type server of original hosted types (found next to open-artifacts.mjs)
  *     harnesses/                                   the harness profiles
@@ -32,6 +35,7 @@ import { buildSync } from 'esbuild';
 import { localSkill } from '../packages/harness-kit/src/skill.ts';
 import { renderSkill, renderedSkillFile } from '../packages/protocol/src/skill.ts';
 import { PROTOCOL_MAX, PROTOCOL_MIN } from '../packages/protocol/src/harness.ts';
+import { writeLegacyBundle } from './legacy-runtime.mjs';
 import { assertSkillVendorComplete, readBuiltinTypeIds, vendorTypes } from './vendor-types.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -98,6 +102,7 @@ function main() {
   mkdirSync(vendor, { recursive: true });
   bundleDaemon();
   log('vendor/open-artifacts.mjs');
+  writeLegacyBundle(vendor);
   // What this runtime is, for choosing among the runtimes on a computer (packages/harness-kit/src/runtimes.ts).
   const daemonVersion = JSON.parse(readFileSync(join(repo, 'packages', 'daemon', 'package.json'), 'utf8')).version;
   writeFileSync(join(vendor, 'runtime.json'), `${JSON.stringify({ version: daemonVersion, protocols: { min: PROTOCOL_MIN, max: PROTOCOL_MAX } }, null, 2)}\n`);

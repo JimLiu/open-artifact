@@ -31,6 +31,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { buildSync } from 'esbuild';
+import { legacyPackageField } from './legacy-runtime.mjs';
 import { missingSkillVendorFiles } from './vendor-types.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -174,7 +175,7 @@ function stageRuntime() {
     bin: { 'open-artifacts': 'scripts/open-artifacts.mjs' },
     engines: readJson(join(ROOT, 'package.json')).engines,
     license: daemon.license ?? 'Apache-2.0',
-    ...(own.protocols ? { openArtifacts: { protocols: own.protocols } } : {}),
+    ...(own.protocols ? { openArtifacts: { protocols: own.protocols }, ...legacyPackageField(own.protocols) } : {}),
   };
   writeFileSync(join(dir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
   for (const name of ['LICENSE', 'NOTICE']) if (existsSync(join(ROOT, name))) cpSync(join(ROOT, name), join(dir, name));
