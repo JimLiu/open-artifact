@@ -218,6 +218,27 @@ describe('sharing an artifact to the web from the Share panel', { skip: skip() }
     assert.match(sent[0], /s1\.html$/);
   });
 
+  it('sends both kinds of upload at their web address, with their folder path and media type', async () => {
+    // A bare upload with its record (as a whiteboard keeps one) and one named by its extension (as most types do).
+    const page = ctx.page;
+    const bare = '0123456789abcdef0123456789abcdef';
+    const named = 'fedcba9876543210fedcba9876543210';
+    const blobs = path.join(ctx.deck.root, '_blobs');
+    fs.mkdirSync(blobs, { recursive: true });
+    fs.writeFileSync(path.join(blobs, bare), Buffer.from('bare png bytes'));
+    fs.writeFileSync(path.join(blobs, `${bare}.json`), JSON.stringify({ contentType: 'image/png', sizeBytes: 14 }));
+    fs.writeFileSync(path.join(blobs, `${named}.mp4`), Buffer.from('mp4 bytes'));
+    assert.ok(await page.waitFor(`document.querySelector('[data-webshare-behind] [data-webshare-update]')`, 15000), await page.evaluate('document.body.innerText'));
+    await click(page, '[data-webshare-update]');
+    assert.ok(await page.waitFor(`!document.querySelector('[data-webshare-behind]') && document.querySelector('[data-webshare-shared]')`, 20000), await page.evaluate('document.body.innerText'));
+    const held = shareOf(ctx.shareId).live.files.filter(f => f.path.startsWith('_blob')).map(({ path, source, content_type }) => ({ path, source, content_type }));
+    assert.deepEqual(held, [
+      { path: `_blob/${bare}`, source: `_blobs/${bare}`, content_type: 'image/png' },
+      { path: `_blobs/${bare}.json`, source: undefined, content_type: undefined },
+      { path: `_blob/${named}`, source: `_blobs/${named}.mp4`, content_type: 'video/mp4' },
+    ]);
+  });
+
   it('updates by itself once automatic updates are on; the allow-copy switch changes the share', async () => {
     const page = ctx.page;
     await click(page, '[data-webshare-setting="auto"] [role="switch"]');

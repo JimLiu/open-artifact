@@ -77,12 +77,18 @@ The client speaks protocol `1`, under `<endpoint>/api/v1`. Bodies are JSON; a fa
 | `POST /shares` | A new share with its first content: `201 { share, content }`, the content's `upload_url` and which files it still needs. |
 | `POST /shares/<id>/contents` | A new revision. Files whose sha256 the live revision has are copied by the service, not uploaded. |
 | `PUT <upload_url>/<path>` | One file, with `x-oa-sha256`. At most 6 at a time, retried on a lost connection, a server failure, `rate_limited` (after `retry-after`), `checksum_mismatch` and a timeout. |
-| `PUT …/preview` | A PNG of at most 1 MiB (sent only when the artifact's thumbnail is a fresh PNG). |
+| `PUT …/preview` | A PNG or JPEG of at most 1 MiB (sent only when the artifact has a fresh thumbnail in one of them). |
 | `POST …/commit` | Makes the revision live. `incomplete` names the `missing` files, which are sent and the commit tried again. |
 | `GET`, `PATCH`, `DELETE /shares/<id>`; `GET /shares[?all=1]` | Read, change (`title`, `allow_copy`), stop, list. |
 
 The manifest lists each file's `path`, `size` and `sha256`, and for an upload its `source` and `content_type`; it
-never carries a path on this computer. A path is refused (and left out by the client) when it is empty or longer than
+never carries a path on this computer. An upload is found as the type server finds it: `_blobs/<id>.<ext>`, or a bare
+`_blobs/<id>` when its record `_blobs/<id>.json` is beside it (`<id>` is 32 lowercase hex characters). It is listed at
+`_blob/<id>`, with its folder path as `source` and `content_type` the bare, lowercase media type the type server serves
+it with: by extension for `<id>.<ext>`; for a bare upload its record's `contentType` when that is one a whiteboard
+accepts (PNG, JPEG, WebP, GIF, MP4, WebM, QuickTime), else `application/octet-stream`, also when the record cannot be
+read. Every other file of `_blobs/` (a bare upload's record, a second file of one id) is listed at its own path, so
+one id never has two files at `_blob/<id>`. A path is refused (and left out by the client) when it is empty or longer than
 512 bytes of UTF-8, starts or ends with `/`, has an empty, `.` or `..` segment or one starting with a dot, has a
 backslash or control character, or starts with `_oa/` or `_share/` (in any case). Two paths that are equal lowercased
 and in Unicode NFC cannot both be shared.

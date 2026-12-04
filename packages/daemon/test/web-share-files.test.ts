@@ -40,12 +40,11 @@ test('the manifest: the folder as an export carries it, minus history, comments,
     'doc/index.md': '# Hi',
     'assets/logo.svg': '<svg/>',
     [`_blobs/${BLOB}`]: 'PNGBYTES',
-    [`_blobs/${BLOB}.json`]: JSON.stringify({ contentType: 'Image/PNG; charset=binary', sizeBytes: 8 }),
-    '_blobs/fedcba9876543210fedcba9876543210': 'no meta',
+    [`_blobs/${BLOB}.json`]: JSON.stringify({ contentType: 'image/png', sizeBytes: 8 }),
   });
   const listing = listSharedFiles(root);
   const paths = listing.files.map((f) => f.path);
-  assert.deepEqual(paths, [`_blob/${BLOB}`, 'assets/logo.svg', 'doc/index.md', 'project/deck.json']);
+  assert.deepEqual(paths, [`_blob/${BLOB}`, `_blobs/${BLOB}.json`, 'assets/logo.svg', 'doc/index.md', 'project/deck.json']);
   const blob = listing.files.find((f) => f.path === `_blob/${BLOB}`)!;
   assert.equal(blob.source, `_blobs/${BLOB}`);
   assert.equal(blob.content_type, 'image/png');
@@ -58,20 +57,98 @@ test('the manifest: the folder as an export carries it, minus history, comments,
   assert.equal(listing.leftOut.history, 2);
   assert.equal(listing.leftOut.comments, true);
   assert.equal(listing.leftOut.agent, true);
-  // .artifact.json, .gitignore, project/.hidden.json, doc/.sessions.json and the upload with no metadata.
-  assert.equal(listing.leftOut.hidden, 5);
+  // .artifact.json, .gitignore, project/.hidden.json and doc/.sessions.json.
+  assert.equal(listing.leftOut.hidden, 4);
   assert.deepEqual(listing.leftOut.unservable, []);
   // The manifest entries carry no path on this computer.
   for (const entry of manifestFiles(listing.files)) assert.equal('file' in entry, false);
 });
 
 test('sharedPathOf is the one folder-to-address mapping', () => {
-  const root = folder({ [`_blobs/${BLOB}.json`]: JSON.stringify({ contentType: 'font/woff2' }) });
-  assert.deepEqual(sharedPathOf(`_blobs/${BLOB}`, root), { path: `_blob/${BLOB}`, content_type: 'font/woff2' });
-  assert.equal(sharedPathOf('_blobs/not-an-id', root), null);
-  assert.equal(sharedPathOf(`_blobs/${BLOB}.json`, root), null);
-  assert.equal(sharedPathOf('_blobs/ffffffffffffffffffffffffffffffff', root), null, 'an upload with no metadata is not served');
+  const ID2 = 'fedcba9876543210fedcba9876543210';
+  const ID3 = 'abcdefabcdefabcdefabcdefabcdefab';
+  const root = folder({
+    [`_blobs/${BLOB}`]: 'bytes',
+    [`_blobs/${BLOB}.json`]: JSON.stringify({ contentType: 'video/mp4' }),
+    [`_blobs/${BLOB}.png`]: 'a second file of the same id',
+    [`_blobs/${ID2}.webp`]: 'webp',
+    [`_blobs/${ID3}`]: 'a bare file with no record',
+    [`_blobs/${ID3}.json`.replace(ID3, 'ffffffffffffffffffffffffffffffff')]: '{"contentType":"image/png"}',
+    '_blobs/notes.txt': 'x',
+  });
+  // A bare upload with its record: its record's type; the record and a second file of the id at their own paths.
+  assert.deepEqual(sharedPathOf(`_blobs/${BLOB}`, root), { path: `_blob/${BLOB}`, content_type: 'video/mp4' });
+  assert.deepEqual(sharedPathOf(`_blobs/${BLOB}.json`, root), { path: `_blobs/${BLOB}.json` });
+  assert.deepEqual(sharedPathOf(`_blobs/${BLOB}.png`, root), { path: `_blobs/${BLOB}.png` });
+  // An upload named by its extension: the type the extension means.
+  assert.deepEqual(sharedPathOf(`_blobs/${ID2}.webp`, root), { path: `_blob/${ID2}`, content_type: 'image/webp' });
+  // A bare file with no record is no upload; a record with no bare file beside it is one (its own bytes).
+  assert.deepEqual(sharedPathOf(`_blobs/${ID3}`, root), { path: `_blobs/${ID3}` });
+  assert.deepEqual(sharedPathOf('_blobs/ffffffffffffffffffffffffffffffff.json', root), {
+    path: '_blob/ffffffffffffffffffffffffffffffff',
+    content_type: 'application/json',
+  });
+  assert.deepEqual(sharedPathOf('_blobs/notes.txt', root), { path: '_blobs/notes.txt' });
+  assert.deepEqual(sharedPathOf('_blobs/sub/a.png', root), { path: '_blobs/sub/a.png' });
   assert.deepEqual(sharedPathOf('project/deck.json', root), { path: 'project/deck.json' });
+});
+
+test('a bare upload takes its record type only when the type server serves it as that, else application/octet-stream', () => {
+  const ids = ['11111111111111111111111111111111', '22222222222222222222222222222222', '33333333333333333333333333333333'];
+  const root = folder({
+    [`_blobs/${ids[0]}`]: 'a',
+    [`_blobs/${ids[0]}.json`]: JSON.stringify({ contentType: 'font/woff2' }),
+    [`_blobs/${ids[1]}`]: 'b',
+    [`_blobs/${ids[1]}.json`]: 'not json',
+    [`_blobs/${ids[2]}`]: 'c',
+    [`_blobs/${ids[2]}.json`]: JSON.stringify({ contentType: 'Image/PNG; charset=binary' }),
+  });
+  for (const id of ids) assert.deepEqual(sharedPathOf(`_blobs/${id}`, root), { path: `_blob/${id}`, content_type: 'application/octet-stream' });
+  // The unreadable record is still shared, at its own path, and so are the bytes.
+  const listing = listSharedFiles(root);
+  assert.deepEqual(
+    listing.files.map((f) => [f.path, f.source ?? null, f.content_type ?? null]),
+    ids.flatMap((id) => [
+      [`_blob/${id}`, `_blobs/${id}`, 'application/octet-stream'],
+      [`_blobs/${id}.json`, null, null],
+    ]),
+  );
+});
+
+const fixture = (path: string): string => join(import.meta.dirname, '..', '..', '..', 'test-artifacts', path);
+const entries = (root: string) =>
+  listSharedFiles(root)
+    .files.filter((f) => f.path.startsWith('_blob'))
+    .map(({ path, source, content_type }) => ({ path, source, content_type }));
+
+test('uploads of real artifacts: a data dashboard and a motion piece name theirs by extension', () => {
+  assert.deepEqual(entries(fixture('data/sales-and-signups')), [
+    { path: '_blob/e82414ea60e7ef60791df5eea9765dd4', source: '_blobs/e82414ea60e7ef60791df5eea9765dd4.csv', content_type: 'text/csv' },
+    { path: '_blob/ea57afeaa3487ff3415703888decc161', source: '_blobs/ea57afeaa3487ff3415703888decc161.json', content_type: 'application/json' },
+  ]);
+  assert.deepEqual(entries(fixture('motion/captions')), [
+    { path: '_blob/10d123e87a510b7d8e25773aba9e616b', source: '_blobs/10d123e87a510b7d8e25773aba9e616b.png', content_type: 'image/png' },
+    { path: '_blob/372d0a1ecd49fde3bca092e994f765d0', source: '_blobs/372d0a1ecd49fde3bca092e994f765d0.mp4', content_type: 'video/mp4' },
+  ]);
+});
+
+test('an artifact with both kinds of upload: a bare one with its record, and one named by extension', () => {
+  const ID2 = 'fedcba9876543210fedcba9876543210';
+  const root = folder({
+    'board.json': '{}',
+    [`_blobs/${BLOB}`]: 'PNG',
+    [`_blobs/${BLOB}.json`]: JSON.stringify({ contentType: 'image/png', sizeBytes: 3 }),
+    [`_blobs/${ID2}.mp4`]: 'MP4',
+  });
+  assert.deepEqual(
+    manifestFiles(listSharedFiles(root).files),
+    [
+      { path: `_blob/${BLOB}`, source: `_blobs/${BLOB}`, size: 3, sha256: sha('PNG'), content_type: 'image/png' },
+      { path: `_blobs/${BLOB}.json`, size: 41, sha256: sha(JSON.stringify({ contentType: 'image/png', sizeBytes: 3 })) },
+      { path: `_blob/${ID2}`, source: `_blobs/${ID2}.mp4`, size: 3, sha256: sha('MP4'), content_type: 'video/mp4' },
+      { path: 'board.json', size: 2, sha256: sha('{}') },
+    ],
+  );
 });
 
 test('names the web cannot serve are left out and named: reserved folders, and two files at one address', () => {
@@ -90,6 +167,7 @@ test('names the web cannot serve are left out and named: reserved folders, and t
     listing.files.map((f) => [f.path, f.source ?? null]),
     [
       [`_blob/${BLOB}`, null],
+      [`_blobs/${BLOB}.json`, null],
       ['ok.txt', null],
     ],
   );

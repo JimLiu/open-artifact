@@ -134,6 +134,13 @@ export async function startFakeShareServer(options = {}) {
         fail(res, 422, 'invalid_manifest', `Refused: ${f?.path}`, { path: String(f?.path) });
         return null;
       }
+      // An upload (`_blob/<id>`) declares its media type, bare and lowercase; any entry may name its folder path.
+      const badType = f.content_type !== undefined && !/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(String(f.content_type));
+      const untyped = /^_blob\/[0-9a-f]{32}$/.test(f.path) && f.content_type === undefined;
+      if (badType || untyped || (f.source !== undefined && pathProblem(f.source))) {
+        fail(res, 422, 'invalid_manifest', `Refused: ${f.path}`, { path: f.path });
+        return null;
+      }
       seen.add(key);
       if (f.size > meta.limits.file_bytes) {
         fail(res, 413, 'too_large', `${f.path} is too large.`, { limit: 'file_bytes', value: f.size });

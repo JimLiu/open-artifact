@@ -510,6 +510,7 @@ service.
 - Signing in from the panel: the device code shows, the test approves it at the fake, and the panel shows who is signed in. No token is in the page.
 - The confirmation shows the daemon's facts (the file count, the terms and privacy links, the allow-copy box). Sharing with the box unticked: the link shows, the fake holds exactly the files the facts counted (no history, no agent files) with copies off, and the link answers 200.
 - An edit: the panel says the share is behind; Update now sends the changed slide alone.
+- Both kinds of upload written into the folder (a bare `_blobs/<id>` with its record `<id>.json`, and `_blobs/<id>.mp4`): after Update now the fake holds each at `_blob/<id>` with its folder path as `source` and its media type (`image/png`, `video/mp4`), and the record at its own path. The fake refuses a manifest whose `_blob/<id>` has no `content_type`.
 - The automatic-update switch: a later edit reaches the fake by itself. The allow-copy switch changes the share at the fake.
 - Delete from the title menu (real mouse): the confirmation says, in a paragraph of its own, that the link stays live; cancelled.
 - Stop, confirmed in the panel: the link answers 404, and the Share button's mark goes.

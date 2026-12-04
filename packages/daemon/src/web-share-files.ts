@@ -7,18 +7,16 @@
  * refuses a path step that starts with a dot, and writes what the viewer needs itself). Symbolic links are not
  * followed, as the archive does not follow them.
  *
- * Uploads (`_blobs/<32 hex>`, with their content type in `_blobs/<id>.json`) are listed at the address the page asks
- * for them, `_blob/<id>` ({@link sharedPathOf}). Each file's sha256 is cached by size and modification time, as the
- * Link sync caches its etags.
+ * Uploads (`_blobs/<id>.<ext>`, or a bare `_blobs/<id>` with its record `<id>.json`, as the type server finds them)
+ * are listed at the address the page asks for them, `_blob/<id>`, with their folder path as `source` ({@link
+ * sharedPathOf}); every other file of `_blobs/` at its own path. Each file's sha256 is cached by size and modification
+ * time, as the Link sync caches its etags.
  */
 
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
-import { archiveIncludes, webSharePathKey, webSharePathProblem, type WebShareLeftOut, type WebShareManifestFile } from '@open-artifact/protocol';
-
-/** An upload's id: 32 lowercase hex characters (`/_blob/<id>`). */
-const BLOB_ID = /^[0-9a-f]{32}$/;
+import { BLOB_RECORD_MEDIA_TYPES, archiveIncludes, blobFileNames, mediaTypeOf, webSharePathKey, webSharePathProblem, type WebShareLeftOut, type WebShareManifestFile } from '@open-artifact/protocol';
 
 /** The most paths {@link WebShareLeftOut.unservable} names. */
 const UNSERVABLE_KEEP = 50;
@@ -39,26 +37,45 @@ export interface SharedListing {
 /** The sha256 cache of one folder: path in the folder -> size, modification time and sha256. */
 export type HashCache = Map<string, { size: number; mtimeMs: number; sha256: string }>;
 
-/**
- * Where a file of the folder is served on the content origin, and what its content type is when the path does not say
- * it, or `null` when it is not served at all. `rel` is the path in the folder (forward slashes), already one the
- * archive carries. The one place the folder-to-address mapping lives: an upload `_blobs/<id>` is `_blob/<id>`, with
- * the type from its `<id>.json` (an upload with none is not served, as the type server does not serve it); the
- * metadata files themselves are not served; every other file is at its own path.
- */
-export function sharedPathOf(rel: string, root: string): { path: string; content_type?: string } | null {
-  if (rel === '_blobs' || rel.startsWith('_blobs/')) {
-    const name = rel.slice('_blobs/'.length);
-    if (!BLOB_ID.test(name)) return null;
-    try {
-      const meta = JSON.parse(readFileSync(join(root, '_blobs', `${name}.json`), 'utf8')) as { contentType?: unknown };
-      const type = typeof meta?.contentType === 'string' ? meta.contentType.split(';')[0]!.trim().toLowerCase() : '';
-      return type ? { path: `_blob/${name}`, content_type: type } : null;
-    } catch {
-      return null;
-    }
+/** The upload ids of an artifact's `_blobs/` folder and the file holding each (the type server's rule), or none. */
+export function blobFilesOf(root: string): Map<string, string> {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(join(root, '_blobs'), { withFileTypes: true });
+  } catch {
+    return new Map();
   }
-  return { path: rel };
+  return blobFileNames(entries.filter((entry) => entry.isFile()).map((entry) => entry.name));
+}
+
+/** A media type as the manifest carries it: lowercase, no parameters. */
+const bareType = (type: string): string => type.split(';')[0]!.trim().toLowerCase();
+
+/**
+ * Where a file of the folder is served on the content origin, and its content type when the path does not say it.
+ * `rel` is the path in the folder (forward slashes), already one the archive carries. The one place the
+ * folder-to-address mapping lives. An upload, found as the type server finds it (`blobFileNames`: `_blobs/<id>.<ext>`,
+ * or a bare `_blobs/<id>` when its record `_blobs/<id>.json` is beside it), is at `_blob/<id>`: an `<id>.<ext>` with the
+ * type its extension means, a bare one with its record's type when that is one the type server serves it as, else
+ * `application/octet-stream`. Every other file, under `_blobs/` too (a bare upload's record, a second file of one id),
+ * is at its own path, so a copy made from the share has the folder as it was. `blobs` is {@link blobFilesOf} of the
+ * folder (read here when not given).
+ */
+export function sharedPathOf(rel: string, root: string, blobs?: Map<string, string>): { path: string; content_type?: string } {
+  if (!rel.startsWith('_blobs/')) return { path: rel };
+  const name = rel.slice('_blobs/'.length);
+  if (name.includes('/')) return { path: rel };
+  const id = /^([0-9a-f]{32})(?:\.[a-z0-9]+)?$/.exec(name)?.[1];
+  if (!id || (blobs ?? blobFilesOf(root)).get(id) !== name) return { path: rel };
+  if (name !== id) return { path: `_blob/${id}`, content_type: bareType(mediaTypeOf(name)) };
+  let type = 'application/octet-stream';
+  try {
+    const record = JSON.parse(readFileSync(join(root, '_blobs', `${id}.json`), 'utf8')) as { contentType?: unknown } | null;
+    if (typeof record?.contentType === 'string' && BLOB_RECORD_MEDIA_TYPES.has(record.contentType)) type = record.contentType;
+  } catch {
+    // An unreadable record: the bytes are still shared, as the type server still serves them.
+  }
+  return { path: `_blob/${id}`, content_type: type };
 }
 
 const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
@@ -83,6 +100,7 @@ export function listSharedFiles(root: string, cache: HashCache = new Map()): Sha
     for (const entry of entries) n += entry.isDirectory() ? count(join(dir, entry.name)) : entry.isFile() ? 1 : 0;
     return n;
   };
+  const blobs = blobFilesOf(root);
   const walk = (dir: string, rel: string): void => {
     let entries: Dirent[];
     try {
@@ -115,12 +133,7 @@ export function listSharedFiles(root: string, cache: HashCache = new Map()): Sha
         continue;
       }
       if (!entry.isFile()) continue;
-      const served = sharedPathOf(path, root);
-      if (!served) {
-        // An upload's metadata, or an upload with none: never served.
-        if (!/^_blobs\/[0-9a-f]{32}\.json$/.test(path)) leftOut.hidden++;
-        continue;
-      }
+      const served = sharedPathOf(path, root, blobs);
       const problem = webSharePathProblem(served.path);
       const key = webSharePathKey(served.path);
       if (problem || seen.has(key)) {

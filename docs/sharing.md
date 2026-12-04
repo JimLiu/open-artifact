@@ -50,7 +50,9 @@ open-artifact share <id|url>
 
 The first time, the command says what will be sent and what is left out, then asks `Share it? [y/N]`:
 
-- **Sent:** the artifact's files as an export carries them, with its uploads (images, fonts) at their web addresses.
+- **Sent:** the artifact's files as an export carries them. Its uploads (the files in `_blobs/`: images, videos, data
+  files) go at the web address the page asks for them by, `_blob/<id>`, with their media type; every other file goes at
+  its own path.
 - **Left out:** the version history, the comments, the agent's channel (`_agent/`), every dot file (`.artifact.json`,
   `.gitignore`, …), and names the web cannot serve (a reserved folder such as `_share/`, two files that would have one
   address). The command counts and names them.
