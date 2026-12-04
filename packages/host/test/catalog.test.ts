@@ -490,6 +490,21 @@ test('requests: a computer that does not report leaves no row behind; one that d
   assert.deepEqual(await catalog.requestsOf(art), []);
 });
 
+// 2026-12-03: requests sent in one millisecond came back in the order of their ids, which are random, not in the
+// order they were sent.
+test('requests: those sent in one millisecond keep the order they were sent in, not that of their ids', async () => {
+  const me = await owner('Quick');
+  const art = (await catalog.createArtifact({ type: 'whiteboard', title: 'Quick', ownerUser: me })).id;
+  const ids = async (): Promise<string[]> => (await catalog.requestsOf(art)).map((r) => r.id);
+  for (const id of ['ask_z', 'ask_m', 'ask_a']) await catalog.appendOutbox({ artifactId: art, toUser: me, kind: 'wake', payload: { requests: [{ id, text: id }] } });
+  await catalog.appendOutbox({ artifactId: art, toUser: me, kind: 'wake', payload: { requests: [{ id: 'ask_y', text: 'y' }, { id: 'ask_b', text: 'b' }] } });
+  assert.deepEqual(await ids(), ['ask_z', 'ask_m', 'ask_a', 'ask_y', 'ask_b']);
+  // Sent again: it waits again where it was.
+  await catalog.appendOutbox({ artifactId: art, toUser: me, kind: 'wake', payload: { requests: [{ id: 'ask_m', text: 'again' }] } });
+  assert.deepEqual(await ids(), ['ask_z', 'ask_m', 'ask_a', 'ask_y', 'ask_b']);
+  await catalog.deleteArtifact(art);
+});
+
 test('audit: append and list, newest first, by artifact', async () => {
   const art = newArtifactId(clock);
   await catalog.appendAudit({ actorKind: 'user', actorId: 'usr_a', artifactId: art, action: 'share.grant', detail: { role: 'editor' }, ip: '203.0.113.1' });
