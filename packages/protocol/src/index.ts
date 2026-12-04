@@ -40,6 +40,7 @@ export * from './type-server.ts';
 export * from './wake.ts';
 export * from './link.ts';
 export * from './share.ts';
+export * from './media-types.ts';
 export * from './archive-paths.ts';
 export * from './shell.ts';
 export * from './tools.ts';
