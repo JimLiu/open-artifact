@@ -62,8 +62,9 @@ describe('the upload and the confirmation', () => {
     assert.equal(progressShare(progress()), 0.25);
     assert.equal(progressShare(progress({ bytes_total: 0 })), 0.25);
     assert.equal(progressShare(progress({ phase: 'committing' })), 1);
-    assert.equal(en(progressText(progress())), 'Sending 1 of 4 files (1000 B)…');
-    assert.equal(zh(progressText(progress())), '正在发送第 1 / 4 个文件（共 1000 B）…');
+    assert.equal(en(progressText(progress())), 'Sending 250 B of 1000 B…');
+    assert.equal(zh(progressText(progress())), '正在发送 250 B / 1000 B…');
+    assert.equal(en(progressText(progress({ bytes_done: 1536, bytes_total: 3 * 1024 * 1024 }))), 'Sending 1.5 KB of 3.0 MB…');
     for (const phase of ['listing', 'committing', 'done', 'failed'] as const) assert.ok(en(progressText(progress({ phase }))).length > 3);
   });
 
@@ -74,6 +75,10 @@ describe('the upload and the confirmation', () => {
     const lines = leftOutLines({ history: 4, comments: true, agent: true, hidden: 2, unservable: ['a', 'b', 'c', 'd'] }).map(en);
     assert.deepEqual(lines, ['its version history (4 files)', 'its comments', 'the agent’s session and working files', '2 hidden or temporary files', '4 files whose names the web cannot serve (a, b, c, …)']);
     assert.equal(leftOutLines({ history: 4, comments: true, agent: true, hidden: 0, unservable: [] }).map(zh).join('；'), '版本历史（4 个文件）；评论；智能体的会话和工作文件');
+    // One of a kind reads as one: no "1 hidden or temporary files".
+    const ones = leftOutLines({ history: 1, comments: false, agent: false, hidden: 1, unservable: ['a?b'] });
+    assert.deepEqual(ones.map(en), ['its version history (1 file)', '1 hidden or temporary file', '1 file whose name the web cannot serve (a?b)']);
+    assert.deepEqual(ones.map(zh), ['版本历史（1 个文件）', '1 个隐藏或临时文件', '1 个文件名网页无法提供的文件（a?b）']);
   });
 
   it('a refusal in the facts says why, in plain words', () => {
@@ -102,6 +107,10 @@ describe('failures as sentences', () => {
     assert.equal(webShareFailureText({ code: 'rate_limited', message: '', status: 429, current: { retry_after: 30 } }, host, zh), '分享或更新太频繁了。 请过 30 秒后再试。');
     assert.equal(webShareFailureText({ code: 'rate_limited', message: '', status: 429 }, host, en), 'Too many shares or updates for now. Try again in a little while.');
     assert.equal(en(waitWords(3600)), 'an hour');
+    assert.equal(en(waitWords(1)), 'a second');
+    assert.equal(en(waitWords(0.4)), 'a second');
+    assert.equal(en(waitWords(2)), '2 seconds');
+    assert.equal(en(waitWords(60)), 'a minute');
     assert.equal(en(waitWords(7201)), '3 hours');
     assert.equal(webShareFailureText({ code: 'too_large', message: '', status: 413, current: { limit: 'file_bytes', value: 1 } }, host, en), 'It is too large to share. One of its files is over the size a single file may have.');
     assert.equal(webShareFailureText({ code: 'quota_exceeded', message: '', status: 403, current: { limit: 'new_shares_per_day' } }, host, en), 'Your account has no room for this. You made as many new shares today as your account allows.');

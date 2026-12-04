@@ -512,8 +512,9 @@ export interface WebShareStatusView {
    */
   behind: boolean;
   /**
-   * The share ended without this computer stopping it (since the daemon started): stopped elsewhere (`revoked`), taken
-   * down by the service (`removed`, with its reason) or gone. The record no longer holds it. `null` otherwise.
+   * The share ended without this computer stopping it: stopped elsewhere (`revoked`), taken down by the service
+   * (`removed`, with its reason) or gone. The record no longer holds it; the daemon keeps this across restarts
+   * (`share-ended.json`) until the artifact is shared again or its sharing stopped. `null` otherwise.
    */
   ended: WebShareEnded | null;
   /** `webshare.refresh`: the share as the service has it. */

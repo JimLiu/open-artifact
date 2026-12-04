@@ -62,6 +62,9 @@ export function bytesText(n: number): string {
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${unit}`;
 }
 
+/** `1 file`, `3 files`. */
+export const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
 const who = (user: WebShareUser | null | undefined): string => user?.name || user?.id || 'you';
 
 /** `account status` as lines. */
@@ -81,7 +84,7 @@ export function shareStatusText(view: WebShareStatusView): string {
     const failed = view.progress?.phase === 'failed' ? `\nThe last try failed: ${view.progress.error}` : '';
     const ended = view.ended
       ? view.ended.status === 'removed'
-        ? `\nIts link ${view.ended.url} was taken down by the share service${view.ended.reason ? `: ${view.ended.reason}` : ''}.`
+        ? `\nIts link ${view.ended.url} was taken down by the share service${view.ended.reason ? `: ${view.ended.reason}` : ''}${/[.!?]$/.test(view.ended.reason ?? '') ? '' : '.'}${view.remote?.status === 'pending' ? `\nThe share service has restored it: share it again (open-artifact share ${view.id}) to make the same link live.` : ''}`
         : `\nIts link ${view.ended.url} was stopped at the share service.`
       : '';
     return `${view.id} is not shared to the web.${ended}${failed}`;
@@ -94,7 +97,7 @@ export function shareStatusText(view: WebShareStatusView): string {
   ];
   if (view.behind) lines.push('It changed since: the link shows the last update (open-artifact share <id> --update).');
   if (view.auto.last_error) lines.push(`The last automatic update failed: ${view.auto.last_error}`);
-  if (view.progress && view.progress.phase !== 'done' && view.progress.phase !== 'failed') lines.push(`Uploading: ${view.progress.files_done} of ${view.progress.files_total} files.`);
+  if (view.progress && view.progress.phase !== 'done' && view.progress.phase !== 'failed') lines.push(`Uploading: ${bytesText(view.progress.bytes_done)} of ${bytesText(view.progress.bytes_total)} (${view.progress.files_done} of ${count(view.progress.files_total, 'file')}).`);
   if (view.remote === null) lines.push('It is no longer shared at the service.');
   return lines.join('\n');
 }
@@ -102,14 +105,14 @@ export function shareStatusText(view: WebShareStatusView): string {
 /** What a first share will send and leave out, for the question before it. */
 export function factsText(facts: WebShareFacts): string {
   const left: string[] = [];
-  if (facts.left_out.history) left.push(`its version history (${facts.left_out.history} files)`);
+  if (facts.left_out.history) left.push(`its version history (${count(facts.left_out.history, 'file')})`);
   if (facts.left_out.comments) left.push('its comments');
   if (facts.left_out.agent) left.push("the agent's working files (_agent/)");
-  if (facts.left_out.hidden) left.push(`${facts.left_out.hidden} hidden or temporary files`);
-  if (facts.left_out.unservable.length) left.push(`${facts.left_out.unservable.length} file(s) whose names the web cannot serve (${facts.left_out.unservable.slice(0, 3).join(', ')}${facts.left_out.unservable.length > 3 ? ', …' : ''})`);
+  if (facts.left_out.hidden) left.push(count(facts.left_out.hidden, 'hidden or temporary file'));
+  if (facts.left_out.unservable.length) left.push(`${count(facts.left_out.unservable.length, 'file')} whose names the web cannot serve (${facts.left_out.unservable.slice(0, 3).join(', ')}${facts.left_out.unservable.length > 3 ? ', …' : ''})`);
   return [
     `Share "${facts.title}" (${facts.type}) to the web, read-only, for anyone with the link?`,
-    `  ${facts.files} files, ${bytesText(facts.bytes)}, to ${facts.endpoint}${facts.user ? ` as ${who(facts.user)}` : ''}.`,
+    `  ${count(facts.files, 'file')}, ${bytesText(facts.bytes)}, to ${facts.endpoint}${facts.user ? ` as ${who(facts.user)}` : ''}.`,
     ...(left.length ? [`  Left out: ${left.join('; ')}.`] : []),
     ...(facts.terms_url ? [`  Terms: ${facts.terms_url}`] : []),
   ].join('\n');
@@ -123,7 +126,7 @@ async function withProgress<T>(io: ShareCommandIo, id: string, run: Promise<T>):
       .then((view) => {
         const p = view.progress;
         if (!p || p.phase === 'done' || p.phase === 'failed') return;
-        const line = p.phase === 'uploading' ? `Uploading ${p.files_done}/${p.files_total} files (${bytesText(p.bytes_done)} of ${bytesText(p.bytes_total)})…` : `${p.phase === 'listing' ? 'Reading the folder' : 'Making it live'}…`;
+        const line = p.phase === 'uploading' ? `Uploading ${bytesText(p.bytes_done)} of ${bytesText(p.bytes_total)} (${p.files_done} of ${count(p.files_total, 'file')})…` : `${p.phase === 'listing' ? 'Reading the folder' : 'Making it live'}…`;
         if (line !== last) io.say((last = line));
       })
       .catch(() => undefined);
@@ -207,7 +210,12 @@ export async function shareCommand(target: string | undefined, io: ShareCommandI
   const allowCopy = copy ? true : noCopy ? false : undefined;
   const show = (view: WebShareStatusView, said?: string): void => out(json ? view : `${said ? `${said}\n` : ''}${shareStatusText(view)}`);
 
-  if (statusOnly) return show(await io.call<WebShareStatusView>(WEB_SHARE_ROUTES.status, undefined, { id: target }));
+  if (statusOnly) {
+    // As the service has it (stopped elsewhere, taken down, restored), else as this computer last knew it.
+    const local = await io.call<WebShareStatusView>(WEB_SHARE_ROUTES.status, undefined, { id: target });
+    if (!local.share && local.ended?.status !== 'removed') return show(local);
+    return show(await io.call<WebShareStatusView>(WEB_SHARE_ROUTES.refresh, { id: target }).catch(() => local));
+  }
   if (refresh) return show(await io.call<WebShareStatusView>(WEB_SHARE_ROUTES.refresh, { id: target }));
   if (stop) {
     io.personOnly('share-stop', `open-artifact share ${target} --stop`);

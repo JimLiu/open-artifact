@@ -51,8 +51,12 @@ export interface FakeShareServer {
   failNext(method: string, path: RegExp, answer?: FakeShareAnswer): void;
   /** Every token stops working (as if revoked at the service). */
   revokeAll(): void;
-  /** The service takes the share down (`removed`, with `reason`); false when there is none. */
+  /** File uploads after the first `after` (default 0) wait until the returned function is called: an upload in progress. */
+  holdUploads(options?: { after?: number }): () => void;
+  /** The service takes the share down (`removed`, with `reason`) and deletes its files; false when there is none. */
   takeDown(id: string, reason?: string): boolean;
+  /** An admin restores a share taken down: `pending` again, with no files, until its owner shares it again. */
+  restore(id: string): boolean;
   close(): Promise<void>;
 }
 

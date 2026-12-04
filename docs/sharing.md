@@ -67,7 +67,7 @@ and the command ends with the link.
 | `--no-copy` / `--copy` | Whether viewers may copy it into their own Open Artifact. |
 | `--auto on` / `--auto off` | Update the share by itself 30 seconds after you stop changing the artifact, at most once a minute. Off by default. |
 | `--update` | Send a new revision now. Only files that changed are uploaded; the service keeps the rest. |
-| `--status` | Show the link, when it was last updated, and its settings. |
+| `--status` | Show the link, when it was last updated, and its settings. For a share the service took down, it asks the service again and says why, and whether it was restored. |
 | `--refresh` | Read the share again from the service. |
 | `--stop` | Stop sharing: the link stops working at once, and the copy at the service is deleted. |
 | `list [--all] [--json]` | Your shares at the service, newest first (`--all` also those you stopped). |
@@ -82,6 +82,14 @@ at the service, too large, out of quota): `share <id> --status` says why. When t
 updates (`rate_limited`), the next try waits at least as long as its `retry-after`; this shows in `--status` and the
 Share panel, with when the next try is, only when it happens several times in a row (a manual Update now shows it at
 once). When the daemon starts again, a share whose files changed while it was off is updated.
+
+### When the share service takes a share down
+
+The share service can take a link down (for example after a report). The Share panel and `share <id> --status` say
+so, with the reason the service gives, and this computer remembers it across restarts until you share the artifact
+again. If the service later restores the share, sharing the artifact again (`open-artifact share <id>`, or Share in
+the panel) sends its files to the same share, and the same link works again. Otherwise sharing it again makes a new
+link. A share stopped elsewhere (at the service's site or from another computer) always gets a new link.
 
 ## Settings
 

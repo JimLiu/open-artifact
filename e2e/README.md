@@ -39,8 +39,8 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`, 
 `cloudflare.test.mjs` seeds its rooms from fixture folders in `test-artifacts/` and compares a room's files with the folder's. Both sides leave out what git does not keep there: the folder's `.gitignore` and the machine-local state it names (`_agent/`, `history/`, `.artifact*`, `.sharing.json`, `*.log`, `*.tmp`, `.DS_Store`), which opening a fixture on your computer leaves behind. A local run so seeds what CI seeds (`packages/host-cloudflare/test/room-node.test.ts` does the same).
 
 `lib/fake-share-server.mjs` is a fake of the share service behind `open-artifact share` and the Share panel's
-"Anyone with the link" (on `127.0.0.1`, with `approve` for a sign-in, `failNext` to make one request fail and `takeDown`
-for a share the service removes). The daemon's unit tests and `shell-web-share.test.mjs` use it. Nothing calls the real
+"Anyone with the link" (on `127.0.0.1`, with `approve` for a sign-in, `failNext` to make one request fail, `holdUploads` to keep an upload
+under way, `takeDown` for a share the service removes and `restore` for one it brings back). The daemon's unit tests and `shell-web-share.test.mjs` use it. Nothing calls the real
 service.
 
 ## What is covered
@@ -508,7 +508,7 @@ service.
 - A real daemon from source in a temporary `OPEN_ARTIFACT_HOME` and `HOME` on a free port, its `share.endpoint` the fake share service (`lib/fake-share-server.mjs`) and its automatic updates a moment after an edit (`OPEN_ARTIFACT_SHARE_AUTO_MS`); a host connects with `createHarness` and makes two decks, one with a file over the fake's per-file limit.
 - `webshare.start` with the agent header is refused (`not_granted`), and nothing reaches the service.
 - Signing in from the panel: the device code shows, the test approves it at the fake, and the panel shows who is signed in. No token is in the page.
-- The confirmation shows the daemon's facts (the file count, the terms and privacy links, the allow-copy box). Sharing with the box unticked: the link shows, the fake holds exactly the files the facts counted (no history, no agent files) with copies off, and the link answers 200.
+- The confirmation shows the daemon's facts (the file count, the terms and privacy links, the allow-copy box). Sharing with the box unticked: while the upload is held at the fake, the panel says how many bytes of the whole have gone ("Sending 1.2 KB of 9.8 KB…", not files); then the link shows, the fake holds exactly the files the facts counted (no history, no agent files) with copies off, and the link answers 200.
 - An edit: the panel says the share is behind; Update now sends the changed slide alone.
 - Both kinds of upload written into the folder (a bare `_blobs/<id>` with its record `<id>.json`, and `_blobs/<id>.mp4`): after Update now the fake holds each at `_blob/<id>` with its folder path as `source` and its media type (`image/png`, `video/mp4`), and the record at its own path. The fake refuses a manifest whose `_blob/<id>` has no `content_type`.
 - The automatic-update switch: a later edit reaches the fake by itself. The allow-copy switch changes the share at the fake.

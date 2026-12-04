@@ -18,6 +18,7 @@ import { LIBRARY_ROUTES, TOOL_DESCRIPTIONS, TOOL_SCHEMAS, WEB_SHARE_ROUTES, type
 import { api, readDaemon } from '../src/client.ts';
 import { saveSettings } from '../src/settings.ts';
 import { startDaemon, type Daemon } from '../src/daemon.ts';
+import { factsText, shareStatusText } from '../src/cli-share.ts';
 import { startFakeShareServer, type FakeShareServer } from '../../../e2e/lib/fake-share-server.mjs';
 
 const BIN = fileURLToPath(new URL('../src/bin/open-artifact.ts', import.meta.url));
@@ -101,7 +102,7 @@ test('share <id>: refused without a terminal unless --yes; with it, shared, then
   const deck = artifact('Launch plan');
   const asked = await cli(['share', deck.id]);
   assert.equal(asked.code, 1);
-  assert.match(asked.stderr, /Nothing was shared: there is no terminal to ask at\.\nShare "Launch plan" \(slides\) to the web, read-only, for anyone with the link\?\n {2}1 files, /);
+  assert.match(asked.stderr, /Nothing was shared: there is no terminal to ask at\.\nShare "Launch plan" \(slides\) to the web, read-only, for anyone with the link\?\n {2}1 file, /);
   assert.match(asked.stderr, new RegExp(`open-artifact share ${deck.id} --yes`));
   assert.equal(daemon.store.require(deck.id).share ?? null, null);
 
@@ -138,6 +139,27 @@ test('share <id>: refused without a terminal unless --yes; with it, shared, then
   assert.equal(stopped.stdout.trim(), `Stopped sharing ${deck.id}: its link no longer opens.`);
   assert.equal(fake.shares.get(share.id)?.status, 'revoked');
   assert.equal(daemon.store.require(deck.id).share, null);
+});
+
+test('share --status asks the service: a share taken down says so with the reason, and once restored, sharing again keeps the link', async () => {
+  const deck = artifact('Taken down');
+  assert.equal((await cli(['share', deck.id, '--yes'])).code, 0);
+  const share = daemon.store.require(deck.id).share!;
+  assert.ok(fake.takeDown(share.id, 'Reported for a test.'));
+  const json = await cli(['share', deck.id, '--status', '--json']);
+  assert.equal(json.code, 0, json.stderr);
+  const view = JSON.parse(json.stdout) as WebShareStatusView;
+  assert.equal(view.share, null);
+  assert.deepEqual([view.ended?.status, view.ended?.reason, view.ended?.url], ['removed', 'Reported for a test.', share.url]);
+  const text = await cli(['share', deck.id, '--status']);
+  assert.equal(text.stdout.trim(), `${deck.id} is not shared to the web.\nIts link ${share.url} was taken down by the share service: Reported for a test.`);
+  assert.ok(fake.restore(share.id));
+  const restored = await cli(['share', deck.id, '--status']);
+  assert.match(restored.stdout, new RegExp(`The share service has restored it: share it again \\(open-artifact share ${deck.id}\\) to make the same link live\\.`));
+  const again = await cli(['share', deck.id, '--yes']);
+  assert.equal(again.code, 0, again.stderr);
+  assert.equal(daemon.store.require(deck.id).share?.url, share.url);
+  assert.equal(fake.shares.get(share.id)?.status, 'live');
 });
 
 test('inside an agent session signing in, sharing, updating, auto, copy and stop are refused; the daemon refuses them too', async () => {
@@ -264,4 +286,36 @@ test('account logout revokes the token; the token never appeared in any output o
     assert.ok(!log.includes(token), 'not in the daemon log');
     assert.ok(!outputs.some((o) => o.includes(token)), 'not in a command output');
   }
+});
+
+test('counted words agree with their number: one file, two files; an upload under way counts bytes', () => {
+  const facts = (files: number, hidden: number, history: number, unservable: string[]): string =>
+    factsText({
+      id: 'a',
+      type: 'slides',
+      title: 'Deck',
+      endpoint: 'https://share.example',
+      signedIn: true,
+      user: null,
+      files,
+      bytes: 1500,
+      left_out: { history, comments: false, agent: false, hidden, unservable },
+      can_share: true,
+      viewer: '1.0.0',
+      limits: { share_bytes: 1, file_bytes: 1, files: 1 },
+      terms_url: '',
+      privacy_url: '',
+    });
+  assert.match(facts(1, 1, 1, ['A.json']), /\n {2}1 file, 1\.5 kB, to https:\/\/share\.example\.\n {2}Left out: its version history \(1 file\); 1 hidden or temporary file; 1 file whose names the web cannot serve \(A\.json\)\./);
+  assert.match(facts(2, 3, 4, ['A.json', 'a.json']), /\n {2}2 files, [^]*\(4 files\); 3 hidden or temporary files; 2 files whose names/);
+  const status = shareStatusText({
+    id: 'a',
+    enabled: true,
+    share: { id: 's', url: 'https://x/a/s', endpoint: 'https://share.example', content_id: 'c', updated_at: 'now', allow_copy: true, auto: false },
+    progress: { phase: 'uploading', kind: 'update', files_done: 0, files_total: 1, bytes_done: 250_000, bytes_total: 1_000_000, files_kept: 3, error: null, code: null, at: 'now' },
+    auto: { on: false, next_at: null, last_error: null, code: null },
+    behind: false,
+    ended: null,
+  });
+  assert.match(status, /\nUploading: 250 kB of 1\.0 MB \(0 of 1 file\)\.$/);
 });

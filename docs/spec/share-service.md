@@ -33,11 +33,11 @@ Each is `/api/open-artifact.<name>` on the daemon (`WEB_SHARE_ROUTES`). They are
 | `webshare.signout` | `{ endpoint? }` | `{ endpoint, signedOut, revoked }`: revoked at the service when it answered, forgotten here in any case. |
 | `webshare.status` | `GET ?id=` | `WebShareStatusView`: `share` as kept here (or `null`), `progress` of the upload under way or last, `auto` (`on`, `next_at`, `last_error`, `code`). |
 | `webshare.facts` | `GET ?id=` | `WebShareFacts`: files and bytes that would go, `left_out` (history, comments, agent, hidden, unservable), `can_share` with the `refusal`, the `viewer`, `limits`, `terms_url`, `privacy_url`. What a confirmation shows. |
-| `webshare.start` | `{ id, allow_copy?, title? }` | `WebShareStatusView` once the first revision is committed. |
+| `webshare.start` | `{ id, allow_copy?, title? }` | `WebShareStatusView` once the first revision is committed. For an artifact whose share was taken down and that the service has since restored (`pending`), the revision goes to that share (`POST /shares/<id>/contents`), so its link is the same. |
 | `webshare.update` | `{ id }` | `WebShareStatusView` once the new revision is committed. |
 | `webshare.stop` | `{ id }` | `WebShareStatusView` with `share: null`. |
 | `webshare.settings` | `{ id, auto?, allow_copy?, title? }` | `WebShareStatusView`. `auto` is kept here; `allow_copy` and `title` are sent to the service. |
-| `webshare.refresh` | `{ id }` | `WebShareStatusView` with `remote`: the share as the service has it. A share stopped or removed there is forgotten here. |
+| `webshare.refresh` | `{ id }` | `WebShareStatusView` with `remote`: the share as the service has it. A share stopped or removed there is forgotten here, and `ended` says how it ended. For one taken down (`ended.status: "removed"`), it asks the service again: `remote.status` is `pending` once the service restored it. |
 | `webshare.list` | `GET [?all=1&endpoint=]` | `{ endpoint, shares }`: the person's shares, each with `artifact` (the artifact here, or `null`). |
 
 `id` is an artifact id or its URL. `start`, `update` and `stop` answer when the work is done; while they run, the
@@ -61,6 +61,7 @@ An artifact's view (`ArtifactView.webShare`) carries `{ url, updated_at, auto, a
 | The artifact's record (`share`) | `ArtifactWebShare`: `id`, `url`, `endpoint`, `content_id`, `updated_at`, `allow_copy`, `auto`. |
 | `share-accounts.json` (mode `0600`) | Per endpoint: the token, the user, the device, when it signed in. |
 | `share-pending.json` | First shares not committed yet: when the daemon starts, they are deleted at the service. |
+| `share-ended.json` (mode `0600`) | Per artifact, a share that ended without this computer stopping it (`WebShareStatusView.ended`, with the endpoint and share id), until the artifact is shared again or its sharing stopped. |
 
 ## The service's API
 

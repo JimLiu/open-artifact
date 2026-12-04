@@ -24,11 +24,11 @@
 | `webshare.signout` | `{ endpoint? }` | `{ endpoint, signedOut, revoked }`：服务有回应就在那边吊销，本机无论如何都会忘掉。 |
 | `webshare.status` | `GET ?id=` | `WebShareStatusView`：本机保存的 `share`（或 `null`）、正在进行或最近一次上传的 `progress`、`auto`（`on`、`next_at`、`last_error`、`code`）。 |
 | `webshare.facts` | `GET ?id=` | `WebShareFacts`：会发送的文件数和字节数、`left_out`（历史、评论、agent、隐藏、无法提供）、`can_share` 及 `refusal`、`viewer`、`limits`、`terms_url`、`privacy_url`。确认界面显示的就是这些。 |
-| `webshare.start` | `{ id, allow_copy?, title? }` | 第一个版本提交后的 `WebShareStatusView`。 |
+| `webshare.start` | `{ id, allow_copy?, title? }` | 第一个版本提交后的 `WebShareStatusView`。如果作品的分享被下架、之后又被服务恢复（`pending`），新版本会发到那个分享上（`POST /shares/<id>/contents`），所以链接不变。 |
 | `webshare.update` | `{ id }` | 新版本提交后的 `WebShareStatusView`。 |
 | `webshare.stop` | `{ id }` | `share: null` 的 `WebShareStatusView`。 |
 | `webshare.settings` | `{ id, auto?, allow_copy?, title? }` | `WebShareStatusView`。`auto` 保存在本机；`allow_copy` 和 `title` 发给服务。 |
-| `webshare.refresh` | `{ id }` | 带 `remote`（服务那边的分享）的 `WebShareStatusView`。在那边已停止或被移除的分享，本机会忘掉。 |
+| `webshare.refresh` | `{ id }` | 带 `remote`（服务那边的分享）的 `WebShareStatusView`。在那边已停止或被移除的分享，本机会忘掉，`ended` 说明它是怎么结束的。对被下架的分享（`ended.status: "removed"`），会再问一次服务：服务恢复它之后，`remote.status` 是 `pending`。 |
 | `webshare.list` | `GET [?all=1&endpoint=]` | `{ endpoint, shares }`：用户的分享，每个带 `artifact`（本机对应的作品，或 `null`）。 |
 
 `id` 是作品 id 或它的 URL。`start`、`update` 和 `stop` 在工作完成后才回答；运行期间的进度以事件发出。
@@ -51,6 +51,7 @@
 | 作品的记录（`share`） | `ArtifactWebShare`：`id`、`url`、`endpoint`、`content_id`、`updated_at`、`allow_copy`、`auto`。 |
 | `share-accounts.json`（权限 `0600`） | 按 endpoint：令牌、用户、设备、登录时间。 |
 | `share-pending.json` | 还没提交的首次分享：daemon 启动时会在服务那边删除它们。 |
+| `share-ended.json`（权限 `0600`） | 按作品记录不是由这台电脑停止的分享（`WebShareStatusView.ended`，加上端点和分享 id），直到作品再次分享或停止分享。 |
 
 ## 服务的 API
 

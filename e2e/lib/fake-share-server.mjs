@@ -74,6 +74,8 @@ export async function startFakeShareServer(options = {}) {
   const requests = [];
   /** Injected failures: { match(method, path) → bool, status, body, headers, times } */
   const failures = [];
+  /** `holdUploads`: file uploads past the first `after` wait here until released. */
+  let hold = null;
   const uploads = [];
   let origin = '';
 
@@ -290,7 +292,8 @@ export async function startFakeShareServer(options = {}) {
     }
     if (rest === '/contents' && method === 'POST') {
       const body = await json();
-      if (share.status !== 'live') return fail(res, 409, 'conflict', `The share is ${share.status}.`);
+      // A pending share takes a new revision too (one created and not committed yet, or one the service restored).
+      if (share.status !== 'live' && share.status !== 'pending') return fail(res, 409, 'conflict', `This share is ${share.status}; it cannot be updated.`, { status: share.status });
       const checked = checkManifest(body?.manifest, res);
       if (!checked) return;
       if (typeof body.title === 'string') share.title = body.title.slice(0, 200);
@@ -307,6 +310,7 @@ export async function startFakeShareServer(options = {}) {
       const filePath = m[3].split('/').map(decodeURIComponent).join('/');
       const entry = content.files.find((f) => f.path === filePath);
       const bytes = await readBody(req);
+      if (hold && hold.passed++ >= hold.after) await hold.released;
       if (!entry) return fail(res, 404, 'not_found', `${filePath} is not in the manifest.`);
       if (bytes.length !== entry.size || sha256(bytes) !== entry.sha256 || req.headers['x-oa-sha256'] !== entry.sha256) {
         return fail(res, 422, 'checksum_mismatch', `${filePath}: the bytes are not what the manifest says.`, { path: filePath });
@@ -380,11 +384,33 @@ export async function startFakeShareServer(options = {}) {
       failures.push({ method, path, status: answer.status ?? 500, body: answer.body ?? { error: { code: answer.code ?? 'server_failed', message: answer.message ?? 'Injected failure.', ...answer.extra } }, headers: answer.headers ?? {}, times: answer.times ?? 1, destroy: answer.destroy === true });
     },
     revokeAll: () => tokens.clear(),
+    holdUploads: ({ after = 0 } = {}) => {
+      let release = () => {};
+      const released = new Promise((resolve) => (release = resolve));
+      hold = { after, passed: 0, released };
+      return () => {
+        hold = null;
+        release();
+      };
+    },
     takeDown: (id, reason = 'Taken down for a test.') => {
       const s = shares.get(id);
       if (!s) return false;
+      // As the service does: the files go at once.
       s.status = 'removed';
       s.removed_reason = reason;
+      s.live = null;
+      s.pending = null;
+      s.blobs = new Map();
+      return true;
+    },
+    restore: (id) => {
+      const s = shares.get(id);
+      if (!s || s.status !== 'removed') return false;
+      // Its files are gone: back to pending, live again once its owner shares it again.
+      s.status = 'pending';
+      delete s.removed_reason;
+      s.updated_at = new Date().toISOString();
       return true;
     },
     close: () =>

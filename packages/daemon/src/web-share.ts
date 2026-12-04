@@ -98,6 +98,16 @@ interface AccountsFile {
   accounts: Record<string, StoredAccount>;
 }
 
+/**
+ * A share that ended without this computer stopping it, as `share-ended.json` keeps it by artifact: what
+ * {@link WebShareStatusView.ended} says, and which share at which endpoint, so the next share of the artifact can make
+ * a share the service restored live again under its own link.
+ */
+interface EndedShare extends WebShareEnded {
+  endpoint: string;
+  share: string;
+}
+
 /** A first share created at the service and not committed yet (`share-pending.json`). */
 interface PendingStart {
   endpoint: string;
@@ -174,8 +184,6 @@ export class WebShareHub {
   private readonly progress = new Map<string, WebShareProgress>();
   private readonly autos = new Map<string, AutoState>();
   private readonly caches = new Map<string, HashCache>();
-  /** Shares that ended without this computer stopping them, by artifact (`WebShareStatusView.ended`). */
-  private readonly ended = new Map<string, WebShareEnded>();
   private readonly metas = new Map<string, { meta: WebShareMeta; at: number }>();
   private readonly lastSent = new Map<string, number>();
   private readonly queue: string[] = [];
@@ -401,7 +409,7 @@ export class WebShareHub {
       progress: this.progress.get(record.id) ?? null,
       auto: this.autoView(record.id, record),
       behind: !!record.share && this.changedSince(record),
-      ended: record.share ? null : (this.ended.get(record.id) ?? null),
+      ended: record.share ? null : endedView(this.endedOf(record.id)),
     };
   }
 
@@ -425,9 +433,9 @@ export class WebShareHub {
     const over = (limit: string, value: number, words: string): OpenArtifactError =>
       new OpenArtifactError('too_large', words, { status: 413, current: { limit, value } satisfies WebShareErrorDetail });
     if (listing.files.length > meta.limits.files) return over('files', listing.files.length, `It has ${listing.files.length} files; a share takes at most ${meta.limits.files}.`);
-    if (listing.bytes > meta.limits.share_bytes) return over('share_bytes', listing.bytes, `It is ${listing.bytes} bytes; a share takes at most ${meta.limits.share_bytes}.`);
+    if (listing.bytes > meta.limits.share_bytes) return over('share_bytes', listing.bytes, `It is ${listing.bytes} bytes; a share takes at most ${meta.limits.share_bytes} bytes.`);
     const big = listing.files.find((f) => f.size > meta.limits.file_bytes);
-    if (big) return over('file_bytes', big.size, `${big.source ?? big.path} is ${big.size} bytes; a shared file is at most ${meta.limits.file_bytes}.`);
+    if (big) return over('file_bytes', big.size, `The file ${big.source ?? big.path} is ${big.size} bytes; a shared file is at most ${meta.limits.file_bytes} bytes.`);
     return null;
   }
 
@@ -524,7 +532,7 @@ export class WebShareHub {
     }
     this.disarm(record.id);
     this.progress.delete(record.id);
-    this.ended.delete(record.id);
+    this.setEnded(record.id, null);
     this.save(record.id, null);
     this.o.log(`share: stopped sharing ${record.id} (${share.url})`);
     return this.status(record.id);
@@ -562,7 +570,19 @@ export class WebShareHub {
   async refresh(rawId: unknown): Promise<WebShareStatusView> {
     const record = this.record(rawId);
     const share = record.share;
-    if (!share) throw notShared(record.id);
+    if (!share) {
+      // Taken down earlier: the service may have restored it since (`pending`: shared again, it goes live at its link).
+      const ended = this.endedOf(record.id);
+      if (!ended || ended.status !== 'removed') throw notShared(record.id);
+      let remote: WebShare | null = null;
+      try {
+        remote = (await this.client(ended.endpoint).get(ended.share)).share;
+      } catch (error) {
+        if ((error as OpenArtifactError).code !== 'not_found') throw error;
+      }
+      if (!remote) this.setEnded(record.id, { ...ended, status: 'gone' });
+      return { ...this.status(record.id), remote };
+    }
     let remote: WebShare | null = null;
     try {
       remote = (await this.client(share.endpoint).get(share.id)).share;
@@ -571,11 +591,13 @@ export class WebShareHub {
     }
     if (!remote || remote.status === 'revoked' || remote.status === 'removed') {
       this.disarm(record.id);
-      this.ended.set(record.id, {
+      this.setEnded(record.id, {
         status: remote?.status === 'removed' ? 'removed' : remote?.status === 'revoked' ? 'revoked' : 'gone',
         url: share.url,
         ...(remote?.removed_reason ? { reason: remote.removed_reason } : {}),
         at: new Date().toISOString(),
+        endpoint: share.endpoint,
+        share: share.id,
       });
       this.save(record.id, null);
       this.o.log(`share: ${record.id} is no longer shared at ${share.endpoint} (${remote?.status ?? 'gone'})`);
@@ -668,12 +690,18 @@ export class WebShareHub {
     const manifest: WebShareManifest = { type: record.type, type_release: record.typeRelease ?? null, runtime: this.o.version, files: manifestFiles(listing.files) };
     const title = (options.title ?? record.title ?? '').slice(0, 200) || record.id;
     stopped();
+    // A share the service took down and then restored is `pending`: shared again, it goes live at its own link.
+    const restored = share ? null : await this.restoredShare(id, endpoint, client);
+    stopped();
     const started = share
       ? await client.newContent(share.id, { title, manifest })
-      : await client.create({ title, ...(options.allow_copy !== undefined ? { allow_copy: options.allow_copy } : {}), manifest });
-    if (!share) this.pending(id, { endpoint, share: started.share.id, startedAt: new Date().toISOString() });
+      : restored
+        ? await client.newContent(restored, { title, manifest })
+        : await client.create({ title, ...(options.allow_copy !== undefined ? { allow_copy: options.allow_copy } : {}), manifest });
+    if (!share && !restored) this.pending(id, { endpoint, share: started.share.id, startedAt: new Date().toISOString() });
     const forget = async (): Promise<void> => {
-      if (share) return; // an update's revision runs out by itself; the live one stays
+      // An update's revision runs out by itself; the live one stays. A restored share is the service's to remove.
+      if (share || restored) return;
       try {
         await client.remove(started.share.id);
       } catch (error) {
@@ -707,6 +735,7 @@ export class WebShareHub {
         }
         Object.assign(progress, { phase: 'committing', at: new Date().toISOString() });
         this.setProgress(id, { ...progress });
+        if (restored && options.allow_copy !== undefined && options.allow_copy !== started.share.allow_copy) await client.patch(restored, { allow_copy: options.allow_copy });
         try {
           const { share: live } = await client.commit(started.share.id, started.content.id);
           this.pending(id, null);
@@ -721,8 +750,8 @@ export class WebShareHub {
             digest: listingDigest(manifest.files),
           };
           this.save(id, kept);
-          this.ended.delete(id);
-          this.o.log(`share: ${share ? 'updated' : 'shared'} ${id} at ${live.url} (${todo.length} file(s) sent, ${progress.files_kept} kept)`);
+          this.setEnded(id, null);
+          this.o.log(`share: ${share ? 'updated' : restored ? 'shared again (restored)' : 'shared'} ${id} at ${live.url} (${todo.length} file(s) sent, ${progress.files_kept} kept)`);
           return false;
         } catch (error) {
           const missing = webShareDetail(error).missing;
@@ -802,6 +831,35 @@ export class WebShareHub {
     if (failed && !changed) throw failed.reason;
     if (signal.aborted) throw new OpenArtifactError('cancelled', 'The upload was stopped.', { status: 409 });
     return changed;
+  }
+
+  // ---- shares that ended elsewhere ------------------------------------------------------------------------------------
+
+  private endedOf(id: string): EndedShare | null {
+    const value = readJson<Record<string, EndedShare>>(files.shareEnded(), {})[id];
+    return value && typeof value.share === 'string' && typeof value.endpoint === 'string' ? value : null;
+  }
+
+  /** Keeps (or forgets, `null`) how an artifact's share ended, across restarts. */
+  private setEnded(id: string, value: EndedShare | null): void {
+    const file = files.shareEnded();
+    const all = readJson<Record<string, EndedShare>>(file, {});
+    if (value) all[id] = value;
+    else if (all[id]) delete all[id];
+    else return;
+    writeJson(file, all, 0o600);
+  }
+
+  /** The id of the artifact's share that was taken down at `endpoint` and that the service has restored since, or `null`. */
+  private async restoredShare(id: string, endpoint: string, client: WebShareClient): Promise<string | null> {
+    const ended = this.endedOf(id);
+    if (!ended || ended.status !== 'removed' || ended.endpoint !== endpoint) return null;
+    try {
+      const { share } = await client.get(ended.share);
+      return share.status === 'pending' ? share.id : null;
+    } catch {
+      return null;
+    }
   }
 
   // ---- first shares cut short ---------------------------------------------------------------------------------------
@@ -1021,4 +1079,11 @@ export class WebShareHub {
 /** The refusal of a share action on an artifact that is not shared. */
 function notShared(id: string): OpenArtifactError {
   return new OpenArtifactError('not_found', `${id} is not shared to the web.`, { status: 404, fix: `Share it: open-artifact share ${id}.` });
+}
+
+/** What {@link WebShareStatusView.ended} shows of a kept ending. */
+function endedView(ended: EndedShare | null): WebShareEnded | null {
+  if (!ended) return null;
+  const { endpoint: _endpoint, share: _share, ...view } = ended;
+  return view;
 }

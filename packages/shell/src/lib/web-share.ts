@@ -60,13 +60,13 @@ export function progressShare(progress: WebShareProgress): number {
   return 0;
 }
 
-/** An upload as a sentence: reading the files, sending n of m, finishing. */
+/** An upload as a sentence: reading the files, sending so many bytes of the whole, finishing. */
 export function progressText(progress: WebShareProgress): Said {
   switch (progress.phase) {
     case 'listing':
       return { key: 'wsListing' };
     case 'uploading':
-      return { key: 'wsUploading', vars: { done: progress.files_done, total: progress.files_total, size: bytesText(progress.bytes_total) } };
+      return { key: 'wsUploading', vars: { done: bytesText(progress.bytes_done), total: bytesText(progress.bytes_total) } };
     case 'committing':
       return { key: 'wsCommitting' };
     case 'done':
@@ -79,13 +79,13 @@ export function progressText(progress: WebShareProgress): Said {
 /** What a first share leaves out, one sentence per kind (history, comments, the agent's session, hidden files, names). */
 export function leftOutLines(left: WebShareLeftOut): Said[] {
   const lines: Said[] = [];
-  if (left.history) lines.push({ key: 'wsLeftHistory', vars: { count: left.history } });
+  if (left.history) lines.push({ key: left.history === 1 ? 'wsLeftHistoryOne' : 'wsLeftHistory', vars: { count: left.history } });
   if (left.comments) lines.push({ key: 'wsLeftComments' });
   if (left.agent) lines.push({ key: 'wsLeftAgent' });
-  if (left.hidden) lines.push({ key: 'wsLeftHidden', vars: { count: left.hidden } });
+  if (left.hidden) lines.push({ key: left.hidden === 1 ? 'wsLeftHiddenOne' : 'wsLeftHidden', vars: { count: left.hidden } });
   if (left.unservable.length) {
     const some = left.unservable.slice(0, 3).join(', ') + (left.unservable.length > 3 ? ', …' : '');
-    lines.push({ key: 'wsLeftNames', vars: { count: left.unservable.length, names: some } });
+    lines.push({ key: left.unservable.length === 1 ? 'wsLeftNamesOne' : 'wsLeftNames', vars: { count: left.unservable.length, names: some } });
   }
   return lines;
 }
@@ -118,7 +118,10 @@ function limitWords(detail: WebShareErrorDetail | undefined): Said | null {
 /** Seconds as "a minute", "5 minutes", "2 hours" (rounded up), for when to try again. */
 export function waitWords(seconds: number | undefined): Said {
   if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return { key: 'wsWaitLater' };
-  if (seconds < 60) return { key: 'wsWaitSeconds', vars: { count: Math.ceil(seconds) } };
+  if (seconds < 60) {
+    const count = Math.ceil(seconds);
+    return { key: count === 1 ? 'wsWaitSecond' : 'wsWaitSeconds', vars: { count } };
+  }
   const minutes = Math.ceil(seconds / 60);
   if (minutes < 60) return { key: minutes === 1 ? 'wsWaitMinute' : 'wsWaitMinutes', vars: { count: minutes } };
   const hours = Math.ceil(minutes / 60);

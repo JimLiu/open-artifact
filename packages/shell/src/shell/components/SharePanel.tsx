@@ -1206,7 +1206,7 @@ function WebShareSection() {
         <div role="status" data-webshare-ended={status.ended?.status} className="mb-1 flex items-start gap-1.5 text-xs text-warning">
           <TriangleAlert className="mt-px size-3.5 shrink-0" />
           <span className="min-w-0 flex-1 break-words">
-            {t(ended.key, ended.vars)} {t('wsShareAgain')}
+            {t(ended.key, ended.vars)} {t(status.ended?.status === 'removed' ? 'wsShareAgainRemoved' : 'wsShareAgain')}
           </span>
         </div>
       ) : null}

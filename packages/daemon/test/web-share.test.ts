@@ -508,6 +508,44 @@ test('a share taken down at the service: the status says so, with the reason, un
   assert.equal(status.ended?.status, 'removed');
   assert.equal(status.ended?.reason, 'Reported.');
   assert.equal(status.ended?.url, view.share!.url);
+  // Kept across a restart of the daemon, and the service's view of it can be asked again.
+  const again = new WebShareHub({ store, settings: () => ({ ...DEFAULT_SETTINGS, share: r.share }), version: VERSION, browse: null, log: () => undefined, watch: false, retryMs: 5 });
+  hubs.push(again);
+  assert.equal(again.status(id).ended?.reason, 'Reported.');
+  assert.equal((await again.refresh(id)).remote?.status, 'removed');
+});
+
+test('a share taken down and then restored by the service goes live again at its own link when shared again', async () => {
+  const r = await rig();
+  await signIn(r);
+  const id = artifact({ 'a.json': '1', 'b.json': '2' });
+  const view = await r.hub.share(id, { allow_copy: true });
+  const first = view.share!;
+  assert.ok(r.fake.takeDown(first.id, 'Reported.'));
+  assert.equal((await r.hub.refresh(id)).ended?.status, 'removed');
+  assert.ok(r.fake.restore(first.id));
+  // Restored: pending at the service, and the status says so.
+  const checked = await r.hub.refresh(id);
+  assert.equal(checked.share, null);
+  assert.equal(checked.remote?.status, 'pending');
+  assert.equal(checked.remote?.id, first.id);
+  const uploads = r.fake.uploads.length;
+  const shared = await r.hub.share(id, { allow_copy: false });
+  assert.equal(shared.share?.id, first.id, 'the same share');
+  assert.equal(shared.share?.url, first.url, 'the same link');
+  assert.equal(shared.share?.allow_copy, false);
+  assert.equal(shared.ended, null);
+  assert.equal(r.fake.shares.size, 1, 'no second share');
+  assert.equal(r.fake.shares.get(first.id)?.status, 'live');
+  assert.equal(r.fake.uploads.length, uploads + 2, 'its files went up again (the service deleted them)');
+  assert.equal((await fetch(first.url)).status, 200);
+  assert.ok(r.logs.some((l) => l.includes(`shared again (restored) ${id}`)));
+  // Taken down again and not restored: a new share is a new link.
+  assert.ok(r.fake.takeDown(first.id, 'Reported again.'));
+  await r.hub.refresh(id);
+  const fresh = await r.hub.share(id);
+  assert.notEqual(fresh.share?.id, first.id);
+  assert.equal(r.fake.shares.get(first.id)?.status, 'removed');
 });
 
 test("the service's refusals come through with their code and fields: viewer_too_new, unsupported_type, quota_exceeded, too_large", async () => {
@@ -537,6 +575,7 @@ test("the service's refusals come through with their code and fields: viewer_too
   const bigFacts = await small.hub.facts(big);
   assert.equal(bigFacts.refusal?.code, 'too_large');
   assert.equal(bigFacts.refusal?.limit, 'file_bytes');
+  assert.equal(bigFacts.refusal?.message, 'The file big.json is 5 bytes; a shared file is at most 3 bytes.', 'units on both numbers');
   await assert.rejects(small.hub.share(big), { code: 'too_large' });
 });
 

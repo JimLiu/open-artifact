@@ -5,7 +5,7 @@
 //  (a) An agent's session cannot share: `webshare.start` with the agent header is refused (not_granted).
 //  (b) Sign in from the panel: the code shows, the test approves it at the fake service, the panel is signed in.
 //  (c) The confirmation shows the daemon's facts (file count, terms and privacy links, the allow-copy box); Share
-//      uploads, the link shows, and the fake holds the files the facts counted, no more.
+//      uploads (the panel saying bytes sent of the whole meanwhile), the link shows, and the fake holds the files the facts counted, no more.
 //  (d) An edit: the panel says the share is behind; Update now sends the changed file alone.
 //  (e) The automatic-update switch: a later edit reaches the fake by itself. The allow-copy switch changes the share.
 //  (f) Deleting it asks with a paragraph of its own saying the link stays live (cancelled here).
@@ -187,7 +187,12 @@ describe('sharing an artifact to the web from the Share panel', { skip: skip() }
     assert.deepEqual(links, [ctx.fake.meta.terms_url, ctx.fake.meta.privacy_url]);
     assert.equal(await page.evaluate(`document.querySelector('[data-webshare-allow-copy]').checked`), true);
     await click(page, '[data-webshare-allow-copy]');
+    // While it uploads, the panel says how much of the whole has gone, in bytes (not files).
+    const release = ctx.fake.holdUploads({ after: 1 });
     await click(page, '[data-webshare-share]');
+    const sending = `document.querySelector('[data-webshare-progress="uploading"] [role=status]')?.textContent ?? ''`;
+    assert.ok(await page.waitFor(`/^Sending [\\d.]+ (B|KB|MB) of [\\d.]+ (B|KB|MB)…$/.test(${sending})`, 15000), `uploading: ${await page.evaluate(sending)} | ${await page.evaluate('document.body.innerText')}`);
+    release();
 
     assert.ok(await page.waitFor(`document.querySelector('section[data-webshare="shared"] [data-webshare-url]')`, 30000), await page.evaluate('document.body.innerText'));
     const status = (await daemonCall(`webshare.status?id=${ctx.deck.id}`)).body;
