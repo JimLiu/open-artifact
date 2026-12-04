@@ -209,6 +209,8 @@ kit 据此声明 `caps.sessions.start`（daemon 的功能名是 `session.start`�
 
 没有适配器的应用，profile 里有 `start` 命令时，也会作为“新会话”出现在那里（[见下文](#hook-和-nudgemcp-harness)）。
 
+承载多个智能体的应用（Paseo 和 Orca）里的每个智能体也会出现在那里，通过这个应用自己的命令行启动：“New session in Paseo · Claude”“New session in Orca · Cursor”。daemon 先问应用能启动哪些智能体：Paseo 看它正在运行的 daemon 里已启用、可用的 provider；Orca 在运行时看 `orca agent installed`。再问每个智能体的模型和推理强度（`paseo provider models`、`orca agent models`），然后启动人选的那个。工作目录是作品所属的项目；没有项目时用作品自己的文件夹。启动命令分别是 `paseo run --no-wait` 和 `orca agent launch`。文件夹还不在任何 Orca 工作区里时，Orca 会先把它加为文件夹工作区。新会话按第一条消息说的自己接手作品。这些都不用声明：daemon 会在 `PATH` 和应用的安装位置找 `paseo` 和 `orca`；`OPEN_ARTIFACT_PASEO`、`OPEN_ARTIFACT_ORCA` 可以指定别的路径，设成 `off` 就不用（[Harness API](../spec/harness-api.zh-CN.md#适配器用到的其他-http-路由)）。
+
 ### 让用户挑模型
 
 在 `startSession` 旁边再传入 `sessionModels`，用户就能在会话开始前挑模型和它的推理强度：

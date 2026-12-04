@@ -113,6 +113,7 @@ import { callerFromRequest, handleMcp, uiFromRequest, type McpMessage, type McpR
 import { nudgeReady, nudgeSession } from './nudge.ts';
 import { startOf } from './harness-profiles.ts';
 import { profileSessionModels, profileStarterHarness, profileStarters, startProfileSession } from './session-starter.ts';
+import { HostStarters, hostStarterOf } from './host-starters.ts';
 import { HOME_HARNESS, Ownership, ownerGoneMs } from './ownership.ts';
 import { ensureDir, expandHome, files, inside, openArtifactHome, readJson, realInside, writeJson } from './paths.ts';
 import { ACTION_CALL_MS, TypeServers } from './servers.ts';
@@ -503,6 +504,8 @@ export interface DaemonOptions {
   sampleConsentCooldownMs?: number;
   /** The agent apps' command lines that can answer pages' model calls (tests). Default: the profiles' `generate`. */
   harnessCli?: () => Promise<CliSource[]>;
+  /** The agents of the apps that host several (Paseo, Orca) the daemon can start a session of (default: the real ones). */
+  hostStarters?: HostStarters;
 }
 
 /** A resolved artifact page. */
@@ -574,6 +577,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   readonly harnessSources: HarnessSources;
   /** MCP clients that declared `sampling`, and their streams (`GET /mcp`). */
   readonly mcpSampling = new McpSampling();
+  /** The agents of Paseo and Orca that can start a session for an artifact (`host:<host>:<agent>`, host-starters.ts). */
+  readonly hostStarters: HostStarters;
   /** Tool calls running now (a runtime switch waits for none). */
   private toolCalls = 0;
   readonly shellDir: string;
@@ -635,6 +640,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       mcp: () => this.mcpSampling.samplers(),
       ...(options.harnessCli ? { cli: options.harnessCli } : {}),
     });
+    this.hostStarters = options.hostStarters ?? new HostStarters({ log });
     this.models = new ModelService({
       harnesses: this.harnessSources,
       emit: (event) => this.libraryEvent(event),
@@ -1360,6 +1366,29 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     }
     if (out.reason === 'unavailable') {
       throw new OpenArtifactError('unavailable', `${app} cannot start a session now: ${out.message}.`, { fix: `Open ${app} and try again.`, status: 502 });
+    }
+    throw new OpenArtifactError('unavailable', `${app} could not start a session: ${out.message}`, {
+      fix: 'Look in the app: a session that did start takes the artifact over by itself. Otherwise try again.',
+      status: 502,
+    });
+  }
+
+  /**
+   * Starts a session of an agent of an app that hosts several (`host:<host>:<agent>`), for `artifacts.start`, in the
+   * project the artifact was made for when that folder is there, else in the artifact's own folder. The host does not
+   * say the new session's id: the session takes the artifact over itself, as its first message says.
+   */
+  private async startByHost(id: string, harness: string, app: string, record: ArtifactRecord, request: { text: string; model?: string; effort?: string }): Promise<{ harness: string; result: SessionStartResult }> {
+    const project = record.project && statSync(record.project, { throwIfNoEntry: false })?.isDirectory() ? record.project : null;
+    const out = await this.hostStarters.start(id, { ...request, cwd: project ?? record.root, title: record.title });
+    if (out.started) return { harness, result: { started: true } };
+    if (out.reason === 'invalid_model') {
+      throw new OpenArtifactError('invalid_argument', `${app}: ${out.message}.`, {
+        fix: `Pick a model ${LIBRARY_ROUTES.sessionModels}?adapter=${id} lists, and one of its efforts, or leave both out: the session then runs on the app's default.`,
+      });
+    }
+    if (out.reason === 'unavailable') {
+      throw new OpenArtifactError('unavailable', `${app} cannot start a session now: ${out.message}.`, { fix: `Open ${app.split(' · ')[0]} and try again.`, status: 502 });
     }
     throw new OpenArtifactError('unavailable', `${app} could not start a session: ${out.message}`, {
       fix: 'Look in the app: a session that did start takes the artifact over by itself. Otherwise try again.',
@@ -2843,7 +2872,8 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         // is connected that starts sessions: that one is asked instead.
         const info = this.harnesses.info();
         const own = new Set(info.adapters.filter((a) => a.caps.sessions?.start === true && !a.polling).map((a) => a.harness));
-        const starters = profileStarters(own);
+        // And the agents of the apps on this computer that host several (Paseo, Orca), each its own choice.
+        const starters = [...profileStarters(own), ...(await this.hostStarters.starters())];
         // And the sessions seen lately that it can still wake through their app's own command line (a profile's
         // `nudge`), though none is attached: the person can hand an artifact to one of those too.
         const recent = this.harnesses.recentSessions((harness) => nudgeReady(harness));
@@ -2860,8 +2890,13 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const adapter = url.searchParams.get('adapter') ?? '';
         if (!adapter) throw new OpenArtifactError('invalid_argument', `adapter: the id of a connected adapter, as ${R.harnesses} lists it in adapters[].id.`);
         // An app the daemon starts itself: the models the running app lists, as its profile says where, else the profile's.
+        // An agent of an app that hosts several: the models that app lists for it.
         const profiled = profileStarterHarness(adapter);
-        const answer: SessionModelsResult = profiled ? await profileSessionModels(profiled, { log: (line) => this.log(line) }) : await this.harnesses.sessionModels(adapter);
+        const answer: SessionModelsResult = hostStarterOf(adapter)
+          ? await this.hostStarters.models(adapter)
+          : profiled
+            ? await profileSessionModels(profiled, { log: (line) => this.log(line) })
+            : await this.harnesses.sessionModels(adapter);
         return sendJson(res, 200, answer);
       }
       case R.desktopSettings: {
@@ -3178,14 +3213,17 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
           new OpenArtifactError('not_found', `No connected app ${adapterId || '(none given)'} can start a session now.`, {
             fix: `Pick one of the adapters ${R.harnesses} lists with caps.sessions.start (its id).`,
           });
-        // Either a connected adapter that starts sessions (`session.start`), or an app the daemon starts itself with
-        // the command its profile names (`profile:<harness>`, session-starter.ts).
-        const profiled = profileStarterHarness(adapterId);
-        const starter = adapterId && !profiled ? this.harnesses.sessionStarter(adapterId) : null;
+        // Either a connected adapter that starts sessions (`session.start`), an app the daemon starts itself with
+        // the command its profile names (`profile:<harness>`, session-starter.ts), or an agent of an app that hosts
+        // several, started with that app's command line (`host:<host>:<agent>`, host-starters.ts).
+        const hosted = hostStarterOf(adapterId);
+        const profiled = hosted ? null : profileStarterHarness(adapterId);
+        const starter = adapterId && !profiled && !hosted ? this.harnesses.sessionStarter(adapterId) : null;
         const profileStart = profiled ? startOf(profiled, (line) => this.log(line)) : null;
-        const startHarness = profiled ? (profileStart ? profiled : null) : (starter?.harness ?? null);
+        const hostOffers = hosted ? await this.hostStarters.offered(adapterId) : false;
+        const startHarness = hosted ? (hostOffers ? `${hosted.host}:${hosted.agent}` : null) : profiled ? (profileStart ? profiled : null) : (starter?.harness ?? null);
         if (!startHarness) throw noStarter();
-        const app = this.harnesses.titleOf(startHarness) ?? startHarness;
+        const app = hosted ? this.hostStarters.titleOf(adapterId) : (this.harnesses.titleOf(startHarness) ?? startHarness);
         // The model and the reasoning effort the person picked from `harnesses.models`. Only their shape is checked
         // here. Whether the app still offers that model is the adapter's to check, which refuses one it does not know
         // (`started: false` or an error): the daemon does not ask it for its list a second time.
@@ -3219,7 +3257,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         // as the prompt of an empty artifact does); nothing typed: the take-over prompt alone.
         const asked = body.text === undefined || body.text === null ? '' : askRequestText(body.text);
         const text = !asked ? takeOver : asked.includes(view.url) ? asked : `${asked}\n\n${takeOver}`;
-        const started = profileStart
+        const started = hosted
+          ? await this.startByHost(adapterId, startHarness, app, record, { text, ...(model ? { model } : {}), ...(model && effort ? { effort } : {}) })
+          : profileStart
           ? await this.startByProfile(startHarness, app, { text, ...(model ? { model } : {}), title: record.title })
           : await this.harnesses.startSession(adapterId, { text, artifact: { id: record.id, url: view.url, title: record.title, type: record.type, root: record.root }, ...(model ? { model } : {}), ...(model && effort ? { effort } : {}) }).catch((error: unknown) => {
           // No answer in time, the app went away, or its adapter answered an error: said as what the person can act on.

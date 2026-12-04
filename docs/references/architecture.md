@@ -515,6 +515,26 @@ in a tabbed stage and plays the replay of the one on show. See `website/README.m
   at an empty folder (`scripts/test-env.mjs`, `e2e/run.mjs`), so a daemon under test never offers, wakes or starts a
   session of an app it would find there (a running Antigravity, by its hub file).
 
+- **A new session in an app that hosts several agents** (`packages/daemon/src/host-starters.ts`, `startByHost` in
+  `daemon.ts`; `HOST_STARTER_PREFIX`, `SESSION_HOSTS` in the protocol): Paseo and Orca. `HostStarters` asks each
+  host's own command line (`hostProgram`: `OPEN_ARTIFACT_PASEO` / `OPEN_ARTIFACT_ORCA`, a path or `off`, else `PATH`,
+  else where the app installs it, `~/` being `appHome`) for its agents: Paseo's providers that are enabled and
+  `available` (`paseo provider ls --json`, only while `paseo daemon status --json` says `localDaemon: running`, so
+  listing never starts its daemon; asked again after 5 s while one is `loading`), Orca's `agent installed` (its JSON
+  envelope; no answer while Orca is not running). `GET harnesses` appends one starter per agent
+  (`{ id: "host:<host>:<agent>", harness: "<host>:<agent>", title: "Paseo · Claude", models: true }`), waiting at most
+  `HOST_STARTERS_WAIT_MS` (1.5 s) for a host with nothing kept; a list is kept `HOST_STARTERS_TTL_MS` (a minute) while
+  the command line is the same path. `harnesses.models?adapter=host:…` answers the agent's models (`paseoModels`:
+  thinking options as efforts; `orcaModels`: efforts, `isDefault` as `default`, also from an error's `data` when the
+  agent's own check failed; none for `capability_unsupported`), kept a minute when there are some. `artifacts.start`
+  with such an id takes `effort` too: `HostStarters.start` refuses an id that could read as an option (`HOST_ID`) or
+  one not in the kept list (`invalid_model`, 400), then runs `paseo run --no-wait` or `orca agent launch` without a
+  shell, every value as `--name=value` and Paseo's message after `--`, in the artifact's `project` folder when it is
+  there, else its `root`. Orca answering `selector_not_found` (no workspace contains the folder) adds it with
+  `orca repo add --kind=folder` and launches again. Neither prints the new session's id: the session adopts the
+  artifact from its first message. The tests set both variables to `off` (`scripts/test-env.mjs`, `e2e/run.mjs`);
+  `DaemonOptions.hostStarters` takes a stand-in.
+
 - **Where a new artifact goes** (`Tools.place` in `packages/daemon/src/tools.ts`, `project.ts`, `settings.ts`,
   `config.ts`): a `publish` that names no `folder` is placed by `artifactsLocation`, `home`
   (`<homeWorkspace>/<project>/<slug>`) or `workspace` (`<workspace>/<artifactsDir>/<slug>`). Highest first: the call's
