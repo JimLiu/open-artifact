@@ -57,6 +57,11 @@ The Orca plugin's panel tests (`plugins/orca/test/panel.test.tsx`) need Orca ins
 temporary home as part of `npm test`. `open-artifact doctor --harness <name> --session <id> --json` is the conformance
 run an agent app can put in its own CI (`docs/integrating/testing.md`).
 
+Sharing to the web is tested against a fake share service, `e2e/lib/fake-share-server.mjs` (types in
+`fake-share-server.d.mts`): it runs on `127.0.0.1`, speaks the service's `/api/v1`, and can approve, deny or expire a
+sign-in, fail the next matching request (`failNext`), and revoke every token. `packages/daemon/test/web-share*.test.ts`
+use it; no test calls the real service.
+
 `npm test` preloads `scripts/test-env.mjs` (`node --import`), which points `OPEN_ARTIFACT_HOME_WORKSPACE` at a temporary
 folder, and `e2e/run.mjs` does the same for the suites: a test that makes an artifact without naming a folder never
 writes into the real `~/OpenArtifact`. Running one test file by hand, pass the same flag

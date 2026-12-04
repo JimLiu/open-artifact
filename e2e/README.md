@@ -38,6 +38,10 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`, 
 
 `cloudflare.test.mjs` seeds its rooms from fixture folders in `test-artifacts/` and compares a room's files with the folder's. Both sides leave out what git does not keep there: the folder's `.gitignore` and the machine-local state it names (`_agent/`, `history/`, `.artifact*`, `.sharing.json`, `*.log`, `*.tmp`, `.DS_Store`), which opening a fixture on your computer leaves behind. A local run so seeds what CI seeds (`packages/host-cloudflare/test/room-node.test.ts` does the same).
 
+`lib/fake-share-server.mjs` is a fake of the share service behind `open-artifact share` (on `127.0.0.1`, with a
+`failNext` to make one request fail); the daemon's unit tests use it today, and a suite that drives the Shell's share
+panel will too. Nothing calls the real service.
+
 ## What is covered
 
 `lib/editor.mjs` holds the path both types share. Each `*.test.mjs` file adds what only its type has.

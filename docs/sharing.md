@@ -1,0 +1,88 @@
+# Sharing an artifact to the web
+
+[中文](sharing.zh-CN.md)
+
+Sharing gives one artifact a link that **anyone with the link** can open in a browser: they see it read-only, with no
+Open Artifact of their own and no account. The artifact stays on your computer; the share service keeps a copy of its
+files and serves them at the link until you stop sharing.
+
+This is not the same as [putting artifacts on a site](hosting.md): a site is a server you run, where people sign in,
+comment and edit together. A share is one read-only copy at the official share service.
+
+> **Today sharing is in the command line.** The **Share** button of the artifact's page and of Desktop comes in a later
+> release; it will use the same daemon routes, so what you set here shows there.
+
+## Before the first share: sign in
+
+```bash
+open-artifact account login            # opens the share service in your browser; approve this computer there
+open-artifact account login --no-browser   # prints the address and the code instead
+open-artifact account status           # who this computer is signed in as (--json for the details)
+open-artifact account logout           # forget the sign-in here and revoke it at the service
+```
+
+Signing in is per computer. The token the service gives is kept in `~/.agents/open-artifact/share-accounts.json`
+(mode `0600`); it is never printed, logged or answered by any route. When the service says it is no longer valid
+(you revoked the computer in your account), it is forgotten and `account login` asks again.
+
+## Share
+
+```bash
+open-artifact share <id|url>
+```
+
+The first time, the command says what will be sent and what is left out, then asks `Share it? [y/N]`:
+
+- **Sent:** the artifact's files as an export carries them, with its uploads (images, fonts) at their web addresses.
+- **Left out:** the version history, the comments, the agent's channel (`_agent/`), every dot file (`.artifact.json`,
+  `.gitignore`, …), and names the web cannot serve (a reserved folder such as `_share/`, two files that would have one
+  address). The command counts and names them.
+- The size, against the service's limits; a type the service does not take, or a runtime newer than its viewers, is
+  refused before anything is sent.
+
+`--yes` answers for you (the only way to share where there is no terminal to ask at). The upload shows its progress,
+and the command ends with the link.
+
+| Option | Means |
+| --- | --- |
+| `--no-copy` / `--copy` | Whether viewers may copy it into their own Open Artifact. |
+| `--auto on` / `--auto off` | Update the share by itself 30 seconds after you stop changing the artifact. Off by default. |
+| `--update` | Send a new revision now. Only files that changed are uploaded; the service keeps the rest. |
+| `--status` | Show the link, when it was last updated, and its settings. |
+| `--refresh` | Read the share again from the service. |
+| `--stop` | Stop sharing: the link stops working at once, and the copy at the service is deleted. |
+| `list [--all] [--json]` | Your shares at the service, newest first (`--all` also those you stopped). |
+
+Every update sends the artifact's current title. If a file changes while it is being sent, the update starts again
+once; a second change ends it with `conflict`, and you run it again.
+
+With `--auto on`, the daemon watches the folder and sends one update at a time. It skips an update when nothing that
+is shared changed, waits longer after each failure (up to 30 minutes), and stops trying on a failure that waiting will
+not fix (signed out, the share stopped at the service, too large, out of quota): `share <id> --status` says why. When
+the daemon starts again, a share whose files changed while it was off is updated.
+
+## Settings
+
+| Key | Default | Means |
+| --- | --- | --- |
+| `share.endpoint` | `https://app.openartifact.net` | The share service. An `https` address; plain `http` only for this computer (`localhost`, `127.0.0.1`). |
+| `share.enabled` | `true` | `false` turns sharing to the web off on this computer: nothing is shared or updated, and links already shared keep working (turn it on again to stop or update them). |
+
+```bash
+open-artifact config set share.enabled false
+open-artifact config set share.endpoint https://share.example.com
+```
+
+## Only you share
+
+Sharing to the web publishes the artifact, so only you decide it. Inside an agent's session, `account login` and
+`share` (to share, update, stop, or change a setting) are refused; `share --status`, `--refresh` and `share list`
+work. The agent tools have no way to share. The daemon refuses the same routes from an agent and from another web
+page, and writes each share, update, stop, settings change, sign-in and sign-out to its log.
+
+## For agents
+
+- You cannot share an artifact to the web, and must not try (no tool does it; the CLI refuses in your session).
+- When the person wants a web link, tell them to run `open-artifact share <id>` in their own terminal, and
+  `open-artifact account login` first if they have not signed in.
+- You may read the state: `open-artifact share <id> --status --json`.
