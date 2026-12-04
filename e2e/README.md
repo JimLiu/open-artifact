@@ -511,6 +511,7 @@ service.
 - The confirmation shows the daemon's facts (the file count, the terms and privacy links, the allow-copy box). Sharing with the box unticked: the link shows, the fake holds exactly the files the facts counted (no history, no agent files) with copies off, and the link answers 200.
 - An edit: the panel says the share is behind; Update now sends the changed slide alone.
 - The automatic-update switch: a later edit reaches the fake by itself. The allow-copy switch changes the share at the fake.
+- Delete from the title menu (real mouse): the confirmation says, in a paragraph of its own, that the link stays live; cancelled.
 - Stop, confirmed in the panel: the link answers 404, and the Share button's mark goes.
 - The deck with the large file: the confirmation says it is too large, with no Share button, and nothing is shared.
 - `open-artifact config set share.enabled false`: an artifact that is not shared shows no offer; the shared one keeps its link and Stop (no switches), and Stop still takes the link down.

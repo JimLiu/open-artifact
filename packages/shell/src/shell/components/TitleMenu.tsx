@@ -209,12 +209,21 @@ export function TitleMenu() {
       open={confirming}
       onOpenChange={(next) => store.setConfirmingDelete(next)}
       title={t('deleteTitle', { title })}
-      description={[
-        t('deleteBody', { root: boot.root }),
-        // Deleting is undone by a restore, so a share to the web stays live: say so, and where to stop it.
-        webShare ? t('deleteWebShared', { url: webShare.url, manage: manageUrl(webShare.endpoint) }) : '',
-      ].filter(Boolean).join(' ')}
+      description={
+        webShare ? (
+          <>
+            <span className="block [overflow-wrap:anywhere]">{t('deleteBody', { root: boot.root })}</span>
+            {/* Deleting is undone by a restore, so a share to the web stays live: say so, and where to stop it. */}
+            <span data-delete-webshared="" className="mt-2 block [overflow-wrap:anywhere]">
+              {t('deleteWebShared', { url: webShare.url, manage: manageUrl(webShare.endpoint) })}
+            </span>
+          </>
+        ) : (
+          <span className="[overflow-wrap:anywhere]">{t('deleteBody', { root: boot.root })}</span>
+        )
+      }
       confirmLabel={t('delete')}
+      cancelLabel={t('cancel')}
       danger
       onConfirm={() => void deleteArtifact()}
     />

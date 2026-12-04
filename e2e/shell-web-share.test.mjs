@@ -8,7 +8,8 @@
 //      uploads, the link shows, and the fake holds the files the facts counted, no more.
 //  (d) An edit: the panel says the share is behind; Update now sends the changed file alone.
 //  (e) The automatic-update switch: a later edit reaches the fake by itself. The allow-copy switch changes the share.
-//  (f) Stop, confirmed: the link answers 404.
+//  (f) Deleting it asks with a paragraph of its own saying the link stays live (cancelled here).
+//  (f2) Stop, confirmed: the link answers 404.
 //  (g) An artifact with a file over the service's limit: the confirmation says why it cannot be shared, no Share button.
 //  (h) `config set share.enabled false`: the offer goes, a shared artifact keeps its link and Stop, and Stop works.
 //
@@ -230,6 +231,30 @@ describe('sharing an artifact to the web from the Share panel', { skip: skip() }
     await click(page, '[data-webshare-setting="allow-copy"] [role="switch"]');
     assert.ok(await page.waitFor(`document.querySelector('[data-webshare-setting="allow-copy"][data-on="true"]')`, 8000));
     assert.ok(await until(() => shareOf(ctx.shareId).allow_copy === true, 5000));
+  });
+
+  it('says, when deleting a shared artifact, that its link stays live, in a paragraph of its own', async () => {
+    const page = ctx.page;
+    const url = await text(page, '[data-webshare-url]');
+    // The panel closes, then the title menu's Delete, with the real mouse.
+    await page.evaluate(`document.querySelector('header button[aria-label="Share"]').click()`);
+    assert.ok(await page.waitFor(`!document.querySelector('section[data-webshare]')`, 4000));
+    const centre = sel => page.evaluate(`(() => { const r = (${sel}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const [x, y] = await centre(`document.querySelector('header [aria-label="Artifact options"]')`);
+    await page.click(x, y);
+    const item = `[...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent.trim() === 'Delete')`;
+    assert.ok(await page.waitFor(item, 5000), 'the title menu');
+    const [dx, dy] = await centre(item);
+    await page.click(dx, dy);
+    assert.ok(await page.waitFor(`document.querySelector('[data-delete-webshared]')`, 5000), await page.evaluate('document.body.innerText'));
+    assert.ok((await text(page, '[data-delete-webshared]')).includes(url));
+    assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('[data-delete-webshared]')).display`), 'block');
+    const cancel = `[...document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button')].find(b => b.textContent.trim() === 'Cancel')`;
+    await page.evaluate(cancel + '.click()');
+    assert.ok(await page.waitFor(`!document.querySelector('[data-delete-webshared]')`, 5000));
+    // The panel again, for the next case.
+    await page.evaluate(`document.querySelector('header button[aria-label="Share"]').click()`);
+    assert.ok(await page.waitFor(`document.querySelector('section[data-webshare="shared"]')`, 8000));
   });
 
   it('stops sharing after a confirmation, and the link answers 404', async () => {
