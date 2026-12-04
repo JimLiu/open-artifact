@@ -38,9 +38,10 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`, 
 
 `cloudflare.test.mjs` seeds its rooms from fixture folders in `test-artifacts/` and compares a room's files with the folder's. Both sides leave out what git does not keep there: the folder's `.gitignore` and the machine-local state it names (`_agent/`, `history/`, `.artifact*`, `.sharing.json`, `*.log`, `*.tmp`, `.DS_Store`), which opening a fixture on your computer leaves behind. A local run so seeds what CI seeds (`packages/host-cloudflare/test/room-node.test.ts` does the same).
 
-`lib/fake-share-server.mjs` is a fake of the share service behind `open-artifact share` (on `127.0.0.1`, with a
-`failNext` to make one request fail); the daemon's unit tests use it today, and a suite that drives the Shell's share
-panel will too. Nothing calls the real service.
+`lib/fake-share-server.mjs` is a fake of the share service behind `open-artifact share` and the Share panel's
+"Anyone with the link" (on `127.0.0.1`, with `approve` for a sign-in, `failNext` to make one request fail and `takeDown`
+for a share the service removes). The daemon's unit tests and `shell-web-share.test.mjs` use it. Nothing calls the real
+service.
 
 ## What is covered
 
@@ -501,6 +502,18 @@ panel will too. Nothing calls the real service.
 - From a browser on the daemon's own system, "Current slide as image" in the Shell's Export tab lands in the computer's Downloads folder, and the browser downloads nothing.
 - From a browser whose user agent names another system, the same row is the browser's own download, and nothing lands in the computer's folder.
 - A second daemon started with `OPEN_ARTIFACT_DOWNLOADS=browser`: the browser downloads on the daemon's own system too.
+
+**Sharing to the web from the Share panel** (`shell-web-share.test.mjs`, Chrome only)
+
+- A real daemon from source in a temporary `OPEN_ARTIFACT_HOME` and `HOME` on a free port, its `share.endpoint` the fake share service (`lib/fake-share-server.mjs`) and its automatic updates a moment after an edit (`OPEN_ARTIFACT_SHARE_AUTO_MS`); a host connects with `createHarness` and makes two decks, one with a file over the fake's per-file limit.
+- `webshare.start` with the agent header is refused (`not_granted`), and nothing reaches the service.
+- Signing in from the panel: the device code shows, the test approves it at the fake, and the panel shows who is signed in. No token is in the page.
+- The confirmation shows the daemon's facts (the file count, the terms and privacy links, the allow-copy box). Sharing with the box unticked: the link shows, the fake holds exactly the files the facts counted (no history, no agent files) with copies off, and the link answers 200.
+- An edit: the panel says the share is behind; Update now sends the changed slide alone.
+- The automatic-update switch: a later edit reaches the fake by itself. The allow-copy switch changes the share at the fake.
+- Stop, confirmed in the panel: the link answers 404, and the Share button's mark goes.
+- The deck with the large file: the confirmation says it is too large, with no Share button, and nothing is shared.
+- `open-artifact config set share.enabled false`: an artifact that is not shared shows no offer; the shared one keeps its link and Stop (no switches), and Stop still takes the link down.
 
 **Saving while a person edits** (`shell-save.test.mjs`, Chrome only)
 
