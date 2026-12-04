@@ -117,8 +117,16 @@ It is a Harness API host like the examples, built on `@openartifactsai/harness-k
 - **Single instance and links** (`apps/desktop/src/links.ts`): `app.requestSingleInstanceLock` on the userData folder
   (so per home in development and test runs); a second start's arguments come as `second-instance`'s
   `additionalData`. `open-artifacts://artifact/<id>` is the only link taken (start arguments, `open-url` queued before
-  ready, second starts). The app never registers the scheme; a package declares it in `Info.plist` only with
-  `OA_DESKTOP_URL_SCHEME=1` (`apps/desktop/scripts/info-plist.ts`).
+  ready, second starts; `open-artifact://artifact/<id>`, of before the rename, too). The app never registers the
+  scheme; a package declares both in `Info.plist` only with `OA_DESKTOP_URL_SCHEME=1`
+  (`apps/desktop/scripts/info-plist.ts`).
+- **Names of before the rename** (`apps/desktop/src/legacy.ts`, the only place they are spelled): an app updated in
+  place from Open Artifact 0.19.x renames `~/Library/Application Support/Open Artifact` to `Open Artifacts` before the
+  single-instance lock (a link left at the old path; the old folder kept while an app of before runs in it or the
+  rename fails), keeps the keychain item "Open Artifact Safe Storage" for a session folder made before
+  (`safe-storage.json`), renames the `persist:open-artifact-*` partitions, and reads `~/Applications/Open Artifact Apps`
+  beside the install folder of now (its apps stay there). Each desktop release carries the update files 0.19.x apps
+  read (`desktop-updates-darwin-arm64.json`, `Open-Artifact-<version>-darwin-arm64.zip`).
 - **Missing folders**: the Library API's `ArtifactView.folderMissing` (true when the record's `root` is not on disk;
   additive, optional) marks an artifact whose folder went away outside the app. Its tab loads no Shell and offers
   Relocate… (`artifacts.relocate`) and Remove from Library (`artifacts.delete`, which forgets the record only).
@@ -203,7 +211,8 @@ It is a Harness API host like the examples, built on `@openartifactsai/harness-k
   `artifact-app.ts`, `renderer/src/InstallAppDialog.tsx`): **Install as App…** in a card's More menu (the library
   page's `cardActions`), a sidebar row's and a tab's right-click menu and the File menu opens one dialog (unavailable,
   available, installing, installed, needs repair). An APFS clone of the packaged app in
-  `~/Applications/Open Artifacts Apps/`, with its own display name, bundle id and type icon and
+  `~/Applications/Open Artifacts Apps/` (apps installed before the rename stay in `~/Applications/Open Artifact Apps/`,
+  read beside it), with its own display name, bundle id and type icon and
   `Contents/Resources/artifact-app.json`, signed ad hoc on the outer package; records in `<home>/desktop/apps/`
   (`installing`, `installed`, `uninstalling`, `refreshing`), checked again at every start. Uninstall asks a running app
   to quit through its record (its pid in `running.json`; 15 s, then given up), then the package goes to the Trash,
@@ -236,7 +245,8 @@ entitlements, staples the accepted app before ZIP creation, checks the extracted
 notarizes and staples the DMG. `macos-ci-keychain.ts` isolates signing/notary secrets in a temporary keychain with a
 real private-key signing probe and explicit cleanup. Desktop and runtime versions agree. `desktop-macos.yml` builds
 on native macOS arm64 and tests the signed package; its publisher (`scripts/release.ts`) validates tag/source/signer
-and hashes and uploads only public ZIP/DMG/checksums/report/update feed to an independent `desktop-v*` GitHub Release,
+and hashes and uploads only public ZIP/DMG/checksums/report/update feed (plus the 0.19.x apps' ZIP and feed) to an
+independent `desktop-v*` GitHub Release,
 preserving existing assets and npm's Latest release. `src/app-update.ts` owns desktop update state and scheduling;
 `app-update-feed.ts` validates stable desktop releases and the static Squirrel JSON feed shared with the publisher.
 `app-update-electron.ts` uses Chromium networking for GitHub discovery; `app-update-download.ts` streams the ZIP with

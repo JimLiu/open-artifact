@@ -1077,13 +1077,13 @@ describe('open-artifacts:// links', async () => {
 describe("the package's Info.plist additions", async () => {
   const { infoPlistAdditions, urlSchemeFromEnv } = await import('../scripts/info-plist.ts');
 
-  it('nothing by default; the URL type of open-artifacts:// only with OA_DESKTOP_URL_SCHEME=1', () => {
+  it('nothing by default; the URL type of open-artifacts:// (and open-artifact://, the scheme of before) only with OA_DESKTOP_URL_SCHEME=1', () => {
     assert.deepEqual(infoPlistAdditions(), {});
     assert.deepEqual(infoPlistAdditions({ urlScheme: urlSchemeFromEnv({}) }), {});
     for (const value of ['', '0', 'true', 'yes', ' 1']) assert.equal(urlSchemeFromEnv({ OA_DESKTOP_URL_SCHEME: value }), false, JSON.stringify(value));
     assert.equal(urlSchemeFromEnv({ OA_DESKTOP_URL_SCHEME: '1' }), true);
     assert.deepEqual(infoPlistAdditions({ urlScheme: true, bundleId: 'dev.openartifact.desktop' }), {
-      CFBundleURLTypes: [{ CFBundleURLName: 'dev.openartifact.desktop.link', CFBundleURLSchemes: ['open-artifacts'], CFBundleTypeRole: 'Viewer' }],
+      CFBundleURLTypes: [{ CFBundleURLName: 'dev.openartifact.desktop.link', CFBundleURLSchemes: ['open-artifacts', 'open-artifact'], CFBundleTypeRole: 'Viewer' }],
     });
   });
 });

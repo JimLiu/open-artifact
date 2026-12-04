@@ -15,7 +15,9 @@ Apple Developer 网站下载的 `.cer` 只有公共证书，不能单独签名�
 
 本机配置将加密材料保存在 `~/.open-artifacts-release/signing/`，清单记录证书、Team ID 及密码在钥匙串中的
 service/account。还需另存一份安全备份，才能在另一台 Mac 恢复。私钥、`.p12`、`.p8`、密码、钥匙串数据库
-不能提交到 git，也不能作为发布附件或 Actions artifacts 上传。
+不能提交到 git，也不能作为发布附件或 Actions artifacts 上传。改名为 Open Artifacts 之前做的配置可以继续用
+`~/.open-artifact-release/` 目录和 `open-artifact-notary` profile：没有代码按名字读这个目录，profile 名由
+`OA_NOTARY_PROFILE` 指定。
 
 查看公开的签名身份：
 
@@ -63,8 +65,9 @@ gh workflow run desktop-macos.yml --ref main -f mode=package
 
 所有模式都先校验 tag 输入，检出后确认提交在 `origin/main` 上，再执行仓库代码、访问签名凭据。
 `package` 构建并测试 runtime 与桌面应用，签名、公证 App 和 DMG，只上传 ZIP、DMG、两份 `.sha256` 与
-`release.json`、`desktop-updates-darwin-arm64.json` 到 `open-artifacts-desktop-macos-arm64` Actions artifact，
-保留 14 天，不创建 GitHub Release。
+`release.json`、`open-artifacts-updates-darwin-arm64.json`，以及给 Open Artifact 0.19.x 用的更新文件
+（`Open-Artifact-<VERSION>-darwin-arm64.zip` 和 `desktop-updates-darwin-arm64.json`，见[下文](#从-open-artifact-019x-升级)）
+到 `open-artifacts-desktop-macos-arm64` Actions artifact，保留 14 天，不创建 GitHub Release。
 使用原生 arm64 `macos-15` runner；生成的 WASM 已提交，不需要重编 Rust/WASM。
 
 ## 发布
@@ -81,7 +84,8 @@ gh workflow run desktop-macos.yml --ref main -f mode=publish -f tag=desktop-v<VE
 
 两种入口都从 tag 构建、执行桌面检查，先给 App 公证并 staple 再归档；解开 ZIP 复验签名、证书指纹、票据与
 Gatekeeper；单独给 DMG 签名、公证、staple；测试正式签名的桌面包和作品应用。
-URL scheme 声明仍由现有的 `OA_DESKTOP_URL_SCHEME=1` 打包选项显式启用。
+URL scheme 声明仍由现有的 `OA_DESKTOP_URL_SCHEME=1` 打包选项显式启用；启用后声明 `open-artifacts`，
+以及给改名前写下的链接用的 `open-artifact`。
 
 独立 publisher 不接触 Apple Secrets。它核对源码、签名身份和文件摘要，创建草稿、上传并下载对比每个附件，
 公开发布后再次匿名下载校验。桌面 tag / Release 与 npm 的 `v*` 工作流独立，不改变 GitHub 既有 Latest。
@@ -93,7 +97,7 @@ URL scheme 声明仍由现有的 `OA_DESKTOP_URL_SCHEME=1` 打包选项显式启
 ## 桌面应用自动更新
 
 正式打包在签名包的元数据中写入 `desktopUpdates: true`，并从最终公证 ZIP 生成
-`desktop-updates-darwin-arm64.json`。这份静态 Squirrel JSON 清单包含稳定版本、GitHub ZIP 地址、字节数和
+`open-artifacts-updates-darwin-arm64.json`。这份静态 Squirrel JSON 清单包含稳定版本、GitHub ZIP 地址、字节数和
 SHA-256。publisher 核对清单与 ZIP 一致，并将其纳入全部上传和公开下载校验。不需要维护分支上的可变清单、
 搭建更新服务器或修改 GitHub Latest。
 
@@ -111,10 +115,46 @@ Electron 原生 macOS 更新器，再次校验完整性和代码签名，通过�
 测试模式都不检查或安装。没有更新器的旧版需要手动下载一次已支持更新器的新版本。更新器本身无需 GitHub token
 或新增签名密钥。
 
-[2026-11-25 的真实签名演练](https://github.com/JimLiu/open-artifacts-update-drill-20261125-a1cd84/blob/main/verification.json)
+[2026-11-25 的真实签名演练](https://github.com/JimLiu/open-artifact-update-drill-20261125-a1cd84/blob/main/verification.json)
 验证了匿名 GitHub 下载、实际字节进度、取消与半截文件清理、错误 SHA-256 和损坏代码签名的拒绝、未保存内容确认时
 取消安装、恢复待保存内容、原生重启安装以及文档保留。安装后的字节、签名、staple 票据与 Gatekeeper 校验均匹配
 已公证目标。演练使用独立仓库、Bundle ID 和配置目录，版本仅供测试，与正式发布分开；测试模式仍不能检查或安装更新。
+
+### 从 Open Artifact 0.19.x 升级
+
+改名前发布的桌面应用（Open Artifact 0.19.x）到 `JimLiu/open-artifact` 的 Release 里找
+`desktop-updates-darwin-arm64.json` 和 `Open-Artifact-<VERSION>-darwin-arm64.zip`，而且只认 ZIP 地址为
+`https://github.com/JimLiu/open-artifact/releases/download/desktop-v<VERSION>/Open-Artifact-<VERSION>-darwin-arm64.zip`
+的清单。为了让它们继续能更新：
+
+- 每个 Release 另带一份同一个签名 ZIP 的旧名副本，以及指向上述地址的旧清单（`writeUpdateFeed` 生成；
+  `validateCandidate` 和 publisher 都对照签名 ZIP 核对）。新版应用只读 `open-artifacts-updates-darwin-arm64.json`，
+  两份清单互不干扰。
+- 仓库转到 `openartifactsai/open-artifacts` 之后，GitHub 会把旧仓库的 API 和下载地址转到新仓库。**不要再建名为
+  `JimLiu/open-artifact` 的仓库**（也不要 fork 成这个名字）：转发会因此失效，所有 0.19.x 应用都找不到更新了。
+- ZIP 里是同一个签名应用（Bundle ID `dev.openartifact.desktop`、同一 Team ID），原生更新器把它当作已装应用的更新。
+
+0.19.x 的用户会经历：
+
+1. 应用像以前一样发现新版本（启动后、每 6 小时，或“检查应用更新”），带进度下载，在“重启并更新”或退出时安装。
+   新版替换旧版所在的位置：包的文件名仍是 `/Applications/Open Artifact.app`，里面已是 Open Artifacts。
+   手动改包名没有问题。如果改用新 DMG 安装，`Open Artifacts.app` 会放在旧包旁边，旧包之后可以删掉。
+2. 新版第一次启动时，在任何东西打开它之前，把 `~/Library/Application Support/Open Artifact` 改名为
+   `Open Artifacts`，并在旧路径留一个链接，给旧副本和 0.19.x 构建的作品应用用：窗口、设置（`settings.json`，
+   含更新偏好）和登录状态都保留。如果还有旧副本在用那个目录，这次启动会像第二次启动那样把参数交给它，
+   改名留到它不在时再做；改名失败就继续用旧目录，下次启动再试。
+3. 登录状态和站点数据照样能读：改名前的会话目录继续用钥匙串项“Open Artifact Safe Storage”（记在它的
+   `safe-storage.json` 里），各分区目录换成新名字。
+4. 装成应用的作品留在 `~/Applications/Open Artifact Apps`，照常能用，也在那里重建和卸载。新装的放进
+   `~/Applications/Open Artifacts Apps`，旧目录空了以后删掉。
+5. 以前写下的 `open-artifact://artifact/<id>` 链接照样打开对应作品。
+
+兼容代码在 `src/legacy.ts`。以后关掉这座桥（`LEGACY_UPDATE_BRIDGE`），0.19.x 应用就要分两步：先更新到最后一个
+还带旧文件的 Release，再从那里往后更新。
+
+用新名字发第一个版本之前，照上面的演练做一次：签名的 0.19.x 应用经转移后的仓库更新到候选版本，重启后检查
+登录状态、设置和一个装成应用的作品。单元测试拿 0.19.2 自己的清单校验代码检查发布文件，但覆盖不到原生更新器、
+钥匙串和 GitHub 的转发。
 
 ## 本机打包与检查
 

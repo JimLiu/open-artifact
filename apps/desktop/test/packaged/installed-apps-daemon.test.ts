@@ -174,7 +174,7 @@ describe("install as app: the daemon running from an app's package (the packaged
     // Its preferences file is looked for where macOS keeps it (the account's own Library): never removed by a test.
     assert.match(
       present(desktop).lines.join('\n'),
-      /preferences file .*Library\/Preferences\/dev\.openartifacts\.app\.[0-9a-f-]+\.plist left \(test mode: not in the test's own HOME\)/,
+      /preferences file .*Library\/Preferences\/dev\.openartifact\.app\.[0-9a-f-]+\.plist left \(test mode: not in the test's own HOME\)/,
     );
     await stopDesktop();
     const it = await startApp();

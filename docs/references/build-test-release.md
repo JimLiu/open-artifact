@@ -159,12 +159,16 @@ the app icon (drawn by `scripts/placeholder-icon.ts`), stable bundle id (`dev.op
 are (`RunAsNode` on), signed ad hoc on this computer. `package:release` instead signs nested code with Developer ID,
 hardened runtime and timestamps, notarizes/staples the app before archiving, verifies the extracted ZIP, and separately
 signs/notarizes/staples the DMG; both pass Gatekeeper. Release packaging also writes the static Squirrel feed
-`desktop-updates-darwin-arm64.json` from the final ZIP (GitHub URL, version, size, SHA-256). Only release packages set
+`open-artifacts-updates-darwin-arm64.json` from the final ZIP (GitHub URL, version, size, SHA-256), and, for apps of
+before the rename (Open Artifact 0.19.x), the same ZIP as `Open-Artifact-<version>-darwin-arm64.zip` with the feed they
+read, `desktop-updates-darwin-arm64.json` (`LEGACY_UPDATE_BRIDGE` in `src/legacy.ts`; see `apps/desktop/RELEASING.md`).
+Only release packages set
 `desktopUpdates: true`; the signed macOS app checks GitHub desktop releases and uses Electron's native updater.
 Development, local ad hoc and test builds never check or install. Packaged, the app
 with no arguments uses the person's own home and port, so `test/packaged/` only starts it with `--home`, a port other
 than 4800, `--test-mode` and a throwaway `HOME`, and checks first that it then uses those folders only. A package
-declares no URL scheme; `OA_DESKTOP_URL_SCHEME=1 npm run package` adds `open-artifacts://` to its `Info.plist`
+declares no URL scheme; `OA_DESKTOP_URL_SCHEME=1 npm run package` adds `open-artifacts://` (and `open-artifact://`, of
+before the rename) to its `Info.plist`
 (`scripts/info-plist.ts`; checked by the unit tests, never built by them), and nothing registers it.
 `test/packaged/installed-apps.test.ts`, `installed-apps-names.test.ts`, `installed-apps-manage.test.ts` and
 `installed-apps-daemon.test.ts` install artifacts as apps from that package into the throwaway `HOME`'s

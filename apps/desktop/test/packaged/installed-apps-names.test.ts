@@ -159,7 +159,7 @@ describe('install as app: a name with Chinese, #, ? and % (the packaged app)', (
         [['artifact', id]],
         js(handoffs),
       );
-      assert.equal(button, 'action-open-artifacts');
+      assert.equal(button, 'action-open-artifact');
       assert.match(await one.page.evaluate<string>(`document.querySelector('[data-testid=status]').innerText`), /install record is missing/);
       assert.deepEqual(refusals(one), []);
       await stopApp(one, { force: true });
