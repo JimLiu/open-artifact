@@ -80,6 +80,11 @@ export interface DeleteResult {
   deleted: string;
   /** The folder, which stays on disk. */
   folderKept: string;
+  /**
+   * The artifact was shared to the web: its link stays live (the record is in the trash, and only the person stops a
+   * share), and where to stop it. Absent: it was not shared.
+   */
+  webShare?: { url: string; manage: string };
 }
 
 /** `POST /api/open-artifact.artifacts.open`'s answer (used by the Shell's dev boot). Not in `@open-artifact/protocol` yet. */

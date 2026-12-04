@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
-import { TOOL_DESCRIPTIONS, TOOL_SCHEMAS, WEB_SHARE_ROUTES, type DaemonState, type WebShareStatusView } from '@open-artifact/protocol';
+import { LIBRARY_ROUTES, TOOL_DESCRIPTIONS, TOOL_SCHEMAS, WEB_SHARE_ROUTES, type DaemonState, type WebShareStatusView } from '@open-artifact/protocol';
 import { api, readDaemon } from '../src/client.ts';
 import { saveSettings } from '../src/settings.ts';
 import { startDaemon, type Daemon } from '../src/daemon.ts';
@@ -200,12 +200,55 @@ test('config: share.enabled false turns sharing off (the CLI says so); share.end
   assert.match(run.stderr, /Sharing to the web is turned off on this computer \(share\.enabled is false\)\./);
   run = await cli(['config', 'get', 'share.enabled']);
   assert.match(run.stdout, /false/);
+  // A link shared before is still listed and stopped.
+  run = await cli(['config', 'unset', 'share.enabled']);
+  const shared = artifact('Shared before');
+  assert.equal((await cli(['share', shared.id, '--yes'])).code, 0);
+  const share = daemon.store.require(shared.id).share!;
+  assert.equal((await cli(['config', 'set', 'share.enabled', 'false'])).code, 0);
+  run = await cli(['share', 'list']);
+  assert.equal(run.code, 0, run.stderr);
+  assert.match(run.stdout, new RegExp(share.id));
+  run = await cli(['share', shared.id, '--stop']);
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(fake.shares.get(share.id)?.status, 'revoked');
+  assert.equal((await fetch(share.url)).status, 404);
   run = await cli(['config', 'unset', 'share.enabled']);
   assert.equal(run.code, 0, run.stderr);
   run = await cli(['config', 'set', 'share.endpoint', 'http://share.example.com']);
   assert.equal(run.code, 1);
   assert.match(run.stderr, /must use https/);
   assert.equal(JSON.parse(readFileSync(join(TEST_HOME, 'settings.json'), 'utf8')).share.endpoint, fake.origin);
+});
+
+test('deleting a shared artifact keeps its link (deleting is undone by a restore); the answer and the agent are told', async () => {
+  const deck = artifact('Deleted while shared');
+  assert.equal((await cli(['share', deck.id, '--yes'])).code, 0);
+  const share = daemon.store.require(deck.id).share!;
+  const deleted = await api<{ deleted: string; folderKept: string; webShare?: { url: string; manage: string } }>(state, LIBRARY_ROUTES.delete, { id: deck.id });
+  assert.equal(deleted.deleted, deck.id);
+  assert.deepEqual(deleted.webShare, { url: share.url, manage: fake.origin });
+  assert.equal(fake.shares.get(share.id)?.status, 'live', 'the share is not stopped');
+  assert.equal((await fetch(share.url)).status, 200);
+  // Restored: the record has its share again, and stopping still works.
+  daemon.store.restore(deck.id);
+  assert.equal(daemon.store.require(deck.id).share?.id, share.id);
+  assert.equal((await cli(['share', deck.id, '--stop'])).code, 0);
+  // An agent's delete does not stop it either; its answer says the link stays live and who stops it.
+  assert.equal((await cli(['share', deck.id, '--yes'])).code, 0);
+  const again = daemon.store.require(deck.id).share!;
+  const byAgent = await api<{ result?: { web_share?: string; note?: string }; error?: unknown } & { web_share?: string; note?: string }>(state, 'tools.call', { name: 'Artifact', arguments: { action: 'delete', url: `open-artifact://artifact/${deck.id}` } });
+  const told = byAgent.result ?? byAgent;
+  assert.equal(byAgent.error, undefined, JSON.stringify(byAgent));
+  assert.equal(told.web_share, again.url);
+  assert.match(String(told.note), /still shared to the web .+ only they can stop it/);
+  assert.equal(fake.shares.get(again.id)?.status, 'live');
+  daemon.store.restore(deck.id);
+  assert.equal((await cli(['share', deck.id, '--stop'])).code, 0);
+  // A record not shared: no webShare in the answer.
+  const plain = artifact('Never shared');
+  const answer = await api<{ webShare?: unknown }>(state, LIBRARY_ROUTES.delete, { id: plain.id });
+  assert.equal(answer.webShare, undefined);
 });
 
 test('account logout revokes the token; the token never appeared in any output or log line', async () => {

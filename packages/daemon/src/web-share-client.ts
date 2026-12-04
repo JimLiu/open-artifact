@@ -230,8 +230,9 @@ export class WebShareClient {
     });
   }
 
-  preview(id: string, contentId: string, png: Uint8Array): Promise<void> {
-    return this.done(`/shares/${encodeURIComponent(id)}/contents/${encodeURIComponent(contentId)}/preview`, { method: 'PUT', body: { bytes: png, type: 'image/png' } });
+  /** `PUT …/preview`: the picture link previews show, a PNG or a JPEG (`type` is what its bytes are). */
+  preview(id: string, contentId: string, bytes: Uint8Array, type: 'image/png' | 'image/jpeg'): Promise<void> {
+    return this.done(`/shares/${encodeURIComponent(id)}/contents/${encodeURIComponent(contentId)}/preview`, { method: 'PUT', body: { bytes, type } });
   }
 
   commit(id: string, contentId: string): Promise<{ share: WebShare }> {

@@ -35,12 +35,12 @@ export interface FakeShareAnswer {
 }
 
 export interface FakeShareServer {
-  /** The API origin (`share.endpoint`). */
+  /** The API origin (`share.endpoint`), which also serves the share pages (`/a/<id>`) and `/device`. */
   origin: string;
   meta: { protocol: number; viewers: string[]; types: string[]; limits: { share_bytes: number; file_bytes: number; files: number }; share_origin: string; terms_url: string; privacy_url: string };
   requests: FakeShareRequest[];
   uploads: Array<{ share: string; content: string; path: string; bytes: number }>;
-  shares: Map<string, { id: string; status: string; title: string; allow_copy: boolean; live: { id: string; files: Array<{ path: string; size: number; sha256: string; source?: string; content_type?: string }>; preview: Uint8Array | null } | null }>;
+  shares: Map<string, { id: string; status: string; title: string; allow_copy: boolean; removed_reason?: string; live: { id: string; files: Array<{ path: string; size: number; sha256: string; source?: string; content_type?: string }>; preview: Uint8Array | null; previewType?: 'image/png' | 'image/jpeg' } | null }>;
   tokens: Map<string, unknown>;
   /** Approves the sign-in waiting (false when none waits). */
   approve(): boolean;
@@ -51,6 +51,8 @@ export interface FakeShareServer {
   failNext(method: string, path: RegExp, answer?: FakeShareAnswer): void;
   /** Every token stops working (as if revoked at the service). */
   revokeAll(): void;
+  /** The service takes the share down (`removed`, with `reason`); false when there is none. */
+  takeDown(id: string, reason?: string): boolean;
   close(): Promise<void>;
 }
 

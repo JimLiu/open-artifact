@@ -79,7 +79,12 @@ export function accountText(view: WebShareAccountView): string {
 export function shareStatusText(view: WebShareStatusView): string {
   if (!view.share) {
     const failed = view.progress?.phase === 'failed' ? `\nThe last try failed: ${view.progress.error}` : '';
-    return `${view.id} is not shared to the web.${failed}`;
+    const ended = view.ended
+      ? view.ended.status === 'removed'
+        ? `\nIts link ${view.ended.url} was taken down by the share service${view.ended.reason ? `: ${view.ended.reason}` : ''}.`
+        : `\nIts link ${view.ended.url} was stopped at the share service.`
+      : '';
+    return `${view.id} is not shared to the web.${ended}${failed}`;
   }
   const s = view.share;
   const lines = [
@@ -87,6 +92,7 @@ export function shareStatusText(view: WebShareStatusView): string {
     `Anyone with the link can see it (read-only)${s.allow_copy ? ' and copy it into their own Open Artifact' : ''}.`,
     `Last updated ${s.updated_at}; ${s.auto ? 'updates by itself 30 s after you stop changing it' : 'updated only when you update it (open-artifact share <id> --update)'}.`,
   ];
+  if (view.behind) lines.push('It changed since: the link shows the last update (open-artifact share <id> --update).');
   if (view.auto.last_error) lines.push(`The last automatic update failed: ${view.auto.last_error}`);
   if (view.progress && view.progress.phase !== 'done' && view.progress.phase !== 'failed') lines.push(`Uploading: ${view.progress.files_done} of ${view.progress.files_total} files.`);
   if (view.remote === null) lines.push('It is no longer shared at the service.');

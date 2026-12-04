@@ -31,8 +31,20 @@ export const WEB_SHARE_API_PREFIX = '/api/v1';
 /** How many files a client uploads at once, at most. */
 export const WEB_SHARE_UPLOADS_AT_ONCE = 6;
 
-/** The largest preview picture the service takes (a PNG). */
+/** The largest preview picture the service takes (a PNG or a JPEG). */
 export const WEB_SHARE_PREVIEW_MAX_BYTES = 1 << 20;
+
+/**
+ * The content type of a preview picture by its bytes: a PNG or a JPEG, the two the service takes, else `null` (the
+ * service checks that the bytes are what the `content-type` says, so the type is read from them, never assumed).
+ */
+export function webSharePreviewType(bytes: Uint8Array): 'image/png' | 'image/jpeg' | null {
+  if (bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) {
+    return 'image/png';
+  }
+  if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  return null;
+}
 
 // ---- errors -----------------------------------------------------------------------------------------------------------
 
@@ -381,6 +393,11 @@ export interface ArtifactWebShare {
   allow_copy: boolean;
   /** Updated by itself, 30 s after the folder goes quiet. Off unless the person turned it on. */
   auto: boolean;
+  /**
+   * The digest of the files of the live revision (their paths, sha256s and content types, as the daemon lists them):
+   * the folder is ahead of the web copy when its digest now differs. Absent: not known (counts as changed once).
+   */
+  digest?: string;
 }
 
 // ---- the daemon's routes for it -------------------------------------------------------------------------------------
@@ -390,9 +407,10 @@ export interface ArtifactWebShare {
  * the command line (the daemon token) or the daemon's own Shell and home page, never from an artifact's page or another
  * origin. Signing in, starting, updating, stopping and changing a share are refused to a caller that says it runs
  * inside an agent's session (`X-Open-Artifact-Agent`), as publishing is. When `share.enabled` is false, signing in,
- * the facts, starting, updating, stopping, the settings, refreshing and the list answer 403 `share_disabled` (the
- * account, the status, signing out and a sign-in's wait and cancel still answer). Failures carry the service's code ({@link WebShareErrorCode}), with its extra fields in
- * `current` ({@link WebShareErrorDetail}).
+ * the facts, starting, updating and the settings answer 403 `share_disabled`; stopping, refreshing, the list, the
+ * account, the status, signing out and a sign-in's wait and cancel still answer, so a link shared before can always be
+ * stopped. Failures carry the service's code ({@link WebShareErrorCode}), with its extra fields in `current`
+ * ({@link WebShareErrorDetail}).
  */
 export const WEB_SHARE_ROUTES = {
   /** `GET [?endpoint=&fresh=1]` → {@link WebShareAccountView}; `fresh=1` asks the service (`/me`) for the limits and usage. */
@@ -488,8 +506,29 @@ export interface WebShareStatusView {
   /** The last or current upload since the daemon started, or `null`. */
   progress: WebShareProgress | null;
   auto: WebShareAutoView;
+  /**
+   * The folder changed since the live revision (its shared files' digest is not {@link ArtifactWebShare.digest}): the
+   * web copy is behind. False when it is not shared.
+   */
+  behind: boolean;
+  /**
+   * The share ended without this computer stopping it (since the daemon started): stopped elsewhere (`revoked`), taken
+   * down by the service (`removed`, with its reason) or gone. The record no longer holds it. `null` otherwise.
+   */
+  ended: WebShareEnded | null;
   /** `webshare.refresh`: the share as the service has it. */
   remote?: WebShare | null;
+}
+
+/** {@link WebShareStatusView.ended}. */
+export interface WebShareEnded {
+  status: 'revoked' | 'removed' | 'gone';
+  /** The link that no longer opens. */
+  url: string;
+  /** Why the service took it down (`removed` only). */
+  reason?: string;
+  /** When this computer found out (ISO). */
+  at: string;
 }
 
 /** What a first share leaves out of the folder. */

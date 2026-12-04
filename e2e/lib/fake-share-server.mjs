@@ -4,6 +4,10 @@
 // test steer it: approve, refuse or let a device sign-in run out, fail the next requests of a route, see every request
 // (and whether it carried a token), and look at what was uploaded.
 //
+// Share pages are served on the fake's own origin too (`share_origin` is the fake's origin): `/a/<id>` answers 200 while
+// the share is live, 410 once it was taken down and 404 otherwise, and `/device` is a page that says the code, so a
+// browser test can open both.
+//
 // Content is kept by sha256 per share: a new revision lists as `missing` only the files whose bytes the share's live
 // revision does not have (the service's copy of unchanged files). Nothing here talks to any other host.
 //
@@ -11,6 +15,14 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
+
+/** What the service accepts as a preview, by its first bytes: PNG or JPEG. */
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+function previewTypeOf(bytes) {
+  if (bytes.length >= PNG.length && PNG.every((b, i) => bytes[i] === b)) return 'image/png';
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  return null;
+}
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const id20 = () => randomBytes(10).toString('hex');
@@ -46,9 +58,9 @@ export async function startFakeShareServer(options = {}) {
     viewers: options.viewers ?? ['0.0.0', '99.0.0'],
     types: options.types ?? ['slides', 'design', 'whiteboard', 'docs', 'page', 'data', 'sheet', 'motion', 'design-system'],
     limits: { share_bytes: 50 * 1024 * 1024, file_bytes: 25 * 1024 * 1024, files: 2000, ...options.limits },
-    share_origin: 'http://share.localhost',
-    terms_url: 'http://share.localhost/terms',
-    privacy_url: 'http://share.localhost/privacy',
+    share_origin: '', // the fake's origin, once it listens
+    terms_url: '',
+    privacy_url: '',
   };
   const accountLimits = { shares: 100, total_bytes: 1024 * 1024 * 1024, share_bytes: meta.limits.share_bytes, file_bytes: meta.limits.file_bytes, files: meta.limits.files, new_shares_per_day: 50, ...options.accountLimits };
   const user = options.user ?? { id: 'usr_1', name: 'Pat' };
@@ -177,6 +189,18 @@ export async function startFakeShareServer(options = {}) {
       }
     };
     if (method === 'GET' && path === '/api/v1/meta') return send(res, 200, meta);
+    if (method === 'GET' && path === '/device') {
+      const code = String(url.searchParams.get('code') ?? '').replace(/[^0-9A-Z-]/g, '');
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<!doctype html><title>Sign in</title><p>Code ${code}</p>`);
+      return;
+    }
+    const page = /^\/a\/([^/]+)$/.exec(path);
+    if (method === 'GET' && page) {
+      const s = shares.get(decodeURIComponent(page[1]));
+      const status = s?.status === 'live' ? 200 : s?.status === 'removed' ? 410 : 404;
+      res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(status === 200 ? `<!doctype html><title>${s.title.replace(/[<&]/g, '')}</title><p>Shared.</p>` : '<!doctype html><p>Not here.</p>');
+      return;
+    }
     if (method === 'POST' && path === '/api/v1/device/start') {
       const body = await json();
       const device_code = randomBytes(16).toString('hex');
@@ -288,7 +312,12 @@ export async function startFakeShareServer(options = {}) {
     if (m[2] === 'preview' && method === 'PUT') {
       const bytes = await readBody(req);
       if (bytes.length > 1024 * 1024) return fail(res, 413, 'too_large', 'The preview is at most 1 MiB.', { limit: 'preview', value: bytes.length });
+      // PNG or JPEG, and the bytes must be what the content type says.
+      const said = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+      const found = previewTypeOf(bytes);
+      if (!['image/png', 'image/jpeg'].includes(said) || found !== said) return fail(res, 400, 'invalid_request', 'The preview is a PNG or a JPEG, with its content type.');
       content.preview = bytes;
+      content.previewType = found;
       return send(res, 204);
     }
     if (m[2] === 'commit' && method === 'POST') {
@@ -312,6 +341,9 @@ export async function startFakeShareServer(options = {}) {
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   origin = `http://127.0.0.1:${server.address().port}`;
+  meta.share_origin = origin;
+  meta.terms_url = `${origin}/terms`;
+  meta.privacy_url = `${origin}/privacy`;
 
   const pendingDevice = () => [...devices.values()].find((d) => d.state === 'pending');
   return {
@@ -341,6 +373,13 @@ export async function startFakeShareServer(options = {}) {
       failures.push({ method, path, status: answer.status ?? 500, body: answer.body ?? { error: { code: answer.code ?? 'server_failed', message: answer.message ?? 'Injected failure.', ...answer.extra } }, headers: answer.headers ?? {}, times: answer.times ?? 1, destroy: answer.destroy === true });
     },
     revokeAll: () => tokens.clear(),
+    takeDown: (id, reason = 'Taken down for a test.') => {
+      const s = shares.get(id);
+      if (!s) return false;
+      s.status = 'removed';
+      s.removed_reason = reason;
+      return true;
+    },
     close: () =>
       new Promise((done) => {
         server.closeAllConnections?.();

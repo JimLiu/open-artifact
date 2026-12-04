@@ -8,6 +8,7 @@
 
 import { tempDir, until } from './helpers.ts';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync, statSync, utimesSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -131,7 +132,10 @@ test('a first share uploads every file, sends the preview, commits and keeps the
   assert.equal(view.share.endpoint, r.fake.origin);
   assert.equal(view.share.allow_copy, false);
   assert.equal(view.share.auto, false);
-  assert.match(view.share.url, /^http:\/\/share\.localhost\/a\/[0-9a-f]{20}$/);
+  assert.equal(view.share.url, `${r.fake.origin}/a/${view.share.id}`);
+  assert.match(view.share.id, /^[0-9a-f]{20}$/);
+  assert.match(view.share.digest ?? '', /^[0-9a-f]{64}$/, 'the live revision is kept by its digest');
+  assert.equal(r.hub.status(id).behind, false);
   assert.equal(view.progress?.phase, 'done');
   assert.equal(view.progress?.files_total, 2);
   assert.equal(view.progress?.files_done, 2);
@@ -142,6 +146,7 @@ test('a first share uploads every file, sends the preview, commits and keeps the
   assert.equal(live.status, 'live');
   assert.deepEqual(live.live!.files.map((f) => f.path).sort(), ['assets/a.svg', 'project/deck.json']);
   assert.deepEqual([...live.live!.preview!], [...png]);
+  assert.equal(live.live!.previewType, 'image/png');
   assert.deepEqual(r.fake.uploads.map((u) => u.path).sort(), ['assets/a.svg', 'project/deck.json']);
   // Progress went out as events, ending with done.
   const progress = r.events.filter((e) => e.type === 'webshare/progress');
@@ -285,15 +290,64 @@ test('automatic updates: one update after the folder goes quiet, nothing when no
 
   // A daemon that starts again arms it, and sends a change made while it was not running.
   r.hub.close();
-  writeFileSync(join(root, 'a.json'), 'while away');
-  const later = new Date(Date.now() + 2000);
-  utimesSync(join(root, 'a.json'), later, later);
+  // Same size, and the time put back: only the bytes say it changed (the record keeps the live revision's digest).
+  const before = statSync(join(root, 'a.json'));
+  writeFileSync(join(root, 'a.json'), '5');
+  utimesSync(join(root, 'a.json'), before.atime, before.mtime);
   const hub = new WebShareHub({ store, settings: () => ({ ...DEFAULT_SETTINGS, share: { endpoint: r.fake.origin } }), version: VERSION, browse: null, log: () => undefined, watch: false, retryMs: 5, autoDelayMs: 60 });
   hubs.push(hub);
   hub.start();
   assert.ok(hub.status(id).auto.next_at);
   await until(() => contents() === 2, 3000);
-  await until(() => r.fake.shares.get(share.id)!.live!.files[0]!.size === 'while away'.length, 3000);
+  await until(() => !hub.busy() && store.require(id).share!.content_id !== share.content_id, 3000);
+  assert.equal(r.fake.shares.get(share.id)!.live!.files[0]!.sha256, createHash('sha256').update('5').digest('hex'));
+  assert.equal(hub.status(id).behind, false);
+  // Started again with nothing changed: nothing is sent.
+  hub.close();
+  const third = new WebShareHub({ store, settings: () => ({ ...DEFAULT_SETTINGS, share: { endpoint: r.fake.origin } }), version: VERSION, browse: null, log: () => undefined, watch: false, retryMs: 5, autoDelayMs: 60 });
+  hubs.push(third);
+  third.start();
+  await new Promise((done) => setTimeout(done, 250));
+  assert.equal(contents(), 2, 'an unchanged folder is not sent again after a restart');
+  third.close();
+});
+
+test('a share kept without a digest (an older record) counts as changed once', async () => {
+  const r = await rig();
+  await signIn(r);
+  const id = artifact({ 'a.json': '1' });
+  await r.hub.share(id);
+  const { digest: _digest, ...older } = store.require(id).share!;
+  store.update(id, { share: older });
+  assert.equal(r.hub.status(id).behind, true);
+  const contents = () => r.fake.requests.filter((q) => q.method === 'POST' && /\/contents$/.test(q.path)).length;
+  await r.hub.update(id);
+  assert.equal(contents(), 1);
+  assert.equal(r.fake.uploads.length, 1, 'the service had the file: nothing is uploaded again');
+  assert.match(store.require(id).share!.digest ?? '', /^[0-9a-f]{64}$/);
+  assert.equal(r.hub.status(id).behind, false);
+});
+
+test('the preview is the thumbnail as its bytes are (JPEG or PNG); one too large or of another kind is not sent', async () => {
+  const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1]);
+  let picture: Uint8Array | null = jpeg;
+  const r = await rig({}, { preview: () => picture });
+  await signIn(r);
+  const id = artifact({ 'a.json': '1' });
+  const view = await r.hub.share(id);
+  const live = () => r.fake.shares.get(view.share!.id)!.live!;
+  assert.deepEqual([...live().preview!], [...jpeg]);
+  assert.equal(live().previewType, 'image/jpeg');
+  const previews = () => r.fake.requests.filter((q) => q.method === 'PUT' && q.path.endsWith('/preview')).length;
+  assert.equal(previews(), 1);
+  for (const [i, other] of [new Uint8Array(1024 * 1024 + 1).fill(0xff), Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61])].entries()) {
+    if (i === 0) other.set([0xff, 0xd8, 0xff]);
+    picture = other;
+    writeFileSync(join(store.require(id).root, 'a.json'), String(10 + i));
+    await r.hub.update(id);
+    assert.equal(previews(), 1, 'not sent');
+    assert.equal(live().preview, null);
+  }
 });
 
 test('an automatic update that fails backs off and tries again; one the person must act on stops', async () => {
@@ -318,19 +372,48 @@ test('an automatic update that fails backs off and tries again; one the person m
   assert.equal((await r.hub.account()).signedIn, false);
 });
 
-test('share.enabled false: every share action is refused with share_disabled, the account still reads', async () => {
+test('share.enabled false: starting, updating, the facts, the settings and signing in are refused; stopping still works', async () => {
   const r = await rig();
   await signIn(r);
   const id = artifact({ 'a.json': '1' });
+  const shared = artifact({ 'b.json': '2' });
+  const view = await r.hub.share(shared);
+  const before = r.fake.requests.length;
   r.share.enabled = false;
-  for (const run of [() => r.hub.share(id), () => r.hub.update(id), () => r.hub.stop(id), () => r.hub.facts(id), () => r.hub.signIn({ browse: false }), () => r.hub.list()]) {
+  for (const run of [() => r.hub.share(id), () => r.hub.update(shared), () => r.hub.facts(id), () => r.hub.signIn({ browse: false }), () => r.hub.settings(shared, { allow_copy: false })]) {
     await assert.rejects(run(), { code: 'share_disabled', status: 403 });
   }
-  const view = await r.hub.account();
-  assert.equal(view.enabled, false);
-  assert.equal(view.signedIn, true);
+  assert.equal(r.fake.requests.length, before, 'nothing refused reached the service');
+  const account = await r.hub.account();
+  assert.equal(account.enabled, false);
+  assert.equal(account.signedIn, true);
   assert.equal(r.hub.status(id).enabled, false);
-  assert.equal(r.fake.requests.filter((q) => q.path.startsWith('/api/v1/shares')).length, 0);
+  // A link shared before can be listed, checked and stopped.
+  assert.equal((await r.hub.list()).shares.length, 1);
+  assert.equal((await r.hub.refresh(shared)).share?.id, view.share!.id);
+  await r.hub.stop(shared);
+  assert.equal(store.require(shared).share ?? null, null);
+  assert.equal(r.fake.shares.get(view.share!.id)!.status, 'revoked');
+  assert.equal((await fetch(view.share!.url)).status, 404);
+});
+
+test('a share taken down at the service: the status says so, with the reason, until it is shared again', async () => {
+  const r = await rig();
+  await signIn(r);
+  const id = artifact({ 'a.json': '1' });
+  const view = await r.hub.share(id);
+  assert.equal((await fetch(view.share!.url)).status, 200);
+  assert.ok(r.fake.takeDown(view.share!.id, 'Reported.'));
+  assert.equal((await fetch(view.share!.url)).status, 410);
+  // An update finds out, and the record lets the share go.
+  writeFileSync(join(store.require(id).root, 'a.json'), '2');
+  await assert.rejects(r.hub.update(id), { code: 'conflict' });
+  await until(() => !store.require(id).share, 3000);
+  const status = r.hub.status(id);
+  assert.equal(status.share, null);
+  assert.equal(status.ended?.status, 'removed');
+  assert.equal(status.ended?.reason, 'Reported.');
+  assert.equal(status.ended?.url, view.share!.url);
 });
 
 test("the service's refusals come through with their code and fields: viewer_too_new, unsupported_type, quota_exceeded, too_large", async () => {

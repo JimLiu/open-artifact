@@ -852,7 +852,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
         this.pageMcp.forget(record.id);
         this.requests.forget(record.id);
         this.webShare.removed(record.id);
-      }
+      } else this.webShare?.recordChanged(record);
       this.broadcast({ type: 'artifacts/changed', id: record.id, ...(record.removed ? { removed: true } : {}) });
     });
     this.types.on('changed', () => {
@@ -1570,6 +1570,8 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       // A browser on another device reaches the daemon as the owner too (a forwarded port, a proxy): the Shell tells
       // from this whether a file saved in this computer's Downloads folder would be out of the person's reach.
       computer: shellComputer(process.platform, process.env),
+      // The Share panel offers "Anyone with the link" (the share service): this daemon can (`webshare.*`).
+      webShare: true,
     };
   }
 
@@ -1838,15 +1840,15 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
   }
 
   /**
-   * The picture sent with a share as its preview: the artifact's thumbnail when it is current (taken at the folder's
-   * newest change) and a PNG, else `null` (nothing is drawn for it; the share goes without one).
+   * The picture sent with a share as its preview: the artifact's thumbnail (a JPEG) when it is current (taken at the
+   * folder's newest change), else `null` (nothing is drawn for it; the share goes without one). The hub sends it with
+   * the type its bytes have, and only when it is at most 1 MiB.
    */
   private sharePreview(record: ArtifactRecord): Uint8Array | null {
     const v = this.thumbnailOf(record.id);
     if (!v || v !== this.contentAt(record)) return null;
     try {
-      const bytes = readFileSync(this.thumbnailFile(record.id));
-      return bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 ? bytes : null;
+      return readFileSync(this.thumbnailFile(record.id));
     } catch {
       return null;
     }
@@ -3415,7 +3417,10 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const body = await readJsonBody<{ id: string; url: string }>(req);
         const record = this.store.require(body.id ?? body.url);
         this.store.remove(record.id);
-        return sendJson(res, 200, { deleted: record.id, folderKept: record.root });
+        // Deleting is undone by restoring the record: a share to the web stays live, and the answer says where it stops.
+        const shared = record.share ? { webShare: { url: record.share.url, manage: new URL(record.share.endpoint).origin } } : {};
+        if (record.share) this.log(`share: ${record.id} was deleted here; its share ${record.share.url} stays live until the person stops it`);
+        return sendJson(res, 200, { deleted: record.id, folderKept: record.root, ...shared });
       }
       case R.ask: {
         const body = await readJsonBody<AskRequest & { url: string }>(req);

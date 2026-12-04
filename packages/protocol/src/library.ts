@@ -824,6 +824,12 @@ export interface ShellBoot {
    * or a cloud host (which always saves in the browser).
    */
   computer?: ShellComputer;
+  /**
+   * The daemon can share artifacts to the web for anyone with the link (`share.ts`, `WEB_SHARE_ROUTES`): its Share panel
+   * offers it. Whether sharing is turned on and who is signed in are `webshare.account`'s. Absent: a host or a daemon
+   * older than this field, which cannot.
+   */
+  webShare?: boolean;
 }
 
 /** {@link ShellBoot.computer}: what the Shell needs to know of the computer its server runs on. */
