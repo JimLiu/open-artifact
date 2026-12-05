@@ -142,6 +142,7 @@ export const REMOTE_NOTE = [
   '- Artifact {action: "open"} cannot show the page here: it returns view_url. Once the artifact is filled and checked, give the person view_url; in an app that shows cards, ShowArtifact {url} shows it with an Open button.',
   '- People comment on the page. Their comments and requests reach you in the messages of your next call about that artifact, or from ArtifactComments {action: "wait"}; read them with ArtifactComments {action: "read", url}, handle them and reply.',
   `- The server takes no pictures: Artifact {action: "call", url, name: "snapshot"} returns a read-only address of the page that works for ${SNAPSHOT_TOKEN_TTL_SECONDS / 60} minutes. To see your work, open it with your browser tool if you have one; if not, run check and read the files instead.`,
+  '- Artifact {action: "import"} (a copy link) is not available here: a copy is made with Open Artifacts on the computer of the person who wants it.',
 ].join('\n');
 
 /**
@@ -500,6 +501,10 @@ export class HostTools {
       case 'adopt':
         throw httpError('unsupported', 'adopt is not available on a hosted server: there is no folder of yours to take over here.', {
           fix: 'Artifact {action: "list"} lists the artifacts you can open; publish to one of them by its url.',
+        });
+      case 'import':
+        throw httpError('unsupported', 'import is not available on a hosted server: a copy of an artifact shared to the web is made on the computer of the person who wants it.', {
+          fix: 'Tell the person to paste the copy link into an agent app with Open Artifacts on their own computer.',
         });
       default:
         throw invalid(`Unknown action ${String(action)}.`);

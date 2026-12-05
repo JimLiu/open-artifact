@@ -199,6 +199,9 @@ beyond it (running commands, sending things, opening links).
   the Share panel for them (`panel: "share"`, its "Anyone with the link" section) or tell them to run
   `open-artifacts share <id>` in their own terminal. Deleting a shared artifact keeps its link live: the delete answer's
   `web_share` says so; tell the person.
+- **A copy link** (`https://…/a/<id>/copy`) is an artifact someone shared to the web:
+  `Artifact {action: "import", source: "<the link>"}` (or `open-artifacts import <the link>`) makes a local copy
+  of it, a new artifact of this computer that opens for the person. The share page's own link (`…/a/<id>`) works too.
 - **An artifact no session owns** (the person made it on the home page, or opened its folder) belongs to the first
   session that writes it through the tools (files, rows, a type action that writes): that result's `notes` say it is
   yours now, and its comments come to you from then on. What was sent from its page meanwhile comes along, starting

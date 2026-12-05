@@ -268,7 +268,10 @@ at a file that exists in this repository.
 ## Agent tools & wake loop
 
 - **Tools** (defined in `packages/protocol/src/tools.ts`, implemented in `packages/daemon/src/tools.ts`):
-  - `Artifact`: `quickstart`, `list`, `publish`, `read`, `open`, `call`, `adopt`, `delete`, `share`.
+  - `Artifact`: `quickstart`, `list`, `publish`, `read`, `open`, `call`, `adopt`, `import`, `delete`, `share`. `import`
+    (kind `write`, needs `create`) makes a local copy of an artifact shared to the web from its copy link
+    (`packages/daemon/src/share-copy.ts`, see [Sharing to the web](#sharing-to-the-web-webshare)); the hosted MCP
+    (`packages/host`) answers it `unsupported`.
   - `ArtifactData`: `get`, `list`, `query`, `set`, `update`, `delete`, `str_replace`, `batch`.
   - `ArtifactComments`: `read`, `reply`, `resolve`, `reopen`, `wait`. The daemon and remote MCP resolve a thread ID against the full list before checking its delivery state or previous reply. Writes use the resulting full ID.
   - `ShowArtifact` (`packages/daemon/src/mcp-app.ts`): exposed only to MCP clients declaring the `io.modelcontextprotocol/ui` extension. Its `_meta["com.google.antigravity/ui"].entrypoints` registers `aux_pane` and `global` (left sidebar) entrypoints titled **Open Artifacts**; calling `ShowArtifact` with `{}` (no `url`) returns the daemon's library page (`http://127.0.0.1:<port>/_open-artifacts/home/library/`, `LIBRARY_PATH`; the home page `/` when a build has none), which the view frames full-bleed. That page (`packages/shell/src/home/library/`) is `@openartifactsai/library-page` over the daemon's same-origin Library API (including `runtime.changelog`, backed by `packages/daemon/src/changelog.ts` and `vendor/CHANGELOG.md`, for the version badge beside the title, "What's new" and the changelog), speaking the home page's host protocol: it says `home_hello`, the view answers `host_hello` (`caps.artifacts`, its theme) to the frame's origin, and a card or a type tile (which makes an untitled artifact through `artifacts.create`, blank when the type's editor starts blank) sends `open_artifact`; the view takes it only from the library's origin and a valid id, frames that artifact's Shell, and shows a **Library** button back. The page can also go elsewhere by itself (the Shell's Switch artifact, All artifacts or close button set `location.href`), so the view follows what its frame says without loading it again: a `shell_hello` from the daemon's origin for another artifact (`art_…` id) puts that artifact in the bar, Open in browser and Send comments, and a `home_hello` while an artifact shows takes the view back to its library (for a card in the conversation, which had none, the home page it reached becomes its library). The view keeps the address its frame is at, not the iframe's `src`, so reopening an artifact after such a move loads it. Its view frames the Shell or library page from the daemon's loopback origin (`_meta.ui.csp.frameDomains`) and declares `_meta["openai/ui"].permissions.loopbackNetwork` (`localNetwork` for a private-network origin), so a host that keeps apps on a public origin may let the frame past Chromium's Local Network Access. Codex keeps only https frame domains in a card's CSP, so it refuses the page; the view hears the refusal (`securitypolicyviolation`) and shows a notice with Open in browser and the address to copy at once. It takes the Shell's `shell_hello` (or the library's `home_hello`) as the sign the page showed; when none comes in time, the notice adds Retry. When `ui/open-link` fails or gets no answer, the notice points to the address.
@@ -865,7 +868,7 @@ One artifact gets a read-only link at the official share service (`share.endpoin
 `packages/daemon/src/cli-share.ts`) and the Shell's Share panel ("Anyone with the link",
 `packages/shell/src/lib/web-share.ts` for its states and sentences, `SharePanel.tsx` for the section) drive the daemon's
 `webshare.*` routes; no MCP tool reaches
-them, and a request with `X-Open-Artifacts-Agent` or from another origin is refused. Contract and shapes:
+them (`Artifact import` only reads a share, below), and a request with `X-Open-Artifacts-Agent` or from another origin is refused. Contract and shapes:
 `packages/protocol/src/share.ts` and [docs/spec/share-service.md](../spec/share-service.md).
 
 | Module (`packages/daemon/src/`) | Responsibility |
@@ -881,6 +884,20 @@ list, status and the account still answer; share, update, facts, sign-in and set
 artifact keeps its share (the record goes to the trash and can come back): the delete answer carries
 `webShare {url, manage}` (the agent's, `web_share`). Tests use the fake service in `e2e/lib/fake-share-server.mjs` on
 `127.0.0.1` (`packages/daemon/test/web-share*.test.ts`, `e2e/shell-web-share.test.mjs`).
+
+**A copy from a copy link** (`packages/daemon/src/share-copy.ts`; the link's parser `parseWebShareCopyLink` and the
+shapes in `packages/protocol/src/share.ts`). Anyone may make one, an agent included: it reads a share, it shares
+nothing. `fetchSharedCopy` reads `https://<host>/a/<id>/copy.json` (no redirect, no token, no cookie, a time limit per
+answer and per file), then the manifest on the content origin it names, then every file from that origin, six at a
+time, with `sec-fetch-dest: empty`, checking each size and sha256; the first failure stops the rest and nothing is
+written. The files and a marker (`{type, release: type_release}`) become an archive in memory (`ArchiveEntry.data`),
+and `Daemon.importArchive` takes it the way it takes a zip (`readArtifactArchive`, `unpackArtifactArchive` into a dot
+folder, a new id; `type_missing` when no type of this computer opens it), then adds it, writing an `audit: imported
+<copy link> (a copy of <share page>)` line. Two ways in: `Artifact {action: "import", source}` (`tools.ts`
+`importShared`; the session owns the copy and it opens in the session's app) and `artifacts.import` with JSON
+`{url, folder?}` (`open-artifacts import <copy link>`). Limits (`SHARE_COPY_LIMITS`, within the import's): 65,534 files,
+256 MiB a file, 1,472 MiB in all. Tests: `packages/daemon/test/share-copy.test.ts` (a copy-link service of its own on `127.0.0.1`) and
+`e2e/share-copy.test.mjs` (the fake, a deck shared by the CLI and copied by the CLI and over `/mcp`).
 
 ## Harness API & agent-product integration
 

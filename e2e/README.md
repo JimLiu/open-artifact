@@ -50,8 +50,10 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`, 
 
 `lib/fake-share-server.mjs` is a fake of the share service behind `open-artifacts share` and the Share panel's
 "Anyone with the link" (on `127.0.0.1`, with `approve` for a sign-in, `failNext` to make one request fail, `holdUploads` to keep an upload
-under way, `takeDown` for a share the service removes and `restore` for one it brings back). The daemon's unit tests and `shell-web-share.test.mjs` use it. Nothing calls the real
-service.
+under way, `takeDown` for a share the service removes and `restore` for one it brings back). It serves the copy links too
+(`/a/<id>/copy`, `/a/<id>/copy.json`), each live revision's files from a content origin of its own on `127.0.0.1`, and
+lists the requests made there (`contentRequests`). The daemon's unit tests, `shell-web-share.test.mjs` and
+`share-copy.test.mjs` use it. Nothing calls the real service.
 
 ## What is covered
 
@@ -571,6 +573,15 @@ service.
 - Stop, confirmed in the panel: the link answers 404, and the Share button's mark goes.
 - The deck with the large file: the confirmation says it is too large, with no Share button, and nothing is shared.
 - `open-artifacts config set share.enabled false`: an artifact that is not shared shows no offer; the shared one keeps its link and Stop (no switches), and Stop still takes the link down.
+
+**Making a copy from a copy link** (`share-copy.test.mjs`; the last case in Chrome)
+
+- A real daemon from source in a temporary `OPEN_ARTIFACTS_HOME` and `HOME` on a free port, its `share.endpoint` the fake share service; a host connects with `createHarness` (an app that shows pages itself) and makes a deck with a picture whose name has a space and an upload in `_blobs/`. The person shares it (`open-artifacts account login`, `open-artifacts share <id> --yes`), so the copy is made from what the daemon uploaded.
+- `open-artifacts import <copy link>`: a new artifact with every file of the share, byte for byte (the upload back at `_blobs/<id>.png`), a marker with a new id and nothing else. Every file was asked for with `sec-fetch-dest: empty`, with no token and no cookie, and the daemon log has the audit line naming the link. Its page answers.
+- `open-artifacts import <share page link>/ --folder <dir>`: the copy is made in that folder; a second time the folder exists and the command fails.
+- `Artifact {action: "import", source}` over `/mcp` in the host's session: the result has `open: "now"`, the host is asked to show the copy at its `view_url`, and the session lists it.
+- In Chrome, the copy's page shows its slide.
+- Copies turned off (`share <id> --no-copy`): `copy_not_allowed` with a fix, no file read and nothing written. Sharing stopped (`share <id> --stop`): the command says nothing is shared at the link and exits 1.
 
 **Saving while a person edits** (`shell-save.test.mjs`, Chrome only)
 

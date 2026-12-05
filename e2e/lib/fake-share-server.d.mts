@@ -21,6 +21,19 @@ export interface FakeShareRequest {
   auth: boolean;
 }
 
+/** A request to a content origin (the files a copy link names). */
+export interface FakeContentRequest {
+  content: string;
+  method: string;
+  path: string;
+  /** Its `sec-fetch-dest` header, or null. */
+  dest: string | null;
+  /** It carried an `authorization` header. */
+  auth: boolean;
+  /** It carried a cookie. */
+  cookie: boolean;
+}
+
 export interface FakeShareAnswer {
   status?: number;
   code?: string;
@@ -35,12 +48,17 @@ export interface FakeShareAnswer {
 }
 
 export interface FakeShareServer {
-  /** The API origin (`share.endpoint`), which also serves the share pages (`/a/<id>`) and `/device`. */
+  /**
+   * The API origin (`share.endpoint`), which also serves the share pages (`/a/<id>`), their copy links
+   * (`/a/<id>/copy`, `/a/<id>/copy.json`) and `/device`.
+   */
   origin: string;
   meta: { protocol: number; viewers: string[]; types: string[]; limits: { share_bytes: number; file_bytes: number; files: number }; share_origin: string; terms_url: string; privacy_url: string };
   requests: FakeShareRequest[];
   uploads: Array<{ share: string; content: string; path: string; bytes: number }>;
-  shares: Map<string, { id: string; status: string; title: string; allow_copy: boolean; removed_reason?: string; live: { id: string; files: Array<{ path: string; size: number; sha256: string; source?: string; content_type?: string }>; preview: Uint8Array | null; previewType?: 'image/png' | 'image/jpeg' } | null }>;
+  /** Requests to the content origins a copy link names (each live revision has one, on 127.0.0.1). */
+  contentRequests: FakeContentRequest[];
+  shares: Map<string, { id: string; status: string; title: string; type: string; allow_copy: boolean; removed_reason?: string; live: { id: string; viewer: string; type_release: string | null; files: Array<{ path: string; size: number; sha256: string; source?: string; content_type?: string }>; stored: Map<string, Uint8Array>; preview: Uint8Array | null; previewType?: 'image/png' | 'image/jpeg' } | null }>;
   tokens: Map<string, unknown>;
   /** Approves the sign-in waiting (false when none waits). */
   approve(): boolean;

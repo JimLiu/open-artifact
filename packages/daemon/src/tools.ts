@@ -70,6 +70,7 @@ import { homeProjectDir, projectMatcher, projectOf } from './project.ts';
 import { artifactsPlacement, workspaceArtifactsDir } from './settings.ts';
 import { ACTION_NAME, type TypeAction } from './servers.ts';
 import { changedFiles, sessionKeyOf, slugify, type ArtifactStore } from './store.ts';
+import { COPY_LINK_FIX, copyLinkOf } from './share-copy.ts';
 import { markerSourceOf, typeSourceOf } from './type-packages.ts';
 import { mcpPublishCheck } from './page-mcp.ts';
 import { isPageType, siteRefusal, skillBody, typeLocation, type ListedType, type TypeInfo, type TypeRegistry } from './types.ts';
@@ -440,6 +441,33 @@ export interface ToolsOptions {
    * so its pages show the agent at work for the rest of the turn).
    */
   touched?: (caller: SessionRef, id: string) => void;
+  /**
+   * `Artifact import`: downloads the artifact a copy link names and adds it the way an import of an artifact archive
+   * does (`share-copy.ts`, the daemon's `importArchive`), in the folder and by the adoption {@link SharedImport} gives.
+   * Not given: `import` is unsupported.
+   */
+  importShared?: (source: string, how: SharedImport) => Promise<SharedImported>;
+}
+
+/** How {@link ToolsOptions.importShared} places and adds the copy, for the calling session. */
+export interface SharedImport {
+  /** The caller's workspace: the types visible there open the copy. */
+  workspace: string | null;
+  /** Who asked, for the daemon's log. */
+  asked: string;
+  /** The new artifact's folder, from the share's title; it does not exist yet. */
+  dest: (title: string) => string;
+  /** Adds the unpacked folder as the caller's artifact, with the share's title: its record, or `null`. */
+  adopt: (root: string, title: string | undefined) => Promise<ArtifactRecord | null>;
+}
+
+/** What {@link ToolsOptions.importShared} made. */
+export interface SharedImported {
+  record: ArtifactRecord;
+  files: number;
+  bytes: number;
+  /** The share page it is a copy of. */
+  copiedFrom: string;
 }
 
 /** One file in a listing. */
@@ -649,6 +677,8 @@ export class Tools {
         return this.callOp(args, caller);
       case 'adopt':
         return this.adopt(args, caller);
+      case 'import':
+        return this.importShared(args, caller);
       case 'share':
         return this.share(args);
       case 'delete': {
@@ -1686,6 +1716,73 @@ export class Tools {
         fix: "Do not adopt the artifact's folder: the app would still not see your changes. Tell the person, in one line, to send the message from an Open Artifacts app on this home, or to connect you to the app's home. To start a new artifact here instead, call Artifact {action: \"quickstart\"}.",
       },
     );
+  }
+
+  /**
+   * `import {source, folder?, location?, open?}`: a local copy of an artifact shared to the web, from its copy link or
+   * its share page link. The daemon downloads and checks every file and adds the copy the way an import of an artifact
+   * archive does; the new artifact is the caller's, in the folder {@link place} chooses from the share's title (or
+   * `folder`, which must not exist yet), and opens at once unless `open: "never"`.
+   */
+  private async importShared(args: ArtifactArgs, caller: SessionRef): Promise<ToolCallResult> {
+    const source = typeof args.source === 'string' ? args.source.trim() : '';
+    if (!source) throw new OpenArtifactsError('invalid_argument', 'import takes source: the copy link of an artifact shared to the web.', { fix: COPY_LINK_FIX });
+    copyLinkOf(source);
+    if (args.open !== undefined && args.open !== 'now' && args.open !== 'never') {
+      throw new OpenArtifactsError('invalid_argument', 'open: "now" (the default: the copy opens once it is made) or "never".');
+    }
+    if (args.location !== undefined && !ARTIFACTS_LOCATIONS.includes(args.location)) {
+      throw new OpenArtifactsError('invalid_argument', 'location: "home" (the person\'s Open Artifacts folder) or "workspace" (the working folder).');
+    }
+    this.allow(caller, 'create', 'Artifact import');
+    if (!this.o.importShared) throw new OpenArtifactsError('unsupported', 'This Open Artifacts cannot make copies of artifacts shared to the web.');
+    let ignore: string | undefined;
+    const key = sessionKeyOf(caller);
+    const made = await this.o.importShared(source, {
+      workspace: caller.workspace,
+      asked: `${key ? `the agent session ${key}` : `an agent of ${caller.harness}`}, tool Artifact import`,
+      dest: (title) => {
+        const placed = this.place(args.folder, caller, title, args.location);
+        ignore = placed.ignore;
+        if (args.folder) return placed.root;
+        let root = placed.root;
+        for (let n = 2; existsSync(root); n++) root = `${placed.root}-${n}`;
+        return root;
+      },
+      adopt: async (root, title) => {
+        const adopted = await this.adopt({ action: 'adopt', folder: root, ...(title ? { title } : {}) }, caller);
+        const id = artifactIdOf(String(adopted.url ?? ''));
+        return (id && this.o.store.get(id)) || null;
+      },
+    });
+    if (ignore) this.keepOutOfGit(ignore);
+    const record = made.record;
+    const url = artifactUrl(record.id);
+    this.o.log(`imported ${record.id} (${record.type}) at ${record.root} for ${key ?? 'nobody'}, a copy of ${made.copiedFrom}`);
+    // open: "now" (the default) shows it in the caller's own app; where only the computer's browser could, the agent
+    // shows it, in its app's built-in browser when it has one.
+    const wanted = args.open ?? 'now';
+    const opened = wanted === 'now' && this.o.harnesses().canOpen(caller) && (await this.open({ action: 'open', url }, caller)).opened === true;
+    const outside = !!caller.workspace && caller.harness !== HOME_HARNESS && !inFolder(record.root, caller.workspace);
+    const copied = `A copy of ${made.copiedFrom}, made on this computer: a new artifact of its own, so changing it changes nothing on the web.`;
+    return {
+      url,
+      root: record.root,
+      file_path: record.root,
+      view_url: this.o.viewUrl(record.id),
+      title: record.title,
+      type: record.type,
+      type_url: typeUrl(record.type),
+      files: made.files,
+      bytes: made.bytes,
+      copied_from: made.copiedFrom,
+      ...(opened ? { open: 'now' } : {}),
+      note: opened || wanted === 'never' ? copied : `${copied} ${this.o.harnesses().canShow(caller) ? `Nothing opened by itself here: ${SHOW_IT}.` : OPEN_NOT_AVAILABLE}`,
+      next: opened
+        ? 'The copy is open for the person. In your reply, say in one line what you copied and include its view_url.'
+        : 'In your reply, say in one line what you copied and include its view_url.',
+      ...(outside ? { notes: [outsideNote(record.root)] } : {}),
+    };
   }
 
   private async adopt(args: ArtifactArgs, caller: SessionRef): Promise<ToolCallResult> {

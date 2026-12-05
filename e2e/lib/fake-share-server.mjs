@@ -8,6 +8,12 @@
 // the share is live, 410 once it was taken down and 404 otherwise, and `/device` is a page that says the code, so a
 // browser test can open both.
 //
+// The copy link is served there as well: `/a/<id>/copy` (plain text) and `/a/<id>/copy.json` (what Open Artifacts
+// reads), with the protocol's refusals (`not_found`, `removed`, `copy_not_allowed`). A live revision's files are served
+// from a content origin of its own, a second listener on 127.0.0.1 started the first time a copy link names it: each
+// file at its path and the manifest at `/_share/manifest.json`. Like the real content zone, it refuses a request for a
+// page (`.html`, `.svg`, …) without `sec-fetch-dest: empty`.
+//
 // Content is kept by sha256 per share: a new revision lists as `missing` only the files whose bytes the share's live
 // revision does not have (the service's copy of unchanged files). Nothing here talks to any other host.
 //
@@ -15,6 +21,9 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
+
+/** Paths a browser would show as a page: the content origin serves them only to `sec-fetch-dest: empty`. */
+const PAGE_PATH = /\.(?:html?|xhtml|xml|svg)$/i;
 
 /** What the service accepts as a preview, by its first bytes: PNG or JPEG. */
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -78,6 +87,74 @@ export async function startFakeShareServer(options = {}) {
   let hold = null;
   const uploads = [];
   let origin = '';
+  /** content id → its listener: `{ server, origin }` (copy links, started when first named). */
+  const contentServers = new Map();
+  /** Requests to the content origins, in order. */
+  const contentRequests = [];
+
+  /** The manifest the service keeps for a live revision (`/_share/manifest.json`). */
+  const storedManifest = (s) => ({
+    share: s.id,
+    title: s.title,
+    type: s.type,
+    ...(s.live.type_release ? { type_release: s.live.type_release } : {}),
+    viewer: s.live.viewer,
+    updated_at: s.updated_at,
+    allow_copy: s.allow_copy,
+    files: s.live.files.map((f) => ({ path: f.path, source: f.source ?? null, size: f.size, sha256: f.sha256, content_type: f.content_type ?? null })),
+  });
+
+  /** The content origin of a share's live revision, listening from now on. */
+  async function contentOrigin(s) {
+    const content = s.live;
+    const known = contentServers.get(content.id);
+    if (known) return known.origin;
+    const server = createServer((req, res) => {
+      const path = new URL(req.url, 'http://content').pathname;
+      const dest = req.headers['sec-fetch-dest'];
+      contentRequests.push({ content: content.id, method: req.method, path, dest: dest ?? null, auth: !!req.headers.authorization, cookie: !!req.headers.cookie });
+      req.resume();
+      // The share's files go when it stops being live.
+      const live = s.status === 'live' && s.live === content;
+      if (!live) return res.writeHead(404, { 'content-type': 'text/plain' }).end('Not here.');
+      if (path === '/_share/manifest.json') return send(res, 200, storedManifest(s), { 'cache-control': 'no-store' });
+      const filePath = path.slice(1).split('/').map(decodeURIComponent).join('/');
+      const entry = content.files.find((f) => f.path === filePath);
+      const bytes = entry && content.stored.get(entry.path);
+      if (!entry || !bytes) return res.writeHead(404, { 'content-type': 'text/plain' }).end('Not here.');
+      if (PAGE_PATH.test(filePath) && dest !== 'empty') return res.writeHead(403, { 'content-type': 'text/plain' }).end('Not as a page.');
+      res.writeHead(200, { 'content-type': entry.content_type ?? 'application/octet-stream', 'content-length': String(bytes.length) }).end(bytes);
+    });
+    await new Promise((done) => server.listen(0, '127.0.0.1', done));
+    const at = `http://127.0.0.1:${server.address().port}`;
+    contentServers.set(content.id, { server, origin: at });
+    return at;
+  }
+
+  /** `/a/<id>/copy` and `/a/<id>/copy.json`. */
+  async function copyLink(res, id, json) {
+    const s = shares.get(id);
+    const refusal =
+      !s || (s.status !== 'live' && s.status !== 'removed') || (s.status === 'live' && !s.live)
+        ? [404, 'not_found', 'No such share.']
+        : s.status === 'removed'
+          ? [410, 'removed', 'This share was taken down.']
+          : !s.allow_copy
+            ? [403, 'copy_not_allowed', 'The owner of this share does not allow copies.']
+            : null;
+    const headers = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' };
+    if (refusal) {
+      if (json) return fail(res, refusal[0], refusal[1], refusal[2], {}, headers);
+      return res.writeHead(refusal[0], { 'content-type': 'text/plain; charset=utf-8', ...headers }).end(`${refusal[2]}\n`);
+    }
+    const page = `${meta.share_origin}/a/${s.id}`;
+    if (!json) {
+      const text = `# A copy link\n\nThe ${s.type} artifact "${s.title.replace(/[\r\n"]/g, ' ')}", shared at ${page}.\n\nArtifact {action: "import", source: "${page}/copy"}\n`;
+      return res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', ...headers }).end(text);
+    }
+    const content = await contentOrigin(s);
+    return send(res, 200, { share: s.id, url: page, title: s.title, type: s.type, updated_at: s.updated_at, content, manifest: `${content}/_share/manifest.json` }, headers);
+  }
 
   const shareView = (s) => ({
     id: s.id,
@@ -203,6 +280,8 @@ export async function startFakeShareServer(options = {}) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<!doctype html><title>Sign in</title><p>Code ${code}</p>`);
       return;
     }
+    const copy = /^\/a\/([^/]+)\/(copy|copy\.json)\/?$/.exec(path);
+    if ((method === 'GET' || method === 'HEAD') && copy) return copyLink(res, decodeURIComponent(copy[1]), copy[2] === 'copy.json');
     const page = /^\/a\/([^/]+)$/.exec(path);
     if (method === 'GET' && page) {
       const s = shares.get(decodeURIComponent(page[1]));
@@ -362,6 +441,7 @@ export async function startFakeShareServer(options = {}) {
     meta,
     requests,
     uploads,
+    contentRequests,
     shares,
     tokens,
     approve: () => {
@@ -413,10 +493,17 @@ export async function startFakeShareServer(options = {}) {
       s.updated_at = new Date().toISOString();
       return true;
     },
-    close: () =>
-      new Promise((done) => {
-        server.closeAllConnections?.();
-        server.close(() => done());
-      }),
+    close: async () => {
+      const servers = [server, ...[...contentServers.values()].map((c) => c.server)];
+      await Promise.all(
+        servers.map(
+          (one) =>
+            new Promise((done) => {
+              one.closeAllConnections?.();
+              one.close(() => done());
+            }),
+        ),
+      );
+    },
   };
 }

@@ -128,7 +128,8 @@ import { ACTION_CALL_MS, TypeServers } from './servers.ts';
 import { badModeVariable, nodeChildren } from './node-children.ts';
 import { readPreset, type CloudPreset } from './preset.ts';
 import { ReleaseGuard, releaseView, writeMarkerRelease } from './release-guard.ts';
-import { ARTIFACT_IMPORT_LIMITS, readArtifactArchive, unpackArtifactArchive } from './artifact-import.ts';
+import { ARTIFACT_IMPORT_LIMITS, readArtifactArchive, unpackArtifactArchive, type ReadArchive } from './artifact-import.ts';
+import { fetchSharedCopy } from './share-copy.ts';
 import {
   PACKAGE_DOWNLOAD_MAX,
   fetchTypePackage,
@@ -816,6 +817,20 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       }),
       touched: (caller, id) => this.harnesses?.touch(caller, id),
       handOff: (id, owner, how) => this.wake.handOff(id, owner, how),
+      importShared: async (source, how) => {
+        const shared = await fetchSharedCopy(source);
+        const title = shared.copy.title;
+        const done = await this.importArchive(shared.archive, {
+          label: shared.link.copyUrl,
+          copyOf: shared.copy.url,
+          workspace: how.workspace,
+          where: (read) => how.dest(title || read.top),
+          adopt: (root) => how.adopt(root, title || undefined),
+          asked: how.asked,
+        });
+        // The share's files, as its manifest counts them (not the marker written beside them).
+        return { record: done.record, files: shared.files, bytes: shared.bytes, copiedFrom: shared.copy.url };
+      },
     });
     this.guardToolCalls();
     this.runtime = new RuntimeManager({
@@ -1802,10 +1817,10 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
   /**
    * Adds the artifact in `folder` (its `.artifact.json` or a type's marker files say which type), owned by no session,
    * as Artifact {action:"adopt"} does: its record, or null when the folder is missing or holds no artifact of a known
-   * type. Other failures throw.
+   * type. Other failures throw. `title`: its title, rather than the one its content or folder name gives.
    */
-  private async adoptFolder(folder: string): Promise<ArtifactRecord | null> {
-    const result = await this.tools.call('Artifact', { action: 'adopt', folder }, {});
+  private async adoptFolder(folder: string, title?: string): Promise<ArtifactRecord | null> {
+    const result = await this.tools.call('Artifact', { action: 'adopt', folder, ...(title ? { title } : {}) }, {});
     if (result.error) {
       if (result.error.code === 'not_found' || result.error.code === 'invalid_argument') return null;
       throw new OpenArtifactsError(result.error.code, result.error.message);
@@ -2199,7 +2214,8 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
   /**
    * `types.preview` and `artifacts.import`, whose body is a file: the bytes themselves (`application/octet-stream` or
    * `application/zip`, which only a caller with the daemon token sends, `?name=` for its name), or JSON `{ name, data }`
-   * with the bytes in base64 (the home page), or for a preview `{ url }`, an address the daemon fetches once.
+   * with the bytes in base64 (the home page), or `{ url }`, an address the daemon fetches: for a preview the package's,
+   * for an import the copy link of an artifact shared to the web (`share-copy.ts`).
    */
   private async packageCall(req: IncomingMessage, res: ServerResponse, name: string): Promise<void> {
     const preview = name === LIBRARY_ROUTES.typesPreview;
@@ -2234,22 +2250,59 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       }
       return sendJson(res, 200, await this.stagedPreview(bytes, label, as));
     }
-    if (!bytes || !bytes.byteLength) throw new OpenArtifactsError('invalid_argument', 'Send the zip: its bytes, or { name, data } in base64.');
-    const workspace = this.settings.homeWorkspace ?? null;
-    const read = await readArtifactArchive(bytes, label, { registry: this.types, workspace });
     const folder = typeof body.folder === 'string' && body.folder ? body.folder : undefined;
     if (folder && !isAbsolute(folder)) throw new OpenArtifactsError('invalid_argument', 'folder: where to put it, as an absolute path.');
-    const base = folder ? resolve(folder) : this.tools.resolveFolder(undefined, { harness: 'home', session: null, workspace }, read.top);
-    let dest = base;
-    if (!folder) for (let n = 2; existsSync(dest); n++) dest = `${base}-${n}`;
-    const unpacked = await unpackArtifactArchive(bytes, read, dest);
-    const record = await this.adoptFolder(unpacked.root);
-    if (!record) {
-      rmSync(unpacked.root, { recursive: true, force: true });
-      throw new OpenArtifactsError('bad_archive', `${label} could not be added as an artifact.`);
+    const workspace = this.settings.homeWorkspace ?? null;
+    // In the home's artifacts folder, named from the archive's folder or the share's title, unless `folder` says where.
+    const where = (named: string): string => {
+      if (folder) return resolve(folder);
+      const base = this.tools.resolveFolder(undefined, { harness: 'home', session: null, workspace }, named);
+      let dest = base;
+      for (let n = 2; existsSync(dest); n++) dest = `${base}-${n}`;
+      return dest;
+    };
+    if (!bytes && json && typeof body.url === 'string' && body.url) {
+      const shared = await fetchSharedCopy(body.url);
+      const title = shared.copy.title;
+      const done = await this.importArchive(shared.archive, {
+        label: shared.link.copyUrl,
+        copyOf: shared.copy.url,
+        workspace,
+        where: (read) => where(title || read.top),
+        adopt: (root) => this.adoptFolder(root, title || undefined),
+        asked: this.askedBy(req, name),
+      });
+      // The share's files, as its manifest counts them (not the marker written beside them).
+      return sendJson(res, 201, { ...this.artifactView(done.record), files: shared.files, bytes: shared.bytes, copied_from: shared.copy.url });
     }
-    this.log(`audit: imported ${label} as ${record.id} (${read.type.id}${read.marker.typeUid ? `, uid ${read.marker.typeUid}` : ''}) at ${record.root}, asked by ${this.askedBy(req, name)}`);
-    return sendJson(res, 201, { ...this.artifactView(record), files: unpacked.files, bytes: unpacked.bytes });
+    if (!bytes || !bytes.byteLength) {
+      throw new OpenArtifactsError('invalid_argument', 'Send the zip (its bytes, or { name, data } in base64), or { url } with the copy link of an artifact shared to the web.');
+    }
+    const done = await this.importArchive(bytes, { label, workspace, where: (read) => where(read.top), adopt: (root) => this.adoptFolder(root), asked: this.askedBy(req, name) });
+    return sendJson(res, 201, { ...this.artifactView(done.record), files: done.files, bytes: done.bytes });
+  }
+
+  /**
+   * Adds an artifact archive as a new artifact (`artifacts.import`, and a copy of an artifact shared to the web): reads
+   * and checks it, unpacks it into the folder `where` names (which must not exist yet), adds that folder with `adopt`,
+   * and logs it. `copyOf`: the share page it is a copy of. A failure leaves nothing behind.
+   */
+  async importArchive(
+    bytes: Uint8Array,
+    o: { label: string; copyOf?: string; workspace: string | null; where: (read: ReadArchive) => string; adopt: (root: string) => Promise<ArtifactRecord | null>; asked: string },
+  ): Promise<{ record: ArtifactRecord; files: number; bytes: number }> {
+    const read = await readArtifactArchive(bytes, o.label, { registry: this.types, workspace: o.workspace });
+    const unpacked = await unpackArtifactArchive(bytes, read, o.where(read));
+    let record: ArtifactRecord | null = null;
+    try {
+      record = await o.adopt(unpacked.root);
+    } finally {
+      if (!record) rmSync(unpacked.root, { recursive: true, force: true });
+    }
+    if (!record) throw new OpenArtifactsError('bad_archive', `${o.label} could not be added as an artifact.`);
+    const type = `${read.type.id}${read.marker.typeUid ? `, uid ${read.marker.typeUid}` : ''}`;
+    this.log(`audit: imported ${o.label}${o.copyOf ? ` (a copy of ${o.copyOf})` : ''} as ${record.id} (${type}) at ${record.root}, asked by ${o.asked}`);
+    return { record, files: unpacked.files, bytes: unpacked.bytes };
   }
 
   /**

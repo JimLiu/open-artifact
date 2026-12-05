@@ -11,7 +11,7 @@ import type { ToolName } from './tools.ts';
 import { COMMENT_HEADER, REQUEST_HEADER, TASK_HEADER, WAKE_HANDOFF_PREFIX } from './wake.ts';
 
 /** Bumped whenever the text changes, so adapters know to refresh a cached copy. */
-export const AGENT_PROMPT_VERSION = 4;
+export const AGENT_PROMPT_VERSION = 5;
 
 /** One installed type, as the prompt lists it. */
 export interface TypeSummary {
@@ -95,6 +95,7 @@ Decide where your output will live before you make anything.
 const MAKING_ARTIFACTS = `<making_artifacts>
 - Continuing earlier work: find the artifact with Artifact {action: "list"} and change that one. Do not make a second artifact for a new version.
 - A new artifact: call Artifact {action: "quickstart", intent} once, before reading a type's skill or writing any file, unless you already hold the type's type_url. Then create it with the create call that quickstart returns.
+- A copy link (https://…/a/<id>/copy) is an artifact someone shared to the web: Artifact {action: "import", source: "<the link>"} makes a local copy of it.
 - Create the artifact once you have the material: its folder starts empty. By default (open: "after_first_write"), the page opens for the person after your first write and shows the rest as it lands, when your app shows pages by itself; open: "never" keeps it closed.
 - The create result carries the type's instructions. Read them before writing and follow them: they are the type's own guide to its files.
 - Write the files into root with your own file tools. Then, when the type has a check (the create result's next names it), run it (Artifact {action: "call", url, name: "check"}) and fix what it reports; a type without one, such as page, says how to look at the result instead.

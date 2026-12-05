@@ -61,8 +61,12 @@ run an agent app can put in its own CI (`docs/integrating/testing.md`).
 Sharing to the web is tested against a fake share service, `e2e/lib/fake-share-server.mjs` (types in
 `fake-share-server.d.mts`): it runs on `127.0.0.1`, speaks the service's `/api/v1`, and can approve, deny or expire a
 sign-in, fail the next matching request (`failNext`), revoke every token, and take a share down (`takeDown`); it also
-serves the share pages (`/a/<id>`: 200 live, 410 removed, 404 otherwise) and `/device`. `packages/daemon/test/web-share*.test.ts`
-and the Chrome suite `e2e/shell-web-share.test.mjs` (the Share panel end to end) use it; no test calls the real service.
+serves the share pages (`/a/<id>`: 200 live, 410 removed, 404 otherwise), their copy links (`/a/<id>/copy`,
+`/a/<id>/copy.json`, each live revision's files on a content origin of its own on `127.0.0.1`) and `/device`.
+`packages/daemon/test/web-share*.test.ts`, the Chrome suite `e2e/shell-web-share.test.mjs` (the Share panel end to end)
+and `e2e/share-copy.test.mjs` (a copy made from a copy link, by `open-artifacts import` and `Artifact import`) use it.
+`packages/daemon/test/share-copy.test.ts` serves copy links from a small service of its own, for the refusals and
+broken answers the fake does not make. No test calls the real service.
 
 `npm test` preloads `scripts/test-env.mjs` (`node --import`), which points `OPEN_ARTIFACTS_HOME_WORKSPACE` at a temporary
 folder, and `e2e/run.mjs` does the same for the suites: a test that makes an artifact without naming a folder never

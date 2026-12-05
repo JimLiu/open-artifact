@@ -65,7 +65,7 @@ export interface ToolAnnotations {
 }
 
 /** `Artifact` actions. */
-export const ARTIFACT_ACTIONS = ['quickstart', 'list', 'publish', 'read', 'open', 'call', 'adopt', 'delete', 'share'] as const;
+export const ARTIFACT_ACTIONS = ['quickstart', 'list', 'publish', 'read', 'open', 'call', 'adopt', 'import', 'delete', 'share'] as const;
 /** `ArtifactData` actions. */
 export const DATA_ACTIONS = ['get', 'list', 'query', 'set', 'update', 'delete', 'str_replace', 'batch'] as const;
 /** `ArtifactComments` actions. */
@@ -126,11 +126,16 @@ export interface ArtifactArgs {
   title?: string;
   folder?: string;
   /**
-   * publish without url: where the new artifact's folder goes, for this one artifact: `home` (the person's Open
-   * Artifact folder, under the project's name) or `workspace` (the working folder). The folder's name is still made
-   * from the title. Omitted: what the settings say. `folder` (an exact path) comes before it.
+   * publish without url, import: where the new artifact's folder goes, for this one artifact: `home` (the person's
+   * Open Artifact folder, under the project's name) or `workspace` (the working folder). The folder's name is still
+   * made from the title. Omitted: what the settings say. `folder` (an exact path) comes before it.
    */
   location?: 'home' | 'workspace';
+  /**
+   * import: the copy link of an artifact shared to the web (`https://<host>/a/<id>/copy`), or its share page
+   * (`https://<host>/a/<id>`).
+   */
+  source?: string;
   url?: string;
   files?: Record<string, PublishFile>;
   path?: string;
@@ -154,7 +159,10 @@ export interface ArtifactArgs {
    * `.artifact.json`, never in the page, so a page cannot grant itself more.
    */
   capabilities?: Record<string, unknown>;
-  /** publish without url: open the page after the first write (`after_first_write`, the default), right away (`now`) or not (`never`). */
+  /**
+   * publish without url: open the page after the first write (`after_first_write`, the default), right away (`now`) or
+   * not (`never`). import: open the copy once it is made (`now`, the default) or not (`never`).
+   */
   open?: 'after_first_write' | 'now' | 'never';
   /** quickstart: list existing artifacts the recommended type can use (default true). */
   related?: boolean;
@@ -352,7 +360,7 @@ const ARTIFACT_SCHEMA: ToolInputSchema = {
     action: {
       type: 'string',
       enum: ARTIFACT_ACTIONS,
-      description: 'What to do: quickstart, list, publish, read, open, call, adopt, delete or share. Omitted: publish.',
+      description: 'What to do: quickstart, list, publish, read, open, call, adopt, import, delete or share. Omitted: publish.',
     },
     intent: {
       type: 'string',
@@ -378,13 +386,17 @@ const ARTIFACT_SCHEMA: ToolInputSchema = {
     folder: {
       type: 'string',
       description:
-        "publish without url: the exact folder for the new artifact (absolute, or relative to the workspace), only when the person named one. Omitted: Open Artifacts chooses the folder and its name. adopt: the folder to add.",
+        "publish without url, import: the exact folder for the new artifact (absolute, or relative to the workspace; for import, one that does not exist yet), only when the person named one. Omitted: Open Artifacts chooses the folder and its name. adopt: the folder to add.",
     },
     location: {
       type: 'string',
       enum: ['home', 'workspace'],
       description:
-        "publish without url: where the new artifact's folder goes when the person asked: workspace (in the project, under the working folder) or home (the person's Open Artifacts folder). Omitted: what the person's settings say. The folder is named from the title either way.",
+        "publish without url, import: where the new artifact's folder goes when the person asked: workspace (in the project, under the working folder) or home (the person's Open Artifacts folder). Omitted: what the person's settings say. The folder is named from the title either way.",
+    },
+    source: {
+      type: 'string',
+      description: 'import: the copy link of an artifact shared to the web (https://<host>/a/<id>/copy), or its share page link (https://<host>/a/<id>).',
     },
     url: { type: 'string', description: 'An artifact: open-artifacts://artifact/<id>, as publish returned it.' },
     files: {
@@ -408,7 +420,7 @@ const ARTIFACT_SCHEMA: ToolInputSchema = {
     open: {
       type: 'string',
       enum: ['after_first_write', 'now', 'never'],
-      description: "publish without url: after_first_write (the default) opens the page in your app once your first write lands; now opens it at once; never leaves it closed. Where your app cannot show pages by itself the result says so: open view_url in your app's built-in browser, if you have one.",
+      description: "publish without url: after_first_write (the default) opens the page in your app once your first write lands; now opens it at once; never leaves it closed. import: now (the default) opens the copy once it is made; never leaves it closed. Where your app cannot show pages by itself the result says so: open view_url in your app's built-in browser, if you have one.",
     },
     related: { type: 'boolean', description: 'quickstart: list existing artifacts the recommended type can build on, such as design systems (default true).' },
     path: { type: 'string', description: 'read: one file or folder under the root (omitted: the record and the file list).' },
@@ -497,6 +509,7 @@ export const TOOL_DESCRIPTIONS: Record<ToolName, string> = {
     '- open {url, panel?}: show it to the person in the computer\'s browser (or the app, when it shows pages), once its content is written. When your app has a built-in browser, open view_url there instead. panel "share" or "export" opens its Share panel or Export tab for them.',
     "- call {url, name, args?}: run one of the type's actions (check, upload, ...). A long one answers {task, pending: true}; its result comes later as a message.",
     '- adopt {url | folder}: take over an artifact, or add an existing folder. Only when the person asks.',
+    '- import {source}: make a local copy of an artifact shared to the web, from its copy link (https://…/a/<id>/copy) or its page link.',
     "- share {url}: whether it is shared on the local network, and its links. Only the person changes that, in the page's Share panel.",
     '- delete {url}: forget an artifact; its folder stays. Only when the person asks.',
   ].join('\n'),
@@ -525,7 +538,7 @@ export const TOOL_ANNOTATIONS: Record<ToolName, ToolAnnotations> = {
  * their `effect` instead, wherever they are listed.
  */
 export const TOOL_ACTION_KINDS: Record<ToolName, Record<string, ActionKind>> = {
-  Artifact: { quickstart: 'read', list: 'read', read: 'read', publish: 'write', call: 'write', open: 'ui', delete: 'remove', adopt: 'remove', share: 'person' },
+  Artifact: { quickstart: 'read', list: 'read', read: 'read', publish: 'write', call: 'write', import: 'write', open: 'ui', delete: 'remove', adopt: 'remove', share: 'person' },
   // `delete` removes one document inside the artifact (an element of a board): an edit, not removing the artifact.
   ArtifactData: { get: 'read', list: 'read', query: 'read', set: 'write', update: 'write', str_replace: 'write', batch: 'write', delete: 'write' },
   ArtifactComments: { read: 'read', wait: 'read', reply: 'write', resolve: 'write', reopen: 'write' },

@@ -57,6 +57,13 @@ export type OpenArtifactsErrorCode =
   | 'denied'
   | 'expired'
   | 'invalid_request'
+  /**
+   * A copy of an artifact shared to the web (`Artifact import`, `open-artifacts import <copy link>`): the service took
+   * the share down, its owner does not allow copies, or a file did not have the size or sha256 its manifest lists.
+   */
+  | 'removed'
+  | 'copy_not_allowed'
+  | 'checksum_mismatch'
   | 'no_daemon'
   | 'daemon_failed'
   | 'connect_failed'

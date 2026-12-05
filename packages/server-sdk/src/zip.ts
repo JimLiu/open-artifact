@@ -224,7 +224,10 @@ const MAX_BYTES = 0xffffffff;
 export interface ArchiveEntry {
   /** The path inside the zip: `<folder>/<path under root>`, with forward slashes. */
   name: string;
+  /** The file on disk its bytes are read from, when {@link data} is not given. */
   file: string;
+  /** Its bytes, when they are in memory already: then {@link file} is not read. */
+  data?: Uint8Array;
   size: number;
   mode: number;
   mtime: Date;
@@ -307,7 +310,8 @@ const UTF8 = 1 << 11;
 /**
  * Writes the zip of `entries` through `write`, one file at a time: its local
  * header and data, then the central directory. A file gone since the listing
- * is left out. Resolves with the number of bytes written.
+ * is left out (an entry with its `data` is always written). Resolves with the
+ * number of bytes written.
  */
 export async function writeZip(entries: ArchiveEntry[], write: (chunk: Buffer) => Promise<void>): Promise<{ bytes: number; files: number }> {
   const central: Buffer[] = [];
@@ -319,11 +323,14 @@ export async function writeZip(entries: ArchiveEntry[], write: (chunk: Buffer) =
   };
   for (const entry of entries) {
     let data: Buffer;
-    try {
-      data = await readFile(entry.file);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
-      throw error;
+    if (entry.data) data = Buffer.from(entry.data.buffer, entry.data.byteOffset, entry.data.byteLength);
+    else {
+      try {
+        data = await readFile(entry.file);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        throw error;
+      }
     }
     const crc = crc32(data);
     let method = 0;
@@ -691,7 +698,8 @@ export async function moveIntoPlace(temp: string, dest: string): Promise<void> {
 }
 
 /**
- * The zip of a folder's files as bytes (`types pack`): `entries` named `<folder>/<path>`, already chosen by the caller.
+ * The zip of a folder's files as bytes (`types pack`, a copy of a shared artifact): `entries` named `<folder>/<path>`,
+ * already chosen by the caller, read from their files or given as {@link ArchiveEntry.data}.
  */
 export async function zipBytes(entries: ArchiveEntry[]): Promise<Buffer> {
   const chunks: Buffer[] = [];
