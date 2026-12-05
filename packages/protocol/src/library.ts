@@ -179,8 +179,13 @@ export interface ArtifactView {
   openedAt: string | null;
   /** Last change of the content files. */
   contentAt: string | null;
-  /** Thumbnail URL, when one was captured. */
+  /** Thumbnail URL: the picture the person chose, else one captured of the page; `null` when there is neither. */
   thumbnail: string | null;
+  /**
+   * Set by the daemon: the thumbnail is one the person chose (`artifacts.thumbnail.pick`), so hosts do not take a new
+   * picture of the page when its files change. A cloud host leaves it out.
+   */
+  thumbnailPicked?: boolean;
   /** Shared on the LAN. */
   shared: boolean;
   /** A type server has the page open. */
@@ -607,6 +612,23 @@ export interface UpdateArtifactRequest {
   pinned?: boolean;
 }
 
+/** `POST artifacts.thumbnail.pick`: the thumbnail the person chose, or none. */
+export interface ThumbnailPickRequest {
+  id: string;
+  /** A JPEG as a `data:image/jpeg;base64,` URL (at most 4 MiB of image), or `null` for the captured one again. */
+  picture: string | null;
+}
+
+/** `POST artifacts.thumbnail.view`: what to take a picture of. */
+export interface ThumbnailViewRequest {
+  id: string;
+  /** The view's size, CSS pixels (320 to 3840 wide, 240 to 2160 high). */
+  width: number;
+  height: number;
+  /** The place the page shows (`#…`, as the Shell's address carries it), or none. */
+  hash?: string;
+}
+
 /** `POST /api/open-artifacts.artifacts.ask`: the person asks the owner agent from the Shell. */
 export interface AskRequest {
   id: string;
@@ -659,6 +681,16 @@ export const LIBRARY_ROUTES = {
   /** `GET`/`HEAD ?id=`: the artifact's folder as a .zip (the type server's `/__open-artifacts/archive`). */
   archive: 'artifact.archive',
   thumbnail: 'artifacts.thumbnail',
+  /**
+   * `POST` {@link ThumbnailPickRequest}: the thumbnail the person chose, shown and shared in place of the one captured
+   * of the page until removed; `picture: null` removes it, back to the captured one. Answers the {@link ArtifactView}.
+   */
+  thumbnailPick: 'artifacts.thumbnail.pick',
+  /**
+   * `POST` {@link ThumbnailViewRequest}: a PNG of the artifact's page as the person sees it, at their view's size, taken
+   * in headless Chrome (`unsupported` when this computer has none). For "Use current view".
+   */
+  thumbnailView: 'artifacts.thumbnail.view',
   restore: 'artifacts.restore',
   open: 'artifacts.open',
   /** `GET ?id=`: the finished {@link ShellBoot} of an artifact (waits for its page to open; never `pending`). */

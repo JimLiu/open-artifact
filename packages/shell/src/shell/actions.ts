@@ -4,10 +4,11 @@
  */
 
 import { DOC_FRAGMENT, SLIDE_FRAGMENT, artifactIdOf, type ArtifactRequest, type ArtifactView, type FrameDeniedReason, type GrantAskEvent, type HostDestination, type ShareView, type ShareRequest, type ShellBoot, type WebShareStatusView } from '@openartifactsai/protocol';
-import { toast } from '@openartifactsai/ui';
+import { errorToast, toast } from '@openartifactsai/ui';
 import { ApiError, answerOf, api, errorText, subscribeLibraryEvents } from '../lib/api.ts';
 import { copyText, fileNameOf } from '../lib/format.ts';
-import { t } from '../lib/i18n.ts';
+import { t, type MessageKey } from '../lib/i18n.ts';
+import { thumbnailProblem, wordsProblem } from '../lib/thumbnail-picture.ts';
 import {
   ASK_BESIDE_MIN,
   ASK_CLOSED_KEY,
@@ -34,7 +35,8 @@ import { offersWebShare, webShareFailureText, type WebShareFailure } from '../li
 import { answerOf as grantAnswerOf, coveredAsks, isRequestAsk, withPending, type GrantAnswer } from './grant.ts';
 import { answerRequestAsk } from './sample-permission.ts';
 import { installVitals, mark, takePrefetch, type Phase } from './preboot.ts';
-import { filesChanged, openExternal, toHost } from './bridge.ts';
+import { command, filesChanged, openExternal, toHost } from './bridge.ts';
+import { hostPickThumbnail, hostRename } from './details-host.ts';
 import { useShell, type WebShareState } from './store.ts';
 import { onSampleUsed } from './usage-actions.ts';
 import { models as modelRoutes, modelsServed, onSiteModelEvent, siteModels, siteModelsLoaded } from '../lib/models-backend.ts';
@@ -243,6 +245,71 @@ export async function rename(next: string): Promise<void> {
     store.mergeArtifact({ title: current });
     notify(t('couldNotRename', { error: errorText(error) }));
   }
+}
+
+/** What Edit details saves: a new title, and a new thumbnail (a JPEG `data:` URL, or `''` for the captured one again). */
+export interface DetailsChange {
+  title?: string;
+  picture?: string;
+  /** The picture is made from the person's own image (a file they chose, dropped or pasted). */
+  uploaded?: boolean;
+}
+
+const WORDS_PROBLEM: Record<ReturnType<typeof wordsProblem>, MessageKey> = {
+  sessionExpired: 'detailsSessionExpired',
+  refused: 'detailsRefused',
+  failed: 'detailsFailed',
+};
+
+const THUMBNAIL_PROBLEM: Record<ReturnType<typeof thumbnailProblem>, MessageKey> = {
+  unreadable: 'detailsUnreadable',
+  noThumbnail: 'detailsNoThumbnail',
+  sessionExpired: 'detailsSessionExpired',
+  refused: 'detailsRefused',
+  thumbnailFailed: 'detailsThumbnailFailed',
+};
+
+const statusOf = (error: unknown): number => (error instanceof ApiError ? error.status : 0);
+
+/**
+ * Saves Edit details: the title (a doc keeps its own: the page renames it), then the thumbnail. Says what failed in an
+ * error toast, and whether the rest was saved before it; `false` when something was not saved.
+ */
+export async function saveDetails(change: DetailsChange): Promise<boolean> {
+  const store = useShell.getState();
+  const boot = bootOf();
+  let saved = false;
+  const failed = (key: MessageKey): false => {
+    const problem = t(key);
+    errorToast(saved ? t('detailsRestSaved', { problem }) : problem);
+    return false;
+  };
+  // A type server's own Shell has no Library: the page that mounts it keeps the details (`setDetailsHost`).
+  const hosted = !!boot.typeServer;
+  if (change.title !== undefined) {
+    if (boot.type === 'docs') command({ cmd: 'rename', title: change.title });
+    else {
+      try {
+        if (hosted) await hostRename(change.title);
+        else store.mergeArtifact(await api.update({ id: boot.id, title: change.title }));
+      } catch (error) {
+        return failed(WORDS_PROBLEM[wordsProblem(statusOf(error))]);
+      }
+    }
+    saved = true;
+  }
+  if (change.picture !== undefined) {
+    try {
+      if (hosted) await hostPickThumbnail(change.picture || null);
+      else {
+        const view = await api.pickThumbnail(boot.id, change.picture || null);
+        store.mergeArtifact({ ...view, thumbnailPicked: view.thumbnailPicked ?? false });
+      }
+    } catch (error) {
+      return failed(THUMBNAIL_PROBLEM[thumbnailProblem(statusOf(error), !!change.uploaded)]);
+    }
+  }
+  return true;
 }
 
 /** Duplicates the artifact and opens the copy. */

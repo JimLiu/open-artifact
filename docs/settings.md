@@ -201,8 +201,10 @@ an install, an older app or plugin and your own files carry on as they were. New
 
 The home page (`open-artifacts open`, or the daemon's address, `http://127.0.0.1:<port>/`) is the library page, the
 same one as Open Artifacts Desktop's home tab, the Open Artifacts page in DeepSeek Harness's sidebar and Antigravity's
-Open Artifacts view. The gear at the right end of its heading opens **Settings** in the page's place: a back arrow returns to the
-library, and the sections are listed on the left (a row of pills when the page is narrow, as in a side panel).
+Open Artifacts view. Under its title are two tabs: **Artifacts** (the library, with search, filters, the layout and New
+at the end of the row) and **Settings**. The Settings tab shows the settings in the same place, under the same title and
+tabs; the sections are listed on the left (a row of pills when the page is narrow, as in a side panel). The Artifacts
+tab, or the browser's Back, returns to the library.
 
 | Section | What you do there |
 | --- | --- |

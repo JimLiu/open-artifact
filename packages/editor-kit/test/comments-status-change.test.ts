@@ -126,6 +126,23 @@ describe('resolving and reopening', () => {
     assert.equal(statusOf(comments, 'a'), 'resolved');
   });
 
+  it('names the refused change in the toast title, with the host’s words under it', async () => {
+    const toasts: { title: string; description?: string }[] = [];
+    const host = slowHost([thread('a'), thread('b', 'resolved')]);
+    const comments = createComments({ ...adapter([]), notify: (message) => toasts.push(message) });
+    await comments.start(host.capability);
+    const resolving = comments.resolve('a', true);
+    host.waiting[0]!.refuse('Not allowed');
+    await resolving;
+    const reopening = comments.resolve('b', false);
+    host.waiting[1]!.refuse('Gone');
+    await reopening;
+    assert.deepEqual(toasts, [
+      { title: 'Couldn’t resolve the comment thread. Try again.', description: 'Not allowed' },
+      { title: 'Couldn’t reopen the comment thread. Try again.', description: 'Gone' },
+    ]);
+  });
+
   it('takes one change at a time and skips a thread already in that status', async () => {
     const host = slowHost([thread('a'), thread('b'), thread('c', 'resolved')]);
     const comments = createComments(adapter([]));

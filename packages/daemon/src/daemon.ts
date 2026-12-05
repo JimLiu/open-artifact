@@ -85,6 +85,8 @@ import {
   type DesktopSettings,
   type EmbedResponse,
   type TypeView,
+  type ThumbnailPickRequest,
+  type ThumbnailViewRequest,
   type UpdateArtifactRequest,
   type WakeRequestItem,
   type WakeStatus,
@@ -167,6 +169,8 @@ import { BUILTIN_TYPE_IDS, TypeRegistry, isBuiltinPage, isSiteKindType, siteRefu
 import { checkType, newType, setProjectTrusted, setTypeEnabled, typeFromPage, typeFromSaved } from './type-authoring.ts';
 import { WakeRouter, type WakeItem, type WakeResult } from './wake.ts';
 import { acceptWebSocket, type WebSocketConnection } from '@openartifactsai/server-sdk/ws';
+import { findChrome, snapshotPage } from '@openartifactsai/server-sdk/snapshot';
+import { areaScript, captureRecipe } from '@openartifactsai/library-page/library';
 import pkg from '../package.json' with { type: 'json' };
 
 /** How long a dashboard's live-data refresh may take on its type server, ms (every live query, one by one). */
@@ -332,6 +336,16 @@ function readBody(req: IncomingMessage, limit = 4 << 20): Promise<Buffer> {
     req.on('end', () => resolveBody(Buffer.concat(chunks)));
     req.on('error', rejectBody);
   });
+}
+
+/** A chosen thumbnail's bytes from its `data:image/jpeg;base64,` URL (at most 4 MiB), or `null` for none. */
+function jpegOf(picture: unknown): Buffer | null {
+  if (picture === null || picture === undefined || picture === '') return null;
+  const prefix = 'data:image/jpeg;base64,';
+  const image = typeof picture === 'string' && picture.startsWith(prefix) ? Buffer.from(picture.slice(prefix.length), 'base64') : null;
+  if (!image || image.length < 4 || image[0] !== 0xff || image[1] !== 0xd8) throw new OpenArtifactsError('invalid_argument', 'picture: a JPEG as a data:image/jpeg;base64, URL, or null.');
+  if (image.length > 4 << 20) throw new OpenArtifactsError('invalid_argument', 'picture: at most 4 MiB.', { status: 413 });
+  return image;
 }
 
 async function readJsonBody<T = Record<string, unknown>>(req: IncomingMessage, limit?: number): Promise<Partial<T>> {
@@ -1917,16 +1931,47 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     return join(files.thumbnails(), `${id}.jpg`);
   }
 
+  /** The thumbnail the person chose (Edit details), kept apart from the captured one, which goes on being taken. */
+  private pickedFile(id: string): string {
+    return join(files.thumbnails(), `${id}.picked.jpg`);
+  }
+
+  /** When the person chose the thumbnail, or `null` when they did not (or went back to the captured one). */
+  private pickedAt(id: string): string | null {
+    const at = readJson<{ at?: string } | null>(join(files.thumbnails(), `${id}.picked.json`), null)?.at ?? null;
+    return at && existsSync(this.pickedFile(id)) ? at : null;
+  }
+
+  /** Sets the chosen thumbnail, or with `null` removes it. */
+  private pickThumbnail(id: string, image: Buffer | null): void {
+    const meta = join(files.thumbnails(), `${id}.picked.json`);
+    if (!image) {
+      rmSync(meta, { force: true });
+      rmSync(this.pickedFile(id), { force: true });
+      return;
+    }
+    ensureDir(files.thumbnails());
+    writeFileSync(this.pickedFile(id), image);
+    // A new address each time (`v=`), even within one millisecond: the thumbnail's answer is cached for good.
+    const before = this.pickedAt(id);
+    let at = new Date().toISOString();
+    if (at === before) at = new Date(Date.parse(at) + 1).toISOString();
+    writeJson(meta, { at });
+  }
+
   /**
-   * The picture sent with a share as its preview: the artifact's thumbnail (a JPEG) when it is current (taken at the
-   * folder's newest change), else `null` (nothing is drawn for it; the share goes without one). The hub sends it with
-   * the type its bytes have, and only when it is at most 1 MiB.
+   * The picture sent with a share as its preview: the thumbnail the person chose, else the captured one when it is
+   * current (taken at the folder's newest change), else `null` (nothing is drawn for it; the share goes without one).
+   * The hub sends it with the type its bytes have, and only when it is at most 1 MiB.
    */
   private sharePreview(record: ArtifactRecord): Uint8Array | null {
-    const v = this.thumbnailOf(record.id);
-    if (!v || v !== this.contentAt(record)) return null;
+    const picked = this.pickedAt(record.id) !== null;
+    if (!picked) {
+      const v = this.thumbnailOf(record.id);
+      if (!v || v !== this.contentAt(record)) return null;
+    }
     try {
-      return readFileSync(this.thumbnailFile(record.id));
+      return readFileSync(picked ? this.pickedFile(record.id) : this.thumbnailFile(record.id));
     } catch {
       return null;
     }
@@ -1937,11 +1982,41 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     return readJson<{ v?: string } | null>(join(files.thumbnails(), `${id}.json`), null)?.v ?? null;
   }
 
-  /** The thumbnail's Library API address (carrying its content stamp as `v=`), or `null` when none exists. */
+  /**
+   * The thumbnail's Library API address, or `null` when none exists: the chosen one's carries when it was chosen as
+   * `v=`, the captured one's the content stamp it was taken at.
+   */
   private thumbnailUrlOf(id: string): string | null {
-    const v = this.thumbnailOf(id);
-    if (!v || !existsSync(this.thumbnailFile(id))) return null;
+    const v = this.pickedAt(id) ?? this.thumbnailOf(id);
+    if (!v || (this.pickedAt(id) === null && !existsSync(this.thumbnailFile(id)))) return null;
     return `/api/open-artifacts.${LIBRARY_ROUTES.thumbnail}?id=${encodeURIComponent(id)}&v=${encodeURIComponent(v)}`;
+  }
+
+  /** One picture at a time for "Use current view": each is a headless Chrome of its own. */
+  private viewPictures: Promise<unknown> = Promise.resolve();
+
+  /**
+   * A PNG of the artifact's page at the person's view size, showing `hash`'s place ({@link ThumbnailViewRequest}): the
+   * part that is the artifact, by its type's capture recipe, else the editor without the page host's bar around it.
+   */
+  private async viewPicture(record: ArtifactRecord, request: Partial<ThumbnailViewRequest>, lang: string | undefined): Promise<Buffer> {
+    const width = Math.round(Number(request.width));
+    const height = Math.round(Number(request.height));
+    if (!(width >= 320 && width <= 3840 && height >= 240 && height <= 2160)) {
+      throw new OpenArtifactsError('invalid_argument', 'width and height: the view in CSS pixels, 320 to 3840 wide and 240 to 2160 high.');
+    }
+    const hash = typeof request.hash === 'string' && request.hash.startsWith('#') ? request.hash.slice(0, 2000) : '';
+    const chrome = findChrome();
+    if (!chrome) throw new OpenArtifactsError('unsupported', 'No Chrome on this computer to take the picture with.', { fix: 'Install Google Chrome, or set OPEN_ARTIFACTS_CHROME.' });
+    const page = await this.openPage(record, { lang });
+    const at = new URL(page.page_url);
+    at.hash = hash;
+    const { find } = captureRecipe(record.type);
+    // No recipe: the frame the page host draws the editor in (on the page itself, not one inside the editor).
+    const area = areaScript(find === 'null' ? `document === window.document ? document.querySelector('iframe') : null` : find);
+    const take = this.viewPictures.then(() => snapshotPage(chrome, { url: at.href, width, height, area }));
+    this.viewPictures = take.catch(() => undefined);
+    return take;
   }
 
   /** One artifact as lists show it. */
@@ -1970,6 +2045,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       openedAt: record.openedAt ?? null,
       contentAt: this.contentAt(record),
       thumbnail: this.thumbnailUrlOf(record.id),
+      ...(this.pickedAt(record.id) !== null ? { thumbnailPicked: true } : {}),
       shared: this.sharedOnLan(record),
       open: this.pages.has(record.id),
       remote: record.remote ? { name: record.remote.name, host: record.remote.host, url: record.remote.url, syncedAt: record.remote.syncedAt } : null,
@@ -3205,7 +3281,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         if (get) {
           let image: Buffer;
           try {
-            image = readFileSync(this.thumbnailFile(record.id));
+            image = readFileSync(this.pickedAt(record.id) !== null ? this.pickedFile(record.id) : this.thumbnailFile(record.id));
           } catch {
             throw new OpenArtifactsError('not_found', 'No thumbnail yet.');
           }
@@ -3226,6 +3302,22 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         writeFileSync(this.thumbnailFile(record.id), image);
         writeJson(join(files.thumbnails(), `${record.id}.json`), { v, at: new Date().toISOString() });
         return sendJson(res, 200, { thumbnail: v });
+      }
+      case R.thumbnailPick: {
+        if (get) throw new OpenArtifactsError('invalid_argument', `${R.thumbnailPick} is a write (POST).`, { status: 405 });
+        const body = await readJsonBody<ThumbnailPickRequest>(req, 6 << 20);
+        const record = this.store.require(body.id);
+        const image = jpegOf(body.picture);
+        this.pickThumbnail(record.id, image);
+        this.broadcast({ type: 'artifacts/changed', id: record.id });
+        return sendJson(res, 200, this.artifactView(record));
+      }
+      case R.thumbnailView: {
+        if (get) throw new OpenArtifactsError('invalid_argument', `${R.thumbnailView} is a write (POST).`, { status: 405 });
+        const body = await readJsonBody<ThumbnailViewRequest & { url: string }>(req);
+        const image = await this.viewPicture(this.store.require(body.id ?? body.url), body, langOf(req));
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'Content-Length': image.length }).end(image);
+        return;
       }
       case R.restore: {
         const body = await readJsonBody<{ id: string }>(req);

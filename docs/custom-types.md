@@ -27,8 +27,8 @@ that folder up to the top of the Git checkout. See [Settings](settings.md).
 A type of the same id in a nearer folder overrides the others: a project's over yours, yours over an extra one, an
 extra one over an installed one. An installed type never takes a built-in id.
 `open-artifacts types list` shows every type with its `scope`, `source` (`builtin`, `local` or `installed`, with
-`installedFrom` for an installed one), `version`, `uid`, folder and problems. **Settings → Types** on the home page (the
-gear at the end of its heading; see [Settings](settings.md#settings-on-the-home-page)) shows the same, with what each
+`installedFrom` for an installed one), `version`, `uid`, folder and problems. **Settings → Types** on the home page (its
+Settings tab; see [Settings](settings.md#settings-on-the-home-page)) shows the same, with what each
 type's page may use (its capabilities) and, for an installed one, the sites it may reach.
 
 ## Make one

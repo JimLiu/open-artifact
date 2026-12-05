@@ -183,6 +183,24 @@ title button, or plain text when there is no menu; its text is the title), `butt
 button), `time[data-shell-snapshot-updated]` (in the open menu), `[data-shell-snapshot-readonly]`,
 `[data-shell-snapshot-main="idle|busy|failed"]`.
 
+## Details kept by the page
+
+For a page that mounts the Shell's `App` itself for a type server's boot
+([how](../integrating/embedding.md#edit-details-on-a-type-servers-own-shell)), in
+`packages/shell/src/shell/details-host.ts`. `setDetailsHost(host)` says how the page keeps the artifact's details;
+called again, it replaces what was set, and `null` takes the details card away. No effect on a Shell with a Library.
+
+| Field | |
+| --- | --- |
+| `thumbnail?` | the thumbnail shown at first: an address an `<img>` loads, or `null` for none |
+| `thumbnailPicked?` | that thumbnail was picked in Edit details (Use original is offered) |
+| `rename?(title)` | keeps a new title (trimmed, 1–200 characters). Absent: no title in Edit details. A doc's title is renamed by its page either way |
+| `pickThumbnail?(picture)` | keeps a picked thumbnail (a 1200×630 JPEG `data:` URL), or with `null` goes back to the page's own; returns `{ thumbnail, thumbnailPicked }`, what shows now. Absent: no thumbnail in Edit details, and no Edit thumbnail in the title menu |
+| `viewPicture?({ width, height, hash? })` | a PNG of the current view at that size (CSS pixels) and place: Use current view. Absent: none |
+
+A callback that throws or rejects is a failed save: Edit details says so and stays open, and nothing it was given is
+shown. With no field but the first two, there is no details card.
+
 ## Remote pages
 
 `remotePolicyOf`, `remoteGate` and the types `RemotePagePolicy`, `AllowRemote` are exported from the kit's main entry

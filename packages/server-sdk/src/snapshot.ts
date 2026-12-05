@@ -82,6 +82,11 @@ export interface SnapshotRequest {
   ready?: string;
   /** Wait this long after `ready`, for frames and fonts, ms. Default 1500. */
   settleMs?: number;
+  /**
+   * An expression that gives the part of the page to take, `{ x, y, width, height }` in CSS pixels, or `null` while it
+   * is not there yet. Waited for like `ready`, and measured again after settling; the whole viewport when it never is.
+   */
+  area?: string;
   /** Give up after this long, ms. Default 45 s. */
   timeoutMs?: number;
   /**
@@ -112,7 +117,19 @@ interface CdpMessage {
   params?: Record<string, unknown>;
 }
 
-/** Loads `request.url` in a fresh headless Chrome and returns the PNG of the viewport. */
+/** A page's answer to `area`, in whole pixels inside the viewport; `null` when it is not an area of at least 2×2. */
+function areaIn(value: unknown, view: { width: number; height: number }): { x: number; y: number; width: number; height: number } | null {
+  if (!value || typeof value !== 'object') return null;
+  const { x, y, width, height } = value as Record<string, unknown>;
+  if (![x, y, width, height].every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
+  const left = Math.max(0, Math.round(x as number));
+  const top = Math.max(0, Math.round(y as number));
+  const right = Math.min(view.width, Math.round((x as number) + (width as number)));
+  const bottom = Math.min(view.height, Math.round((y as number) + (height as number)));
+  return right - left >= 2 && bottom - top >= 2 ? { x: left, y: top, width: right - left, height: bottom - top } : null;
+}
+
+/** Loads `request.url` in a fresh headless Chrome and returns the PNG of the viewport, or of `request.area` in it. */
 export async function snapshotPage(chrome: string, request: SnapshotRequest): Promise<Buffer> {
   const profile = mkdtempSync(join(tmpdir(), 'open-artifacts-snapshot-'));
   const stderr = join(profile, 'chrome-stderr.log');
@@ -213,17 +230,28 @@ export async function snapshotPage(chrome: string, request: SnapshotRequest): Pr
     const navigated = (await send('Page.navigate', { url: request.url }, sessionId)) as { errorText?: string };
     if (navigated.errorText) throw new Error(`the page did not load: ${navigated.errorText}`);
     await Promise.race([loaded, sleep(15_000)]);
+    const evaluate = async (expression: string): Promise<unknown> => {
+      const out = (await send('Runtime.evaluate', { expression, returnByValue: true }, sessionId).catch(() => null)) as {
+        result?: { value?: unknown };
+      } | null;
+      return out?.result?.value;
+    };
     const ready = request.ready ?? DEFAULT_READY;
     const until = Date.now() + 10_000;
     while (Date.now() < until) {
-      const out = (await send('Runtime.evaluate', { expression: `!!(${ready})`, returnByValue: true }, sessionId).catch(() => null)) as {
-        result?: { value?: unknown };
-      } | null;
-      if (out?.result?.value === true) break;
+      if ((await evaluate(`!!(${ready})`)) === true) break;
       await sleep(150);
     }
+    let clip = request.area ? areaIn(await evaluate(request.area), request) : null;
+    while (request.area && !clip && Date.now() < until) {
+      await sleep(250);
+      clip = areaIn(await evaluate(request.area), request);
+    }
     await sleep(request.settleMs ?? 1500);
-    const shot = (await send('Page.captureScreenshot', { format: 'png' }, sessionId)) as { data: string };
+    if (clip && request.area) clip = areaIn(await evaluate(request.area), request) ?? clip;
+    const shot = (await send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip: { ...clip, scale: 1 } } : {}) }, sessionId)) as {
+      data: string;
+    };
     return Buffer.from(shot.data, 'base64');
   };
   try {

@@ -60,6 +60,8 @@ export interface PageArtifact {
   webShare?: { url: string; manage: string } | null;
   /** The `updatedAt` its saved thumbnail was taken at; null when it has none. */
   thumbnail: string | null;
+  /** Its thumbnail is one the person chose: the host does not take a picture of its page. */
+  picked?: boolean;
   /** Its type is installed: the page can start. */
   openable: boolean;
   /** The Shell's address (`<daemon>/a/<id>`): the link to copy. */

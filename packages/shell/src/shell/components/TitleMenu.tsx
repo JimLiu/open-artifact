@@ -1,6 +1,6 @@
 /**
  * The title button and the artifact's menu under it (Switch artifact,
- * Share, Export, AI models, the page's own actions, Pin, Rename, Duplicate, Version
+ * Share, Export, AI models, the page's own actions, Pin, Rename, Edit thumbnail, Duplicate, Version
  * history, Storage, Delete…), or the rename field in its place.
  */
 
@@ -15,6 +15,7 @@ import {
   ExternalLink,
   Folder,
   History,
+  Image,
   LayoutGrid,
   Link,
   List,
@@ -60,6 +61,7 @@ import { panelWords } from '../mcp-connectors.ts';
 import { useHasConnectors } from './ConnectorsSection.tsx';
 
 import { DocCopyDialog } from './DocCopyDialog.tsx';
+import { useDetailsRights } from './ShareDetails.tsx';
 
 /** Icons of the built-in page actions. */
 const ACTION_ICON: Record<string, ReactNode> = {
@@ -185,6 +187,7 @@ export function TitleMenu() {
   // The AI models panel: only where a model service answers (not a type server's own Shell, with no daemon behind it).
   const modelsHere = local && modelsServed(boot);
   const canRename = mayEdit(role);
+  const details = useDetailsRights();
   const canPin = local || !!cloudInfo?.user;
   const pageActions = menuActions(report).filter(action => boot.type !== 'docs' || (action.id !== 'rename_doc' && action.id !== 'open_page_list'));
   const hasPage = !!boot.page && !boot.empty && !boot.problem;
@@ -235,6 +238,7 @@ export function TitleMenu() {
     </button>}>
       {report.actions?.some(action => action.id === 'rename_doc') &&
         <MenuItem onSelect={() => runAction('rename_doc')}>{t('rename')}</MenuItem>}
+      {details?.thumbnail && <MenuItem onSelect={() => store.openDetails('thumbnail')}>{t('detailsEditThumbnail')}</MenuItem>}
       {boot.typeServer.role === 'owner' &&
         <MenuItem disabled={report.leaveLosesWork} onSelect={() => setCopying(true)}>{t('duplicate')}</MenuItem>}
       <MenuItem onSelect={() => store.openShare('share')}>{t('share')}</MenuItem>
@@ -323,6 +327,11 @@ export function TitleMenu() {
         {canRename ? (
           <MenuItem icon={<Pencil className="size-3.5" />} disabled={boot.type === 'docs' && !actionOf(report, 'rename_doc')} onSelect={() => boot.type === 'docs' ? runAction('rename_doc') : store.setRenaming(true)}>
             {t('rename')}
+          </MenuItem>
+        ) : null}
+        {details?.thumbnail ? (
+          <MenuItem icon={<Image className="size-3.5" />} onSelect={() => store.openDetails('thumbnail')}>
+            {t('detailsEditThumbnail')}
           </MenuItem>
         ) : null}
         {local ? (

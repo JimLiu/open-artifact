@@ -181,7 +181,7 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
         try {
           for (;;) {
             if (signal.aborted || !host.visible()) return;
-            const next = get().artifacts.find((a) => a.thumbnail !== a.updatedAt && a.openable && !tried.has(`${a.id}\u0000${a.updatedAt}`));
+            const next = get().artifacts.find((a) => !a.picked && a.thumbnail !== a.updatedAt && a.openable && !tried.has(`${a.id}\u0000${a.updatedAt}`));
             if (next === undefined) return;
             tried.add(`${next.id}\u0000${next.updatedAt}`);
             try {

@@ -1,7 +1,7 @@
 /**
- * The settings view, drawn in the page in place of the library: a back arrow and "Settings" where the library's title
- * is, the sections on the left (a row of pills on a narrow page), and the section on screen on the right: its title,
- * a line about it, and its groups. The shared sections read and write through the host's settings routes
+ * The settings view, the page's Settings tab (under its title and tabs, in place of the library): the sections on the
+ * left (a row of pills on a narrow page), and the section on screen on the right: its title, a line about it, and its
+ * groups. The shared sections read and write through the host's settings routes
  * (`PageEnv.settings`); a host's own section draws itself with the same building blocks (primitives.tsx).
  */
 import { Component, useEffect, useLayoutEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
@@ -103,7 +103,6 @@ export function SettingsView({ sections = DEFAULT_SETTINGS_SECTIONS, canCreate }
   const { t } = usePageEnv();
   const at = usePage((s) => s.settings);
   const openSettings = usePage((s) => s.openSettings);
-  const closeSettings = usePage((s) => s.closeSettings);
   const entries = sections.map((entry) => resolve(entry, t, canCreate)).filter((entry): entry is Resolved => entry !== null);
   const current = entries.find((entry) => entry.id === at) ?? entries[0];
   const root = useRef<HTMLDivElement>(null);
@@ -132,14 +131,6 @@ export function SettingsView({ sections = DEFAULT_SETTINGS_SECTIONS, canCreate }
   }, [narrow, current?.id]);
   return (
     <div ref={root} className="oa-set" data-testid="settings-view" data-section={current?.id} data-narrow={narrow}>
-      <div className="oa-heading">
-        <div className="oa-title">
-          <button type="button" className="oa-tool oa-set-back" aria-label={t('settingsBack')} title={t('settingsBack')} data-testid="settings-back" onClick={closeSettings}>
-            <Icon d={ICON.back} size={18} />
-          </button>
-          <h1>{t('settings')}</h1>
-        </div>
-      </div>
       <div className="oa-set-layout">
         <nav className="oa-set-nav" aria-label={t('settings')}>
           {entries.map((entry) => (

@@ -17,5 +17,5 @@ export {
   type NotesFetch,
   type ReleaseNotes,
 } from './changelog.ts';
-export { captureRecipe, type CaptureRecipe } from './capture.ts';
+export { areaScript, captureRecipe, type CaptureRecipe } from './capture.ts';
 export { SETTINGS_ROUTES, settingsRouteOf, type SettingsRoute } from './settings-routes.ts';
