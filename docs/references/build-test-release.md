@@ -86,7 +86,9 @@ release workflows' version), on Ubuntu, for every pull request and every push to
 `main`. Check (Windows) (`.github/workflows/ci-windows.yml`) runs the same steps on Windows. It is a workflow of its
 own, with its own concurrency group, so a slow or stuck run there never keeps the next Check run waiting; a new push
 replaces its run in progress, and a run is stopped after 20 minutes. Its job checks out with LF line endings. Neither
-workflow runs the E2E suites, which need Chrome; run those yourself for the types a change touches.
+workflow runs the E2E suites, which need Chrome; run those yourself for the types a change touches. The Cloudflare
+suites also need `cd deploy/cloudflare && npm ci`; without it they skip, and `npm run e2e` lists them after its totals
+with the reason.
 
 #### Tests that also run on Windows
 

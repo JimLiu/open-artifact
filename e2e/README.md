@@ -20,6 +20,16 @@ Options:
 | `--keep` | Keep the temporary folders and print their paths (`E2E_KEEP=1`). |
 | `--dir <path>` | Test another copy of `artifact-types/` (`E2E_DIR`). |
 
+The Cloudflare suites (`cloudflare*.test.mjs`) run the Workers of `deploy/cloudflare` under `wrangler dev`, so they need that folder's own dependencies too:
+
+```bash
+cd deploy/cloudflare && npm ci
+```
+
+Without them each Cloudflare suite skips itself, and says why. A suite that skips itself (no Chrome, not built, `deploy/cloudflare` not installed) counts no case at all in the totals `node:test` prints, not even as skipped, so after the totals `run.mjs` names every one again with its reason (`# e2e: not run, skipped with the reason:`). A run that ends green with suites listed there did not run them.
+
+The Cloudflare suites can run at once, with each other and with the rest. Each starts its `wrangler dev` on a free port with `startWrangler` (`lib/cloudflare.mjs`), which starts it again when another start took one of its inner ports (workerd's sockets, which wrangler finds free and binds a moment later): with four or more of them starting together, most runs have a start or two that lose one, and the run prints `# wrangler dev lost a port to another start` for each. The rooms suite (`cloudflare.test.mjs`) used to start its own wrangler without that, waited out its minute on one that had stopped, and failed with `wrangler dev did not start` whenever it was the start that lost.
+
 `e2e/sea/sea.test.mjs` is not one of these suites: `npm run test:sea` builds the single executable and runs it with no `node` on `PATH` (the daemon, a static and a server type's artifact, `harness --stdio` and `doctor`). It needs an official Node.js build of 25.5 or later (`OPEN_ARTIFACT_SEA_NODE`), and `npm run build` and `node scripts/build-skill.mjs` first; otherwise it is skipped and says why.
 
 Chrome is found in its usual places, or set `E2E_CHROME` to its path. `E2E_HEADFUL=1` shows the window. Nothing has to be installed: the tests use `node:test`, and Chrome is driven over the DevTools protocol with Node's own WebSocket.

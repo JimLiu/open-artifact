@@ -93,7 +93,17 @@ const stream = run({ files, concurrency });
 stream.on('test:fail', ({ todo }) => {
   if (!todo) process.exitCode = 1;
 });
-stream.compose(spec).pipe(process.stdout);
+// A suite that skips itself (deploy/cloudflare not installed, no Chrome, not built…) says why in one line among the
+// rest, and the totals count none of its cases, not even as skipped: the end names each one again, with its reason.
+const skipped = new Set();
+stream.on('test:pass', ({ nesting, skip, file, name }) => {
+  if (nesting === 0 && skip) skipped.add(`${file ? path.basename(file, '.test.mjs') : name}: ${skip === true ? 'skipped' : skip}`);
+});
+const out = stream.compose(spec);
+out.pipe(process.stdout);
+out.on('end', () => {
+  if (skipped.size) console.log(`# e2e: not run, skipped with the reason:\n${[...skipped].map(line => `#   ${line}`).join('\n')}`);
+});
 
 function fail(message) {
   console.error(`e2e: ${message}`);
