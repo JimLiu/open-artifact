@@ -224,7 +224,7 @@ const deck = (extra: Partial<FakeShare> = {}): FakeShare => ({
     { path: `_blob/${BLOB}`, source: `_blobs/${BLOB}.png`, bytes: PNG },
     // The same upload at a second address: written once, read once.
     { path: `media/${BLOB}.png`, source: `_blobs/${BLOB}.png`, bytes: PNG },
-    { path: 'notes/my notes/a b?c#d.txt', bytes: Buffer.from('nested\n') },
+    { path: 'notes/my notes/a b#c%d.txt', bytes: Buffer.from('nested\n') },
   ],
   ...extra,
 });
@@ -280,7 +280,7 @@ describe('the copy link', () => {
     assert.equal(readFileSync(join(root, 'index.html'), 'utf8'), s.files[0]!.bytes.toString('utf8'));
     assert.deepEqual(readFileSync(join(root, '_blobs', `${BLOB}.png`)), PNG, 'the upload at its folder path');
     assert.ok(!existsSync(join(root, '_blob')) && !existsSync(join(root, 'media')), 'not at its web addresses');
-    assert.equal(readFileSync(join(root, 'notes', 'my notes', 'a b?c#d.txt'), 'utf8'), 'nested\n');
+    assert.equal(readFileSync(join(root, 'notes', 'my notes', 'a b#c%d.txt'), 'utf8'), 'nested\n');
     const marker = JSON.parse(readFileSync(join(root, '.artifact.json'), 'utf8')) as Record<string, unknown>;
     assert.equal(marker.type, 'copyable');
     assert.equal(marker.release, '1.0.0');
@@ -288,7 +288,7 @@ describe('the copy link', () => {
 
     const requests = seen.slice(from);
     const files = requests.filter((q) => !q.url.startsWith('/_share/'));
-    assert.deepEqual(files.map((q) => q.url).sort(), ['/_blob/a1b2c3d4e5f60718293a4b5c6d7e8f90', '/index.html', '/notes/my%20notes/a%20b%3Fc%23d.txt'], 'each step percent-encoded; one upload read once');
+    assert.deepEqual(files.map((q) => q.url).sort(), ['/_blob/a1b2c3d4e5f60718293a4b5c6d7e8f90', '/index.html', '/notes/my%20notes/a%20b%23c%25d.txt'], 'each step percent-encoded; one upload read once');
     for (const q of files) assert.equal(q.headers['sec-fetch-dest'], 'empty', q.url);
     for (const q of requests) {
       assert.equal(q.headers.cookie, undefined);
