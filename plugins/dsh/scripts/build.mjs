@@ -159,6 +159,7 @@ function buildRuntimeFolder(vendor) {
   cpSync(join(repo, 'skills', 'open-artifacts', legacyEntry), join(root, legacyEntry));
   writeLegacyBundle(vendor);
   writeFileSync(join(vendor, 'runtime.json'), `${JSON.stringify({ version: pkg.version, protocols: { min: PROTOCOL_MIN, max: PROTOCOL_MAX } }, null, 2)}\n`);
+  cpSync(join(repo, 'CHANGELOG.md'), join(vendor, 'CHANGELOG.md'));
 }
 
 // ---------------------------------------------------------------- main

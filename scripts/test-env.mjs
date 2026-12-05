@@ -31,6 +31,8 @@ if (!process.env.OPEN_ARTIFACTS_APP_HOME) {
 // needs one gives the daemon its own stand-in).
 process.env.OPEN_ARTIFACTS_PASEO ??= 'off';
 process.env.OPEN_ARTIFACTS_ORCA ??= 'off';
+// Tests never fetch release notes from the web unless a test sets its own source.
+process.env.OPEN_ARTIFACTS_RELEASE_NOTES ??= 'off';
 
 if (!process.env.OPEN_ARTIFACTS_HOME_WORKSPACE) {
   const dir = mkdtempSync(join(tmpdir(), 'open-artifacts-home-workspace-'));

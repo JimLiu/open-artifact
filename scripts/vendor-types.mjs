@@ -71,6 +71,7 @@ export function missingSkillVendorFiles(skillDir, { repo, types = readBuiltinTyp
     { path: 'scripts/open-artifacts.mjs', kind: 'file' },
     { path: 'vendor/open-artifacts.mjs', kind: 'file' },
     { path: 'vendor/runtime.json', kind: 'file' },
+    { path: 'vendor/CHANGELOG.md', kind: 'file' },
     // The old entry and bundle, so the harness-kit and daemon of 0.22 still take the folder for a runtime.
     ...LEGACY_RUNTIME_FILES.map((path) => ({ path, kind: 'file' })),
     { path: 'vendor/shell/index.html', kind: 'file' },

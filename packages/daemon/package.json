@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@openartifactsai/harness-kit": "0.23.0",
+    "@openartifactsai/library-page": "0.23.0",
     "@openartifactsai/model-gateway": "0.23.0",
     "@openartifactsai/protocol": "0.23.0",
     "@openartifactsai/server-sdk": "0.23.0"

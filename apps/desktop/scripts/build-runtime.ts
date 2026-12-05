@@ -50,6 +50,7 @@ const REQUIRED = [
   'scripts/open-artifacts.mjs',
   'vendor/open-artifacts.mjs',
   'vendor/runtime.json',
+  'vendor/CHANGELOG.md',
   LEGACY_RUNTIME.entry,
   LEGACY_RUNTIME.bundle,
   'vendor/shell/index.html',

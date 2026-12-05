@@ -10,8 +10,8 @@
  *
  * Nothing here touches the DOM when imported, so the tests run it in Node.
  */
-import type { PageApi, PageHost, PageUpdates, UpdateState, UpdateWord } from '@openartifactsai/library-page';
-import { artifactList, deleteAnswer, isNewer, openAnswer, pageView, thumbnailStamp } from '@openartifactsai/library-page/library';
+import type { ChangelogReader, PageApi, PageHost, PageUpdates, UpdateState, UpdateWord } from '@openartifactsai/library-page';
+import { artifactList, deleteAnswer, isNewer, openAnswer, pageView, thumbnailStamp, type ChangelogAnswer } from '@openartifactsai/library-page/library';
 import {
   builtinStartOf,
   LIBRARY_ROUTES,
@@ -85,6 +85,22 @@ export function daemonApi(fetcher: typeof fetch = (...args) => fetch(...args)): 
       source.onerror = () => onError();
       return () => source.close();
     },
+  };
+}
+
+/** The page's release notes reader, over `GET /api/open-artifacts.runtime.changelog` (null when an older daemon has none). */
+export function daemonChangelog(fetcher: typeof fetch = (...args) => fetch(...args)): ChangelogReader {
+  return async (upcoming) => {
+    try {
+      const response = await fetcher(routeUrl(LIBRARY_ROUTES.runtimeChangelog, upcoming ? { upcoming: '1' } : undefined), { cache: 'no-store' });
+      if (!response.ok) return null;
+      const body = (await response.json()) as Partial<ChangelogAnswer>;
+      return typeof body.version === 'string' && Array.isArray(body.releases)
+        ? { version: body.version, releases: body.releases, upcoming: Array.isArray(body.upcoming) ? body.upcoming : [] }
+        : null;
+    } catch {
+      return null;
+    }
   };
 }
 

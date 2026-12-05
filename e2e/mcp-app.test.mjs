@@ -208,6 +208,7 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
     Object.assign(process.env, {
       OPEN_ARTIFACTS_HOME: path.join(tmp, 'home'),
       OPEN_ARTIFACTS_USER_TYPES: path.join(tmp, 'types'),
+      OPEN_ARTIFACTS_RELEASE_NOTES: 'off',
       OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmp, 'servers'),
     });
     const { startDaemon } = await import('../packages/daemon/src/daemon.ts');
@@ -367,8 +368,12 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
     try {
       let bar = await viewBar(page);
       assert.equal(bar.bar, false, 'the view draws its bar over the library');
-      // The page took the view's host_hello: the host's light theme.
+      // The page took the view's host_hello: the host's light theme, and shows the running daemon's version beside the title.
       assert.ok(await page.waitFor(`${IN_LIBRARY} && document.documentElement.dataset.theme === 'light'`, 5000), 'the library page did not take the view theme');
+      assert.ok(
+        await page.waitFor(`${IN_LIBRARY} && /^v\\d+\\./.test(document.querySelector('[data-testid=open-artifacts-version]')?.textContent ?? '')`, 5000),
+        'the library page did not show the running version beside its title',
+      );
       await sleep(HELLO_MS + 500);
       assert.equal((await viewState(page)).notice, false, 'the view says the library did not show');
 

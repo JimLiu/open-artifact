@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { PAGE_CSS, UPDATE_CSS } from '@openartifactsai/library-page/styles';
 import type { HomeToHost, RuntimeStatus } from '@openartifactsai/protocol';
-import { appOf, daemonApi, libraryHost, runtimeUpdates, updateStateOf, type LibraryHostApp, type LibraryHostEnv, type RuntimeUpdateView } from '../src/home/library/page.ts';
+import { appOf, daemonApi, daemonChangelog, libraryHost, runtimeUpdates, updateStateOf, type LibraryHostApp, type LibraryHostEnv, type RuntimeUpdateView } from '../src/home/library/page.ts';
 import { PAGE_TOKENS, TOKEN_CSS } from '../src/home/library/tokens.ts';
 
 type Call = { url: string; init?: RequestInit };
@@ -72,6 +72,22 @@ describe('library page: daemon API', () => {
 
   it('addresses thumbnails by id and version', () => {
     assert.equal(daemonApi(fakeFetch({}).fetcher).thumbnailUrl('art_1', '7'), '/api/open-artifacts.artifacts.thumbnail?id=art_1&v=7');
+  });
+
+  it('reads runtime.changelog with and without upcoming, and returns null when an older daemon lacks the route', async () => {
+    const { fetcher, calls } = fakeFetch({
+      'runtime.changelog': { version: '0.23.0', releases: [{ version: '0.23.0', date: '2026-12-04', summary: ['Rename.'], sections: [] }], upcoming: [] },
+    });
+    const read = daemonChangelog(fetcher);
+    const installed = await read(false);
+    assert.equal(installed?.version, '0.23.0');
+    assert.equal(installed?.releases.length, 1);
+    await read(true);
+    assert.deepEqual(
+      calls.map((c) => c.url),
+      ['/api/open-artifacts.runtime.changelog', '/api/open-artifacts.runtime.changelog?upcoming=1'],
+    );
+    assert.equal(await daemonChangelog(fakeFetch({}).fetcher)(false), null);
   });
 });
 

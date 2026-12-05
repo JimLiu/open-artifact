@@ -19,7 +19,7 @@ import {
   type PageEnv,
 } from '@openartifactsai/library-page';
 import { withLegacyEnvelope, type HomeToHost } from '@openartifactsai/protocol';
-import { StrictMode, useSyncExternalStore } from 'react';
+import { StrictMode, useMemo, useRef, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { hostsForHellos } from '../../lib/host-origins.ts';
 import { locale, t as homeWords, type MessageKey } from '../../lib/i18n.ts';
@@ -31,7 +31,7 @@ import {
   startRuntimeUpdate,
   useRuntimeUpdate,
 } from '../components/RuntimeUpdate.tsx';
-import { appOf, daemonApi, libraryHost, runtimeUpdates, type LibraryHostApp } from './page.ts';
+import { appOf, daemonApi, daemonChangelog, libraryHost, runtimeUpdates, type LibraryHostApp } from './page.ts';
 import { TOKEN_CSS } from './tokens.ts';
 
 const chinese = locale === 'zh-CN';
@@ -103,8 +103,6 @@ const updates = runtimeUpdates({
   words: (key, params) => homeWords(key as MessageKey, params),
 });
 
-const env: PageEnv = { t, api, sessions: EMPTY_SESSIONS, updates };
-
 // The host protocol: hello to whoever frames the page; the answer counts from an origin a connected adapter declared,
 // or from any while none declared one (as the home page takes it).
 const framed = window.parent !== window;
@@ -134,6 +132,14 @@ const readTheme = (): 'light' | 'dark' => app?.theme ?? (dark?.matches ? 'dark' 
 
 function Page() {
   const theme = useSyncExternalStore(subscribeTheme, readTheme, readTheme);
+  const running = useRuntimeUpdate((s) => s.status?.running ?? null);
+  const lastRunning = useRef<string | null>(null);
+  const generation = useRef(0);
+  if (running !== null && lastRunning.current !== running) {
+    if (lastRunning.current !== null) generation.current += 1;
+    lastRunning.current = running;
+  }
+  const env = useMemo<PageEnv>(() => ({ t, api, sessions: EMPTY_SESSIONS, updates, changelog: daemonChangelog() }), [generation.current]);
   document.documentElement.dataset.theme = theme;
   return (
     <EnvProvider env={env}>

@@ -77,9 +77,9 @@ machine (its hub file is looked for under `~/.gemini`). A command a profile name
 (Codex's `nudge`) is not looked for under it. `helpers.ts` does not set this one, so pass the preload when running a
 daemon test file by hand.
 
-Both also set `OPEN_ARTIFACTS_PASEO` and `OPEN_ARTIFACTS_ORCA` to `off` unless they are set, and `helpers.ts` always: a
+Both also set `OPEN_ARTIFACTS_PASEO`, `OPEN_ARTIFACTS_ORCA` and `OPEN_ARTIFACTS_RELEASE_NOTES` to `off` unless they are set (`helpers.ts` always sets Paseo and Orca): a
 daemon under test does not look for the command lines of Paseo and Orca, apps that host several agents, so it never
-offers or starts a session in one running on the machine (`hostProgram` in `packages/daemon/src/host-starters.ts`). A
+offers or starts a session in one running on the machine (`hostProgram` in `packages/daemon/src/host-starters.ts`), nor does it fetch release notes from the web. A
 test that needs one gives the daemon a stand-in (`DaemonOptions.hostStarters`, or the variable pointed at a script).
 
 The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` and `npm run check` on Node 24 (the

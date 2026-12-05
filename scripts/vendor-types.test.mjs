@@ -87,6 +87,7 @@ describe('vendor-types completeness checks', () => {
     touch(join(skill, 'scripts', 'open-artifacts.mjs'));
     touch(join(vendor, 'open-artifacts.mjs'));
     touch(join(vendor, 'runtime.json'), '{}');
+    touch(join(vendor, 'CHANGELOG.md'), '# Changelog\n');
     touch(join(vendor, 'shell', 'index.html'));
     touch(join(vendor, 'home', 'index.html'));
     touch(join(vendor, 'frame-host', 'frame-host.mjs'));

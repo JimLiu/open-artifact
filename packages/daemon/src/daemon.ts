@@ -149,6 +149,7 @@ import {
   siteTypeStanding,
 } from './type-packages.ts';
 import { RuntimeManager } from './runtime.ts';
+import { daemonChangelog } from './changelog.ts';
 import { remoteArchiveBytes, remoteErrorBody } from './remote-archive.ts';
 import { ownRuntime } from './client.ts';
 import { startDaemonProcess } from '@openartifactsai/harness-kit';
@@ -623,6 +624,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   private readonly acting = new Map<string, { running: number; until: number }>();
   /** Pages waiting for the agent's first write, by artifact id: stops the wait. */
   private readonly pendingOpens = new Map<string, () => void>();
+  private readonly changelog: ReturnType<typeof daemonChangelog>;
   private hosts = new Set<string>();
   private lastActivity = Date.now();
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -837,6 +839,14 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
         this.emit('exit');
       },
       ...(process.env.OPEN_ARTIFACTS_RUNTIME_CHECK_DELAY_MS ? { checkDelayMs: Number(process.env.OPEN_ARTIFACTS_RUNTIME_CHECK_DELAY_MS) } : {}),
+    });
+    this.changelog = daemonChangelog({
+      version: VERSION,
+      available: () => {
+        const status = this.runtime.status();
+        const policy = status.policy.update;
+        return { version: policy === 'off' || policy === 'bundled' ? null : (status.check?.available ?? null), registry: status.registry };
+      },
     });
     this.harnesses = new HarnessHub({
       runtime: this.runtime,
@@ -3656,6 +3666,12 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const refusal = this.originRefusal(req, name);
         if (refusal) throw new OpenArtifactsError('not_granted', refusal);
         return sendJson(res, 200, this.runtime.status());
+      }
+      case R.runtimeChangelog: {
+        if (!get) throw new OpenArtifactsError('invalid_argument', `${R.runtimeChangelog} is a read (GET).`);
+        const refusal = this.originRefusal(req, name);
+        if (refusal) throw new OpenArtifactsError('not_granted', refusal);
+        return sendJson(res, 200, await this.changelog(url.searchParams.get('upcoming') === '1'));
       }
       case R.runtimeCheck: {
         if (get) throw new OpenArtifactsError('invalid_argument', `${R.runtimeCheck} is a write (POST).`);

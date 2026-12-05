@@ -707,4 +707,17 @@ test('Library API: runtime.status returns running version and runtime.update ref
     headers: { Origin: 'http://evil.example' },
   });
   assert.equal(foreign.status, 403);
+
+  const changelog = await api<{ version: string; releases: Array<{ version: string }>; upcoming: unknown[] }>(
+    state,
+    LIBRARY_ROUTES.runtimeChangelog,
+  );
+  assert.equal(changelog.version, status.running);
+  assert.ok(Array.isArray(changelog.releases) && changelog.releases.length > 0);
+  assert.deepEqual(changelog.upcoming, []);
+
+  const foreignChangelog = await fetch(`${state.url}/api/open-artifacts.${LIBRARY_ROUTES.runtimeChangelog}`, {
+    headers: { Origin: 'http://evil.example' },
+  });
+  assert.equal(foreignChangelog.status, 403);
 });
