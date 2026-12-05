@@ -11,7 +11,8 @@
     "./untrusted": "./src/untrusted.ts",
     "./sheet-api": "./src/sheet-api.ts",
     "./doc-api": "./src/doc-api.ts",
-    "./roles": "./src/roles.ts"
+    "./roles": "./src/roles.ts",
+    "./legacy-storage": "./src/legacy-storage.ts"
   },
   "dependencies": {
     "@openartifactsai/protocol": "0.22.0"

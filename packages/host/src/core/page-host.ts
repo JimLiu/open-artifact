@@ -91,9 +91,13 @@ function base32(bytes: Uint8Array, length: number): string {
   return out;
 }
 
-/** The HMAC input: a purpose tag, then fields that cannot hold a newline (ids, kinds and a number). */
+/**
+ * The HMAC input: a purpose tag, then fields that cannot hold a newline (ids, kinds and a number). The tag keeps the
+ * old product name on purpose: a new one would move every page host an existing site handed out (and the storage of
+ * its origin).
+ */
 function opaqueInput(artifactId: string, principal: PageHostPrincipal, epoch: number): string {
-  return `open-artifacts.page-host.v1\n${artifactId}\n${principal.kind}\n${principal.id}\n${epoch}`;
+  return `open-artifact.page-host.v1\n${artifactId}\n${principal.kind}\n${principal.id}\n${epoch}`;
 }
 
 /**

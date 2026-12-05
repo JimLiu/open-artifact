@@ -11,7 +11,10 @@ import {
   OpenArtifactsError,
   SAMPLE_STREAM_CONTENT_TYPE,
   TYPE_API_ROUTES,
+  adoptLegacyEnvNames,
+  fetchCurrentOrLegacy,
   readSse,
+  type PeerNames,
   type SampleLimits,
   type TypeApiArtifact,
   type TypeApiEvent,
@@ -36,7 +39,10 @@ import type {
   TypeApiMcpPageToolsRequest,
   TypeApiMcpToolsResponse,
 } from '@openartifactsai/protocol/page-mcp';
-import { envOrLegacy } from './legacy-env.ts';
+
+// A daemon from before the rename starts type servers with `OPEN_ARTIFACT_*` only: read as the new names everywhere
+// in this process (only names not set are added).
+adoptLegacyEnvNames(process.env);
 
 /** The `OPEN_ARTIFACTS_*` variable names of {@link TypeServerEnv}. */
 const ENV_KEYS = ['OPEN_ARTIFACTS_PROTOCOL', 'OPEN_ARTIFACTS_TYPE', 'OPEN_ARTIFACTS_TYPE_DIR', 'OPEN_ARTIFACTS_PORT', 'OPEN_ARTIFACTS_SECRET', 'OPEN_ARTIFACTS_DAEMON_URL', 'OPEN_ARTIFACTS_TYPE_TOKEN', 'OPEN_ARTIFACTS_STATE_DIR'] as const;
@@ -47,9 +53,9 @@ const ENV_KEYS = ['OPEN_ARTIFACTS_PROTOCOL', 'OPEN_ARTIFACTS_TYPE', 'OPEN_ARTIFA
  */
 export function typeServerEnv(env: NodeJS.ProcessEnv = process.env): Partial<TypeServerEnv> {
   const out: Partial<TypeServerEnv> = {};
+  const named = adoptLegacyEnvNames({ ...env });
   for (const key of ENV_KEYS) {
-    // A daemon before 0.23 passes them under their old names (`OPEN_ARTIFACT_*`).
-    const value = envOrLegacy(env, key);
+    const value = named[key];
     if (value) out[key] = value;
   }
   return out;
@@ -94,6 +100,8 @@ export class TypeApi {
   readonly token: string | null;
   /** Per-request timeout, ms. */
   readonly timeoutMs: number;
+  /** Whether the daemon is from before the rename (answers `/api/open-artifact.type.*` only); learned on the first 404. */
+  private readonly names: PeerNames = {};
 
   /** Reads the daemon address and token from `options`, else from the environment. */
   constructor(options: TypeApiOptions = {}) {
@@ -102,6 +110,11 @@ export class TypeApi {
     this.url = url ? url.replace(/\/+$/, '') : null;
     this.token = token || null;
     this.timeoutMs = options.timeoutMs ?? 15_000;
+  }
+
+  /** A Type API request: the new path first, the older one when a daemon from before the rename answers 404. */
+  private fetchApi(url: string, init: RequestInit): Promise<Response> {
+    return fetchCurrentOrLegacy(fetch, url, init, this.names);
   }
 
   /** True when the server was started by a daemon and can call it. */
@@ -123,7 +136,7 @@ export class TypeApi {
     const post = init.body !== undefined;
     let response: Response;
     try {
-      response = await fetch(url, {
+      response = await this.fetchApi(url.href, {
         method: post ? 'POST' : 'GET',
         headers: { authorization: `Bearer ${this.token}`, ...(post ? { 'content-type': 'application/json' } : {}) },
         ...(post ? { body: JSON.stringify(init.body) } : {}),
@@ -191,7 +204,7 @@ export class TypeApi {
     if (!this.available) throw new OpenArtifactsError('no_daemon', 'This server was not started by an Open Artifacts daemon.');
     let response: Response;
     try {
-      response = await fetch(`${this.url}/api/open-artifacts.type.${TYPE_API_ROUTES.sample}`, {
+      response = await this.fetchApi(`${this.url}/api/open-artifacts.type.${TYPE_API_ROUTES.sample}`, {
         method: 'POST',
         headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json', accept: SAMPLE_STREAM_CONTENT_TYPE },
         body: JSON.stringify(body),
@@ -246,7 +259,7 @@ export class TypeApi {
     if (!this.available) throw new OpenArtifactsError('no_daemon', 'This server was not started by an Open Artifacts daemon.');
     let response: Response;
     try {
-      response = await fetch(`${this.url}/api/open-artifacts.type.${TYPE_API_ROUTES.mcpCall}`, {
+      response = await this.fetchApi(`${this.url}/api/open-artifacts.type.${TYPE_API_ROUTES.mcpCall}`, {
         method: 'POST',
         headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
         body: JSON.stringify(body),
@@ -276,7 +289,7 @@ export class TypeApi {
     if (!this.available) throw new OpenArtifactsError('no_daemon', 'This server was not started by an Open Artifacts daemon.');
     let response: Response;
     try {
-      response = await fetch(`${this.url}/api/open-artifacts.type.${TYPE_API_ROUTES.mcpPageCall}`, {
+      response = await this.fetchApi(`${this.url}/api/open-artifacts.type.${TYPE_API_ROUTES.mcpPageCall}`, {
         method: 'POST',
         headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json', accept: SAMPLE_STREAM_CONTENT_TYPE },
         body: JSON.stringify(body),
@@ -336,7 +349,7 @@ export class TypeApi {
         controller = new AbortController();
         try {
           const url = `${this.url}/api/open-artifacts.type.${TYPE_API_ROUTES.events}?ids=${encodeURIComponent(ids.join(','))}`;
-          const response = await fetch(url, { headers: { authorization: `Bearer ${this.token}` }, signal: controller.signal });
+          const response = await this.fetchApi(url, { headers: { authorization: `Bearer ${this.token}` }, signal: controller.signal });
           if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
           for await (const { data } of readSse(response.body)) {
             if (!data) continue;

@@ -222,6 +222,11 @@ describe('pi-open-artifacts', () => {
     assert.doesNotMatch(event.systemPromptOptions.sections[PROMPT_SECTION], /<\/?open_artifacts>/);
   });
 
+  it('takes the outer tags off a prompt a daemon from before the rename sends (<open_artifact>)', () => {
+    assert.equal(promptSection('<open_artifact>\nUse the tools.\n</open_artifact>'), 'Use the tools.');
+    assert.equal(promptSection('<open_artifacts>\nUse the tools.\n</open_artifacts>'), 'Use the tools.');
+  });
+
   it('says when the agent runs and settles', async () => {
     const { daemon, pi } = await started();
     await pi.emit('agent_start');

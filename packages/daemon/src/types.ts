@@ -20,6 +20,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DECLARATION_LINE,
+  adoptLegacyManifest,
   TYPE_ID,
   entryLocation,
   isLoopbackHost,
@@ -339,7 +340,8 @@ export function readTypeFolder(dir: string, where: TypeRoot): TypeInfo | null {
   const read = hasManifest ? readJson<ArtifactTypeManifest | null>(manifestFile, null) : {};
   const problems: string[] = [];
   if (hasManifest && (!read || typeof read !== 'object')) problems.push('artifact-type.json is not valid JSON.');
-  const m: ArtifactTypeManifest = read && typeof read === 'object' ? read : {};
+  // A type written before the rename has its hints under `openArtifact`: read as `openArtifacts`.
+  const m: ArtifactTypeManifest = read && typeof read === 'object' ? adoptLegacyManifest(read) : {};
   const skillName = m.skill === false ? null : typeof m.skill === 'string' ? m.skill : 'SKILL.md';
   const skillFile = skillName ? resolve(dir, skillName) : null;
   let skillText: string | null = null;

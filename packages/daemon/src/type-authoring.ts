@@ -760,7 +760,8 @@ function importedCapabilities(html: string): { name: string; offset: number }[] 
       const value = token[0];
       if (value.startsWith('//') || value.startsWith('/*')) continue;
       if (declaration && (previous === 'from' || previous === 'import')) {
-        const path = /^["']\/_\/openartifacts:([a-z][a-z0-9]{0,23})(?:@\d+\.\d+\.\d+)?["']$/.exec(value);
+        // `/_/openartifact:` is the prefix before the rename, still served.
+        const path = /^["']\/_\/openartifacts?:([a-z][a-z0-9]{0,23})(?:@\d+\.\d+\.\d+)?["']$/.exec(value);
         if (path && path[1] !== 'use') found.push({ name: path[1]!, offset: start + token.index });
       }
       if (value === 'import' || value === 'export') declaration = previous !== '.' && previous !== '/';

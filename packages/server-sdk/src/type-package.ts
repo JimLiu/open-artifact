@@ -12,6 +12,7 @@
 
 import { createHash } from 'node:crypto';
 import {
+  adoptLegacyManifest,
   BUILTIN_TYPE_IDS,
   DeclarationError,
   OpenArtifactsError,
@@ -88,7 +89,8 @@ export async function checkTypePackage(bytes: Uint8Array, source: string, o: { a
   try {
     const parsed = JSON.parse(manifestText) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not a JSON object');
-    manifest = parsed as ArtifactTypeManifest & Record<string, unknown>;
+    // A package made before the rename keeps its hints under `openArtifact`: read as `openArtifacts`.
+    manifest = adoptLegacyManifest(parsed as ArtifactTypeManifest & Record<string, unknown>);
   } catch (error) {
     throw new OpenArtifactsError('bad_archive', `${source}: artifact-type.json does not parse (${(error as Error).message}).`);
   }

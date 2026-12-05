@@ -376,7 +376,7 @@ describe('the inner shell answers a page’s permissions for sample', () => {
     shell.page(call('r2', 'request'));
     await turns();
     assert.deepEqual(shell.repliesTo('r2'), [{ __frame_cap_ack: true, id: 'r2' }], 'acked: the person may take a while');
-    assert.deepEqual(shell.toOuter.filter((m) => m.openArtifacts === 'sample_permission'), [{ openArtifacts: 'sample_permission', id: 'r2', op: 'request' }]);
+    assert.deepEqual(shell.toOuter.filter((m) => m.openArtifacts === 'sample_permission'), [{ openArtifacts: 'sample_permission', id: 'r2', op: 'request', openArtifact: 'sample_permission' }]);
     shell.outer({ openArtifacts: 'sample_permission_r', id: 'r2', state: 'granted' });
     await turns();
     assert.deepEqual(shell.repliesTo('r2').at(-1), { __frame_cap_r: true, id: 'r2', result: 'granted' });
@@ -396,7 +396,7 @@ describe('the inner shell answers a page’s permissions for sample', () => {
     const shell = await innerShell({ 'sample/state': () => json({ state: 'granted' }) }, { outer: true });
     shell.page(call('m1', 'manage'));
     await turns();
-    assert.deepEqual(shell.toOuter.filter((m) => m.openArtifacts === 'sample_permission'), [{ openArtifacts: 'sample_permission', id: 'm1', op: 'manage' }]);
+    assert.deepEqual(shell.toOuter.filter((m) => m.openArtifacts === 'sample_permission'), [{ openArtifacts: 'sample_permission', id: 'm1', op: 'manage', openArtifact: 'sample_permission' }]);
     shell.outer({ openArtifacts: 'sample_permission_r', id: 'm1', state: null });
     await turns();
     assert.deepEqual(shell.repliesTo('m1'), [{ __frame_cap_r: true, id: 'm1', result: null }]);

@@ -84,7 +84,7 @@ describe('library page: host', () => {
     assert.deepEqual(bodyOf(calls[0]!), { type: 'slides', title: 'Untitled Slides', blank: true });
     assert.deepEqual(sent, [
       {
-        message: { openArtifacts: 'open_artifacts', url: 'open-artifacts://artifact/art_9', id: 'art_9', title: 'Untitled Slides', type: 'Slides' },
+        message: { openArtifacts: 'open_artifact', url: 'open-artifacts://artifact/art_9', id: 'art_9', title: 'Untitled Slides', type: 'Slides' },
         origin: APP.origin,
       },
     ]);
@@ -114,7 +114,7 @@ describe('library page: host', () => {
     const { env, sent } = hostEnv(fakeFetch({}).fetcher, APP);
     const out = await libraryHost(env).show({ url: 'http://127.0.0.1:4800/a/art_1', title: 'Deck' } as never, null as never);
     assert.deepEqual(out, { sessionGone: false });
-    assert.deepEqual(sent[0]!.message, { openArtifacts: 'open_artifacts', url: 'open-artifacts://artifact/art_1', id: 'art_1', title: 'Deck', type: 'Slides' });
+    assert.deepEqual(sent[0]!.message, { openArtifacts: 'open_artifact', url: 'open-artifacts://artifact/art_1', id: 'art_1', title: 'Deck', type: 'Slides' });
   });
 
   it('takes host_hello only, with its caps and theme', () => {
@@ -124,6 +124,8 @@ describe('library page: host', () => {
       theme: 'dark',
     });
     assert.equal(appOf({ openArtifacts: 'home_ready' }, 'https://app.example'), null);
+    // An app on an older harness-kit keys its hello `openArtifact` only.
+    assert.deepEqual(appOf({ openArtifact: 'host_hello', protocol: 1, caps: { artifacts: true } }, 'https://app.example')?.caps, { artifacts: true });
     assert.equal(appOf('host_hello', 'https://app.example'), null);
   });
 });

@@ -53,6 +53,14 @@ describe('clipboard', () => {
     assert.deepEqual(payloadFromHtml(html), payload);
   });
 
+  it('pastes a copy made before the rename (data-open-artifact-design)', () => {
+    const payload: ClipboardPayload = { kind: 'elements', board: 'A.dc.html', html: ['<p>Older</p>'] };
+    const { html } = clipboardData(payload);
+    const older = html.replace('data-open-artifacts-design=', 'data-open-artifact-design=');
+    assert.notEqual(older, html);
+    assert.deepEqual(payloadFromHtml(older), payload);
+  });
+
   it('gives other apps the standalone HTML and keeps it out of the marker', () => {
     const payload: ClipboardPayload = { kind: 'elements', board: 'A.dc.html', html: ['<p class="x">{{name}}</p>'], rendered: ['<p class="x">Ann</p>'], css: ['.x { color: red; }'], standalone: '<p style="color: red">Ann</p>' };
     const { html, text } = clipboardData(payload);

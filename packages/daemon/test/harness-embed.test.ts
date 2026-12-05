@@ -216,7 +216,9 @@ test('view events: what the Shell says goes to its adapter as shell.event, reduc
     assert.equal(c.calls[0]!.method, 'shell.event');
     assert.equal(sent.view, view);
     assert.equal(sent.session, 'sess');
-    assert.deepEqual(Object.keys(sent.event), ['openArtifacts', 'prompt', 'artifact']);
+    // `openArtifact` too: an adapter on an older harness-kit reads the envelope under that key.
+    assert.deepEqual(Object.keys(sent.event), ['openArtifacts', 'prompt', 'artifact', 'openArtifact']);
+    assert.equal((sent.event as { openArtifact?: string }).openArtifact, 'new_session');
     assert.equal((sent.event as { prompt: string }).prompt.length, MAX_HOST_TEXT);
   } finally {
     views.close();
@@ -574,7 +576,7 @@ test('top-level views over the daemon: host.open carries a ticket; the Shell cla
     });
     assert.equal(post.status, 200);
     const event = await until(() => host.calls.find((c) => c.method === 'shell.event'), 3000);
-    assert.deepEqual(event.params, { view, session: 'v1', event: { openArtifacts: 'place', artifact: `open-artifacts://artifact/${id}`, hash: '#s3' } });
+    assert.deepEqual(event.params, { view, session: 'v1', event: { openArtifacts: 'place', openArtifact: 'place', artifact: `open-artifacts://artifact/${id}`, hash: '#s3' } });
     controller.abort();
   } finally {
     host.close();

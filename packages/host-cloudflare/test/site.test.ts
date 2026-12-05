@@ -151,6 +151,7 @@ test('while the site runs pages: the type page, the site API with its SKILL.md, 
     assert.equal(head.headers.get('content-length'), String(bytes.byteLength));
     assert.equal(head.headers.get('content-type'), 'application/zip');
     assert.equal(head.headers.get('x-open-artifacts-type-publisher'), 'Ada');
+    assert.equal(head.headers.get('x-open-artifact-type-publisher'), 'Ada', 'also by its older name, for a daemon from before the rename');
     assert.equal(await head.text(), '');
     assert.deepEqual(statements.filter((sql) => sql.includes('type_package_chunks')), [], 'HEAD reads no chunk');
     const get = await app.fetch(path);
@@ -195,10 +196,26 @@ test('health answers on any host without a session; HEAD has no body', async () 
   try {
     const health = await app.fetch(HEALTH_PATH);
     assert.equal(health.status, 200);
-    assert.deepEqual(await health.json(), { openArtifacts: 1, version: '0.0.0-test' });
+    // Both markers: a daemon from before the rename checks `openArtifact === 1`.
+    assert.deepEqual(await health.json(), { openArtifacts: 1, version: '0.0.0-test', openArtifact: 1 });
     assert.equal((await app.fetch(HEALTH_PATH, { method: 'HEAD' })).status, 200);
     const onContent = await app.fetch(`http://art-0000000000.content.localhost:4900${HEALTH_PATH}`);
     assert.equal(onContent.status, 200);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a daemon or page from before the rename is answered at the older paths', async () => {
+  const app = await makeApp();
+  try {
+    const health = await app.fetch('/__open-artifact/health');
+    assert.equal(health.status, 200);
+    assert.deepEqual(await health.json(), { openArtifacts: 1, version: '0.0.0-test', openArtifact: 1 });
+    const ada = await app.person('Ada');
+    const me = await app.fetch('/api/open-artifact.auth.me', { cookie: ada.cookie });
+    assert.equal(me.status, 200);
+    assert.equal(((await me.json()) as { principal: { kind: string } }).principal.kind, 'user');
   } finally {
     await app.close();
   }

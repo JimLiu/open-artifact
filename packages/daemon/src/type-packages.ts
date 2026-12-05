@@ -34,6 +34,7 @@ import {
   type ArtifactRecord,
   type SiteTypeStanding,
   type TypesSiteType,
+  fetchCurrentOrLegacy,
 } from '@openartifactsai/protocol';
 import { checkTypePackage } from '@openartifactsai/server-sdk/type-package';
 import { moveIntoPlace, unpackZip, zipBytes, ZipRefusal, type ArchiveEntry, type CheckedZipFile } from '@openartifactsai/server-sdk/zip';
@@ -235,7 +236,8 @@ export async function fetchTypePackageAnswer(address: string, o: { timeoutMs?: n
   const scheme = url.protocol;
   try {
     for (let hop = 0; ; hop++) {
-      const response = await fetch(url, { redirect: 'manual', credentials: 'omit', signal, headers: { accept: 'application/zip, application/octet-stream' } });
+      // A site from before the rename answers `/api/open-artifact.types.package` only: tried after a 404 there.
+      const response = await fetchCurrentOrLegacy(fetch, url.href, { redirect: 'manual', credentials: 'omit', signal, headers: { accept: 'application/zip, application/octet-stream' } }, {});
       if (response.status >= 300 && response.status < 400) {
         void response.body?.cancel().catch(() => undefined);
         const location = response.headers.get('location');

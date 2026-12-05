@@ -81,7 +81,8 @@ export function artifactAddressParts(href: unknown): ArtifactAddressParts | unde
   if (typeof href !== 'string') return undefined;
   const text = href.trim();
   if (text.length > MAX_LINK_HREF_CHARS || /[\s\p{Cc}]/u.test(text)) return undefined;
-  const match = /^open-artifacts:\/\/artifact\/([^/?#]+)(#.*)?$/u.exec(text);
+  // `open-artifact://` is the same address as boards from before the rename wrote it (read, then written the new way).
+  const match = /^open-artifacts?:\/\/artifact\/([^/?#]+)(#.*)?$/u.exec(text);
   if (match === null || !ARTIFACT_ID.test(match[1]!)) return undefined;
   const place = match[2];
   if (place === undefined) return { artifact: match[1]! };

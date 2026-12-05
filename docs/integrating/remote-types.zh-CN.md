@@ -66,6 +66,14 @@ const oa = await createHarness({
 
 选哪种策略由你决定。自己维护导航白名单的宿主用 `ask`（默认）或 `deny`，只在人同意之后、只对那个视图放行远程源。`allow` 给面板本来就是通用浏览器、没有白名单的宿主用，比如 DeepSeek Harness 的 Browser 标签页（[plugins/dsh](../../plugins/dsh/README.md#remote-type-pages)）；`open-artifacts doctor --harness <name>` 会显示每个宿主对每个远程类型的策略。`embedOrigins()` 以 `kind: "url"` 和 `remote: true` 列出它们；[`examples/harness-node/allowlist.mjs`](../../examples/harness-node/allowlist.mjs) 在 `trust(origin)` 之前不放行它们。
 
+## 改名前的类型服务器
+
+改名前做的类型服务器（不论在本机还是别的电脑上）回答的是 `/__open-artifact/*`，不是 `/__open-artifacts/*`。daemon
+先问新路径；收到 404 就改问旧路径，之后对这个服务器直接走旧路径，保留操作也按旧名调用（`open-artifact.db.*`、
+`open-artifact.comments.*`）。它的就绪行和健康检查可能只带旧标记 `openArtifact`，两种都认。用当前
+`@openartifactsai/server-sdk` 写的服务器两套路径、两种标记都回答，读旧版 daemon 设置的 `OPEN_ARTIFACT_*` 变量，访问
+`/api/open-artifacts.type.*` 收到 404 时也同样退回 `/api/open-artifact.type.*`。
+
 ## 检查
 
 `open-artifacts doctor` 用一个普通 GET 探测每个启用的远程类型（不带请求体、令牌、密钥、路径，不跟随重定向）：声明了 `open`、`actions` 或 `share` 时探测 `/__open-artifacts/health`，否则探测它的基础地址；声明了 actions 时还探测 `/__open-artifacts/actions`。带 `--harness <name>` 时，如果该 harness 的 `embed.remote` 是 `deny`，会给出警告。

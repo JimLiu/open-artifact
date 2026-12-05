@@ -24,9 +24,14 @@
  *
  * Messages only go to, and are only accepted from, the origin each side
  * named.
+ *
+ * Before the rename the field was `openArtifact`: a peer that may be older (a host page on an older `harness-kit`, a
+ * page served by a type server on an older `server-sdk`) gets both fields, and a message with only the older one is
+ * read as if it had the new one (`withLegacyEnvelope` and `adoptLegacyEnvelope` in `legacy-wire.ts`).
  */
 
 import type { SampleStreamEvent } from './sample.ts';
+import { adoptLegacyEnvelope } from './legacy-wire.ts';
 
 /** Path of the daemon's Shell page for an artifact: `/a/<id>`. */
 export function shellPath(id: string): string {
@@ -487,7 +492,7 @@ export interface HostCaps {
   sessions?: boolean;
   /** The host draws its own toolbar: the Shell hides its close button. */
   toolbar?: boolean;
-  /** The home page only: the host shows artifacts itself, so a click on one sends `open_artifacts` instead of navigating. */
+  /** The home page only: the host shows artifacts itself, so a click on one sends `open_artifact` instead of navigating. */
   artifacts?: boolean;
   /**
    * The host has its own way between artifacts (its own library, tabs or windows): the Shell hides "Switch artifact" and
@@ -603,15 +608,16 @@ const CHROME_SAVED: readonly ChromeSaved[] = ['saved', 'saving', 'unsaved', 'rec
 export type HomeToHost =
   | { openArtifacts: 'home_hello' }
   | { openArtifacts: 'home_ready' }
-  /** Show this artifact (sent instead of navigating when the host's caps have `artifacts`). */
-  | { openArtifacts: 'open_artifacts'; url: string; id: string; title: string; type: string }
+  /** Show this artifact (sent instead of navigating when the host's caps have `artifacts`). The verb "open artifact". */
+  | { openArtifacts: 'open_artifact'; url: string; id: string; title: string; type: string }
   | Extract<ShellToHost, { openArtifacts: 'open_session' | 'new_session' }>;
 
 const hostText = (value: unknown, max = MAX_HOST_TEXT): string => (typeof value === 'string' ? value.slice(0, max) : '');
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 /** A Shell's message to its host, reduced to its fields; `null` when it is none. */
-export function shellToHostOf(value: unknown): ShellToHost | null {
+export function shellToHostOf(received: unknown): ShellToHost | null {
+  const value = adoptLegacyEnvelope(received);
   if (!isRecord(value)) return null;
   switch (value.openArtifacts) {
     case 'shell_hello':
@@ -670,7 +676,8 @@ export function shellToHostOf(value: unknown): ShellToHost | null {
 }
 
 /** A host's message to the Shell, reduced to its fields; `null` when it is none. */
-export function hostToShellOf(value: unknown): HostToShell | null {
+export function hostToShellOf(received: unknown): HostToShell | null {
+  const value = adoptLegacyEnvelope(received);
   if (!isRecord(value)) return null;
   if (value.openArtifacts === 'goto') {
     const hash = hostText(value.hash, 2000);
@@ -711,7 +718,10 @@ export function hostToShellOf(value: unknown): HostToShell | null {
 /** Any message of either Shell protocol. */
 export type ShellMessage = ShellToPage | PageToShell | HostToShell | ShellToHost | HomeToHost;
 
-/** True for an object with a string `open-artifacts` field. */
+/**
+ * True for an object with a string `openArtifacts` field. A message received from a peer that may be older goes through
+ * {@link adoptLegacyEnvelope} first, which gives an `openArtifact`-only message its `openArtifacts` field.
+ */
 export function isShellMessage(value: unknown): value is ShellMessage {
   return !!value && typeof value === 'object' && typeof (value as { openArtifacts?: unknown }).openArtifacts === 'string';
 }

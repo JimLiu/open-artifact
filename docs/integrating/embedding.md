@@ -200,9 +200,9 @@ a minute. A browser page should not hold the daemon token: send the bytes to you
 
 ## The library page
 
-`embedLibrary(iframe, { url, harness, workspace, onOpenArtifacts, … })` embeds the daemon's home page, listing only your
+`embedLibrary(iframe, { url, harness, workspace, onOpenArtifact, … })` embeds the daemon's home page, listing only your
 harness's artifacts or one workspace's (those made for the workspace's project too, wherever their folders are: see
-[where artifacts go](../settings.md)). With `onOpenArtifacts`, a click sends you `open_artifacts` instead of navigating,
+[where artifacts go](../settings.md)). With `onOpenArtifact`, a click sends you `open_artifact` instead of navigating,
 so you show the artifact in your own pane.
 
 ## A read-only snapshot for anyone with a link

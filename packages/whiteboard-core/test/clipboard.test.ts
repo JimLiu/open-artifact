@@ -68,6 +68,14 @@ describe('clipboard payload', () => {
     assert.equal(/data-open-artifacts-object="([^"]+)"/.exec(html)?.[1], encoded);
   });
 
+  it('reads a copy made before the rename (data-open-artifact-object, openArtifact: 1)', () => {
+    const data = [note('n1', 'Older note')];
+    const older = encodeClipboardUtf8(JSON.stringify({ openArtifact: 1, kind: BOARD_CLIPBOARD_KIND, data }));
+    assert.deepEqual(parseArtifactClipboardHtml(`<span data-open-artifact-object="${older}">Older note</span>`), { kind: BOARD_CLIPBOARD_KIND, data });
+    const wrong = encodeClipboardUtf8(JSON.stringify({ openArtifact: 2, kind: BOARD_CLIPBOARD_KIND, data }));
+    assert.equal(parseArtifactClipboardHtml(`<span data-open-artifact-object="${wrong}"></span>`), undefined);
+  });
+
   it('ignores HTML without a valid payload', () => {
     assert.equal(parseArtifactClipboardHtml(''), undefined);
     assert.equal(parseArtifactClipboardHtml('<p>hello</p>'), undefined);

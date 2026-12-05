@@ -13,6 +13,8 @@
 
 每条消息都是一个对象，用键 `openArtifacts` 给出它的名字。宿主协议版本：`1`（`HOST_PROTOCOL`）。文本字段截断到 8000 个字符（`MAX_HOST_TEXT`）。
 
+改名前（0.22 及以前）这个键是 `openArtifact`。Shell、首页和 kit 发消息时两个键都带，收到只有 `openArtifact` 的消息也当作有 `openArtifacts` 来读，所以用旧版 kit 的宿主和新版 Shell（或反过来）仍能互相听懂。请写 `openArtifacts`；改名前的 Shell 也可能把作品写成 `open-artifact://artifact/<id>`。
+
 ## 宿主 → Shell
 
 | 消息 | 字段 | |
@@ -20,7 +22,7 @@
 | `host_hello` | `caps`（`sessions?`、`toolbar?`、`artifacts?`、`switcher?`）、`agentName?`、`harness?`、`protocol?`、`theme?`（`scheme`、`accent?`）、`destinations?`（`id`、`label`；最多 8 个）、`library?`（`harness?`、`workspace?`） | 对 `shell_hello` 或 `home_hello` 的回答；主题变化时再发一次（不带 `accent` 的主题会收回之前主题设的 accent） |
 | `goto` | `hash` | 显示这个位置；Shell 用 `place` 回答 |
 
-`caps.sessions`：你能新建和打开会话。`caps.toolbar`：你画自己的工具栏，所以 Shell 隐藏它的关闭按钮。`caps.switcher`：你的应用自己列出和切换作品，所以 Shell 的标题菜单里没有“Switch artifact”（连同“All artifacts”）。`caps.artifacts`（仅首页）：点击作品发送 `open_artifacts`，而不是跳转。`library`（仅首页）：只列出该 harness 的作品（按所属会话的 harness），或该目录的作品：所属会话在这个目录里工作，作品的文件夹在它之下，或者作品是为包含这个目录、或位于这个目录之内的项目创建的（所以放在用户 Open Artifacts 文件夹里的作品，仍然列在它的项目下）。
+`caps.sessions`：你能新建和打开会话。`caps.toolbar`：你画自己的工具栏，所以 Shell 隐藏它的关闭按钮。`caps.switcher`：你的应用自己列出和切换作品，所以 Shell 的标题菜单里没有“Switch artifact”（连同“All artifacts”）。`caps.artifacts`（仅首页）：点击作品发送 `open_artifact`，而不是跳转。`library`（仅首页）：只列出该 harness 的作品（按所属会话的 harness），或该目录的作品：所属会话在这个目录里工作，作品的文件夹在它之下，或者作品是为包含这个目录、或位于这个目录之内的项目创建的（所以放在用户 Open Artifacts 文件夹里的作品，仍然列在它的项目下）。
 
 ## Shell → 宿主
 
@@ -49,7 +51,7 @@
 | --- | --- |
 | `home_hello` | —（加载时发给 `*`） |
 | `home_ready` | — |
-| `open_artifacts` | `url`、`id`、`title`、`type` |
+| `open_artifact` | `url`、`id`、`title`、`type` |
 | `open_session`、`new_session` | 与 Shell 发的相同 |
 
 ## 作品页面 → Shell：初始视图与保存
@@ -113,7 +115,7 @@ Shell 读取 `GET /api/open-artifacts.embed`（`hosts`：已连接适配器在 `
 
 ## `embedLibrary(iframe, options)`
 
-选项：`url`、`harness`、`workspace`、`agentName`、`theme`、`onOpenArtifacts(artifact)`（设置 `caps.artifacts`）、`onOpenSession({ session, harness })`、`onNewSession({ prompt, artifact })`、`onReady()`、`onError`、`window`。返回 `{ setTheme(theme), destroy() }`。
+选项：`url`、`harness`、`workspace`、`agentName`、`theme`、`onOpenArtifact(artifact)`（设置 `caps.artifacts`）、`onOpenSession({ session, harness })`、`onNewSession({ prompt, artifact })`、`onReady()`、`onError`、`window`。返回 `{ setTheme(theme), destroy() }`。
 
 ## 快照视图
 

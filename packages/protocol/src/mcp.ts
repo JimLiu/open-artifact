@@ -10,6 +10,7 @@
  */
 
 import { RPC_ERRORS } from './harness.ts';
+import { currentMcpUiUri } from './legacy-wire.ts';
 import type { ToolCallResult, ToolDefinition } from './tools.ts';
 
 /** The revision answered when a client names none it shares with us. */
@@ -142,9 +143,11 @@ export async function serveMcp(message: McpMessage, endpoint: McpEndpoint): Prom
     case 'resources/templates/list':
       return reply({ resourceTemplates: [] });
     case 'resources/read': {
-      const contents = typeof params?.uri === 'string' ? (endpoint.resources?.read(params.uri) ?? null) : null;
+      // A client that kept a tool's view from before the rename asks for `ui://open-artifact/…`: the same resource.
+      const contents = typeof params?.uri === 'string' ? (endpoint.resources?.read(currentMcpUiUri(params.uri)) ?? null) : null;
       if (!contents) return fail(RPC_ERRORS.invalidParams, `No resource ${String(params?.uri)}.`);
-      return reply({ contents: [contents] });
+      // Under the address it was asked for, which the client matches its answer by.
+      return reply({ contents: [{ ...contents, uri: params!.uri }] });
     }
     case 'tools/call': {
       const name = String(params?.name ?? '');

@@ -34,7 +34,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve as resolvePath, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { endProcess } from '@openartifactsai/server-sdk/child';
-import { LIBRARY_ROUTES, readSse, type ConfigScope, type ConfigSetRequest, type ConfigSetResponse, type DaemonState, type SessionRef, type ToolCallResult, type TypesFromResponse, type TypesNewResponse, type TypePackagePreview, type TypesSettingResponse, type TypesPublishResponse, type TypesUnpublishResponse } from '@openartifactsai/protocol';
+import { LIBRARY_ROUTES, currentArtifactsUrl, readSse, withLegacyHeaderNames, type ConfigScope, type ConfigSetRequest, type ConfigSetResponse, type DaemonState, type SessionRef, type ToolCallResult, type TypesFromResponse, type TypesNewResponse, type TypePackagePreview, type TypesSettingResponse, type TypesPublishResponse, type TypesUnpublishResponse } from '@openartifactsai/protocol';
 import { agentSessionOf, dataChoice, dataLeftOut, DATA_QUESTION, personOnlyRefusal, saidYes, type PersonAct } from '../agent-session.ts';
 import { api, ensureDaemon, readDaemon, restartDaemon } from '../client.ts';
 import { harnessProfile, shippedProfilesDir } from '../harness.ts';
@@ -620,10 +620,12 @@ const AGENT = agentSessionOf(process.env, [shippedProfilesDir(), files.harnesses
  * runs in when there is one (only where the person allowed the act, or it would have been refused here).
  */
 function whoHeaders(): Record<string, string> {
-  return {
+  // Under the older names too: a daemon from before the rename still running reads `X-Open-Artifact-Agent`, and refuses
+  // the person's acts to an agent session only when it sees it.
+  return withLegacyHeaderNames({
     'X-Open-Artifacts-Client': 'cli',
     ...(AGENT ? { 'X-Open-Artifacts-Agent': encodeURIComponent(`${AGENT.harness}${AGENT.session ? ` session ${AGENT.session}` : ''}`) } : {}),
-  };
+  });
 }
 
 /**
@@ -812,7 +814,7 @@ async function publish(target: string | undefined): Promise<void> {
   const name = flag('remote');
   const withType = argv.includes('--with-type');
   if (!target) die('publish <artifact id | folder> [--remote <name>] [--with-type]');
-  const isId = /^(open-artifacts:\/\/artifact\/)?art_[0-9a-z]+$/.test(target);
+  const isId = /^(open-artifacts:\/\/artifact\/)?art_[0-9a-z]+$/.test(currentArtifactsUrl(target));
   const command = `open-artifacts publish ${target}${name ? ` --remote ${name}` : ''}${withType ? ' --with-type' : ''}`;
   if (AGENT) {
     // Publishing its type is never an agent's, whatever the site allows.

@@ -183,6 +183,7 @@ describe('the site type routes and the type page', () => {
     assert.equal(pkg.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(pkg.headers.get('cache-control'), 'no-store');
     assert.equal(pkg.headers.get('x-open-artifacts-type-publisher'), 'Ada', 'its publisher, for the consent types install shows');
+    assert.equal(pkg.headers.get('x-open-artifact-type-publisher'), 'Ada', 'also by its older name, for a daemon from before the rename');
     assert.deepEqual(new Uint8Array(await pkg.arrayBuffer()), PACKAGE);
   });
 

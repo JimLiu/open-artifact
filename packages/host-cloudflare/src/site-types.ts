@@ -59,7 +59,7 @@
 
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { ARCHIVE_CONTENT_TYPE, installedTypeCsp, OpenArtifactsError, parseTitleFrom, readStaticDeclaration, titleInFile, TYPE_PUBLISHER_HEADER } from '@openartifactsai/protocol';
+import { ARCHIVE_CONTENT_TYPE, installedTypeCsp, OpenArtifactsError, parseTitleFrom, readStaticDeclaration, titleInFile, TYPE_PUBLISHER_HEADER, withLegacyHeaderNames } from '@openartifactsai/protocol';
 import { SITE_TYPE_SKILL_MAX, type SiteTypeServices, type SqlDriver } from '@openartifactsai/host';
 import type { FrameFile, FrameTypeSource } from '@openartifactsai/server-sdk/frame/env';
 import { checkTypePackage, type CheckedTypePackage } from '@openartifactsai/server-sdk/type-package';
@@ -268,7 +268,8 @@ type FixedLength = new (length: number) => TransformStream<Uint8Array, Uint8Arra
  */
 export function packageDownload(row: Pick<SiteTypeRow, 'id' | 'version'>, head: PackageHead, method: string, publisher: string | null, body: () => ReadableStream<Uint8Array>): Response {
   const headers: Record<string, string> = {
-    ...(publisher ? { [TYPE_PUBLISHER_HEADER]: encodeURIComponent(publisher) } : {}),
+    // Under its older name too: a daemon from before the rename reads `x-open-artifact-type-publisher`.
+    ...(publisher ? withLegacyHeaderNames({ [TYPE_PUBLISHER_HEADER]: encodeURIComponent(publisher) }) : {}),
     'content-type': ARCHIVE_CONTENT_TYPE,
     'content-length': String(head.bytes),
     'content-disposition': `attachment; filename="${row.id}-${row.version}.oatype"`,

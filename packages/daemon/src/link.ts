@@ -59,6 +59,7 @@ import {
   type TypesPublishResponse,
   type TypesUnpublishResponse,
   TYPE_PUBLISHER_HEADER,
+  headerOrLegacy,
 } from '@openartifactsai/protocol';
 import type { Inbox } from './inbox.ts';
 import { inside, writeFileAtomic } from './paths.ts';
@@ -1230,7 +1231,8 @@ export class LinkHub {
     const signIn = `open-artifacts remote add <name> ${origin}`;
     try {
       const got = await fetchTypePackageAnswer(address, { maxBytes });
-      return { bytes: got.bytes, publisher: decodedHeader(got.headers.get(TYPE_PUBLISHER_HEADER)), remote: null };
+      // A site from before the rename names the publisher in `x-open-artifact-type-publisher`.
+      return { bytes: got.bytes, publisher: decodedHeader(headerOrLegacy(got.headers, TYPE_PUBLISHER_HEADER)), remote: null };
     } catch (error) {
       const status = (error as OpenArtifactsError).status;
       if (status === 401) throw new OpenArtifactsError('unauthorized', `${origin} asks you to sign in to download ${id}.`, { status, fix: `Sign in to that site from this computer (${signIn}), then install again.` });

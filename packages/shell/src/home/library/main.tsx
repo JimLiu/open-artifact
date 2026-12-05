@@ -3,6 +3,7 @@
  * (light or dark, from the app that frames it or the system), its words (Chinese or English, from the browser), and
  * the runtime's update offer (the home page's, RuntimeUpdate.tsx).
  */
+import '../../lib/legacy-storage.ts';
 import {
   ArtifactsPage,
   createPageStore,
@@ -17,7 +18,7 @@ import {
   zh,
   type PageEnv,
 } from '@openartifactsai/library-page';
-import type { HomeToHost } from '@openartifactsai/protocol';
+import { withLegacyEnvelope, type HomeToHost } from '@openartifactsai/protocol';
 import { StrictMode, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { hostsForHellos } from '../../lib/host-origins.ts';
@@ -77,7 +78,8 @@ const store = createPageStore({
   t,
   host: libraryHost({
     app: () => app,
-    toApp: (message: HomeToHost, origin: string) => window.parent.postMessage(message, origin),
+    // Both envelope keys: an app on an older harness-kit reads `openArtifact`.
+    toApp: (message: HomeToHost, origin: string) => window.parent.postMessage(withLegacyEnvelope(message), origin),
     navigate: (url) => location.assign(url),
     failed: (message) => store.getState().showToast(message, 'error'),
     copy: copyText,
@@ -114,10 +116,10 @@ window.addEventListener('message', (event) => {
   void helloHosts().then(({ hosts, latest }) => {
     if (!latest || (hosts?.length && !hosts.includes(event.origin))) return;
     setApp(next);
-    window.parent.postMessage({ openArtifacts: 'home_ready' } satisfies HomeToHost, event.origin);
+    window.parent.postMessage(withLegacyEnvelope({ openArtifacts: 'home_ready' } satisfies HomeToHost), event.origin);
   });
 });
-if (framed) window.parent.postMessage({ openArtifacts: 'home_hello' } satisfies HomeToHost, '*');
+if (framed) window.parent.postMessage(withLegacyEnvelope({ openArtifacts: 'home_hello' } satisfies HomeToHost), '*');
 
 const dark = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
 function subscribeTheme(listener: () => void): () => void {

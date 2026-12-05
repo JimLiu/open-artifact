@@ -452,6 +452,15 @@ service.
   - On origin B once `compat-frame` has gone and no origin is declared at all, the page is taken (`shell_ready`), but `comment_summon` comes with empty text.
 - The same cases against the two previous minor versions of `@openartifactsai/harness-kit` from npm have a place at the end of the file. That place is skipped, and says why: the kit is not published yet. To run it, install each version into a temporary folder and build the hosts with its `createHarness`.
 
+**Names from before the rename** (`legacy-wire.test.mjs`; (e) in Chrome, skipped, and says so, with `--no-browser`)
+
+- A real daemon (`open-artifacts daemon run` from source, in a temporary `OPEN_ARTIFACTS_HOME`), met the way programs written for 0.22 meet it. Nothing goes through `@openartifactsai/harness-kit`: each case speaks the wire as the 0.22 kit, CLI or page did.
+- (a) `GET /__open-artifact/health` answers 200 with `openArtifact: 1` (and `openArtifacts: 1`), as the 0.22 kit's `readDaemon` requires.
+- (b) A WebSocket at `/__harness` that asks only for `open-artifact-harness` gets that subprotocol; `hello`, `session.attach` and `tools.call` work. A user type whose `artifact-type.json` keeps its hints under `openArtifact` (and `engines.openArtifact`) is created from by its `open-artifact://type/…` address. A request from the page reaches the adapter as `wake.deliver` with `source.kind` `open-artifact.event`.
+- (c) A poller attaches at `POST /api/open-artifact.session.attach` with the `X-Open-Artifact-Harness` header, calls tools over `/mcp` with the 0.22 bridge's `X-Open-Artifact-*` headers and the Library API at `/api/open-artifact.artifacts.ask`, and `session.wait` at the older path hands it the wake with the older kind.
+- (d) An `open-artifact://artifact/<id>` address in `Artifact {action: "read"}` and `ArtifactData` is the artifact.
+- (e) In Chrome, a page that calls `window.openArtifact.use('db')` and one that imports `/_/openartifact:db` both write to the artifact's database, and the agent reads what they wrote.
+
 **Pi** (`pi.test.mjs`, no browser; skipped, and says why, when `pi` is not on `PATH` or Node.js is older than 22.19)
 
 - The real `pi` command loads the extension from `plugins/pi` (`pi -e plugins/pi`) against a real daemon (`open-artifacts daemon run` from source, in a temporary `OPEN_ARTIFACTS_HOME`, with a `note` user type). The model is a scripted local endpoint (OpenAI chat completions, streamed) named in the `models.json` of a temporary Pi agent folder (`PI_CODING_AGENT_DIR`, with `PI_OFFLINE=1`). Nothing reaches the network, and your own Pi settings, sessions and sign-ins are not read.

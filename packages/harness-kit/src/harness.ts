@@ -9,6 +9,7 @@
 
 import {
   LIBRARY_ROUTES,
+  LEGACY_URL_SCHEME,
   OpenArtifactsError,
   TOOL_DEFINITIONS,
   artifactIdOf,
@@ -399,8 +400,8 @@ const WAKE_TIMEOUT_MS = 25_000;
 
 const sessionParams = (session: string | SessionParams): SessionParams => (typeof session === 'string' ? { session } : session);
 
-/** A string that is an Open Artifacts link. */
-const isLink = (value: unknown): boolean => typeof value === 'string' && value.trim().startsWith('open-artifacts://');
+/** A string that is an Open Artifacts link (or one as written before the rename, `open-artifact://`, still in transcripts). */
+const isLink = (value: unknown): boolean => typeof value === 'string' && (value.trim().startsWith('open-artifacts://') || value.trim().startsWith(LEGACY_URL_SCHEME));
 
 /** Whether a tool call is about an Open Artifacts link (`url` or `type_url`), so a harness with its own tools can route it. */
 export function ownsCall(args: Record<string, unknown> | null | undefined): boolean {

@@ -151,7 +151,7 @@ test('a granted capability runs through the Shell', async () => {
   assert.deepEqual([...bytes], [1, 2, 3]);
   assert.deepEqual(h.calls.map((c) => c.method), ['artifact.list', 'artifact.readBytes']);
   const want = h.sent.find((m) => m.openArtifacts === 'cap_want');
-  assert.deepEqual(want, { openArtifacts: 'cap_want', cap: 'artifact', protocol: 1, base: BASE });
+  assert.deepEqual(want, { openArtifacts: 'cap_want', cap: 'artifact', protocol: 1, base: BASE, openArtifact: 'cap_want' });
 });
 
 test('user.me is answered from the grant, without a call', async () => {

@@ -63,7 +63,7 @@ node <skill>/scripts/open-artifacts.mjs wait --timeout 600000
      "open": "after_first_write"
    }
    ```
-   The response returns `url` (`open-artifacts://artifact/<id>`), `root` (local folder path), `view_url`, and the type's `instructions`.
+   The response returns `url` (`open-artifacts://artifact/<id>`), `root` (local folder path), `view_url`, and the type's `instructions`. An `open-artifact://` address from before the rename still works wherever a `url` or `type_url` is taken.
    - **Where the folder goes**: leave `folder` out. The daemon chooses the folder and names it from the title: `<workspace>/artifacts/<slug>` or `~/OpenArtifacts/<project>/<slug>`, by the app and the person's [settings](settings.md). Pass `location: "workspace"` when the person asks for it in the project, `location: "home"` for their Open Artifacts folder, and `folder` only for an exact path they name.
    - **A `root` outside your working folder**: the result's `notes` say so. Tell the person where the folder is; if your app does not let you write there, send the files with `Artifact {action: "publish", url, files}` instead of your own file tools.
 4. **Follow the type's instructions & write content**

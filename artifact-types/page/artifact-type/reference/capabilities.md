@@ -5,8 +5,8 @@ the page's own scripts run. `window.openArtifacts.use(name)` resolves to the cap
 or to `null` when it is not declared or not available here. A declared capability is also a property from the start
 (`window.openArtifacts.db`), but `use()` is the call that works everywhere.
 
-`window.claude` is the same object, so a page written for claude.ai runs as it is. Write `window.openArtifacts` in a
-new page.
+`window.claude` is the same object, so a page written for claude.ai runs as it is, and so is `window.openArtifact`, the
+name before the rename. Write `window.openArtifacts` in a new page.
 
 Declare capabilities with `Artifact` `publish`'s `capabilities` argument (see `SKILL.md`). `artifact` and
 `permissions` are always there; every other one needs declaring.

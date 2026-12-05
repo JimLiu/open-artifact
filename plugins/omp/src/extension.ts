@@ -99,8 +99,13 @@ export function defaultSkillsDir(from: string = import.meta.url): string | null 
   return fileURLToPath(new URL('../skills', from));
 }
 
-/** An always-on Open Artifacts prompt: one block, `<open_artifacts>` … `</open_artifacts>`. */
-const PROMPT_BLOCK = /^\s*<open_artifacts>[\s\S]*<\/open_artifacts>\s*$/;
+/**
+ * The prompt block's tag before the rename: a turn revived from a session of then carries `<open_artifact>` … and is
+ * replaced the same way.
+ */
+const LEGACY_PROMPT_TAG = 'open_artifact';
+/** An always-on Open Artifacts prompt: one block, `<open_artifacts>` … `</open_artifacts>` (or the older tag). */
+const PROMPT_BLOCK = new RegExp(`^\\s*<(open_artifacts|${LEGACY_PROMPT_TAG})>[\\s\\S]*<\\/\\1>\\s*$`);
 
 /** The system prompt with one Open Artifacts block, `prompt`, at the end (a revived turn already carries one). */
 export function withPrompt(systemPrompt: readonly string[], prompt: string): string[] {

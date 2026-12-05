@@ -270,9 +270,25 @@ describe('host behind a reverse proxy', () => {
       const answer = await call(host.port, 'GET', `http://127.0.0.1:${host.port}/__open-artifacts/health`);
       assert.equal(answer.status, 200);
       assert.equal(answer.headers['cache-control'], 'no-store');
-      assert.deepEqual(JSON.parse(answer.body), { openArtifacts: 1, version: VERSION });
+      // Both markers: a daemon from before the rename checks `openArtifact === 1`.
+      assert.deepEqual(JSON.parse(answer.body), { openArtifacts: 1, version: VERSION, openArtifact: 1 });
       assert.equal((await call(host.port, 'HEAD', `http://127.0.0.1:${host.port}/__open-artifacts/health`)).status, 200);
       assert.equal((await call(host.port, 'POST', `http://127.0.0.1:${host.port}/__open-artifacts/health`)).status === 200, false);
+      // And at its older path, which a daemon from before the rename probes.
+      const older = await call(host.port, 'GET', `http://127.0.0.1:${host.port}/__open-artifact/health`);
+      assert.equal(older.status, 200);
+      assert.deepEqual(JSON.parse(older.body), JSON.parse(answer.body));
     }
+  });
+
+  it('answers the older /api/open-artifact.* paths as the new ones', async () => {
+    const signIn = await call(plain.port, 'POST', `${APP}/auth/owner-key`, { origin: APP, 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-proto': 'http' }, new URLSearchParams({ key: OWNER_KEY, return_to: '/' }).toString());
+    assert.equal(signIn.status, 303, signIn.body);
+    const cookie = (signIn.headers['set-cookie'] ?? []).map((line) => line.split(';')[0]!).join('; ');
+    const current = await call(plain.port, 'GET', `${APP}/api/open-artifacts.auth.me`, { cookie });
+    const older = await call(plain.port, 'GET', `${APP}/api/open-artifact.auth.me`, { cookie });
+    assert.equal(current.status, 200, current.body);
+    assert.equal(older.status, 200, older.body);
+    assert.deepEqual(JSON.parse(older.body), JSON.parse(current.body));
   });
 });

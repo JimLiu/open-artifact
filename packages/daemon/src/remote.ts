@@ -13,6 +13,11 @@ import {
   LINK_API_PREFIX,
   LINK_ROUTES,
   OpenArtifactsError,
+  currentActionName,
+  fetchCurrentOrLegacy,
+  headerOrLegacy,
+  legacyActionName,
+  type PeerNames,
   TYPE_PUBLISHER_HEADER,
   type LinkArtifact,
   type LinkDeviceRequest,
@@ -210,6 +215,31 @@ export function linkUrl(host: string, route: string, query?: Record<string, stri
   return url;
 }
 
+/**
+ * Which names each host (by origin) answers. A self-hosted remote not upgraded since the rename answers only
+ * `/api/open-artifact.link.*` and knows the reserved actions as `open-artifact.*`: the first 404 tells (see
+ * `fetchCurrentOrLegacy`), and every later request to it goes to the older paths at once.
+ */
+const hostNames = new Map<string, PeerNames>();
+
+/** What is known of `host`'s names. */
+export function namesOfHost(host: string): PeerNames {
+  let key = host;
+  try {
+    key = new URL(host).origin;
+  } catch {
+    /* not an address: kept as it is */
+  }
+  let names = hostNames.get(key);
+  if (!names) hostNames.set(key, (names = {}));
+  return names;
+}
+
+/** A Link request, sent to `host` at the new path, or at the older one for a host from before the rename. */
+function linkFetch(fetchImpl: Fetch, host: string, url: URL, init: RequestInit): Promise<Response> {
+  return fetchCurrentOrLegacy((address, options) => fetchImpl(address, options), url.href, init, namesOfHost(host));
+}
+
 /** The statuses `fetch` would follow. */
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
@@ -256,7 +286,7 @@ async function hostError(response: Response, what: string): Promise<OpenArtifact
 export async function linkDevice(host: string, request: LinkDeviceRequest, fetchImpl: Fetch = fetch): Promise<LinkDeviceStart> {
   let response: Response;
   try {
-    response = await fetchImpl(linkUrl(host, LINK_ROUTES.device), {
+    response = await linkFetch(fetchImpl, host, linkUrl(host, LINK_ROUTES.device), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),
@@ -286,7 +316,7 @@ export async function linkDevice(host: string, request: LinkDeviceRequest, fetch
 export async function linkToken(host: string, request: LinkTokenRequest, fetchImpl: Fetch = fetch): Promise<{ token: LinkToken } | { refused: LinkTokenError; status: number }> {
   let response: Response;
   try {
-    response = await fetchImpl(linkUrl(host, LINK_ROUTES.token), {
+    response = await linkFetch(fetchImpl, host, linkUrl(host, LINK_ROUTES.token), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),
@@ -538,7 +568,7 @@ export class LinkClient {
       const signal = timeout && init.signal ? AbortSignal.any([timeout, init.signal]) : (timeout ?? init.signal);
       let response: Response;
       try {
-        response = await this.fetchImpl(linkUrl(this.stored().host, route, init.query), {
+        response = await linkFetch(this.fetchImpl, this.stored().host, linkUrl(this.stored().host, route, init.query), {
           method: init.method ?? (init.json !== undefined || init.body ? 'POST' : 'GET'),
           headers: {
             Authorization: `Bearer ${token}`,
@@ -642,8 +672,13 @@ export class LinkClient {
     await this.json<unknown>(LINK_ROUTES.requests, { method: 'POST', json: { states } });
   }
 
-  call(id: string, action: string, args: unknown): Promise<unknown> {
-    return this.json<unknown>(LINK_ROUTES.call, { method: 'POST', json: { id, action, args }, timeoutMs: 120_000 });
+  async call(id: string, action: string, args: unknown): Promise<unknown> {
+    const names = namesOfHost(this.host);
+    // A host from before the rename knows the reserved actions as `open-artifact.*`; a host not known yet is asked
+    // once (`hello`), so the action goes in the name it runs.
+    if (names.legacy === undefined && legacyActionName(action) !== null) await this.hello().catch(() => undefined);
+    const sent = names.legacy === true ? (legacyActionName(action) ?? action) : currentActionName(action);
+    return this.json<unknown>(LINK_ROUTES.call, { method: 'POST', json: { id, action: sent, args }, timeoutMs: 120_000 });
   }
 
   async unpublish(id: string): Promise<void> {
@@ -674,7 +709,8 @@ export class LinkClient {
     }
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes.byteLength > maxBytes) throw new OpenArtifactsError('too_large', `${this.name} sent more than a type package may be (${maxBytes} bytes).`);
-    return { bytes, publisher: decodedHeader(response.headers.get(TYPE_PUBLISHER_HEADER)) };
+    // A host from before the rename names the publisher in `x-open-artifact-type-publisher`.
+    return { bytes, publisher: decodedHeader(headerOrLegacy(response.headers, TYPE_PUBLISHER_HEADER)) };
   }
 
   /** `link.types.unpublish`: delisted while artifacts use it, else removed. */

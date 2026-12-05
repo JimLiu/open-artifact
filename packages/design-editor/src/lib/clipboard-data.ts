@@ -80,6 +80,8 @@ export interface CopiedBox {
 }
 
 export const MARKER = 'data-open-artifacts-design';
+/** {@link MARKER} before the rename: a copy made in an editor from then (a tab left open across the update) still pastes. */
+const LEGACY_MARKER = 'data-open-artifact-design';
 
 
 /* -------------------------------- encoding ------------------------------- */
@@ -122,7 +124,7 @@ export function clipboardData(payload: ClipboardPayload): { html: string; text: 
 
 /** Reads our payload out of clipboard HTML. */
 export function payloadFromHtml(html: string): ClipboardPayload | null {
-  const match = new RegExp(`${MARKER}="([^"]*)"`).exec(html);
+  const match = new RegExp(`(?:${MARKER}|${LEGACY_MARKER})="([^"]*)"`).exec(html);
   if (match) return decode(match[1]!);
   const external = /\bdata-appifact-object=["']([A-Za-z0-9+/=]+)["']/.exec(html);
   if (!external) return null;

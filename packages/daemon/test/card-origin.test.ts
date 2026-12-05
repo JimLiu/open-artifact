@@ -188,7 +188,7 @@ describe('the ChatGPT card and the MCP App view', () => {
     const answer = view.toFrame.at(-1)!;
     assert.deepEqual([(answer.message as { openArtifacts?: string }).openArtifacts, answer.origin], ['host_hello', 'http://127.0.0.1:7000']);
     // Opening the first artifact again loads it (the frame is no longer at its address), with a Library button back.
-    view.emit(frame, 'http://127.0.0.1:7000', { openArtifacts: 'open_artifacts', id: 'art_1', title: 'Notes', type: 'docs' });
+    view.emit(frame, 'http://127.0.0.1:7000', { openArtifacts: 'open_artifact', id: 'art_1', title: 'Notes', type: 'docs' });
     assert.equal(loads, 2);
     assert.equal(view.attrs.get('page')!.get('src'), 'http://127.0.0.1:7000/a/art_1');
     assert.equal(view.classes.get('library'), false);

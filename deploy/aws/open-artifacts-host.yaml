@@ -70,7 +70,7 @@ Parameters:
     Type: String
     Default: ''
     Description: >-
-      Name of an existing S3 bucket for the daily backups (the instance may put and get objects under open-artifacts/).
+      Name of an existing S3 bucket for the daily backups (the instance may put and get objects under open-artifact/).
       Leave empty to keep backups on the data volume only.
 
 Conditions:
@@ -123,13 +123,13 @@ Resources:
               Statement:
                 - Effect: Allow
                   Action: ['s3:PutObject', 's3:GetObject']
-                  Resource: !Sub 'arn:${AWS::Partition}:s3:::${BackupBucket}/open-artifacts/*'
+                  Resource: !Sub 'arn:${AWS::Partition}:s3:::${BackupBucket}/open-artifact/*'
                 - Effect: Allow
                   Action: s3:ListBucket
                   Resource: !Sub 'arn:${AWS::Partition}:s3:::${BackupBucket}'
                   Condition:
                     StringLike:
-                      s3:prefix: ['open-artifacts/*']
+                      s3:prefix: ['open-artifact/*']
         - !Ref AWS::NoValue
 
   InstanceProfile:
@@ -183,11 +183,12 @@ Resources:
               systemctl enable --now docker
               if [ -n "${BackupS3}" ]; then snap install aws-cli --classic; fi
 
-              # 3. The repository and its settings, made once.
-              if [ ! -d /srv/open-artifacts/.git ]; then
-                git clone --depth 1 --branch "${RepoRef}" "${RepoUrl}" /srv/open-artifacts
+              # 3. The repository and its settings, made once. The folder (like the compose project and the S3 prefix)
+              # keeps its name from before the rename to Open Artifacts: a replaced instance finds its .env and data.
+              if [ ! -d /srv/open-artifact/.git ]; then
+                git clone --depth 1 --branch "${RepoRef}" "${RepoUrl}" /srv/open-artifact
               fi
-              cd /srv/open-artifacts/deploy/docker
+              cd /srv/open-artifact/deploy/docker
               if [ ! -f .env ]; then
                 umask 077
                 key=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
@@ -210,7 +211,7 @@ Resources:
               Environment=AWS_DEFAULT_REGION=${AWS::Region}
               Environment=BACKUP_DIR=/srv/backups
               Environment=BACKUP_S3=${BackupS3}
-              ExecStart=/bin/sh /srv/open-artifacts/deploy/backup.sh
+              ExecStart=/bin/sh /srv/open-artifact/deploy/backup.sh
               UNIT
               cat > /etc/systemd/system/open-artifacts-backup.timer <<UNIT
               [Unit]
@@ -224,8 +225,8 @@ Resources:
               UNIT
               systemctl daemon-reload
               systemctl enable --now open-artifacts-backup.timer
-              echo "Open Artifacts host set up; owner sign-in address: cd /srv/open-artifacts/deploy/docker && docker compose logs host"
-            - BackupS3: !If [HasBackupBucket, !Sub 's3://${BackupBucket}/open-artifacts', '']
+              echo "Open Artifacts host set up; owner sign-in address: cd /srv/open-artifact/deploy/docker && docker compose logs host"
+            - BackupS3: !If [HasBackupBucket, !Sub 's3://${BackupBucket}/open-artifact', '']
 
   Instance:
     Type: AWS::EC2::Instance
@@ -280,6 +281,6 @@ Outputs:
     Value: !Sub 'https://${AppHost}'
   Shell:
     Description: A shell on the instance (Session Manager); then see the owner sign-in address with the command after it.
-    Value: !Sub 'aws ssm start-session --target ${Instance} --region ${AWS::Region}   then   sudo sh -c "cd /srv/open-artifacts/deploy/docker && docker compose logs host"'
+    Value: !Sub 'aws ssm start-session --target ${Instance} --region ${AWS::Region}   then   sudo sh -c "cd /srv/open-artifact/deploy/docker && docker compose logs host"'
   DataVolumeId:
     Value: !Ref DataVolume

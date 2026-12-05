@@ -67,12 +67,15 @@ export interface OpenArtifactsPiOptions {
   log?: (line: string) => void;
 }
 
-/** The prompt's text without its outer `<open_artifacts>` tags, which Pi's section adds. */
+/** The prompt block's tag before the rename: a daemon from then still running sends `<open_artifact>` … in `skill.get`. */
+const LEGACY_PROMPT_TAG = 'open_artifact';
+
+/** The prompt's text without its outer `<open_artifacts>` tags (or the older ones), which Pi's section adds. */
 export function promptSection(prompt: string): string {
   return prompt
     .trim()
-    .replace(/^<open_artifacts>\s*/, '')
-    .replace(/\s*<\/open_artifacts>$/, '');
+    .replace(new RegExp(`^<(?:open_artifacts|${LEGACY_PROMPT_TAG})>\\s*`), '')
+    .replace(new RegExp(`\\s*<\\/(?:open_artifacts|${LEGACY_PROMPT_TAG})>$`), '');
 }
 
 /** A path as Pi's file tools take it (`@` prefix, `~`), made absolute against the session's folder. */

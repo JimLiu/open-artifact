@@ -430,6 +430,9 @@ test('owns: a call about an open-artifacts:// link', async () => {
   assert.equal(h.owns({ action: 'publish', type_url: 'open-artifacts://type/slides' }), true);
   assert.equal(h.owns({ action: 'read', url: ' open-artifacts://artifact/a1' }), true);
   assert.equal(h.owns({ action: 'read', url: 'https://claude.ai/artifact/x' }), false);
+  // A link as written before the rename, still in a transcript.
+  assert.equal(h.owns({ action: 'read', url: 'open-artifact://artifact/a1' }), true);
+  assert.equal(h.owns({ action: 'publish', type_url: 'open-artifact://type/slides' }), true);
   assert.equal(h.owns({ action: 'list' }), false);
   assert.equal(h.owns(null), false);
 });
