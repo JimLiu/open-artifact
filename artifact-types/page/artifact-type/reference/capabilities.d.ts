@@ -356,7 +356,6 @@ export interface Room {
 export interface CommentSendDecision {
   handled?: boolean;
   reply?: string;
-  handoffNote?: string;
 }
 
 export interface Comments {

@@ -153,19 +153,25 @@ const LEGACY_RUNTIME_SRC = '/_runtime/open-artifact-frame.js';
 const SAMPLE_SRC = '/_runtime/open-artifacts-sample.js';
 /** The page side of `mcp`, loaded on the page's first `use("mcp")` (client/mcp.ts); its inner shell side, `/mcp-shell.js`. */
 const MCP_SRC = '/_runtime/open-artifacts-mcp.js';
+/** The page's own behaviors (client/page.ts): sendIndex puts it right after the runtime. */
+const PAGE_SRC = '/_runtime/open-artifacts-page.js';
+/** The page's review module (client/review.ts), which page.js loads when the shell first asks for it. */
+const REVIEW_SRC = '/_runtime/open-artifacts-review.js';
+/** The page's translation (client/translate.ts), which page.js loads when the shell first asks for it. */
+const TRANSLATE_SRC = '/_runtime/open-artifacts-translate.js';
 /** What a declared `sample` answers where nothing serves it ({@link FrameEnv.sample} absent). */
 const SAMPLE_UNSERVED = 'tools_unavailable';
 
 /**
- * A document as the page wrote it, without the runtime sendIndex put in its <head>: what a page that publishes itself
- * from `document.documentElement.outerHTML` sends back. Kept, the boot script would carry this run's shell origin and
+ * A document as the page wrote it, without the runtime and the page behaviors sendIndex put in its <head>: what a
+ * page that publishes itself from `document.documentElement.outerHTML` sends back. Kept, the boot script would carry this run's shell origin and
  * grants into the file, and run before the fresh one on every later load. (`safe()` escapes `<`, so the boot script's
  * own text holds no `</script>`.)
  */
 export function withoutFrameRuntime(html: string): string {
   return html
     .replace(/<script>window\.__FRAME_PREAMBLE=[^<]*<\/script>/g, '')
-    .replace(new RegExp(`<script src="(?:${RUNTIME_SRC.replace(/[.]/g, '\\.')}|${LEGACY_RUNTIME_SRC.replace(/[.]/g, '\\.')})"></script>`, 'g'), '');
+    .replace(new RegExp(`<script src="(?:${[RUNTIME_SRC, LEGACY_RUNTIME_SRC, PAGE_SRC].map((src) => src.replace(/[.]/g, '\\.')).join('|')})"></script>`, 'g'), '');
 }
 
 /** One open artifact of an original type. */
@@ -1301,10 +1307,7 @@ export class FrameCore {
     const thread = this.comments.load().threads.find((t) => t.id === threadId)!;
     let out;
     try {
-      const view = agentView(thread);
-      const note = a.handoffNote;
-      if (typeof note === 'string' && note.length <= 2000 && note.trim() && Buffer.byteLength(note) <= 2000) view.pageContext = note;
-      out = await this.env.agentHook.thread(view as never);
+      out = await this.env.agentHook.thread(agentView(thread) as never);
     } catch (error) {
       throw new FrameError('agent_unavailable', (error as Error)?.message ?? 'The agent could not be reached.', 409);
     }
@@ -1368,6 +1371,9 @@ export class FrameCore {
     if (p === RUNTIME_SRC) return this.sendScript(req, 'runtime');
     if (p === SAMPLE_SRC) return this.sendScript(req, 'sample');
     if (p === MCP_SRC) return this.sendScript(req, 'mcp');
+    if (p === PAGE_SRC) return this.sendScript(req, 'page');
+    if (p === REVIEW_SRC) return this.sendScript(req, 'review');
+    if (p === TRANSLATE_SRC) return this.sendScript(req, 'translate');
     if (p.startsWith('/_/openartifacts:')) return this.capabilityModule(req, p);
     // A page written before the rename imports `/_/openartifact:<name>`: the same module.
     if (p.startsWith(LEGACY_CAPABILITY_IMPORT_PREFIX)) return this.capabilityModule(req, `/_/openartifacts:${p.slice(LEGACY_CAPABILITY_IMPORT_PREFIX.length)}`, true);
@@ -1451,7 +1457,7 @@ export class FrameCore {
     const safe = (v: unknown): string => JSON.stringify(v).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
     const inject =
       `<script>window.__FRAME_PREAMBLE=${safe({ origins: [this.shellOrigin] })};window.__OPEN_ARTIFACTS_FRAME=${safe(boot)};</script>` +
-      `<script src="${RUNTIME_SRC}"></script>`;
+      `<script src="${RUNTIME_SRC}"></script><script src="${PAGE_SRC}"></script>`;
     const head = /<head\b[^>]*>/i.exec(html);
     const out = head ? html.slice(0, head.index + head[0].length) + inject + html.slice(head.index + head[0].length) : inject + html;
     const body = Buffer.from(out, 'utf8');
@@ -1513,7 +1519,7 @@ export class FrameCore {
   }
 
   /** A browser script: the built `<name>.js`, or one the environment makes (from source, locally). */
-  private sendScript(req: FrameRequest, name: 'runtime' | 'shell' | 'imports' | 'sample' | 'mcp' | 'mcp-shell'): FrameReply {
+  private sendScript(req: FrameRequest, name: 'runtime' | 'page' | 'review' | 'translate' | 'shell' | 'imports' | 'sample' | 'mcp' | 'mcp-shell'): FrameReply {
     let file: FrameFile | null;
     try {
       file = this.env.client.file(`${name}.js`);

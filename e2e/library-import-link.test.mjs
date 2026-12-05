@@ -459,7 +459,7 @@ describe('importing a shared artifact from its link on the home page', { skip: s
       assert.ok(await page.waitFor(`!${q(PRIMARY)}.disabled`, 5000), 'Make a copy is on');
       await clickOn(page, PRIMARY);
       assert.ok(
-        await page.waitFor(`${q(ALERT)}?.textContent === 'Only design canvases can be copied from claude.ai, and this is another kind of artifact.'`, 30000),
+        await page.waitFor(`${q(ALERT)}?.textContent === 'Only design canvases can be copied from claude.ai, and this is another kind of artifact. A Claude doc comes over another way: on claude.ai, export its tabs as Word or Markdown from its Export menu, then import the files into a doc here.'`, 30000),
         `the dialog says why: ${await page.evaluate(`${q(DIALOG)}?.innerText`)}`,
       );
       assert.ok(await page.waitFor(`!${q(INPUT)}.disabled && document.activeElement === ${q(INPUT)}`, 5000), 'the input has the keyboard again');

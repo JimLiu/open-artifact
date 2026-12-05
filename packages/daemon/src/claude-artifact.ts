@@ -11,6 +11,9 @@
  *
  * Claude's design canvases keep the files of Open Artifacts' design type: `project/canvas.json` and the `.dc.html`
  * artboards beside it. Only such a canvas is copied, and only its `project/` files (the rest is Claude's own editor).
+ * Anything else is refused (`unsupported`), saying what it is. A Claude doc's share holds only the Claude Docs viewer
+ * (a type whose `SKILL.md` names it `pages`), its text staying in Claude Docs: its refusal says to export the tabs on
+ * claude.ai and import the files into a doc here.
  * Every upload they name (`/_blob/<id>`) is read from the content origin's `/_blob/<id>` and becomes an upload of the
  * copy (`_blobs/<id>.<ext>`, the extension from its media type); an id that is not 32 hex digits gets one (the first
  * 32 of its bytes' sha256) and every reference to it is rewritten. An upload the origin no longer has (404, 403, 410)
@@ -48,6 +51,13 @@ export const CLAUDE_DESIGN_TYPE = 'design';
 /** What to give instead of a link this is not. */
 export const CLAUDE_LINK_FIX = 'Give the link of a design canvas shared on claude.ai: https://claude.ai/artifact/<id>, as its Share menu copies it.';
 
+/** The name the Claude Docs viewer gives itself in its `SKILL.md`: an artifact made from it is a Claude doc. */
+export const CLAUDE_DOCS_SKILL = 'pages';
+
+/** How to bring a Claude doc over instead: export its tabs on claude.ai, import the files into a doc here. */
+export const CLAUDE_DOC_FIX =
+  'On claude.ai, open the doc and export each tab you want from its Export menu as Word (.docx) or Markdown (.md); then import each file into a doc here (the docs type\'s import: Artifact {action: "call", url, name: "import", args: {file}}, or Import file… on the doc\'s page). Each file becomes a tab of the doc.';
+
 /** A Claude design canvas downloaded and checked, ready to be imported. */
 export interface ClaudeCopy {
   link: ClaudeArtifactLink;
@@ -77,6 +87,9 @@ const PAGE_MAX = 4 * 1024 * 1024;
 
 /** The largest `_files.json` read. */
 const LISTING_MAX = 8 * 1024 * 1024;
+
+/** The largest `SKILL.md` read, to tell a Claude doc from another artifact made from a type. */
+const SKILL_MAX = 256 * 1024;
 
 const VERSION = /^[A-Za-z0-9._-]{1,128}$/;
 const BLOB_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -244,12 +257,53 @@ const badEntry = (url: string, index: number): never => {
   throw badAnswer(`${url}: files[${index}] is not a path.`);
 };
 
+/** What {@link kindOf} says of an artifact made from a type it does not know by its files alone. */
+const OTHER_TYPE = 'an artifact of a type Open Artifacts does not copy';
+
 /** What a Claude artifact that is not a design canvas is, from its files, in a few words. */
 function kindOf(paths: ReadonlySet<string>): string {
   if (paths.has('project/deck.json')) return 'a slide deck';
   if (paths.has('project/design-system.json')) return 'a design system';
-  if ([...paths].some((path) => path.startsWith('artifact-type/'))) return 'an artifact of a type Open Artifacts does not copy';
+  if ([...paths].some((path) => path.startsWith('artifact-type/'))) return OTHER_TYPE;
   return 'a page';
+}
+
+/** The name the type of a Claude artifact gives itself, `name:` in its `SKILL.md`'s front matter, or `''`. */
+export function skillNameOf(text: string): string {
+  const front = /^﻿?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1] ?? '';
+  return /^name:[ \t]*(["']?)([^"'\r\n]*?)\1[ \t]*$/m.exec(front)?.[2]?.trim() ?? '';
+}
+
+/**
+ * Whether a Claude artifact made from a type is a Claude doc: what claude.ai shares of one is the docs viewer (the
+ * type's files and its `SKILL.md`, named {@link CLAUDE_DOCS_SKILL}), and the doc's text stays in Claude Docs. `false`
+ * when its `SKILL.md` cannot be read: the refusal then says less, and is a refusal all the same.
+ */
+async function isClaudeDoc(base: string, listed: readonly Listed[], ms: number): Promise<boolean> {
+  const skill = listed.find((entry) => entry.path === 'SKILL.md');
+  if (!skill || (skill.size !== undefined && skill.size > SKILL_MAX)) return false;
+  try {
+    const got = await fileOf(at(base, skill.path), skill, SKILL_MAX, ms, new AbortController().signal);
+    return got !== null && skillNameOf(got.bytes.toString('utf8')) === CLAUDE_DOCS_SKILL;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why the artifact is not copied: what it is, from its files; a Claude doc, told by its `SKILL.md` when its files alone
+ * do not say, says how to bring its tabs over instead.
+ */
+async function notACanvas(link: ClaudeArtifactLink, base: string, listed: readonly Listed[], paths: ReadonlySet<string>, ms: number): Promise<OpenArtifactsError> {
+  const kind = kindOf(paths);
+  if (kind === OTHER_TYPE && (await isClaudeDoc(base, listed, ms))) {
+    return new OpenArtifactsError('unsupported', `${link.pageUrl} is a Claude doc: its text stays in Claude Docs, and what claude.ai shares of it is only the viewer, so it cannot be copied from its link.`, {
+      fix: CLAUDE_DOC_FIX,
+    });
+  }
+  return new OpenArtifactsError('unsupported', `${link.pageUrl} is ${kind} on claude.ai, not a design canvas: Open Artifacts copies Claude's design canvases only.`, {
+    fix: 'Give the link of a Claude design (its project holds canvas.json), or ask for the artifact another way.',
+  });
 }
 
 /** One file from the content origin, at most `max` bytes, checked against its size and sha256 when they are known. */
@@ -318,11 +372,8 @@ export async function fetchClaudeCopy(source: string, o: ClaudeCopyOptions = {})
   const listed = await listingOf(frame, version, link, answerMs);
 
   const paths = new Set(listed.map((entry) => entry.path));
-  if (!paths.has('project/canvas.json')) {
-    throw new OpenArtifactsError('unsupported', `${link.pageUrl} is ${kindOf(paths)} on claude.ai, not a design canvas: Open Artifacts copies Claude's design canvases only.`, {
-      fix: 'Give the link of a Claude design (its project holds canvas.json), or ask for the artifact another way.',
-    });
-  }
+  const base = `${frame}/_f/${version}`;
+  if (!paths.has('project/canvas.json')) throw await notACanvas(link, base, listed, paths, answerMs);
   const project = new Map<string, Listed>();
   for (const entry of listed) {
     if (!entry.path.startsWith('project/') || project.has(entry.path)) continue;
@@ -335,7 +386,6 @@ export async function fetchClaudeCopy(source: string, o: ClaudeCopyOptions = {})
   }
   if (project.size > limits.files) throw new OpenArtifactsError('too_large', `The canvas holds ${project.size} files, more than a copy may hold (${limits.files}).`, { status: 413 });
 
-  const base = `${frame}/_f/${version}`;
   const data = new Map<string, Buffer>();
   let total = 0;
   const count = (bytes: number): void => {

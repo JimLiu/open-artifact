@@ -241,7 +241,7 @@ export interface SampleModule {
 
   /** A throw as its result: `Error: <message>`, within the size limit. */
   function thrownResult(name: string, error: unknown): Omit<SampleToolResult, 'id'> {
-    console.warn(`openArtifacts.sample: tool ${name} threw:`, error);
+    console.warn(`openArtifacts: page tool ${name} threw:`, error);
     const message = isRecord(error) && typeof error.message === 'string' ? error.message : String(error);
     let content = `Error: ${message}`;
     while (bytesOf(content) > SAMPLE_MAX_TOOL_RESULT_BYTES) content = content.slice(0, Math.floor(content.length * 0.9));

@@ -1619,6 +1619,7 @@ function ExportRow({
   disabled,
   reason,
   more,
+  prints,
   onPick,
 }: {
   kind: FormatKind;
@@ -1627,6 +1628,8 @@ function ExportRow({
   disabled?: boolean | undefined;
   reason?: string | undefined;
   more?: boolean | undefined;
+  /** It opens the browser's print dialog: nothing downloads. */
+  prints?: boolean | undefined;
   onPick: () => void;
 }) {
   return (
@@ -1646,7 +1649,7 @@ function ExportRow({
         <span className="truncate">{label}</span>
         {description ? <span className="text-xs text-fg-muted">{description}</span> : null}
       </span>
-      {more ? <ChevronRight className="size-4 shrink-0 text-fg-muted" /> : <Download className="size-[18px] shrink-0 text-fg-muted" />}
+      {more ? <ChevronRight className="size-4 shrink-0 text-fg-muted" /> : prints ? null : <Download className="size-[18px] shrink-0 text-fg-muted" />}
     </button>
   );
 }
@@ -1674,10 +1677,11 @@ function ExportRows() {
           key={entry.key}
           kind={formatKind(entry.kind)}
           label={entry.label}
-          description={entry.description ?? (entry.interactive ? t('exportOptions') : undefined)}
+          description={entry.description ?? (entry.prints ? t('printDescription') : entry.interactive ? t('exportOptions') : undefined)}
           disabled={entry.disabled}
           reason={entry.disabledReason ?? whyText(entry.why, agent)}
           more={entry.more}
+          prints={entry.prints}
           onPick={() => exportFormat(entry)}
         />
       ))}

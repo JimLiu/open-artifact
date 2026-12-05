@@ -172,7 +172,9 @@ claude.ai 上分享的设计画布的链接（`https://claude.ai/artifact/<id>`�
 片段会被忽略）也用同样的方法复制，得到一个 `design` 作品：`Artifact {action: "import", source: "<链接>"}`，或
 `open-artifacts import <链接>`。`copied_from` 是 claude.ai 的页面；claude.ai 上已经没有的上传素材不会进副本，`notes` 会写明。
 只有 Claude 的设计画布能这样复制：别的 claude.ai 作品（幻灯片、设计系统、普通页面）会被以 `unsupported` 拒绝；没有分享给
-任何拿到链接的人的，会被以 `not_found` 拒绝（告诉用户请所有者这样分享）。评论和作品存的数据不会带过来（见
+任何拿到链接的人的，会被以 `not_found` 拒绝（告诉用户请所有者这样分享）。Claude 文档同样以 `unsupported` 拒绝，因为它的正文
+留在 Claude Docs 里：`fix` 会说在 claude.ai 上导出每个 tab（文档的 Export 菜单，Word 或 Markdown），再把文件导入一个 `docs`
+作品（`import`，每个文件一个 tab）；向用户要这些文件。评论和作品存的数据不会带过来（见
 [Design](types/design.zh-CN.md#把-claudeai-上的设计搬过来)）。
 
 ## 6. 安全与权限边界

@@ -110,7 +110,7 @@ Comment threads are kept in `<root>/comments.json`; the person writes them in th
 - `list()`, `create({ anchor, label, text })`, `reply(threadId, text)`, `resolve(threadId, resolved?)`,
   `delete(threadId, commentId?)`.
 - `sendToAgent(…)`, `canSendToAgent()`: send a thread to the agent.
-- `onSendToAgent(listener)` returns an unsubscribe function. Return `{ handled: true, reply }` to finish the send locally, or `{ reply, handoffNote }` to continue. The first valid reply (500 UTF-8 bytes) and page note (2,000 UTF-8 bytes) are kept on an unhandled send. The note is quoted as page data in the agent's message.
+- `onSendToAgent(listener)` returns an unsubscribe function. Return `{ handled: true, reply }` to finish the send locally, or `{ reply }` to let it continue to the agent. On an unhandled send, the first valid reply (500 UTF-8 bytes) is kept; the agent gets only the person's comment.
 - `openComposer(…)`, `anchorFor(element, event)`, `customAnchors(…)`: let the page place comments itself.
 
 ### `sample`: ask a model to write

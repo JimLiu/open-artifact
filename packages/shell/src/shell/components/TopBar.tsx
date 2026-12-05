@@ -1,7 +1,7 @@
 /**
  * The Shell's bar: the title menu, the working indicator and the page's save
- * state on the left; who else is here, History, Share, comments, Ask agent
- * and Close on the right. A snapshot view (`boot.snapshot`) shows the home
+ * state on the left; who else is here, History, Share, Translate (when the page
+ * can be translated), comments, Ask agent and Close on the right. A snapshot view (`boot.snapshot`) shows the home
  * link, the title (which opens the snapshot's menu) and the read-only mark on
  * the left, and the embedding page's main action on the right.
  */
@@ -23,6 +23,7 @@ import { Peers } from './Peers.tsx';
 import { SharePanel } from './SharePanel.tsx';
 import { CommentsButton } from './CommentsButton.tsx';
 import { TitleMenu } from './TitleMenu.tsx';
+import { TranslateButton } from './TranslateButton.tsx';
 import { AiBadge } from './AiBadge.tsx';
 import { SnapshotBrand, SnapshotMain, SnapshotReadOnly, SnapshotTitleMenu } from './SnapshotBar.tsx';
 import { useSnapshot } from '../snapshot.ts';
@@ -167,6 +168,7 @@ export function TopBar() {
         {bar.history && !docs ? <HistoryButton /> : null}
         {bar.share ? <SharePanel /> : null}
         {bar.history && docs ? <HistoryButton /> : null}
+        <TranslateButton />
         {bar.comments ? <CommentsButton comments={comments} command={command} disabled={!commentsReady} readOnly={bar.comments === 'read'} /> : null}
         {bar.ask ? <AskButton /> : null}
         {bar.account && cloud ? <Account cloud={cloud} /> : null}

@@ -328,7 +328,42 @@ describe('window.claude', () => {
     return win;
   }
 
-  it('collects a page reply and context independently and discards both when a later listener handles the send', async () => {
+  it('keeps asking for the shell while the document is still parsing, up to 35 seconds into the page', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let now = 0;
+    const page = (readyState: string) => {
+      const asked: number[] = [];
+      const win = run(w => {
+        w.parent = { postMessage: (packet: Record<string, unknown>) => { if (packet.__frame_connect) asked.push(now); } };
+        (w.document as Record<string, unknown>).readyState = readyState;
+        w.performance = { now: () => now };
+      });
+      return { asked, win };
+    };
+    const wait = (ms: number) => {
+      for (let left = ms; left > 0; left -= 400) {
+        now += 400;
+        t.mock.timers.tick(400);
+      }
+    };
+
+    const loaded = page('complete');
+    wait(60_000);
+    assert.ok(loaded.asked.at(-1)! < 10_000, 'a parsed page gives up after ten seconds');
+
+    now = 0;
+    const parsing = page('loading');
+    wait(60_000);
+    assert.ok(parsing.asked.at(-1)! >= 44_000 && parsing.asked.at(-1)! < 45_200, 'still parsing: ten seconds past the 35-second limit');
+
+    now = 0;
+    const asking = page('loading');
+    void asking.win.openArtifacts.use('artifact');
+    wait(60_000);
+    assert.ok(asking.asked.at(-1)! < 10_000, 'a page waiting on a capability is not kept waiting longer');
+  });
+
+  it('keeps the first page reply, passes nothing else the page returns, and lets a later listener handle the send', async () => {
     type Packet = Record<string, any>;
     const replies: Packet[] = [];
     const parent = { postMessage: (packet: Packet) => { if (packet.__open_artifacts_comments_sent && !packet.pending) replies.push(packet); } };
@@ -342,9 +377,10 @@ describe('window.claude', () => {
     const comments = await win.openArtifacts.use('comments');
     comments.onSendToAgent(() => { throw new Error('listener exited'); });
     comments.onSendToAgent(async () => { throw new Error('listener rejected'); });
-    comments.onSendToAgent(() => ({ handoffNote: '界'.repeat(667), reply: '   ' }));
+    comments.onSendToAgent(() => ({ reply: '   ' }));
     comments.onSendToAgent(() => ({ handoffNote: 'page context' }));
-    comments.onSendToAgent(() => ({ handoffNote: 'later context', reply: 'the first reply' }));
+    comments.onSendToAgent(() => ({ reply: 'the first reply' }));
+    comments.onSendToAgent(() => ({ reply: 'a later reply' }));
     const send = async () => {
       receive({ __open_artifacts_comments: true, op: 'send', ticket: 't', payload: { text: 'user comment' } });
       await new Promise(resolve => setImmediate(resolve));
@@ -353,13 +389,12 @@ describe('window.claude', () => {
     };
     const unhandled = await send();
     assert.equal(unhandled.handled, false);
-    assert.equal(unhandled.handoffNote, 'page context');
     assert.equal(unhandled.reply, 'the first reply');
-    comments.onSendToAgent(() => ({ handled: true, reply: 'handled locally', handoffNote: 'discard' }));
+    assert.deepEqual(Object.keys(unhandled).sort(), ['__open_artifacts_comments_sent', 'handled', 'reply', 'ticket']);
+    comments.onSendToAgent(() => ({ handled: true, reply: 'handled locally' }));
     const handled = await send();
     assert.equal(handled.handled, true);
     assert.equal(handled.reply, 'handled locally');
-    assert.equal(handled.handoffNote, undefined);
   });
 
   it('shares the deferred grant between the artifact name and its self alias', async () => {

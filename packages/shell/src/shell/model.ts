@@ -27,6 +27,7 @@ import {
   type ShareRole,
   type ShareView,
   type ShellBoot,
+  type TranslateStatus,
 } from '@openartifactsai/protocol';
 import { isCloudShared } from '../lib/cloud.ts';
 
@@ -911,6 +912,8 @@ export function saveIndicator(report: ChromeReport): SaveIndicator {
 
 const FORMAT_NAMES: Record<string, string> = {
   pdf: 'PDF',
+  // The browser's print dialog, offered for a page that declares no exports: most people save a PDF with it.
+  print: 'PDF',
   pptx: 'PowerPoint',
   docx: 'Word',
   xlsx: 'Excel',
@@ -947,6 +950,8 @@ export interface ExportEntry {
   interactive: boolean;
   /** The row opens something first: a chevron instead of the download arrow. */
   more: boolean;
+  /** The row opens the browser's print dialog: no download arrow. */
+  prints: boolean;
   disabled: boolean;
   why?: ChromeWhy;
   /** Why it is disabled, in the page's words (wins over `why`). */
@@ -959,7 +964,8 @@ export function exportEntries(report: ChromeReport): ExportEntry[] {
   const out: ExportEntry[] = [];
   for (const f of report.formats ?? []) {
     const name = f.label ?? FORMAT_NAMES[f.format] ?? f.format.toUpperCase();
-    const base = { kind: `${name} ${f.format}`, format: f.format, interactive: !!f.interactive, more: !!(f.more || f.interactive), ...(f.why ? { why: f.why } : {}) };
+    const more = !!(f.more || f.interactive);
+    const base = { kind: `${name} ${f.format}`, format: f.format, interactive: !!f.interactive, more, prints: f.format === 'print' && !more, ...(f.why ? { why: f.why } : {}) };
     if (f.variants?.length) {
       for (const v of f.variants) {
         const off = !!f.disabled || !!v.disabled;
@@ -987,4 +993,86 @@ const REQUEST_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01
 /** A fresh export request id (matches `CHROME_REQUEST`). */
 export function exportRequestId(random: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))): string {
   return [...random(24)].map((b) => REQUEST_ALPHABET[b % REQUEST_ALPHABET.length]).join('');
+}
+
+// ---- page translation ----------------------------------------------------------------------------------------------
+
+/** The base language of a tag (`pt-BR` → `pt`), lower-case; `''` for none. */
+export const baseLanguage = (tag: string | null | undefined): string => (tag ?? '').toLowerCase().split('-')[0];
+
+/** Most texts in one `translate_text`, and the longest text the Shell's translator takes. */
+export const TRANSLATE_TEXTS_MAX = 32;
+export const TRANSLATE_TEXT_MAX = 100_000;
+
+/** A `translate_text`'s texts the Shell will translate: 1 to {@link TRANSLATE_TEXTS_MAX} strings, none too long. */
+export function translatableTexts(texts: unknown): texts is string[] {
+  return Array.isArray(texts) && texts.length >= 1 && texts.length <= TRANSLATE_TEXTS_MAX && texts.every((x) => typeof x === 'string' && x.length <= TRANSLATE_TEXT_MAX);
+}
+
+/** Texts done of all, as a whole percent from 0 to 100; `null` when the numbers do not say. */
+export function progressPercent(progress: TranslateStatus['progress'] | null | undefined): number | null {
+  if (!progress || !Number.isFinite(progress.done) || !Number.isFinite(progress.total) || progress.total <= 0) return null;
+  return Math.round(Math.min(Math.max(progress.done / progress.total, 0), 1) * 100);
+}
+
+/** A language pack download's `progress` event as a percent; `null` when it does not say enough. */
+export function downloadPercent({ loaded, total }: { loaded?: number; total?: number }): number | null {
+  if (typeof loaded !== 'number' || !Number.isFinite(loaded) || loaded < 0) return null;
+  if (typeof total === 'number' && Number.isFinite(total) && total > 1 && loaded <= total) return Math.round((loaded / total) * 100);
+  return loaded <= 1 ? Math.round(loaded * 100) : null;
+}
+
+/** What the toast says when a translation fails with `error`. */
+export function translateFailure(error: string): 'translateUnavailable' | 'translateTooLong' | 'translateFailed' {
+  if (error === 'engine-unavailable') return 'translateUnavailable';
+  if (error === 'engine-timeout') return 'translateTooLong';
+  return 'translateFailed';
+}
+
+/** The Shell's translator could not be made for a reason that may pass (not a timeout, not a refusal). */
+export const translatorNotReady = (error: string): boolean => error !== 'engine-timeout' && error !== 'NotAllowedError';
+
+/** What the Shell knows of the page's translation. */
+export interface TranslateView {
+  /** The page's language, as it last said; `null` when it could not tell. */
+  lang: string | null;
+  /** The page has words it could translate into the viewer's language. */
+  usable: boolean;
+  phase: 'idle' | 'downloading' | 'translating' | 'translated';
+  /** Texts done of all, while translating. */
+  progress: { done: number; total: number } | null;
+  /** Percent of the language pack, while downloading. */
+  download: number | null;
+  /** The last try failed as not ready yet: the button offers to try again. */
+  retry: boolean;
+}
+
+export const TRANSLATE_START: TranslateView = { lang: null, usable: false, phase: 'idle', progress: null, download: null, retry: false };
+
+/**
+ * A probe's answer. Once the page said it can be translated (`settled`), later answers count only when nothing is
+ * under way and the page now says it is in the viewer's language. Returns the new view and whether it is settled, or
+ * `null` to leave things as they are.
+ */
+export function afterProbe(view: TranslateView, status: TranslateStatus, settled: boolean, viewer: string): { view: TranslateView; settled: boolean } | null {
+  if (settled && (view.phase !== 'idle' || typeof status.lang !== 'string' || baseLanguage(status.lang) !== baseLanguage(viewer))) return null;
+  const lang = typeof status.lang === 'string' || status.lang === null ? status.lang : view.lang;
+  const usable = status.usable === true;
+  const phase = view.phase === 'idle' && (status.state === 'translated' || status.state === 'translating') ? status.state : view.phase;
+  return { view: { ...view, lang, usable, phase }, settled: usable && typeof status.lang === 'string' };
+}
+
+/** What the bar's translation button shows, or `null` for no button. */
+export type TranslateButton =
+  | { kind: 'busy'; key: 'translateDownloading' | 'translateWorking'; percent: number | null }
+  | { kind: 'revert' }
+  | { kind: 'translate'; retry: boolean };
+
+/** The button for `view` and a viewer reading `viewer`: none unless the page is in another language it can leave. */
+export function translateButton(view: TranslateView, viewer: string): TranslateButton | null {
+  if (!view.usable || !view.lang || baseLanguage(view.lang) === baseLanguage(viewer)) return null;
+  if (view.phase === 'downloading') return { kind: 'busy', key: 'translateDownloading', percent: view.download };
+  if (view.phase === 'translating') return { kind: 'busy', key: 'translateWorking', percent: progressPercent(view.progress) };
+  if (view.phase === 'translated') return { kind: 'revert' };
+  return { kind: 'translate', retry: view.retry };
 }

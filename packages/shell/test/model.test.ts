@@ -398,6 +398,12 @@ describe('the page report (chrome protocol)', async () => {
     assert.ok(exportEntries({ hasContent: false, formats: [{ format: 'pdf' }] }).every((r) => r.disabled));
   });
 
+  it('shows the print dialog row as PDF, with no download arrow', () => {
+    const [row] = exportEntries(normalizeReport({ formats: [{ format: 'print' }] }));
+    assert.deepEqual([row?.label, row?.prints, row?.more, row?.kind], ['PDF', true, false, 'PDF print']);
+    assert.equal(exportEntries({ formats: [{ format: 'pdf' }] })[0]?.prints, false);
+  });
+
   it('keeps up to 16 variants (Design has 9 PNG sizes) and drops the rest', () => {
     const variants = Array.from({ length: 20 }, (_, i) => ({ id: `png_${i}`, label: `@${i}x` }));
     const report = normalizeReport({ formats: [{ format: 'png', variants }] });

@@ -35,7 +35,12 @@ import type { McpPageHost, McpPageModule } from './mcp.ts';
 
 (() => {
   'use strict';
-  const w = window as Window & { __OPEN_ARTIFACTS_FRAME?: FrameBoot; openArtifacts?: FramePageRuntime & { __openArtifactsFrame?: boolean } };
+  const w = window as Window & {
+    __OPEN_ARTIFACTS_FRAME?: FrameBoot;
+    /** What init said that the page module (client/page.ts) uses: it may start after init came. */
+    __openArtifactsShellInit?: { hostKeys: unknown; hostVisible: unknown };
+    openArtifacts?: FramePageRuntime & { __openArtifactsFrame?: boolean };
+  };
   function isRecord(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === 'object';
   }
@@ -46,6 +51,8 @@ import type { McpPageHost, McpPageModule } from './mcp.ts';
   const parentWin = window.parent;
   const framed = !!SHELL && !!parentWin && parentWin !== window;
   const INIT_TIMEOUT_MS = 10_000;
+  /** While the document is still parsing (and nothing waits on a capability), the wait for the shell starts over, up to this far into the page's life. */
+  const INIT_PARSING_LIMIT_MS = 35_000;
   const WANT_TIMEOUT_MS = 10_000;
   const ACKED_MS = 900_000;
   const BUDGET_MAX_MS = 600_000;
@@ -136,6 +143,7 @@ import type { McpPageHost, McpPageModule } from './mcp.ts';
     initDone = true;
     if (packet) {
       if (typeof packet.brokerGen === 'number') brokerGen = packet.brokerGen;
+      w.__openArtifactsShellInit = { hostKeys: packet.hostKeys, hostVisible: packet.hostVisible };
       const grants = new Set<string>();
       if (isRecord(packet.capabilities)) {
         for (const [name, grant] of Object.entries(packet.capabilities)) {
@@ -200,9 +208,10 @@ import type { McpPageHost, McpPageModule } from './mcp.ts';
       if (cap === 'assets') msg.holds = true;
       const activation = cap === 'comments' || ACTIVATED[`${cap}.${method}`] === true;
       try {
-        if (transfer && transfer.length) parentWin.postMessage(msg, { targetOrigin: SHELL, transfer });
-        else if (activation) parentWin.postMessage(msg, { targetOrigin: SHELL, includeUserActivation: true } as WindowPostMessageOptions);
-        else parentWin.postMessage(msg, SHELL);
+        const options: WindowPostMessageOptions & { includeUserActivation?: boolean } = { targetOrigin: SHELL };
+        if (transfer && transfer.length) options.transfer = transfer;
+        if (activation) options.includeUserActivation = true;
+        parentWin.postMessage(msg, options);
       } catch (e) {
         pending.delete(id);
         p.reject({ code: 'invalid_argument', message: String((e as Error)?.message || e) });
@@ -306,6 +315,7 @@ import type { McpPageHost, McpPageModule } from './mcp.ts';
     const tick = (): void => {
       if (initDone) return;
       post({ __frame_connect: true, contract: boot.contract, key: boot.key });
+      if (document.readyState === 'loading' && !initWaiters.length && performance.now() < INIT_PARSING_LIMIT_MS) tries = 0;
       if (++tries * 400 < INIT_TIMEOUT_MS) setTimeout(tick, 400);
       else finishInit(null);
     };
@@ -961,7 +971,6 @@ import type { McpPageHost, McpPageModule } from './mcp.ts';
 
   async function answerCommentSend(ticket: string, payload: PageCommentSend): Promise<void> {
     let reply: string | undefined;
-    let handoffNote: string | undefined;
     for (const listener of [...sendListeners]) {
       if (!sendListeners.has(listener)) continue;
       try {
@@ -971,12 +980,11 @@ import type { McpPageHost, McpPageModule } from './mcp.ts';
           return;
         }
         reply ??= commentResponseText(result?.reply, 500);
-        handoffNote ??= commentResponseText(result?.handoffNote, 2000);
       } catch {
         // Other listeners and the person's original send can still proceed.
       }
     }
-    post({ __open_artifacts_comments_sent: true, ticket, handled: false, reply, handoffNote });
+    post({ __open_artifacts_comments_sent: true, ticket, handled: false, reply });
   }
   let fallbackOn = false;
   /** The editor kit's comment cursor (COMMENT_CURSOR in editor-kit's CommentViews.tsx), spelled out: this script imports nothing. */

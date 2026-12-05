@@ -42,7 +42,6 @@ export interface PageCommentSend {
 export interface PageCommentDecision {
   handled?: boolean;
   reply?: string;
-  handoffNote?: string;
 }
 export type PageCommentListener = (payload: PageCommentSend) => void | PageCommentDecision | Promise<void | PageCommentDecision>;
 

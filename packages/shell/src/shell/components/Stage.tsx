@@ -91,7 +91,7 @@ export function PageFrame() {
         name={SHELL_FRAME_NAME}
         src={src}
         title={boot.title}
-        allow="clipboard-read; clipboard-write; fullscreen"
+        allow="clipboard-read; clipboard-write; fullscreen; translator; language-detector"
         // A restricted static type's page (installed, or a project not trusted yet): no popups, no top navigation.
         sandbox={boot.pageKind === 'static' && boot.sandbox ? boot.sandbox : undefined}
         onLoad={onLoad}

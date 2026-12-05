@@ -41,6 +41,7 @@ Or start with no agent: on the home page, click the **Docs** tile under **Make s
 - **Review suggestions**: Accept or reject proposed edits inline, or pin comments on words/suggestions and click **Send to agent**. In an existing thread, leave **Send to agent** checked to send your follow-up, or uncheck it to leave a comment for people. If the connection drops, Docs sends your comment or reply when it reconnects. A new comment keeps the selection you made when you sent it. If those words are deleted before it goes out, it isn't posted: the comment box tells you so and keeps what you wrote, and a comment sent after reconnecting shows as not posted, with its words to copy.
 - **Comments**: `@` mentions a person or the agent (a comment that mentions the agent goes to it). Assign a thread from its menu, or check **Assign to** when your comment mentions one person. The comments list filters by **Open**, **Involving you**, **Resolved** and **All**, and marks replies you haven't read.
 - **Import files**: Ask your agent to import an existing `.md`, `.docx`, or `.pdf` as a new tab.
+- **Bring a Claude doc over**: A doc on claude.ai cannot be copied from its link (its text stays in Claude Docs). Export each tab from its Export menu as Word or Markdown, then import the files into one doc here: each becomes a tab.
 - **Export**: Open **Share → Export** to download Markdown, Word (`.docx`), PDF, or HTML. In a doc with several tabs, Word and PDF ask whether to export the open tab or all tabs.
 
 ## How to use (for agents)
