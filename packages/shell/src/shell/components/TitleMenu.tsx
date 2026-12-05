@@ -1,6 +1,6 @@
 /**
  * The title button and the artifact's menu under it (Switch artifact,
- * Share, Export, AI models, the page's own actions, Pin, Rename, Duplicate, Version
+ * Share, Export, AI models, the page's own actions, Pin, Rename, Edit thumbnail, Duplicate, Version
  * history, Storage, Delete…), or the rename field in its place.
  */
 
@@ -15,6 +15,7 @@ import {
   ExternalLink,
   Folder,
   History,
+  Image,
   LayoutGrid,
   Link,
   List,
@@ -323,6 +324,11 @@ export function TitleMenu() {
         {canRename ? (
           <MenuItem icon={<Pencil className="size-3.5" />} disabled={boot.type === 'docs' && !actionOf(report, 'rename_doc')} onSelect={() => boot.type === 'docs' ? runAction('rename_doc') : store.setRenaming(true)}>
             {t('rename')}
+          </MenuItem>
+        ) : null}
+        {canRename && local && !boot.typeServer ? (
+          <MenuItem icon={<Image className="size-3.5" />} onSelect={() => store.openDetails('thumbnail')}>
+            {t('detailsEditThumbnail')}
           </MenuItem>
         ) : null}
         {local ? (

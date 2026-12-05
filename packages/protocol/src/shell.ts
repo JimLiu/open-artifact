@@ -270,6 +270,11 @@ export type ChromeCommand =
   /** Runs a declared, enabled action. */
   | { cmd: 'action'; id: string }
   /**
+   * Renames the artifact, for a page that keeps its own title (one that declares the `rename_doc` action): the Shell's
+   * Edit details sends the new title here instead of to the library.
+   */
+  | { cmd: 'rename'; title: string }
+  /**
    * Exports a declared format (and variant). `request` matches
    * {@link CHROME_REQUEST}; the page answers with `chrome_export`.
    */

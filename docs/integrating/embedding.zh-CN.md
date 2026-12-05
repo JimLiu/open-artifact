@@ -149,6 +149,8 @@ if (oa.features.includes('view.context')) {
 
 给 `embedArtifact` 传 `capture`（视图的一张 JPEG）和 `saveThumbnail`（通过适配器的 `saveThumbnail(url, jpeg)` 保存）。kit 在 Shell 就绪 2 秒后截一次，之后位置变化时最多每分钟截一次。浏览器页面不应持有 daemon 令牌：把字节发给你的适配器，在那里保存。
 
+用户也可以自己选缩略图（分享面板里的“编辑详情”）。这时作品库显示他选的那张（作品带 `thumbnailPicked`），你保存的截图照样留着，等他改回自动截取的那张时再用，所以你照常截图就行。
+
 ## 作品库页面
 
 `embedLibrary(iframe, { url, harness, workspace, onOpenArtifact, … })` 嵌入 daemon 的首页，只列出你的 harness 或某个工作目录的作品（也包括为这个工作目录所在项目创建的作品，不管文件夹在哪：见[作品放在哪里](../settings.zh-CN.md)）。有 `onOpenArtifact` 时，点击会给你发 `open_artifact`，而不是跳转，由你在自己的面板里显示作品。

@@ -198,6 +198,10 @@ Give `embedArtifact` a `capture` (a JPEG of the view) and a `saveThumbnail` (sto
 `saveThumbnail(url, jpeg)`). The kit captures 2 seconds after the Shell is ready, then after a place change at most once
 a minute. A browser page should not hold the daemon token: send the bytes to your adapter and save them there.
 
+A person can choose the thumbnail themselves (Edit details in the Share panel). The Library then shows that one
+(`thumbnailPicked` on the artifact) and keeps the ones you save for when they go back to the captured one, so you go
+on capturing as before.
+
 ## The library page
 
 `embedLibrary(iframe, { url, harness, workspace, onOpenArtifact, … })` embeds the daemon's home page, listing only your
