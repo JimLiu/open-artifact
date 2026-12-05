@@ -1,6 +1,7 @@
 // End-to-end test of making an artifact without an agent, in Chrome: a real daemon (in this process, from source, in a
 // temporary home) and no agent session at all. The home page's (the library page's) Docs tile makes a blank doc, which
-// opens in its editor rather than the empty state with the hand-over prompt; an empty whiteboard made earlier opens on
+// opens in its editor rather than the empty state with the hand-over prompt, and its New button (+) lists the types
+// only, one of them making it as its tile does; an empty whiteboard made earlier opens on
 // the empty state, and its "Start blank" opens the editor. An empty design's hand-over prompt carries what the person types it should be. A blank Design System's "Start by hand" goes to its Colors section. The Design
 // tile makes an empty design, for an agent. What is sent from a blank doc no session owns waits, and a session that adopts it
 // later gets it; with a session online, the Ask pane hands the artifact to it and it gets the message at once. An empty
@@ -177,6 +178,28 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
       assert.deepEqual(home.problems, []);
     } finally {
       await home.close();
+    }
+  });
+
+  it('the New button at the end of the tab row lists the types only (no New session here); one of them makes it as its tile does', T, async () => {
+    const page = await loadHome();
+    try {
+      assert.deepEqual(page.problems, []);
+      await clickOn(page, '.oa-tabbar .oa-tools .oa-tool[aria-label=New]');
+      assert.ok(await page.waitFor("!!document.querySelector('.oa-menu [role=menuitem]')", 10000), 'the New menu opens');
+      const items = await page.evaluate("[...document.querySelectorAll('.oa-menu [role=menuitem]')].map(b => b.dataset.type ?? b.textContent.trim())");
+      const tiles = await page.evaluate("[...document.querySelectorAll('.oa-tile[data-type]')].map(b => b.dataset.type)");
+      assert.deepEqual(items, tiles, 'the menu is the types, as the tiles are');
+      assert.equal(await page.evaluate("!!document.querySelector('.oa-menu .oa-menu-rule')"), false);
+      await clickOn(page, '.oa-menu [role=menuitem][data-type=sheets]');
+      assert.ok(await page.waitFor(IN_EDITOR, 30000), `not in the editor: ${await page.evaluate('location.href')}`);
+      const record = ctx.daemon.store.require(await page.evaluate("location.pathname.split('/')[2]"));
+      assert.equal(record.type, 'sheets');
+      assert.match(record.title, /^Untitled /);
+      assert.equal(record.owner, null);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
     }
   });
 

@@ -383,14 +383,17 @@ function ActionsMenu({
   );
 }
 
-function CreateMenu({ anchor, tiles, canCreate, t, onClose, create }: { anchor: HTMLElement; tiles: readonly TypeTile[]; canCreate: boolean; t: Translate; onClose(): void; create(type?: string): void }) {
+/** The New menu: a new session (when the host starts one with no type), then each type. */
+function CreateMenu({ anchor, tiles, canCreate, session, t, onClose, create }: { anchor: HTMLElement; tiles: readonly TypeTile[]; canCreate: boolean; session: boolean; t: Translate; onClose(): void; create(type?: string): void }) {
   return (
     <Menu anchor={anchor} label={t('create.new')} onClose={onClose}>
-      <button type="button" className="oa-menu-item" role="menuitem" disabled={!canCreate} onClick={() => create()}>
-        <Icon d={ICON.chat} />
-        <span className="oa-menu-label">{t('create.session')}</span>
-      </button>
-      {tiles.length > 0 && <div className="oa-menu-rule" role="separator" />}
+      {session && (
+        <button type="button" className="oa-menu-item" role="menuitem" disabled={!canCreate} onClick={() => create()}>
+          <Icon d={ICON.chat} />
+          <span className="oa-menu-label">{t('create.session')}</span>
+        </button>
+      )}
+      {session && tiles.length > 0 && <div className="oa-menu-rule" role="separator" />}
       {tiles.map((tile) => (
         <button key={tile.id} type="button" className="oa-menu-item" role="menuitem" data-type={tile.id} onClick={() => create(tile.id)} style={typeStyle(tile.id)}>
           <span className="oa-menu-glyph">
@@ -693,6 +696,11 @@ export interface ArtifactsPageProps {
   searchButton?: boolean;
   /** The New button in the heading, with `canCreate` (default `true`). The tiles stay either way. */
   createButton?: boolean;
+  /**
+   * The New menu's first item, a new session with no type (default `true`). Off for a host whose `create` makes an
+   * artifact of a type and starts no session (the daemon's own page): its menu lists the types only.
+   */
+  createSession?: boolean;
   /** The type tiles in groups, each under its own heading, instead of one row under "Make something new" (default: one row). */
   tileGroups?: readonly TileGroup[];
   /** The host's look, on the page's root as `data-theme`: `dark` draws the dark one. */
@@ -711,7 +719,7 @@ export interface ArtifactsPageProps {
 }
 
 /** The page. */
-export function ArtifactsPage({ canCreate, theme, platform, searchButton = true, createButton = true, tileGroups, headingTools, cardActions, settingsSections }: ArtifactsPageProps) {
+export function ArtifactsPage({ canCreate, theme, platform, searchButton = true, createButton = true, createSession = true, tileGroups, headingTools, cardActions, settingsSections }: ArtifactsPageProps) {
   const { t, settings: settingsRoutes } = usePageEnv();
   const sessionTitle = useSessionTitle();
   const status = usePage((s) => s.status);
@@ -1059,6 +1067,7 @@ export function ArtifactsPage({ canCreate, theme, platform, searchButton = true,
           anchor={popup.anchor}
           tiles={tiles}
           canCreate={canCreate}
+          session={createSession}
           t={t}
           onClose={closePopup}
           create={(type) => {
