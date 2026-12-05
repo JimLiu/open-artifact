@@ -15,6 +15,8 @@ import { bootAsKept } from './snapshot.ts';
 
 /** Which tab of the Share panel shows. */
 export type ShareTab = 'share' | 'export';
+/** Edit details in the Share panel: the title and the thumbnail, or (from the title menu) the thumbnail alone. */
+export type ShareDetails = 'all' | 'thumbnail';
 
 type RememberedChrome = Pick<ChromeReport, 'history' | 'comments'>;
 
@@ -132,6 +134,8 @@ export interface ShellState {
   /** The Share panel is open. */
   shareOpen: boolean;
   shareTab: ShareTab;
+  /** Edit details is open in the Share panel in place of its tabs; `null` when it is not. */
+  shareDetails: ShareDetails | null;
   /**
    * The Export tab was asked for before the page reported its formats: the
    * panel shows it as soon as they come (until it closes or the tab changes).
@@ -194,6 +198,10 @@ export interface ShellActions {
   openShare(tab: ShareTab, options?: { wait?: boolean }): void;
   closeShare(): void;
   setShareTab(tab: ShareTab): void;
+  /** Opens Edit details: in the open panel, or (the title menu's Edit thumbnail) a panel that opens for it. */
+  openDetails(details: ShareDetails): void;
+  /** Back from Edit details to the panel's tabs. */
+  closeDetails(): void;
   patchShare(patch: Partial<ShareState>): void;
   patchPublish(patch: Partial<PublishState>): void;
   patchWebShare(patch: Partial<WebShareState>): void;
@@ -237,6 +245,7 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   menuOpen: false,
   shareOpen: false,
   shareTab: 'share',
+  shareDetails: null,
   exportWanted: false,
   share: EMPTY_SHARE,
   publish: EMPTY_PUBLISH,
@@ -295,11 +304,22 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
         shareOpen: true,
         menuOpen: false,
         shareTab: exportNow ? 'export' : 'share',
+        shareDetails: null,
         exportWanted: tab === 'export' && !exportNow && !!options?.wait,
         share: state.shareOpen ? state.share : { ...EMPTY_SHARE, view: state.share.view, unsupported: state.share.unsupported },
       };
     }),
-  closeShare: () => set({ shareOpen: false, exportWanted: false }),
+  closeShare: () => set({ shareOpen: false, shareDetails: null, exportWanted: false }),
+  openDetails: (details) =>
+    set((state) => ({
+      shareOpen: true,
+      menuOpen: false,
+      shareDetails: details,
+      shareTab: 'share',
+      exportWanted: false,
+      share: state.shareOpen ? state.share : { ...EMPTY_SHARE, view: state.share.view, unsupported: state.share.unsupported },
+    })),
+  closeDetails: () => set({ shareDetails: null }),
   setShareTab: (tab) => set((state) => ({ shareTab: tab === 'export' && !hasExportTab(state.report) ? 'share' : tab, exportWanted: false })),
   patchShare: (patch) => set((state) => ({ share: { ...state.share, ...patch } })),
   patchPublish: (patch) => set((state) => ({ publish: { ...state.publish, ...patch } })),
@@ -309,7 +329,7 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   setAskStatus: (askStatus) => set({ askStatus }),
   setRenaming: (renaming) => set({ renaming, menuOpen: false }),
   setConfirmingDelete: (confirmingDelete) => set({ confirmingDelete }),
-  closePopups: () => set({ menuOpen: false, shareOpen: false, exportWanted: false }),
+  closePopups: () => set({ menuOpen: false, shareOpen: false, shareDetails: null, exportWanted: false }),
   addGrantAsk: (event) => set((state) => {
     const grantAsks = state.boot ? withAsk(state.grantAsks, event, state.boot.id) : state.grantAsks;
     return grantAsks === state.grantAsks ? {} : { grantAsks };

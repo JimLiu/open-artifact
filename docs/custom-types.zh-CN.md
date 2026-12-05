@@ -24,7 +24,7 @@
 
 同一个 id，离得更近的文件夹优先：项目的盖过你自己的，你自己的盖过额外的，额外的盖过安装的。安装的类型永远不能用
 内置类型的 id。`open-artifacts types list` 列出每个类型的 `scope`、`source`（`builtin`、`local` 或 `installed`，
-安装的类型还有 `installedFrom`）、`version`、`uid`、文件夹和问题。首页的**设置 → 类型**（标题栏右端的齿轮，见
+安装的类型还有 `installedFrom`）、`version`、`uid`、文件夹和问题。首页的**设置 → 类型**（标题下面的**设置**标签页，见
 [设置](settings.zh-CN.md#首页上的设置)）显示的是同样的内容，还会列出每个类型的页面能用哪些能力，以及安装的类型能访问
 哪些网站。
 

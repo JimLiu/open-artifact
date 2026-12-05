@@ -35,6 +35,8 @@ import {
   type TypesResponse,
   type TypePackagePreview,
   type TypesSettingResponse,
+  type ThumbnailPickRequest,
+  type ThumbnailViewRequest,
   type UpdateArtifactRequest,
   type UsageSummaryResponse,
   type WebShareAccountView,
@@ -144,6 +146,10 @@ export interface LibraryApi {
   update(request: UpdateArtifactRequest): Promise<ArtifactView>;
   /** `POST artifacts.duplicate`: the copy. */
   duplicate(id: string, name?: string): Promise<ArtifactView>;
+  /** `POST artifacts.thumbnail.pick`: the thumbnail the person chose (a JPEG `data:` URL), or with `null` the captured one again. */
+  pickThumbnail(id: string, picture: string | null): Promise<ArtifactView>;
+  /** `POST artifacts.thumbnail.view`: a PNG of the artifact's page at the person's view size and place. */
+  thumbnailView(request: ThumbnailViewRequest): Promise<Blob>;
   /** `POST artifacts.delete`: drops the record, keeps the folder. */
   remove(id: string): Promise<DeleteResult>;
   /** `POST artifacts.restore`: brings back a record just deleted (on a cloud host: takes it out of the trash). */
@@ -330,6 +336,15 @@ export function createLibraryApi(options: LibraryApiOptions = {}): LibraryApi {
     return answerOf<T>(response);
   }
 
+  /** A request whose answer is not JSON (a picture). */
+  async function send(address: string, init: RequestInit): Promise<Response> {
+    try {
+      return await doFetch(address, init);
+    } catch (error) {
+      throw new ApiError('connect_failed', error instanceof Error ? error.message : String(error), 0);
+    }
+  }
+
   return {
     async artifacts() {
       const out = await call<{ artifacts?: ArtifactView[] }>(LIBRARY_ROUTES.artifacts);
@@ -354,6 +369,12 @@ export function createLibraryApi(options: LibraryApiOptions = {}): LibraryApi {
     blank: (id) => call<ArtifactView>(LIBRARY_ROUTES.blank, { body: { id } }),
     update: (request) => call<ArtifactView>(LIBRARY_ROUTES.update, { body: request }),
     duplicate: (id, name) => call<ArtifactView>(LIBRARY_ROUTES.duplicate, { body: { id, ...(name && { name }) } }),
+    pickThumbnail: (id, picture) => call<ArtifactView>(LIBRARY_ROUTES.thumbnailPick, { body: { id, picture } satisfies ThumbnailPickRequest }),
+    async thumbnailView(request) {
+      const response = await send(url(LIBRARY_ROUTES.thumbnailView), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) });
+      if (!response.ok) return answerOf<never>(response);
+      return response.blob();
+    },
     remove: (id) => call<DeleteResult>(LIBRARY_ROUTES.delete, { body: { id } }),
     restore: (id) => call<ArtifactView>(LIBRARY_ROUTES.restore, { body: { id } }),
     async trashed() {

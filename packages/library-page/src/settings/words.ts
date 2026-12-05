@@ -270,7 +270,6 @@ export const SETTINGS_ZH = {
   versionCheck: '检查更新',
   versionChecking: '正在检查…',
   // The view's own.
-  settingsBack: '返回作品库',
   settingsModelsSub: '页面调用模型时可用的来源，以及各 Agent 应用用哪个模型。',
   settingsAccess: '权限与限额',
   settingsAccessSub: '哪些作品不必先问你就能调用模型，以及每个作品能用多少。',
@@ -555,7 +554,6 @@ export const SETTINGS_EN: Record<SettingsKey, string> = {
   versionCheck: 'Check for updates',
   versionChecking: 'Checking…',
   // The view's own.
-  settingsBack: 'Back to the library',
   settingsModelsSub: 'The sources a page may use when it calls a model, and the model each agent app runs.',
   settingsAccess: 'Access & limits',
   settingsAccessSub: 'Which artifacts may use a model without asking first, and how much each may use.',

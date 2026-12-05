@@ -98,7 +98,7 @@ describe('the home page, the sidebar and the tab bar', () => {
     assert.match(groups[0], /^blank:/);
     assert.match(groups[1], /^agent:/);
     // The host's own search and New are in the sidebar, not in the page's heading.
-    const tools = await run<(string | null)[]>(`[...document.querySelectorAll('.oa-heading .oa-tool')].map((b) => b.getAttribute('aria-label'))`);
+    const tools = await run<(string | null)[]>(`[...document.querySelectorAll('.oa-tools .oa-tool')].map((b) => b.getAttribute('aria-label'))`);
     assert.equal(tools.includes('Search artifacts'), false, js(tools));
     assert.equal(
       tools.some((label) => /^New/.test(label ?? '')),
@@ -377,7 +377,7 @@ describe('the home page, the sidebar and the tab bar', () => {
     // The filter menu's Project submenu: each project with its count, then the artifacts of none.
     const shown = () => run<string[]>(`[...document.querySelectorAll('.oa-item .oa-name')].map((e) => e.textContent).sort()`);
     const everything = await shown();
-    await run<boolean>(`document.querySelector('.oa-heading .oa-tool[aria-label="Sort and filter"]').click(), true`);
+    await run<boolean>(`document.querySelector('.oa-tools .oa-tool[aria-label="Sort and filter"]').click(), true`);
     const projectRow = `[...document.querySelectorAll('.oa-menu-item[aria-haspopup=menu]')].find((b) => b.textContent.includes('Project'))`;
     assert.ok(await waitFor(`!!(${projectRow})`), 'no Project row in the filter menu');
     await run<boolean>(`(${projectRow}).click(), true`);

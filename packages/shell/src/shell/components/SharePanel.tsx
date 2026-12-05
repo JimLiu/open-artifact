@@ -11,7 +11,10 @@
  *   with `export_format`) or a v1 page's downloads (`chrome_exports`), and
  *   last the whole folder as a zip (`artifact.archive`).
  *
- * Escape closes the confirm box (or the web share confirmation), then an open menu, then the panel.
+ * Above the tabs, for those who may change them, the details card: the artifact's thumbnail and title, and Edit details
+ * (./ShareDetails.tsx), which takes the tabs' place while it is open.
+ *
+ * Escape closes the confirm box (or the web share confirmation), then an open menu, then Edit details, then the panel.
  */
 
 import { Menu as BaseMenu } from '@base-ui/react/menu';
@@ -106,6 +109,7 @@ import {
   webSharePanelClosed,
 } from '../actions.ts';
 import { useAgentName, useTitle } from '../hooks.ts';
+import { DetailsCard, DetailsEditor, useDetailsRights } from './ShareDetails.tsx';
 import { whyText } from '../labels.ts';
 import { ROLES, exportEntries, givenLink, hasExportTab, isShared, leastRole, offersArchive, shownAddresses, sortedGuests } from '../model.ts';
 import { useBoot, useShell } from '../store.ts';
@@ -1804,6 +1808,10 @@ export function SharePanel() {
   const title = useTitle();
   const open = useShell((state) => state.shareOpen);
   const tab = useShell((state) => state.shareTab);
+  const details = useShell((state) => state.shareDetails);
+  const rights = useDetailsRights();
+  const [detailsSaved, setDetailsSaved] = useState(false);
+  const [detailsLeft, setDetailsLeft] = useState(false);
   const error = useShell((state) => state.share.error);
   const unsupported = useShell((state) => state.share.unsupported);
   const view = useShell((state) => state.share.view);
@@ -1833,6 +1841,8 @@ export function SharePanel() {
   useEffect(() => {
     if (!open) {
       setAsking(null);
+      setDetailsSaved(false);
+      setDetailsLeft(false);
       return;
     }
     if (standalone && !standalone.sharePath) return;
@@ -1872,6 +1882,14 @@ export function SharePanel() {
   }, [open, v1Exports]);
   const exportTab = standalone ? standalone.role === 'owner' && Boolean(report.formats?.length) : hasExportTab(report);
 
+  /** Back from Edit details to the tabs (opened from the title menu, it closes the panel). */
+  const leaveDetails = (saved: boolean): void => {
+    if (useShell.getState().shareDetails === 'thumbnail') return store.closeShare();
+    store.closeDetails();
+    setDetailsSaved(saved);
+    setDetailsLeft(true);
+  };
+
   const onOpenChange = (next: boolean, details: BasePopover.Root.ChangeEventDetails): void => {
     if (next) return store.openShare('share');
     switch (details.reason) {
@@ -1880,6 +1898,7 @@ export function SharePanel() {
         if (askingRef.current) return setAsking(null);
         if (useShell.getState().webShare.confirm.step === 'open') return closeWebShareConfirm();
         if (menus.current.size || performance.now() - menuEscapedAt.current < 250) return;
+        if (useShell.getState().shareDetails === 'all') return leaveDetails(false);
         break;
       case 'outside-press': {
         const target = details.event.target;
@@ -1927,35 +1946,43 @@ export function SharePanel() {
             panel moving beside the button over the page and back under it when the shorter Export tab is picked. */}
         <BasePopover.Positioner side="bottom" align="end" sideOffset={10} collisionPadding={12} collisionAvoidance={{ fallbackAxisSide: 'none' }} className="z-[1000]">
           <BasePopover.Popup
+            data-share-pop=""
             aria-label={t('shareTitle')}
             className="relative flex max-h-[min(var(--available-height),calc(100vh-24px))] w-[min(460px,calc(100vw-24px))] origin-[var(--transform-origin)] flex-col rounded-2xl bg-surface text-[13px] text-fg shadow-popup outline-none transition-[opacity,transform] duration-100 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0"
           >
             <BasePopover.Arrow className="size-3.5 rotate-45 rounded-tl-[3px] border-l border-t border-line bg-surface data-[side=bottom]:-top-[7px]" />
             <LayersContext.Provider value={layers}>
               <div className="min-h-0 overflow-auto overscroll-contain px-5 pb-5 pt-[18px]">
-                <div className="mb-1.5 flex items-center gap-3">
-                  <h2 className="m-0 min-w-0 flex-1 truncate text-[17px] font-semibold tracking-[-0.01em]">{title || t('shareTitle')}</h2>
-                  <IconButton label={t('close')} icon={<X className="size-[18px]" />} size="lg" noTooltip onClick={() => store.closeShare()} />
-                </div>
-                {exportTab ? (
-                  <Segmented
-                    aria-label={t('share')}
-                    className="mt-2.5 h-8"
-                    value={tab}
-                    onChange={(next) => store.setShareTab(next)}
-                    options={[
-                      { value: 'share', label: t('share') },
-                      { value: 'export', label: t('export') },
-                    ]}
-                  />
-                ) : null}
-                <ShareNotice />
-                {tab === 'export' && exportTab ? <ExportTab /> : <ShareTab />}
-                {error ? (
-                  <div role="alert" className="mt-3 text-xs text-danger">
-                    {error}
-                  </div>
-                ) : null}
+                {details && rights ? (
+                  <DetailsEditor only={details} rights={rights} onClose={() => store.closeShare()} onDone={leaveDetails} />
+                ) : (
+                  <>
+                    <div className="mb-1.5 flex items-center gap-3">
+                      <h2 className="m-0 min-w-0 flex-1 truncate text-[17px] font-semibold tracking-[-0.01em]">{rights ? t('shareTitle') : title || t('shareTitle')}</h2>
+                      <IconButton label={t('close')} icon={<X className="size-[18px]" />} size="lg" noTooltip onClick={() => store.closeShare()} />
+                    </div>
+                    {rights ? <DetailsCard saved={detailsSaved} focusEdit={detailsLeft} /> : null}
+                    {exportTab ? (
+                      <Segmented
+                        aria-label={t('share')}
+                        className="mt-2.5 h-8"
+                        value={tab}
+                        onChange={(next) => store.setShareTab(next)}
+                        options={[
+                          { value: 'share', label: t('share') },
+                          { value: 'export', label: t('export') },
+                        ]}
+                      />
+                    ) : null}
+                    <ShareNotice />
+                    {tab === 'export' && exportTab ? <ExportTab /> : <ShareTab />}
+                    {error ? (
+                      <div role="alert" className="mt-3 text-xs text-danger">
+                        {error}
+                      </div>
+                    ) : null}
+                  </>
+                )}
               </div>
               {asking ? (
                 <Confirm

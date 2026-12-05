@@ -294,7 +294,7 @@ describe('the menu bar', () => {
     assert.ok(await until(async () => (await app.state()).current === 'home', 5000), 'the home tab did not come to the front');
     // The settings view is the home tab's page, not a dialog over the artifact.
     assert.equal((await app.state()).overlay, false);
-    await app.chrome.evaluate<boolean>("document.querySelector('[data-testid=settings-back]').click(), true");
+    await app.chrome.evaluate<boolean>("document.querySelector('[data-testid=tab-artifacts]').click(), true");
     assert.ok(await until(async () => !(await app.chrome.evaluate<boolean>("!!document.querySelector('[data-testid=settings-view]')")), 5000));
     // Import from Link…, from an artifact with the settings view open on the home tab: the library and the page's dialog.
     await run('settings');

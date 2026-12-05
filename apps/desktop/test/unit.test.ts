@@ -905,7 +905,7 @@ describe("the app's words beside the page's", async () => {
     ] as const) {
       const shadowed = Object.keys(app).filter((key) => Object.hasOwn(own, key));
       assert.deepEqual(shadowed, [], `${lang}: ${shadowed.join(', ')}`);
-      for (const key of [...Object.keys(page.SETTINGS_ZH), 'settings', 'settingsBack']) assert.equal(wordsFor(lang)(key), (own as Record<string, string>)[key], key);
+      for (const key of [...Object.keys(page.SETTINGS_ZH), 'settings', 'tab.artifacts', 'tab.label']) assert.equal(wordsFor(lang)(key), (own as Record<string, string>)[key], key);
     }
   });
 

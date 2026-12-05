@@ -149,6 +149,8 @@ if (oa.features.includes('view.context')) {
 
 给 `embedArtifact` 传 `capture`（视图的一张 JPEG）和 `saveThumbnail`（通过适配器的 `saveThumbnail(url, jpeg)` 保存）。kit 在 Shell 就绪 2 秒后截一次，之后位置变化时最多每分钟截一次。浏览器页面不应持有 daemon 令牌：把字节发给你的适配器，在那里保存。
 
+用户也可以自己选缩略图（分享面板里的“编辑详情”）。这时作品库显示他选的那张（作品带 `thumbnailPicked`），你保存的截图照样留着，等他改回自动截取的那张时再用，所以你照常截图就行。
+
 ## 作品库页面
 
 `embedLibrary(iframe, { url, harness, workspace, onOpenArtifact, … })` 嵌入 daemon 的首页，只列出你的 harness 或某个工作目录的作品（也包括为这个工作目录所在项目创建的作品，不管文件夹在哪：见[作品放在哪里](../settings.zh-CN.md)）。有 `onOpenArtifact` 时，点击会给你发 `open_artifact`，而不是跳转，由你在自己的面板里显示作品。
@@ -193,6 +195,27 @@ setSnapshotActions({
 ```
 
 只写了 `snapshot: {}`、别的什么都没给时，顶栏仍然显示标题（纯文本）和只读标记。`?toolbar=0` 仍然隐藏整条顶栏。字段见 [Embed 参考](../spec/embed.zh-CN.md#快照视图)。
+
+## 在类型服务器自己的 Shell 里编辑详情
+
+自己挂载 Shell 的 `App`、用的是类型服务器的启动数据（`typeServer`：背后没有作品库）的页面，默认没有详情卡，也没有“编辑详情”，除非它自己保存作品的标题和缩略图。用 `packages/shell/src/shell/details-host.ts` 的 `setDetailsHost` 告诉 Shell：分享面板就会以详情卡开头，“编辑详情”经你的回调保存。你不保存的就不给：没有 `viewPicture` 就没有“使用当前视图”，没有 `rename` 就不能改标题（文档的标题总是由它的页面改）。
+
+```ts
+import { setDetailsHost } from '<shell>/src/shell/details-host.ts';
+
+setDetailsHost({
+  thumbnail: null, // 一开始显示的缩略图：<img> 能加载的地址，没有就是 null
+  async rename(title) {
+    await save({ title }); // 抛错就是保存失败：编辑详情会提示，并保持打开
+  },
+  async pickThumbnail(picture) { // 1200×630 的 JPEG data: URL；null 表示回到你自己的那张
+    await save({ thumbnail: picture });
+    return { thumbnail: picture ?? own, thumbnailPicked: picture !== null };
+  },
+});
+```
+
+字段见 [Embed 参考](../spec/embed.zh-CN.md#页面保存的详情)。
 
 ## Webview 检查清单
 

@@ -122,9 +122,9 @@ The window's page (`renderer/`, a React app bundled into `out/renderer/app.js`) 
   read by `src/changelog.ts` over `desktop.changelog(upcoming)`); a runtime newer than that copy, and an offered one,
   are asked for at the repository's release tag (jsDelivr, then GitHub). `OPEN_ARTIFACTS_RELEASE_NOTES=off` asks the
   web for none, and a URL with `{version}` in it asks there instead.
-- **Settings** (the sidebar's Settings at the bottom, Settings… `⌘,`, and the library's gear): the library page's
-  settings view, in the Library tab in place of the library (the tab comes to the front first). A back arrow and the
-  sidebar's Library row go back to the library; the sections are listed on the left, or as a row of pills when the
+- **Settings** (the sidebar's Settings at the bottom, Settings… `⌘,`, and the page's Settings tab under its title): the
+  library page's settings view, in the Library tab in place of the library (the tab comes to the front first). The
+  page's Artifacts tab and the sidebar's Library row go back to the library; the sections are listed on the left, or as a row of pills when the
   window is narrow. The app's own sections are drawn with the view's rows and switches; the service panel, the
   servers switcher and the update window stay dialogs over the view. In order:
   - **General**: the look, at once; the language, with "Reopen" when it changed.
@@ -443,7 +443,8 @@ npm test         # builds, then runs test/*.test.ts one file at a time
   Check, the offer, Update and Restart now (asked first; the daemon then runs the newer one), a failed check, the
   "check for updates" switch (`bundled` and back), and updates off for the computer (nothing offered, no buttons).
 - `settings-view.test.ts`: the settings view in the Library tab: the sections' order, names and icons, the sidebar's
-  current row, the success and warning colors in both looks, Back, Search, the gear and the Library row; Settings,
+  current row, the success and warning colors in both looks, the page's Artifacts and Settings tabs, Search and the
+  Library row; Settings,
   `⌘,` and Check for App Updates bringing the Library tab forward with an artifact in front; the app's updates and
   the service line (its panel over the view, the section kept); `library.settings` against the real daemon (the
   view's routes answer, `runtime.update` and other names refused) and the shared sections drawn; the look at once,

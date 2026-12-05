@@ -179,9 +179,9 @@ describe('the servers switcher, with two sites on this computer', () => {
     await click('settings-servers');
     assert.ok(await app.chrome.waitFor(`!!${by('server-panel')}`, 5000), 'the switcher did not open from Settings');
     await closePanel();
-    // The settings view stays under the switcher, at its section; Back leaves it for the library.
+    // The settings view stays under the switcher, at its section; the Artifacts tab leaves it for the library.
     assert.equal(await app.chrome.evaluate<string | undefined>(`${by('settings-view')}?.dataset.section`), 'artifacts');
-    await click('settings-back');
+    await click('tab-artifacts');
     assert.ok(await app.chrome.waitFor(`!${by('settings-view')}`, 5000), 'Settings did not close');
   });
 

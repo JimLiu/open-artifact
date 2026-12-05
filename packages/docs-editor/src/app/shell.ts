@@ -7,6 +7,7 @@ import { selectionCommentable } from '../comments/actions.ts';
 import { tabNews, useReads } from '../comments/reads.ts';
 import { useEditor } from '../editor/format.ts';
 import { followDocLink } from '../selbar/navigate.ts';
+import { renameDoc } from '../topbar/DocTitle.tsx';
 import { exportAsking, exportDoc, mayExportDoc } from '../topbar/export.ts';
 import { hasSeveralTabs, scopeBusy } from '../topbar/export-scope.ts';
 import { setTabsUi, getTabsUi } from '../tabs/state.ts';
@@ -61,6 +62,7 @@ export function startDocShell(): void {
       case 'comments_mode': setDocs({ comments: command.on ? 'margin' : 'hidden' }); break;
       case 'comments_list': setDocs({ comments: command.open === false ? 'hidden' : 'all' }); break;
       case 'goto_doc': followDocLink(command.hash); break;
+      case 'rename': void renameDoc(command.title); break;
       case 'action':
         if (command.id === 'rename_doc' && getDocs().writable) setTopBar({ renaming: true });
         if (command.id === 'open_page_list') setTabsUi({ pickerOpen: !getTabsUi().pickerOpen });

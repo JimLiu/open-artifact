@@ -244,7 +244,7 @@ export function Comment({
         </span>
         <span className="flex min-h-control flex-1 flex-wrap content-center items-baseline gap-x-xs before:h-0 before:w-16 before:basis-full before:content-['']">
           <span className="grid max-w-full grid-cols-[minmax(0,max-content)]">
-            <span id={ids.name} className="min-w-0 overflow-x-clip text-ellipsis whitespace-nowrap font-semibold">
+            <span id={ids.name} className="min-w-0 break-words font-semibold">
               {authorName}
             </span>
           </span>

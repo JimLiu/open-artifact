@@ -39,6 +39,7 @@ export function pageView(a: Partial<ArtifactView>, harness: string): PageArtifac
     shared: !!a.shared,
     webShare: a.webShare?.url ? { url: a.webShare.url, manage: webShareAccountUrl(a.webShare.endpoint) } : null,
     thumbnail: thumbnailStamp(a.thumbnail),
+    ...(a.thumbnailPicked ? { picked: true } : {}),
     openable: !a.typeMissing,
     viewUrl: a.view_url ?? '',
   };

@@ -199,7 +199,7 @@ describe('runtime updates offered, downloaded and finished with a restart', () =
     assert.ok(await ui.waitFor(`document.querySelector('[data-testid=auto-check-switch]')?.getAttribute('aria-checked') === 'true'`, 60_000));
     assert.equal(settings().runtime?.update, 'prompt');
     assert.ok(await ui.waitFor(`!!document.querySelector('[data-testid=settings-runtime-check]')`));
-    await ui.click('settings-back');
+    await ui.click('tab-artifacts');
     assert.ok(await ui.waitFor(`!document.querySelector('[data-testid=settings-view]')`));
   });
 });
@@ -247,6 +247,6 @@ describe('runtime updates off for the computer', () => {
     assert.match(await ui.text('settings-runtime-line'), /computer|这台电脑/);
     const refused = await ui.run<import('../src/types.ts').Reply<unknown>>(`desktop.runtime.do('check')`);
     assert.ok(!refused.ok);
-    await ui.click('settings-back');
+    await ui.click('tab-artifacts');
   });
 });

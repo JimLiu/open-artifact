@@ -127,6 +127,11 @@ function showPage(): void {
   useShell.getState().setPageReady(true);
 }
 
+/** The page frame's size on screen, CSS pixels; `null` without a frame. */
+export function frameSize(): { width: number; height: number } | null {
+  return frame ? { width: frame.clientWidth, height: frame.clientHeight } : null;
+}
+
 /** Registers the page's frame (or `null` when it unmounts) and the origin it is served from. */
 export function attachFrame(element: HTMLIFrameElement | null, origin: string): void {
   if (frame === element && origin === pageOrigin) return;

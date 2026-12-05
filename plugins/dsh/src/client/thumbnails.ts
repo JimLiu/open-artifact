@@ -7,7 +7,7 @@
  * Only the desktop app has this. Elsewhere (`dsh web`) {@link desktopBrowser} is undefined and the cards keep the drawn
  * picture of their type.
  */
-import { captureRecipe } from '@openartifactsai/library-page/library';
+import { areaScript, captureRecipe } from '@openartifactsai/library-page/library';
 
 /** What the app's preload exposes for a Browser guest (`window.dshDesktop.browser`). */
 export interface DesktopBrowser {
@@ -100,18 +100,6 @@ function isFlat(canvas: HTMLCanvasElement): boolean {
   return true;
 }
 
-/** The expression that measures the artifact's area in the page's own pixels; `null` until it has drawn. */
-export function measureScript(find: string): string {
-  return `(() => {
-    const found = ${find};
-    if (!found) return null;
-    const r = found.getBoundingClientRect ? found.getBoundingClientRect() : found;
-    if (r.width < 80 || r.height < 60) return null;
-    const x = Math.max(0, r.x), y = Math.max(0, r.y);
-    return { x, y, width: Math.min(r.width, innerWidth - x), height: Math.min(r.height, innerHeight - y) };
-  })()`;
-}
-
 /** The page's picture, as a JPEG. The guest has to be in the window to be drawn at all, so one pixel of it is. */
 export async function captureThumbnail(browser: DesktopBrowser, url: string, type: string, signal: AbortSignal): Promise<Uint8Array> {
   const recipe = captureRecipe(type);
@@ -133,7 +121,7 @@ export async function captureThumbnail(browser: DesktopBrowser, url: string, typ
     void guest.loadURL(url).catch(() => undefined);
     await Promise.race([loaded, sleep(LOAD_MS, signal)]);
 
-    const measure = measureScript(recipe.find);
+    const measure = areaScript(recipe.find);
     let rect: Rect | null = null;
     const deadline = Date.now() + LOAD_MS;
     while (rect === null && Date.now() < deadline) {

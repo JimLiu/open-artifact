@@ -816,7 +816,13 @@ export function ArtifactsPage({ canCreate, theme, platform, searchButton = true,
   const searchFocus = usePage((s) => s.searchFocus);
   const settingsAt = usePage((s) => s.settings);
   const openSettings = usePage((s) => s.openSettings);
+  const closeSettings = usePage((s) => s.closeSettings);
   const inSettings = settingsAt !== null && settingsRoutes !== undefined;
+  // The heading and its tabs stay; what is under them starts at its top when the tab changes.
+  const scroller = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [inSettings]);
   const { reload, watchEvents, watchThumbnails, setFilters, setQuery, setLayout, openDialog, closeDialog, open, create, pin, rename, copyLink, share, remove } = usePage((s) => s);
   // The card of the tile the pointer rests on, and the timer that shows or hides it.
   const [peek, setPeek] = useState<{ id: string; anchor: HTMLElement } | null>(null);
@@ -968,6 +974,79 @@ export function ArtifactsPage({ canCreate, theme, platform, searchButton = true,
 
   const toggle = (kind: 'filter' | 'create', anchor: HTMLElement) => setPopup((p) => (p?.kind === kind ? null : { kind, anchor }));
 
+  /** The heading's tools: the host's own, then the library's while the library is on screen. */
+  const tools = (
+    <div className="oa-tools">
+      {headingTools}
+      {!inSettings && (
+        <>
+          {searching || query ? (
+            <label className="oa-search">
+              <Icon d={ICON.search} size={14} />
+              <input
+                ref={searchBox}
+                type="search"
+                value={query}
+                placeholder={t('search')}
+                aria-label={t('search')}
+                onChange={(e) => setQuery(e.target.value)}
+                onBlur={() => {
+                  if (!query) setSearching(false);
+                }}
+                onKeyDown={(e) => {
+                  // An input method's Escape drops its candidate, not the search.
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (e.key === 'Escape') {
+                    setQuery('');
+                    setSearching(false);
+                  }
+                }}
+              />
+              {query && (
+                <button
+                  type="button"
+                  aria-label={t('search.clear')}
+                  onClick={() => {
+                    setQuery('');
+                    searchBox.current?.focus();
+                  }}
+                >
+                  <Icon d={ICON.clear} size={12} />
+                </button>
+              )}
+            </label>
+          ) : searchButton ? (
+            <button type="button" className="oa-tool" aria-label={t('search')} title={t('search')} onClick={() => setSearching(true)}>
+              <Icon d={ICON.search} size={18} />
+            </button>
+          ) : null}
+          <button type="button" className="oa-tool" aria-label={t('filter.button')} title={t('filter.button')} aria-haspopup="menu" aria-expanded={popup?.kind === 'filter'} data-active={isFiltered(filters)} onClick={(e) => toggle('filter', e.currentTarget)}>
+            <Icon d={ICON.filter} size={18} />
+          </button>
+          <button
+            type="button"
+            className="oa-tool"
+            aria-label={t(layout === 'grid' ? 'view.list' : 'view.grid')}
+            title={t(layout === 'grid' ? 'view.list' : 'view.grid')}
+            onClick={() => setLayout(layout === 'grid' ? 'list' : 'grid')}
+          >
+            <Icon d={layout === 'grid' ? ICON.list : ICON.grid} size={18} />
+          </button>
+          {canImport && importButton && (
+            <button type="button" className="oa-tool" aria-label={t('importLink.entry')} title={t('importLink.entry')} aria-haspopup="dialog" data-testid="import-link" onClick={() => openImport()}>
+              <Icon d={ICON.importLink} size={18} />
+            </button>
+          )}
+          {canCreate && createButton && (
+            <button type="button" className="oa-tool" aria-label={t('create.new')} title={t('create.new')} aria-haspopup="menu" aria-expanded={popup?.kind === 'create'} onClick={(e) => toggle('create', e.currentTarget)}>
+              <Icon d={ICON.plus} size={18} />
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+
   return (
     <section
       ref={pageRef}
@@ -991,89 +1070,32 @@ export function ArtifactsPage({ canCreate, theme, platform, searchButton = true,
         openImport(link);
       }}
     >
-      {/* Keyed by the view, so each starts at its top. */}
-      <div className="oa-scroll" key={inSettings ? 'settings' : 'library'}>
+      <div className="oa-scroll" ref={scroller}>
         <div className="oa-content">
+          <div className="oa-heading" data-tabs={settingsRoutes !== undefined}>
+            <div className="oa-title">
+              <h1>{t('title')}</h1>
+              <VersionBadge />
+            </div>
+            {settingsRoutes === undefined && tools}
+          </div>
+          {settingsRoutes !== undefined && (
+            <div className="oa-tabbar">
+              <nav className="oa-tabs" aria-label={t('tab.label')}>
+                <button type="button" className="oa-tab" data-testid="tab-artifacts" aria-current={inSettings ? undefined : 'page'} onClick={() => inSettings && closeSettings()}>
+                  {t('tab.artifacts')}
+                </button>
+                <button type="button" className="oa-tab" data-testid="tab-settings" aria-current={inSettings ? 'page' : undefined} onClick={() => !inSettings && openSettings()}>
+                  {t('settings')}
+                </button>
+              </nav>
+              {tools}
+            </div>
+          )}
           {inSettings ? (
             <SettingsView sections={settingsSections} canCreate={canCreate} />
           ) : (
             <>
-              <div className="oa-heading">
-                <div className="oa-title">
-                  <h1>{t('title')}</h1>
-                  <VersionBadge />
-                </div>
-                <div className="oa-tools">
-                  {headingTools}
-                  {searching || query ? (
-                    <label className="oa-search">
-                      <Icon d={ICON.search} size={14} />
-                      <input
-                        ref={searchBox}
-                        type="search"
-                        value={query}
-                        placeholder={t('search')}
-                        aria-label={t('search')}
-                        onChange={(e) => setQuery(e.target.value)}
-                        onBlur={() => {
-                          if (!query) setSearching(false);
-                        }}
-                        onKeyDown={(e) => {
-                          // An input method's Escape drops its candidate, not the search.
-                          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                          if (e.key === 'Escape') {
-                            setQuery('');
-                            setSearching(false);
-                          }
-                        }}
-                      />
-                      {query && (
-                        <button
-                          type="button"
-                          aria-label={t('search.clear')}
-                          onClick={() => {
-                            setQuery('');
-                            searchBox.current?.focus();
-                          }}
-                        >
-                          <Icon d={ICON.clear} size={12} />
-                        </button>
-                      )}
-                    </label>
-                  ) : searchButton ? (
-                    <button type="button" className="oa-tool" aria-label={t('search')} title={t('search')} onClick={() => setSearching(true)}>
-                      <Icon d={ICON.search} size={18} />
-                    </button>
-                  ) : null}
-                  <button type="button" className="oa-tool" aria-label={t('filter.button')} title={t('filter.button')} aria-haspopup="menu" aria-expanded={popup?.kind === 'filter'} data-active={isFiltered(filters)} onClick={(e) => toggle('filter', e.currentTarget)}>
-                    <Icon d={ICON.filter} size={18} />
-                  </button>
-                  <button
-                    type="button"
-                    className="oa-tool"
-                    aria-label={t(layout === 'grid' ? 'view.list' : 'view.grid')}
-                    title={t(layout === 'grid' ? 'view.list' : 'view.grid')}
-                    onClick={() => setLayout(layout === 'grid' ? 'list' : 'grid')}
-                  >
-                    <Icon d={layout === 'grid' ? ICON.list : ICON.grid} size={18} />
-                  </button>
-                  {canImport && importButton && (
-                    <button type="button" className="oa-tool" aria-label={t('importLink.entry')} title={t('importLink.entry')} aria-haspopup="dialog" data-testid="import-link" onClick={() => openImport()}>
-                      <Icon d={ICON.importLink} size={18} />
-                    </button>
-                  )}
-                  {canCreate && createButton && (
-                    <button type="button" className="oa-tool" aria-label={t('create.new')} title={t('create.new')} aria-haspopup="menu" aria-expanded={popup?.kind === 'create'} onClick={(e) => toggle('create', e.currentTarget)}>
-                      <Icon d={ICON.plus} size={18} />
-                    </button>
-                  )}
-                  {settingsRoutes && (
-                    <button type="button" className="oa-tool" aria-label={t('settings')} title={t('settings')} data-testid="open-settings" onClick={() => openSettings()}>
-                      <Icon d={ICON.gear} size={18} />
-                    </button>
-                  )}
-                </div>
-              </div>
               <UpdatePanel />
               <WhatsNewPanel />
               {canCreate && tiles.length > 0 && (

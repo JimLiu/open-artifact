@@ -650,7 +650,10 @@ export function createComments<A>(adapter: CommentsAdapter<A>): CommentsControll
         adapter.heard?.([answer]);
       } catch (error) {
         keep(stored, { statusChange: null });
-        failed(error);
+        notify({
+          title: resolved ? 'Couldn\u2019t resolve the comment thread. Try again.' : 'Couldn\u2019t reopen the comment thread. Try again.',
+          description: error instanceof Error ? error.message : String(error),
+        });
         const now = store.getState();
         if (closes && now.active === null && now.draft === null && stored.some((t) => t.id === id)) store.setState({ active: id });
       }

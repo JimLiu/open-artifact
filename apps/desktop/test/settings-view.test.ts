@@ -7,7 +7,7 @@ import type { TestProfile } from './lib/env.ts';
 /**
  * Settings: the home tab's settings view (the library page's), with this app's own sections around the shared ones.
  * The sidebar's Settings, the menu's Settings… and Check for Updates… bring the home tab to the front at a section
- * (General; Service & updates), even with an artifact in front; the page's gear opens it too, Back and Search leave
+ * (General; Service & updates), even with an artifact in front; the page's Settings tab opens it too, its Artifacts tab and Search leave
  * it. General: the look changes the window at once; a changed language says it takes effect when the app is opened
  * again and offers to reopen it (test mode only logs that). Artifacts: the folder for new artifacts (given through the
  * test-mode bridge, as the system's dialog is never shown in test mode) is where a new artifact goes, named as the
@@ -81,7 +81,7 @@ describe('the settings view', () => {
     await app.connect();
     ui = on(present(app));
     assert.ok(await ui.waitFor(`!!document.querySelector('[data-testid=nav-settings]')`));
-    assert.ok(await ui.waitFor(`!!document.querySelector('[data-testid=open-settings]')`), 'no gear in the heading');
+    assert.ok(await ui.waitFor(`!!document.querySelector('[data-testid=tab-settings]')`), 'no Settings tab under the heading');
   });
 
   after(() => finish(present(app), profile));
@@ -128,12 +128,14 @@ describe('the settings view', () => {
     assert.equal((JSON.parse(readFileSync(join(profile.oaHome, 'desktop', 'user-data', 'settings.json'), 'utf8')) as SettingsValues).theme, 'light');
   });
 
-  it('Back and Search leave it for the library; the gear in the heading opens it again', T, async () => {
-    assert.equal(await ui.click('[data-testid=settings-back]'), true);
-    assert.ok(await ui.waitFor(`!document.querySelector('[data-testid=settings-view]')`), 'Back did not leave Settings');
+  it('the Artifacts tab and Search leave it for the library; the Settings tab opens it again', T, async () => {
+    assert.equal(await ui.click('[data-testid=tab-artifacts]'), true);
+    assert.ok(await ui.waitFor(`!document.querySelector('[data-testid=settings-view]')`), 'the Artifacts tab did not leave Settings');
     assert.equal(await ui.run<string | null>(`document.querySelector('[data-testid=nav-library]').getAttribute('aria-current')`), 'page');
-    assert.equal(await ui.click('[data-testid=open-settings]'), true);
-    assert.ok(await ui.at('general'), 'the gear did not open Settings');
+    assert.equal(await ui.click('[data-testid=tab-settings]'), true);
+    assert.ok(await ui.at('general'), 'the Settings tab did not open Settings');
+    assert.equal(await ui.run<string | null>(`document.querySelector('[data-testid=tab-settings]').getAttribute('aria-current')`), 'page');
+    assert.equal(await ui.run<string | null>(`document.querySelector('[data-testid=tab-artifacts]').getAttribute('aria-current')`), null);
     assert.equal(await ui.click('[data-testid=nav-search]'), true);
     assert.ok(await ui.waitFor(`!document.querySelector('[data-testid=settings-view]')`), 'Search did not leave Settings');
     assert.ok(
