@@ -17,12 +17,6 @@ import { join } from 'node:path';
 /** The file a Chrome started with `--remote-debugging-port` writes in its profile: the port, then the browser's path. */
 export const DEVTOOLS_ACTIVE_PORT = 'DevToolsActivePort';
 
-/**
- * How long a browser that started itself again has, after the process started exited with 0, to say where it serves
- * DevTools. Chrome's own relaunch takes well under a second; a cold start on a loaded computer can take many.
- */
-export const RELAUNCH_MS = 15_000;
-
 /** The browser's DevTools address from its profile's `DevToolsActivePort`, or `null` while there is none (or half of one). */
 export function activePortEndpoint(profile: string): string | null {
   let text: string;
@@ -45,7 +39,11 @@ export interface DevToolsWait {
   stderr: () => string;
   /** Give up after this long, ms. */
   timeoutMs: number;
-  /** After the child exits with 0, how long a browser it started again has to say where it is, ms. Default {@link RELAUNCH_MS}. */
+  /**
+   * After the child exits with 0, how long a browser it started again has to say where it is, ms. Default: the rest of
+   * `timeoutMs`, as long as a browser started directly has. Chrome's own relaunch takes well under a second, but a cold
+   * start on a loaded computer can take many, relaunched or not.
+   */
   relaunchMs?: number;
   /** The browser's name in errors. Default `Chrome`. */
   name?: string;
@@ -57,7 +55,7 @@ export interface DevToolsWait {
  * `relaunchMs`, or after `timeoutMs`; the error ends with the last of stderr.
  */
 export function waitForDevTools(wait: DevToolsWait): Promise<string> {
-  const { child, profile, stderr, timeoutMs, relaunchMs = RELAUNCH_MS, name = 'Chrome' } = wait;
+  const { child, profile, stderr, timeoutMs, relaunchMs = Infinity, name = 'Chrome' } = wait;
   const started = Date.now();
   return new Promise<string>((resolve, reject) => {
     let exitedAt: number | null = null;
@@ -80,11 +78,12 @@ export function waitForDevTools(wait: DevToolsWait): Promise<string> {
       if (child.signalCode !== null || (child.exitCode !== null && child.exitCode !== 0)) {
         return failed(`${name} exited (${child.exitCode ?? child.signalCode})`);
       }
+      const relaunched = `${name} exited (0), and no browser it started serves its profile`;
       if (child.exitCode === 0) {
         exitedAt ??= Date.now();
-        if (Date.now() - exitedAt > relaunchMs) return failed(`${name} exited (0), and no browser it started serves its profile`);
+        if (Date.now() - exitedAt > relaunchMs) return failed(relaunched);
       }
-      if (Date.now() - started > timeoutMs) failed(`${name} did not start in ${Math.round(timeoutMs / 1000)} s`);
+      if (Date.now() - started > timeoutMs) failed(child.exitCode === 0 ? relaunched : `${name} did not start in ${Math.round(timeoutMs / 1000)} s`);
     };
     poll = setInterval(check, 50);
   });

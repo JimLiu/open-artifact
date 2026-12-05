@@ -93,6 +93,20 @@ describe('waitForDevTools', () => {
     }
   });
 
+  // 2026-12-04: on Linux CI a Chrome that started itself again sometimes took 10 to 15 s to say where it was, and stills
+  // failed with "exited (0)" after the 15 s a relaunch had, half of what a browser started directly has.
+  it('waits past a start that exits 0 as long as a start that does not, and says it exited 0', async () => {
+    const profile = profileDir();
+    const { child, stderr } = node('process.exit(0)');
+    try {
+      const started = Date.now();
+      await assert.rejects(waitForDevTools({ child, profile, stderr, timeoutMs: 600 }), /Chrome exited \(0\), and no browser it started serves its profile/);
+      assert.ok(Date.now() - started >= 600);
+    } finally {
+      rmSync(profile, { recursive: true, force: true });
+    }
+  });
+
   it('gives up on a start that exits 0 when no browser serves its profile within relaunchMs', async () => {
     const profile = profileDir();
     const { child, stderr } = node('process.exit(0)');
