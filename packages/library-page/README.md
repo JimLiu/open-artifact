@@ -72,9 +72,11 @@ call counts up `searchFocus` in `PageState`, so the page focuses it again even w
 
 ## The settings view
 
-With `PageEnv.settings`, a gear after the heading's New button opens the settings view in the page's place: a back
-arrow and "Settings" where the title was, the sections on the left (a row of pills when the page is narrower than
-720px), and the section on screen on the right. `PageState.settings` names that section (`null`: the library; `''`:
+With `PageEnv.settings`, two tabs sit under the page's title: **Artifacts** (the library, its tools at the end of the
+row: the host's `headingTools`, then search, filters, the layout and New) and **Settings**. The Settings tab shows the
+settings view in the library's place, under the same title and tabs (the row then keeps only the host's tools): the
+sections on the left (a row of pills when the page is narrower than 720px), and the section on screen on the right.
+Without `PageEnv.settings` there are no tabs, and the tools stay at the end of the title's row. `PageState.settings` names that section (`null`: the library; `''`:
 the first one, until the view names it); `openSettings(section?)` and `closeSettings()` in `PageActions` move it, so a
 host can keep its address in step with it. `PageState.changes` counts the library's events: the sections read their
 routes again when it moves. Installing, uninstalling and the like ask in the page's own dialogs, and every result is a

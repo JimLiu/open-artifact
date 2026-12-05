@@ -12,7 +12,14 @@ export const PAGE_CSS = `
 .oa-content{max-width:1120px;margin:0 auto;padding:0 clamp(24px,4vw,48px) 56px}
 .oa-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;padding-top:28px;margin-bottom:24px}
 :where(.oa-page)[data-platform=darwin] .oa-heading{padding-top:calc(28px + var(--oa-page-top-clearance,0px))}
-.oa-heading h1{margin:0;font-size:20px;font-weight:500;line-height:28px}
+.oa-heading h1{margin:0;font-size:28px;font-weight:600;line-height:36px;letter-spacing:-.01em}
+.oa-heading[data-tabs=true]{margin-bottom:12px}
+.oa-tabbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:24px}
+.oa-tabs{display:flex;align-items:center;gap:24px;min-width:0}
+.oa-tab{position:relative;padding:5px 0 9px;border:0;background:none;color:var(--oa-page-text-secondary);font:inherit;font-size:15px;line-height:22px;white-space:nowrap;cursor:pointer}
+.oa-tab:hover,.oa-tab[aria-current=page]{color:var(--oa-page-text-primary)}
+.oa-tab[aria-current=page]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:1px;background:currentColor}
+.oa-tab:focus-visible{outline:2px solid var(--oa-page-accent);outline-offset:2px;border-radius:4px}
 .oa-title{display:flex;align-items:center;gap:8px;min-width:0}
 .oa-version{position:relative;flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border:0;border-radius:10px;background:var(--oa-page-hover-bg);color:var(--oa-page-text-tertiary);font:inherit;font-size:12px;line-height:20px;font-variant-numeric:tabular-nums;cursor:pointer}
 .oa-version:hover{color:var(--oa-page-text-secondary)}
@@ -216,7 +223,6 @@ export const PAGE_CSS = `
 .oa-page{--oa-set-success:var(--oa-page-success,#1f8a4c);--oa-set-warning:var(--oa-page-warning,#b26b00)}
 :where(.oa-page)[data-theme=dark]{--oa-set-success:var(--oa-page-success,#4cc38a);--oa-set-warning:var(--oa-page-warning,#e0a43c)}
 :where(.oa-page)[data-theme=dark] .oa-set{color-scheme:dark}
-.oa-set-back{margin-left:-6px}
 .oa-set-layout{display:flex;align-items:flex-start;gap:32px}
 .oa-set-nav{position:sticky;top:16px;flex:none;display:flex;flex-direction:column;gap:2px;width:200px}
 :where(.oa-page)[data-platform=darwin] .oa-set-nav{top:calc(16px + var(--oa-page-top-clearance,0px))}

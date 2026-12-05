@@ -1,7 +1,8 @@
 // End-to-end test of the daemon's home page, in Chrome: a real daemon (in this process, from source, in a temporary
-// home). `/` is the library page; its gear opens the settings view and the address follows it (`#settings/<section>`,
+// home). `/` is the library page under its title and two tabs, Artifacts and Settings (no gear); the Settings tab
+// opens the settings view in the same place and the address follows it (`#settings/<section>`,
 // pushed from the library, so the browser's Back returns there); `#models` and `#settings/types` open on their section;
-// the view's back arrow and the browser's Back both return to the library, and Forward opens the section again. Settings
+// the Artifacts tab and the browser's Back both return to the library, and Forward opens the section again. Settings
 // → Access saves the limits into models.json, Settings → Types turns a type off and on (settings.json's
 // `disabledTypes`), and the old home page's address (`/_open-artifacts/home/`) lands on `/`, its query and fragment
 // kept.
@@ -25,6 +26,8 @@ const IGNORE = [/favicon\.ico/];
 /** The library (not the settings view) is on screen, its tiles drawn. */
 const LIBRARY = "!!document.querySelector('.oa-tile[data-type]') && !document.querySelector('[data-testid=settings-view]')";
 /** Settings → `section` is on screen. */
+/** The tabs under the title: each one's name and whether it is the one on screen. */
+const TABS = "[...document.querySelectorAll('.oa-tabs .oa-tab')].map(t => [t.textContent, t.getAttribute('aria-current')])";
 const SECTION = section => `!!document.querySelector('[data-testid=settings-view] [data-settings-section=${section}]')`;
 /** The harness of the app that frames the home page below. */
 const APP_HARNESS = 'e2e-home-app';
@@ -106,17 +109,26 @@ describe("the daemon's home page: the library page and its settings", { skip: sk
     removeTmp();
   });
 
-  it('/ is the library page, every artifact listed; its gear opens Settings and the address says so', T, async () => {
+  it('/ is the library page, every artifact listed; its Settings tab opens Settings and the address says so', T, async () => {
     const page = await ctx.browser.load(`${ctx.daemon.origin}/`, { ready: LIBRARY, ignore: IGNORE });
     try {
       assert.deepEqual(page.problems, []);
       assert.ok(await page.waitFor("document.querySelectorAll('.oa-item').length === 2", 10000), 'both artifacts are listed');
       assert.deepEqual((await page.evaluate("[...document.querySelectorAll('.oa-item .oa-name')].map(e => e.textContent)")).sort(), ['Ferry times', 'Harbour notes']);
       assert.equal(await address(page), '/');
+      // The title, then the tabs (Artifacts is the one on screen), with the library's tools at the tabs' end; no gear.
+      assert.equal(await page.evaluate("document.querySelector('.oa-heading h1')?.textContent"), 'Open Artifacts');
+      assert.deepEqual(await page.evaluate(TABS), [['Artifacts', 'page'], ['Settings', null]]);
+      assert.equal(await page.evaluate("!!document.querySelector('.oa-tabbar .oa-tools .oa-tool[aria-label=\"Sort and filter\"]')"), true);
+      assert.equal(await page.evaluate("!!document.querySelector('[data-testid=open-settings]')"), false, 'the gear is gone');
       const entries = await historyLength(page);
-      // The gear: the first section (Models), in a new history entry.
-      await clickOn(page, '[data-testid=open-settings]');
+      // The Settings tab: the first section (Models), in a new history entry.
+      await clickOn(page, '[data-testid=tab-settings]');
       assert.ok(await page.waitFor(SECTION('models'), 10000), 'Settings → Models is on screen');
+      // The title and the tabs stay, Settings now the one on screen; the library's tools are not there.
+      assert.equal(await page.evaluate("document.querySelector('.oa-heading h1')?.textContent"), 'Open Artifacts');
+      assert.deepEqual(await page.evaluate(TABS), [['Artifacts', null], ['Settings', 'page']]);
+      assert.equal(await page.evaluate("document.querySelectorAll('.oa-tabbar .oa-tools .oa-tool').length"), 0);
       assert.equal(await address(page), '/#settings/models');
       assert.equal(await historyLength(page), entries + 1, 'the library stays one Back away');
       // Another section takes the same entry's place.
@@ -133,7 +145,7 @@ describe("the daemon's home page: the library page and its settings", { skip: sk
     }
   });
 
-  it('#models and #settings/types open on their section; the back arrow returns to the library and stays on the page', T, async () => {
+  it('#models and #settings/types open on their section; the Artifacts tab returns to the library and stays on the page', T, async () => {
     const models = await ctx.browser.load(`${ctx.daemon.origin}/#models`, { ready: SECTION('models'), ignore: IGNORE });
     try {
       assert.deepEqual(models.problems, []);
@@ -147,8 +159,8 @@ describe("the daemon's home page: the library page and its settings", { skip: sk
     try {
       assert.ok(await page.waitFor("!!document.querySelector('[data-type-id=docs]')", 10000), 'the Types section lists the types');
       const entries = await historyLength(page);
-      // Opened here, so no entry of the library's is behind it: the back arrow shows the library in the same entry.
-      await clickOn(page, '[data-testid=settings-back]');
+      // Opened here, so no entry of the library's is behind it: the Artifacts tab shows the library in the same entry.
+      await clickOn(page, '[data-testid=tab-artifacts]');
       assert.ok(await page.waitFor(LIBRARY, 10000), 'the library is on screen');
       assert.equal(await address(page), '/');
       assert.equal(await historyLength(page), entries);
@@ -158,18 +170,18 @@ describe("the daemon's home page: the library page and its settings", { skip: sk
     }
   });
 
-  it("from the library: the back arrow and the browser's Back both return there; Forward opens the section again", T, async () => {
+  it("from the library: the Artifacts tab and the browser's Back both return there; Forward opens the section again", T, async () => {
     const page = await ctx.browser.load(`${ctx.daemon.origin}/`, { ready: LIBRARY, ignore: IGNORE });
     try {
-      // The back arrow: the library again, and the address without the settings.
-      await clickOn(page, '[data-testid=open-settings]');
+      // The Artifacts tab: the library again, and the address without the settings.
+      await clickOn(page, '[data-testid=tab-settings]');
       assert.ok(await page.waitFor(SECTION('models'), 10000));
-      await clickOn(page, '[data-testid=settings-back]');
-      assert.ok(await page.waitFor(LIBRARY, 10000), 'the back arrow shows the library');
+      await clickOn(page, '[data-testid=tab-artifacts]');
+      assert.ok(await page.waitFor(LIBRARY, 10000), 'the Artifacts tab shows the library');
       assert.ok(await page.waitFor("location.hash === ''", 5000), `the address: ${await address(page)}`);
 
       // The browser's Back, from another section.
-      await clickOn(page, '[data-testid=open-settings]');
+      await clickOn(page, '[data-testid=tab-settings]');
       assert.ok(await page.waitFor(SECTION('models'), 10000));
       await clickOn(page, '.oa-set-nav-item[data-section=access]');
       assert.ok(await page.waitFor(SECTION('access'), 10000));

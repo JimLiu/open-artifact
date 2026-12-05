@@ -429,9 +429,9 @@ lists the requests made there (`contentRequests`). The daemon's unit tests, `she
 **The daemon's home page and its settings** (`home-settings.test.mjs`, Chrome only)
 
 - A real daemon, started in the test's own process from source in a temporary home, with two artifacts made as two apps' agents make them (two harnesses).
-- `/` (and `/index.html`) is the library page, listing both. Its gear opens Settings on the first section (Models) and the address becomes `/#settings/models` in a new history entry; another section takes that entry's place (`#settings/types`).
-- `/#models` opens on Settings → Models, the address then `/#settings/models`; `/#settings/types` opens on Types. Opened that way, the view's back arrow shows the library in the same entry (the address `/`, the history no longer).
-- From the library: the back arrow returns there and drops the hash; the browser's Back (the tab's history, from another section) returns there too, and Forward opens the section again.
+- `/` (and `/index.html`) is the library page, listing both, under its title and two tabs: Artifacts (on screen, the library's tools at the tabs' end) and Settings; there is no gear. The Settings tab opens Settings on the first section (Models), the title and tabs staying and the library's tools gone, and the address becomes `/#settings/models` in a new history entry; another section takes that entry's place (`#settings/types`).
+- `/#models` opens on Settings → Models, the address then `/#settings/models`; `/#settings/types` opens on Types. Opened that way, the Artifacts tab shows the library in the same entry (the address `/`, the history no longer).
+- From the library: the Artifacts tab returns there and drops the hash; the browser's Back (the tab's history, from another section) returns there too, and Forward opens the section again.
 - Settings → Access: new limits and **Save limits** write `limits` into `models.json` (`perArtifactPerHour`, `maxOutputTokens`), and a reload shows them.
 - Settings → Types: a built-in type's switch turns it off (`settings.json`'s `disabledTypes`) and on again.
 - The old home page's address: `/_open-artifacts/home/?from=bookmark#settings/types` lands on `/?from=bookmark#settings/types` (the daemon's redirect keeps the query, the browser the fragment) and shows Types; `/_open-artifacts/home/index.html` lands on `/`.

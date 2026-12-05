@@ -183,9 +183,10 @@ open-artifacts config unset artifactsLocation [--local | --project]
 ## 首页上的设置
 
 首页（`open-artifacts open`，或者 daemon 的地址 `http://127.0.0.1:<port>/`）就是作品库页面，和 Open Artifacts Desktop
-的首页标签、DeepSeek Harness 侧边栏里的 Open Artifacts 页面、Antigravity 里的 Open Artifacts 视图是同一个页面。标题栏
-右端的齿轮在原处打开**设置**：左上角的返回箭头回到作品库，各个分区列在左边（页面窄的时候，比如在侧边面板里，变成
-上方的一排标签）。
+的首页标签、DeepSeek Harness 侧边栏里的 Open Artifacts 页面、Antigravity 里的 Open Artifacts 视图是同一个页面。标题
+下面有两个标签页：**作品**（作品库，搜索、筛选、布局和新建按钮在这一行的右端）和**设置**。点**设置**，设置就显示在
+同一个位置，标题和标签页都还在；各个分区列在左边（页面窄的时候，比如在侧边面板里，变成上方的一排标签）。点**作品**，
+或者用浏览器的后退，回到作品库。
 
 | 分区 | 在这里做什么 |
 | --- | --- |
