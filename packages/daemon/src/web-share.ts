@@ -10,8 +10,9 @@
  *   upload per artifact at a time; its progress is kept and sent as `webshare/progress`. A first share that fails
  *   before its commit is deleted at the service; one cut short by the daemon stopping is deleted at the next start
  *   (`share-pending.json`), so no share the person never saw go live is left behind.
- * - Automatic updates, per share and off unless the person turns them on: 30 s after the folder goes quiet, one share
- *   at a time, backing off after a failure. Armed again when the daemon starts.
+ * - Automatic updates, per share and off unless the person turns them on: 30 s after the folder goes quiet or the
+ *   artifact's title changes, one share at a time, backing off after a failure. A new title alone goes up without a
+ *   new revision. Armed again when the daemon starts.
  *
  * Every entry here is for the person: the daemon's routes refuse an agent's session and keep an audit line; the agent
  * tools have no way in.
@@ -85,6 +86,9 @@ const AUTO_STOPS = new Set(['unauthorized', 'forbidden', 'suspended', 'not_found
 const UPLOAD_RETRIES = new Set(['connect_failed', 'server_failed', 'rate_limited', 'checksum_mismatch', 'timeout']);
 
 const message = (error: unknown): string => (error as Error)?.message ?? String(error);
+
+/** The title a share of the artifact goes up with: the artifact's, at most 200 characters, its id when it has none. */
+const sharedTitle = (record: ArtifactRecord): string => (record.title ?? '').slice(0, 200) || record.id;
 
 /**
  * The addresses one sign-in counts for: `endpoint` first, then, for the official service, its other addresses. The
@@ -426,7 +430,7 @@ export class WebShareHub {
       share: record.share ?? null,
       progress: this.progress.get(record.id) ?? null,
       auto: this.autoView(record.id, record),
-      behind: !!record.share && this.changedSince(record),
+      behind: this.behind(record),
       ended: record.share ? null : endedView(this.endedOf(record.id)),
     };
   }
@@ -572,7 +576,7 @@ export class WebShareHub {
         await this.gone(record.id, error);
         throw error;
       }
-      next = { ...next, allow_copy: answer.share.allow_copy };
+      next = { ...next, allow_copy: answer.share.allow_copy, ...(body.title !== undefined ? { title: body.title } : {}) };
     }
     if (patch.auto !== undefined) next.auto = patch.auto;
     this.save(record.id, next);
@@ -619,11 +623,15 @@ export class WebShareHub {
       });
       this.save(record.id, null);
       this.o.log(`share: ${record.id} is no longer shared at ${share.endpoint} (${remote?.status ?? 'gone'})`);
-    } else if (remote.allow_copy !== share.allow_copy || (remote.content && remote.content.id !== share.content_id)) {
+    } else {
       // Another revision than the one made here (from another computer): what it holds is not known here.
       const other = !!remote.content && remote.content.id !== share.content_id;
-      const { digest: _digest, ...kept } = share;
-      this.save(record.id, { ...(other ? kept : share), allow_copy: remote.allow_copy, ...(remote.content ? { content_id: remote.content.id, updated_at: remote.updated_at } : {}) });
+      // Its title is the service's then, and so is that of a share kept without one (an older record).
+      const title = other || share.title === undefined ? remote.title : share.title;
+      if (other || remote.allow_copy !== share.allow_copy || title !== share.title) {
+        const { digest: _digest, ...kept } = share;
+        this.save(record.id, { ...(other ? kept : share), allow_copy: remote.allow_copy, title, ...(remote.content ? { content_id: remote.content.id, updated_at: remote.updated_at } : {}) });
+      }
     }
     return { ...this.status(record.id), remote };
   }
@@ -706,7 +714,8 @@ export class WebShareHub {
     const refused = this.refusal(record, listing, meta);
     if (refused) throw refused;
     const manifest: WebShareManifest = { type: record.type, type_release: record.typeRelease ?? null, runtime: this.o.version, files: manifestFiles(listing.files) };
-    const title = (options.title ?? record.title ?? '').slice(0, 200) || record.id;
+    const title = options.title !== undefined ? options.title.slice(0, 200) || record.id : sharedTitle(record);
+    // `title` is kept with the share below: the artifact's title differing from it later is a change to send.
     stopped();
     // A share the service took down and then restored is `pending`: shared again, it goes live at its own link.
     const restored = share ? null : await this.restoredShare(id, endpoint, client);
@@ -766,6 +775,7 @@ export class WebShareHub {
             allow_copy: live.allow_copy,
             auto: this.o.store.get(id)?.share?.auto ?? false,
             digest: listingDigest(manifest.files),
+            title,
           };
           this.save(id, kept);
           this.setEnded(id, null);
@@ -944,9 +954,14 @@ export class WebShareHub {
     this.caches.delete(id);
   }
 
-  /** A record changed (restored from the trash, among others): a share with automatic updates on is armed again. */
+  /**
+   * A record changed (restored from the trash, renamed, among others): a share with automatic updates on is armed again,
+   * and a new title goes up once it stops changing, like a file.
+   */
   recordChanged(record: ArtifactRecord): void {
-    if (record.share?.auto && !this.autos.has(record.id)) this.arm(record.id, false);
+    if (!record.share?.auto) return;
+    if (!this.autos.has(record.id)) this.arm(record.id, false);
+    else if (this.titleBehind(record)) this.touched(record.id);
   }
 
   /** Whether an upload is under way (the daemon does not stop for idleness meanwhile). */
@@ -976,7 +991,7 @@ export class WebShareHub {
       }
     }
     if (now) this.schedule(id, this.delay());
-    else if (this.changedSince(record)) this.schedule(id, this.delay());
+    else if (this.behind(record)) this.schedule(id, this.delay());
   }
 
   private disarm(id: string): void {
@@ -1017,6 +1032,31 @@ export class WebShareHub {
     }
   }
 
+  /**
+   * Whether the artifact's title is not the one last sent to the service with its share (a share kept without one
+   * counts as changed, once). Renaming the artifact changes no file, so the folder's digest does not see it.
+   */
+  private titleBehind(record: ArtifactRecord): boolean {
+    return !!record.share && record.share.title !== sharedTitle(record);
+  }
+
+  /** Whether the web copy is behind the artifact: its shared files or its title changed since they last went up. */
+  private behind(record: ArtifactRecord): boolean {
+    return !!record.share && (this.changedSince(record) || this.titleBehind(record));
+  }
+
+  /** Sends the artifact's title alone (`PATCH`, no new revision): an automatic update when only the title changed. */
+  private async retitle(record: ArtifactRecord): Promise<void> {
+    const share = record.share;
+    if (!share) return;
+    if (!this.stored(share.endpoint)) throw notSignedIn(share.endpoint);
+    const title = sharedTitle(record);
+    await this.client(share.endpoint).patch(share.id, { title });
+    const kept = this.o.store.get(record.id)?.share;
+    if (kept?.id === share.id) this.save(record.id, { ...kept, title });
+    this.o.log(`share: sent the new title of ${record.id} to ${share.url}`);
+  }
+
   /** A file of the artifact changed: an automatic update, when it has them, runs once the folder is quiet. */
   touched(id: string): void {
     if (this.autos.has(id)) this.schedule(id, this.delay());
@@ -1048,7 +1088,7 @@ export class WebShareHub {
     }
   }
 
-  /** One automatic update: skipped when nothing shared changed since the last one. */
+  /** One automatic update: a new revision when files changed, the title alone when only it did, else nothing. */
   private async auto(id: string): Promise<void> {
     const state = this.autos.get(id);
     if (!state) return;
@@ -1063,9 +1103,12 @@ export class WebShareHub {
     // Too soon (a minute since the last start, or the service's retry-after): later, not now.
     if (Date.now() < this.earliest(state)) return this.schedule(id, 0);
     try {
-      if (!this.changedSince(record)) return;
+      // A new revision carries the title too.
+      const changed = this.changedSince(record);
+      if (!changed && !this.titleBehind(record)) return;
       state.startedAt = Date.now();
-      await this.run(record, 'update', {});
+      if (changed) await this.run(record, 'update', {});
+      else await this.retitle(record);
       Object.assign(state, { failures: 0, lastError: null, code: null, notBefore: 0, limited: 0 });
     } catch (error) {
       const failure = error instanceof OpenArtifactsError ? error : new OpenArtifactsError('error', message(error));

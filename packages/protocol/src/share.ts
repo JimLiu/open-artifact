@@ -498,13 +498,21 @@ export interface ArtifactWebShare {
   /** When the live revision was committed (the service's time). */
   updated_at: string;
   allow_copy: boolean;
-  /** Updated by itself, 30 s after the folder goes quiet. Off unless the person turned it on. */
+  /**
+   * Updated by itself, 30 s after the folder goes quiet or the artifact's title changes (a new title alone goes up
+   * without a new revision). Off unless the person turned it on.
+   */
   auto: boolean;
   /**
    * The digest of the files of the live revision (their paths, sha256s and content types, as the daemon lists them):
    * the folder is ahead of the web copy when its digest now differs. Absent: not known (counts as changed once).
    */
   digest?: string;
+  /**
+   * The title the service was last sent for the share (or, read again from the service, the title it has): the web
+   * copy is behind when the artifact's title now differs. Absent: not known (counts as changed once).
+   */
+  title?: string;
 }
 
 // ---- the daemon's routes for it -------------------------------------------------------------------------------------
@@ -614,8 +622,8 @@ export interface WebShareStatusView {
   progress: WebShareProgress | null;
   auto: WebShareAutoView;
   /**
-   * The folder changed since the live revision (its shared files' digest is not {@link ArtifactWebShare.digest}): the
-   * web copy is behind. False when it is not shared.
+   * The folder changed since the live revision (its shared files' digest is not {@link ArtifactWebShare.digest}), or
+   * the artifact's title is not {@link ArtifactWebShare.title}: the web copy is behind. False when it is not shared.
    */
   behind: boolean;
   /**

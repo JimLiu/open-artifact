@@ -328,6 +328,85 @@ test('a share kept without a digest (an older record) counts as changed once', a
   assert.equal(r.hub.status(id).behind, false);
 });
 
+test('a new title is a change: Update now sends it; automatic updates send it alone, without a new revision', async () => {
+  const r = await rig();
+  await signIn(r);
+  const id = artifact({ 'a.json': '1' });
+  const { share } = await r.hub.share(id);
+  assert.equal(share!.title, 'Quarterly plan', 'the title sent is kept with the share');
+  const contents = (): number => r.fake.requests.filter((q) => q.method === 'POST' && /\/contents$/.test(q.path)).length;
+  const patches = (): number => r.fake.requests.filter((q) => q.method === 'PATCH' && q.path === `/api/v1/shares/${share!.id}`).length;
+  // Renamed (Edit details), automatic updates off: the web copy is behind, and Update now sends the title.
+  store.update(id, { title: 'Quarterly plan, v2' });
+  r.hub.recordChanged(store.require(id));
+  assert.equal(r.hub.status(id).behind, true);
+  await r.hub.update(id);
+  assert.equal(r.fake.shares.get(share!.id)!.title, 'Quarterly plan, v2');
+  assert.equal(r.hub.status(id).behind, false);
+
+  // Automatic updates on: a rename alone goes up by itself once it stops changing, as a PATCH, not a revision.
+  await r.hub.settings(id, { auto: true });
+  await until(() => r.hub.status(id).auto.next_at === null && !r.hub.busy(), 3000);
+  const revisions = contents();
+  for (const title of ['Quarterly plan, v3', 'Quarterly plan, v4']) {
+    store.update(id, { title });
+    // The daemon calls this on every change of the record.
+    r.hub.recordChanged(store.require(id));
+    await new Promise((done) => setTimeout(done, 20));
+  }
+  assert.equal(r.hub.status(id).behind, true);
+  assert.ok(r.hub.status(id).auto.next_at);
+  await until(() => r.fake.shares.get(share!.id)!.title === 'Quarterly plan, v4', 3000);
+  await until(() => !r.hub.busy() && r.hub.status(id).behind === false, 3000);
+  assert.equal(patches(), 1, 'one title, once quiet');
+  assert.equal(contents(), revisions, 'no new revision for a title');
+  assert.equal(store.require(id).share!.title, 'Quarterly plan, v4');
+  // Nothing more to send: the record changing again for another reason sends nothing.
+  store.update(id, { pinnedAt: new Date().toISOString() });
+  r.hub.recordChanged(store.require(id));
+  await new Promise((done) => setTimeout(done, 150));
+  assert.equal(patches(), 1);
+
+  // A rename and a file change together: one revision, which carries the title.
+  store.update(id, { title: 'Quarterly plan, final' });
+  writeFileSync(join(store.require(id).root, 'a.json'), '2');
+  r.hub.recordChanged(store.require(id));
+  r.hub.touched(id);
+  await until(() => contents() === revisions + 1 && !r.hub.busy(), 3000);
+  await new Promise((done) => setTimeout(done, 150));
+  assert.equal(r.fake.shares.get(share!.id)!.title, 'Quarterly plan, final');
+  assert.equal(patches(), 1);
+  assert.equal(r.hub.status(id).behind, false);
+});
+
+test('a share kept without its title (an older record): refresh learns it; with automatic updates on, a new title is sent at start', async () => {
+  const r = await rig();
+  await signIn(r);
+  const id = artifact({ 'a.json': '1' });
+  const { share } = await r.hub.share(id);
+  const forget = (): void => {
+    const { title: _title, ...older } = store.require(id).share!;
+    store.update(id, { share: older });
+  };
+  forget();
+  assert.equal(r.hub.status(id).behind, true, 'not known: counts as changed');
+  await r.hub.refresh(id);
+  assert.equal(store.require(id).share!.title, 'Quarterly plan', "the service's title");
+  assert.equal(r.hub.status(id).behind, false);
+
+  // Renamed before this daemon kept titles, with automatic updates on: the next start sends it.
+  forget();
+  store.update(id, { title: 'Architecture', share: { ...store.require(id).share!, auto: true } });
+  const hub = new WebShareHub({ store, settings: () => ({ ...DEFAULT_SETTINGS, share: { endpoint: r.fake.origin } }), version: VERSION, browse: null, log: () => undefined, watch: false, retryMs: 5, autoDelayMs: 60 });
+  hubs.push(hub);
+  hub.start();
+  await until(() => r.fake.shares.get(share!.id)!.title === 'Architecture', 3000);
+  await until(() => !hub.busy() && store.require(id).share!.title === 'Architecture', 3000);
+  assert.equal(r.fake.requests.filter((q) => q.method === 'POST' && /\/contents$/.test(q.path)).length, 0, 'no new revision');
+  assert.equal(hub.status(id).behind, false);
+  hub.close();
+});
+
 test('the preview is the thumbnail as its bytes are (JPEG or PNG); one too large or of another kind is not sent', async () => {
   const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1]);
   let picture: Uint8Array | null = jpeg;
