@@ -272,8 +272,9 @@ at a file that exists in this repository.
 - **Tools** (defined in `packages/protocol/src/tools.ts`, implemented in `packages/daemon/src/tools.ts`):
   - `Artifact`: `quickstart`, `list`, `publish`, `read`, `open`, `call`, `adopt`, `import`, `delete`, `share`. `import`
     (kind `write`, needs `create`) makes a local copy of an artifact shared to the web from its copy link
-    (`packages/daemon/src/share-copy.ts`, see [Sharing to the web](#sharing-to-the-web-webshare)); the hosted MCP
-    (`packages/host`) answers it `unsupported`.
+    (`packages/daemon/src/share-copy.ts`), or of a design canvas shared on claude.ai from its link
+    (`packages/daemon/src/claude-artifact.ts`); `packages/daemon/src/import-link.ts` tells the two apart (see
+    [Sharing to the web](#sharing-to-the-web-webshare)). The hosted MCP (`packages/host`) answers it `unsupported`.
   - `ArtifactData`: `get`, `list`, `query`, `set`, `update`, `delete`, `str_replace`, `batch`.
   - `ArtifactComments`: `read`, `reply`, `resolve`, `reopen`, `wait`. The daemon and remote MCP resolve a thread ID against the full list before checking its delivery state or previous reply. Writes use the resulting full ID.
   - `ShowArtifact` (`packages/daemon/src/mcp-app.ts`): exposed only to MCP clients declaring the `io.modelcontextprotocol/ui` extension. Its `_meta["com.google.antigravity/ui"].entrypoints` registers `aux_pane` and `global` (left sidebar) entrypoints titled **Open Artifacts**; calling `ShowArtifact` with `{}` (no `url`) returns the daemon's library page (`http://127.0.0.1:<port>/_open-artifacts/home/library/`, `LIBRARY_PATH`, the same page `/` serves), which the view frames full-bleed. That page (`packages/shell/src/home/library/`) is `@openartifactsai/library-page` over the daemon's same-origin Library API (including `runtime.changelog`, backed by `packages/daemon/src/changelog.ts` and `vendor/CHANGELOG.md`, for the version badge beside the title, "What's new" and the changelog), speaking the home page's host protocol: it says `home_hello`, the view answers `host_hello` (`caps.artifacts`, its theme) to the frame's origin, and a card or a type tile (which makes an untitled artifact through `artifacts.create`, blank when the type's editor starts blank) sends `open_artifact`; the view takes it only from the library's origin and a valid id, frames that artifact's Shell, and shows a **Library** button back. The page can also go elsewhere by itself (the Shell's Switch artifact, All artifacts or close button set `location.href`), so the view follows what its frame says without loading it again: a `shell_hello` from the daemon's origin for another artifact (`art_…` id) puts that artifact in the bar, Open in browser and Send comments, and a `home_hello` while an artifact shows takes the view back to its library (for a card in the conversation, which had none, the home page it reached becomes its library). The view keeps the address its frame is at, not the iframe's `src`, so reopening an artifact after such a move loads it. Its view frames the Shell or library page from the daemon's loopback origin (`_meta.ui.csp.frameDomains`) and declares `_meta["openai/ui"].permissions.loopbackNetwork` (`localNetwork` for a private-network origin), so a host that keeps apps on a public origin may let the frame past Chromium's Local Network Access. Codex keeps only https frame domains in a card's CSP, so it refuses the page; the view hears the refusal (`securitypolicyviolation`) and shows a notice with Open in browser and the address to copy at once. It takes the Shell's `shell_hello` (or the library's `home_hello`) as the sign the page showed; when none comes in time, the notice adds Retry. When `ui/open-link` fails or gets no answer, the notice points to the address.
@@ -916,6 +917,35 @@ folder, a new id; `type_missing` when no type of this computer opens it), then a
 `{url, folder?}` (`open-artifacts import <copy link>`). Limits (`SHARE_COPY_LIMITS`, within the import's): 65,534 files,
 256 MiB a file, 1,472 MiB in all. Tests: `packages/daemon/test/share-copy.test.ts` (a copy-link service of its own on `127.0.0.1`) and
 `e2e/share-copy.test.mjs` (the fake, a deck shared by the CLI and copied by the CLI and over `/mcp`).
+
+**A copy of a design canvas shared on claude.ai** (`packages/daemon/src/claude-artifact.ts`). Claude's design canvases
+keep the files of the `design` type (`project/canvas.json` and `.dc.html` artboards), so the same two ways in take
+their link: `packages/daemon/src/import-link.ts` tells a copy link from a claude.ai link (`importLinkOf`, else
+`invalid_argument`) and hands back either copy in one shape (`fetchLinkedCopy`: the archive, title, audit label,
+`copied_from`, `files`, `bytes`, `notes`), which `Daemon.importArchive` takes as above. `parseClaudeArtifactLink`
+takes `https://claude.ai/artifact/<id>` or `…/code/artifact/<id>` (query and fragment dropped; that page is
+`copied_from`) or the content origin `https://<uuid>.frame.claudeusercontent.com/…`. `fetchClaudeCopy` reads the page
+without cookies; its `<html>` names the content origin (`data-frame-uuid`, `data-frame-uchost`), which must be exactly
+`https://<that uuid>.frame.claudeusercontent.com` (else `download_failed`, nothing read from it). On it, `/_f/current/`
+redirects (302) to `/_f/<ver>/`, the one redirect taken and only to the same origin; 403, 404 or 410 there or on the
+page mean the artifact is not shared publicly (`not_found`, with a fix: ask the owner to share it with anyone who has
+the link), and a Cloudflare challenge (`cf-mitigated: challenge`) is `download_failed`. `/_f/<ver>/_files.json` lists
+the version's files, as a list of paths or an object of `{size, sha256}` per path (then checked,
+`checksum_mismatch`). Without `project/canvas.json` the artifact is refused with `unsupported`, saying what its files
+make it (a slide deck, a design system, an artifact of another type, or a page). Only `project/` files
+are read (`/_f/<ver>/<path>`, each path checked by `webSharePathProblem`), not Claude's editor (`artifact-type/`,
+`SKILL.md`, the top `index.html`); then every upload their text names as `/_blob/<id>`, from the origin's
+`/_blob/<id>`, six at a time, stored as `_blobs/<id>.<ext>` (the extension from its media type). An id that is not 32
+hex digits gets the first 32 hex digits of its bytes' sha256 and every reference is rewritten; an upload the origin no
+longer has (403, 404, 410) is left out and named in `notes`, which the tool result and the route's answer carry. The
+archive's folder is named from the canvas's title (`claude-design` without one), with a marker `{type: "design"}`.
+Same limits and time limits as a copy link (`SHARE_COPY_LIMITS`, 30 s an answer, two minutes a file); no token, no
+cookie, `https` only (plain `http` only on loopback, where a page may name a loopback content origin, for tests); any
+failure writes nothing. Comments and the artifact's stored data (shown only to signed-in viewers) are not copied. The
+audit line reads `audit: imported <claude.ai page> (version <ver>)`. Tests:
+`packages/daemon/test/claude-artifact.test.ts` (claude.ai and its content origins faked on `127.0.0.1`) and
+`e2e/claude-import.test.mjs` (`e2e/lib/fake-claude-server.mjs`: a canvas copied by the CLI and over `/mcp`, opened in
+the Shell with its artboards and uploads; a canvas not shared and a slide deck refused).
 
 ## Harness API & agent-product integration
 

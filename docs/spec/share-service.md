@@ -140,4 +140,8 @@ Two ways in:
 A site's hosted MCP answers `Artifact import` with `unsupported`: a copy is made on the computer of the person who
 wants it.
 
+Both ways in also take the link of a design canvas shared on claude.ai (`https://claude.ai/artifact/<id>`), which no
+share service is part of: [Design](../types/design.md#bring-a-design-over-from-claudeai) says what it copies, and the
+architecture reference (`docs/references/architecture.md`) how.
+
 Tests run against a fake service (`e2e/lib/fake-share-server.mjs`) on `127.0.0.1`; none calls the real one.

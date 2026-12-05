@@ -50,7 +50,8 @@ https://<site>/t/<id>` installs one from its page on a site, through that site's
 on a site's MCP lists and makes artifacts of the types published there, never publishes or changes one. `open-artifacts import <zip>` brings an artifact's archive in from
 another computer, and `open-artifacts import <copy link>` (or `Artifact {action: "import", source: "<copy link>"}`,
 an action of kind `write` that needs `create`) makes a local copy of an artifact shared to the web from its copy link
-(`https://openartifacts.net/a/<id>/copy`); a site's MCP does not make copies.
+(`https://openartifacts.net/a/<id>/copy`), or of a design canvas shared publicly on claude.ai from its link
+(`https://claude.ai/artifact/<id>`), as a design artifact; a site's MCP does not make copies.
 Sharing an artifact to the web (`open-artifacts account login`, `open-artifacts share`; [Sharing an artifact to the
 web](../docs/sharing.md)) is the person's too: no tool does it, and both commands refuse inside an agent's session
 (`share <id> --status`, `--refresh` and `share list` still answer). The person shares from the Share panel's "Anyone

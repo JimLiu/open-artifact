@@ -76,7 +76,7 @@ export const COPY_LINK_FIX = 'Give the copy link the share page offers (https://
 const badAnswer = (message: string): OpenArtifactsError => new OpenArtifactsError('download_failed', message, { status: 502 });
 
 /** One line of someone else's text, safe to put in a message. */
-const plain = (text: unknown): string => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 200);
+export const plain = (text: unknown): string => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 200);
 
 /** Reads a copy link, or refuses it (`invalid_argument`). */
 export function copyLinkOf(source: string): WebShareCopyLink {
@@ -102,13 +102,13 @@ function webAddress(address: unknown): URL | null {
 }
 
 /** How long a request may take (`ms`, run out when `timeout` aborts), and what stops it sooner (`stop`). */
-interface Deadline {
+export interface Deadline {
   ms: number;
   timeout: AbortSignal;
   stop?: AbortSignal;
 }
 
-const deadline = (ms: number, stop?: AbortSignal): Deadline => ({ ms, timeout: AbortSignal.timeout(ms), ...(stop ? { stop } : {}) });
+export const deadline = (ms: number, stop?: AbortSignal): Deadline => ({ ms, timeout: AbortSignal.timeout(ms), ...(stop ? { stop } : {}) });
 
 /** A GET with nothing of this computer's in it: no credentials, no redirect followed, within its deadline. */
 async function get(url: string, d: Deadline, headers: Record<string, string>): Promise<Response> {
@@ -126,7 +126,7 @@ async function get(url: string, d: Deadline, headers: Record<string, string>): P
 }
 
 /** A failed or stopped request as the error to answer. */
-function fetchFailure(error: unknown, url: string, d: Deadline): OpenArtifactsError {
+export function fetchFailure(error: unknown, url: string, d: Deadline): OpenArtifactsError {
   if (error instanceof OpenArtifactsError) return error;
   if (d.stop?.aborted) return new OpenArtifactsError('cancelled', `${url}: stopped, since another file of the copy failed.`);
   if (d.timeout.aborted) return new OpenArtifactsError('timeout', `${url} did not answer within ${d.ms / 1000} s.`, { status: 504 });
@@ -135,7 +135,7 @@ function fetchFailure(error: unknown, url: string, d: Deadline): OpenArtifactsEr
 }
 
 /** A response's body, at most `max` bytes (`over` is the error past that). */
-async function bodyOf(response: Response, url: string, d: Deadline, max: number, over: () => OpenArtifactsError): Promise<Buffer> {
+export async function bodyOf(response: Response, url: string, d: Deadline, max: number, over: () => OpenArtifactsError): Promise<Buffer> {
   if (!response.body) return Buffer.alloc(0);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];

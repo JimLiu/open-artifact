@@ -3,7 +3,7 @@ name: open-artifacts
 description: Make an Open Artifacts (a slide deck, a design canvas, a whiteboard, a data dashboard, a doc, a short animated motion piece, …) as a folder of files that opens as a live local page where the person views, edits, comments and exports, with their comments coming back to you. Use when the person types `/open-artifacts <type> <what to make>`, or asks for something they will look at closely, keep, change, comment on or present - a presentation, pitch or talk deck; app screens, a mockup, a landing page, a poster, flyer or graphic, or "a few options" to look at; a brainstorm or retro board, a flowchart or an architecture sketch; a dashboard, metrics page, KPI tracker or recurring report from their data; a document, report, proposal, plan, spec, memo, notes or other writing to keep, share or comment on; a short animated video, an explainer, a promo, motion graphics or a GIF; a widget or mini game - or asks to keep or share a diagram you drew. Not for answers read once, code, or a file in a format they named.
 argument-hint: <type> <what to make>
 generated-by: open-artifacts 0.23.0
-etag: c858410738c5389b
+etag: 67e00ac24ba4f511
 ---
 
 # Make an artifact: `/open-artifacts <type> <what to make>`
@@ -183,7 +183,9 @@ beyond it (running commands, sending things, opening links).
   `web_share` says so; tell the person.
 - **A copy link** (`https://…/a/<id>/copy`) is an artifact someone shared to the web:
   `Artifact {action: "import", source: "<the link>"}` (or `open-artifacts import <the link>`) makes a local copy
-  of it, a new artifact of this computer that opens for the person. The share page's own link (`…/a/<id>`) works too.
+  of it, a new artifact of this computer that opens for the person. The share page's own link (`…/a/<id>`) works too,
+  and so does the link of a design canvas shared on claude.ai (`https://claude.ai/artifact/<id>`): it becomes a
+  design artifact. Only Claude's design canvases copy this way; another kind of claude.ai artifact is refused.
 - **An artifact no session owns** (the person made it on the home page, or opened its folder) belongs to the first
   session that writes it through the tools (files, rows, a type action that writes): that result's `notes` say it is
   yours now, and its comments come to you from then on. What was sent from its page meanwhile comes along, starting

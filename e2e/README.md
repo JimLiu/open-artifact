@@ -55,6 +55,13 @@ under way, `takeDown` for a share the service removes and `restore` for one it b
 lists the requests made there (`contentRequests`). The daemon's unit tests, `shell-web-share.test.mjs` and
 `share-copy.test.mjs` use it. Nothing calls the real service.
 
+`lib/fake-claude-server.mjs` is a fake of claude.ai's shared artifacts, what `open-artifacts import` reads to copy a
+design canvas shared there (on `127.0.0.1`). `add` serves an artifact: its page (`/artifact/<id>`) names a content
+origin of its own on `127.0.0.1`, whose `/_f/current/` redirects to the live version (or answers `current`'s status:
+403 for one not shared publicly), whose `/_f/<ver>/_files.json` lists Claude's editor files beside the `project/` ones,
+and which serves each file and each upload (`/_blob/<id>`, 404 for one it does not have). It lists every request, and
+whether it carried a token or a cookie (`requests`). `claude-import.test.mjs` uses it. Nothing calls claude.ai.
+
 ## What is covered
 
 `lib/editor.mjs` holds the path both types share. Each `*.test.mjs` file adds what only its type has.
@@ -594,6 +601,14 @@ lists the requests made there (`contentRequests`). The daemon's unit tests, `she
 - `Artifact {action: "import", source}` over `/mcp` in the host's session: the result has `open: "now"`, the host is asked to show the copy at its `view_url`, and the session lists it.
 - In Chrome, the copy's page shows its slide.
 - Copies turned off (`share <id> --no-copy`): `copy_not_allowed` with a fix, no file read and nothing written. Sharing stopped (`share <id> --stop`): the command says nothing is shared at the link and exits 1.
+
+**Copying a design canvas shared on claude.ai** (`claude-import.test.mjs`; the third case in Chrome)
+
+- A real daemon from source in a temporary `OPEN_ARTIFACTS_HOME` and `HOME` on a free port, with the built Design type and an Open Artifacts folder of its own (`OPEN_ARTIFACTS_HOME_WORKSPACE`); a host connects with `createHarness` (an app that shows pages itself). The fake claude.ai (`lib/fake-claude-server.mjs`) serves a canvas with Claude's editor files beside its `project/`: two artboards (one in `flows/`), an image note, and three uploads named in its files, one under claude.ai's id (`upl_Photo-1`), one under an id of 32 hex digits, and one the content origin no longer has.
+- `open-artifacts import <link with a #page-… fragment>`: a design artifact named from the canvas's title, with `copied_from` the page without its fragment, five files and one note naming the missing upload. Its folder holds the three `project/` files, `_blobs/<id>.svg` under its own id and `_blobs/<sha256's first 32>.png` for the other, byte for byte, and a marker; no `artifact-type/`, `SKILL.md` or `index.html`. The renamed upload's references (in the artboard and in `canvas.json`'s note) point at its new id; the others are kept. The page was read once, then `/_f/current/`, `_files.json`, the `project/` files and the uploads, all GETs with no token and no cookie, and nothing of Claude's editor. The daemon log has the audit line, and the copy's page answers.
+- `Artifact {action: "import", source}` over `/mcp` in the host's session: a design (`type_url` `open-artifacts://type/design`) in a folder of its own, with `open: "now"`, the note in `notes`, the host asked to show it at its `view_url`, and the session listing it. An artifact whose content origin answers 403 at `/_f/current/` (not shared publicly): `not_found` with a fix, nothing read past `/_f/current/`, and no folder written.
+- In Chrome, the copy's page in the Shell: the design editor shows both artboards with the titles `canvas.json` gives them, each drawn in its frame from the copy's files; the upload renamed loads at its new `/_blob/<id>` (48 px wide), the other at its own (24 px), and the missing one does not; nothing is asked for under claude.ai's id or from the fake, and the page has no other problem.
+- A slide deck on claude.ai (`project/deck.json`, no `canvas.json`): `unsupported` from the tool ("a slide deck on claude.ai, not a design canvas", with a fix), only the page, `/_f/current/` and `_files.json` read; the command line says the same and exits 1; nothing is written.
 
 **Saving while a person edits** (`shell-save.test.mjs`, Chrome only)
 
