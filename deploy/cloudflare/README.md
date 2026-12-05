@@ -63,7 +63,7 @@ npm run e2e -- --only cloudflare                        # the rooms test Worker 
 The end-to-end tests build this folder and start `wrangler dev` with a temporary `--persist-to`. `cloudflare-link`,
 `cloudflare-page` and `cloudflare-types` also start real daemons, each with a temporary `OPEN_ARTIFACT_HOME` and a free port (never your own
 home or port 4800). They skip when this folder has no `node_modules`, when `E2E_BROWSER=0`, when there is no Chrome, or before
-`npm run build`.
+`npm run build`, and `npm run e2e` names each suite it skipped, with the reason, after its totals.
 
 ## Deploy: from nothing to a running site
 
