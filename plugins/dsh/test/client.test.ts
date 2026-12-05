@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { WAKE_SOURCE_KIND } from '@openartifactsai/protocol';
+import { LEGACY_WAKE_SOURCE_KIND, WAKE_SOURCE_KIND } from '@openartifactsai/protocol';
 import { cardData, isShellMessage, isWakeEvent, selectionOf, threadUrl } from '../src/client/cards.ts';
 import { MAX_VIEWS, ShellViews } from '../src/client/host-open.ts';
 import { promptFor } from '../src/client/page-host.ts';
@@ -31,6 +31,8 @@ describe('cards', () => {
     assert.equal(isWakeEvent(event), true);
     assert.equal(isWakeEvent({ ...event, surfaceOp: 'replace' }), false);
     assert.equal(isWakeEvent({ ...event, data: { source: { kind: 'other' } } }), false);
+    // A chat's history from before the rename holds the older kind.
+    assert.equal(isWakeEvent({ ...event, data: { ...event.data, source: { ...event.data.source, kind: LEGACY_WAKE_SOURCE_KIND } } }), true);
   });
 
   it('reads the threads and requests that can be drawn', () => {

@@ -28,12 +28,16 @@
  *   prompt or comment text, links or saved files (`toHostMessage`). A Shell
  *   opened as a top-level view (`?oa_view=<ticket>`, no parent) speaks the
  *   same protocol through the daemon instead (`view-channel.ts`).
+ *
+ * The page and the host may be older than the rename (a type server on an older SDK, a host page on an older
+ * `harness-kit`): what goes to them carries the envelope under both keys, and what comes with `openArtifact` only is
+ * read as `openArtifacts` (`legacy-wire.ts`).
  */
 
 import { copyGivenLink, frameDenied } from './actions.ts';
 import { DOC_FRAGMENT, ELEMENT_FRAGMENT, HOST_PROTOCOL, SLIDE_FRAGMENT, pinHostTheme } from '@openartifactsai/protocol';
 import type { ChromeCommand, ChromeExportItem, ChromeExportState, PageToShell, ShellToHost, ShellToPage } from '@openartifactsai/protocol';
-import { CHROME_DRAWS, CHROME_READY_TIMEOUT_MS, isShellMessage } from '@openartifactsai/protocol';
+import { CHROME_DRAWS, CHROME_READY_TIMEOUT_MS, adoptLegacyEnvelope, isShellMessage, withLegacyEnvelope } from '@openartifactsai/protocol';
 import { toast } from '@openartifactsai/ui';
 import { mayComment, roleOf } from '../lib/cloud.ts';
 import { hostsForHellos } from '../lib/host-origins.ts';
@@ -169,12 +173,12 @@ function sendChromeHello(): void {
 
 /** Sends a chrome message to the page. */
 export function toPage(message: ShellToPage): void {
-  frame?.contentWindow?.postMessage(message, pageOrigin);
+  frame?.contentWindow?.postMessage(withLegacyEnvelope(message), pageOrigin);
 }
 
 /** Sends a broker answer to the page (with transferables). */
 const toPageCap: PagePost = (message, transfer) => {
-  frame?.contentWindow?.postMessage(message, { targetOrigin: pageOrigin, ...(transfer ? { transfer } : {}) });
+  frame?.contentWindow?.postMessage(withLegacyEnvelope(message), { targetOrigin: pageOrigin, ...(transfer ? { transfer } : {}) });
 };
 
 /** Sends a `chrome_cmd` to the page. */
@@ -267,7 +271,7 @@ export function toHost(message: ShellToHost): boolean {
   const out = toHostMessage(host, message);
   if (!out) return false;
   if (host.via === 'view') viewSend({ artifact: boot.url, ...out });
-  else window.parent.postMessage({ artifact: boot.url, ...out }, host.origin);
+  else window.parent.postMessage(withLegacyEnvelope({ artifact: boot.url, ...out }), host.origin);
   return true;
 }
 
@@ -292,7 +296,7 @@ function acceptHost(host: HostInfo): void {
   if (!boot) return;
   const ready: ShellToHost = { openArtifacts: 'shell_ready', artifact: boot.url };
   if (host.via === 'view') viewSend(ready);
-  else window.parent.postMessage(ready, host.origin);
+  else window.parent.postMessage(withLegacyEnvelope(ready), host.origin);
   tellPlace();
   lastSaved = null;
   tellSaved();
@@ -445,7 +449,7 @@ function onPageMessage(message: PageToShell, event: MessageEvent): void {
 }
 
 function onMessage(event: MessageEvent): void {
-  const message: unknown = event.data;
+  const message: unknown = adoptLegacyEnvelope(event.data);
   if (!isShellMessage(message)) return;
   if (frame && event.source === frame.contentWindow) {
     if (event.origin === pageOrigin) onPageMessage(message as PageToShell, event);
@@ -524,7 +528,7 @@ export function startBridge(): () => void {
   // daemon. Only a Shell with a ticket or its key has one; any other framed Shell greets its parent.
   const stopView = boot && hello ? startViewChannel(boot.id, { onCommand: onViewCommand, onOpen: () => viewSend(hello) }) : null;
   viaView = stopView !== null;
-  if (embedded && hello && !viaView) window.parent.postMessage(hello, '*');
+  if (embedded && hello && !viaView) window.parent.postMessage(withLegacyEnvelope(hello), '*');
   // Exports the page's server saved: the declared host hears where.
   setSavedFileListener((path) => void toHost({ openArtifacts: 'saved_file', path }));
   // The page's save state: the host hears each change (a page that loads again starts with none).

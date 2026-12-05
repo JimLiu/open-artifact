@@ -53,6 +53,12 @@ test('chatgpt: initialize, the tools with ShowArtifact, and the card resource', 
   const card = (await rpc('resources/read', { uri: CARD_URI })).body?.result?.contents[0];
   assert.equal(card.mimeType, 'text/html;profile=mcp-app');
   assert.match(card.text, /sendFollowUpMessage/);
+  // ChatGPT may still hold the tool metadata of a connector added before the rename: its card's older address.
+  const older = 'ui://open-artifact/card.html';
+  const oldCard = (await rpc('resources/read', { uri: older })).body?.result?.contents[0];
+  assert.equal(oldCard.uri, older);
+  assert.equal(oldCard.text, card.text);
+  assert.match(String((await rpc('resources/read', { uri: 'ui://open-artifacts/other.html' })).body?.error?.message), /./);
 });
 
 test('chatgpt: publish with files, read, and ShowArtifact as harness chatgpt in the workspace', async () => {

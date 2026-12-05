@@ -163,7 +163,8 @@ address they can download.
 The `uid` in `artifact-type.json` is what makes it the same type everywhere: keep it when you change the type, so
 artifacts made with it keep opening. A type whose page reaches other sites lists them in `openArtifacts.network`
 (`["https://api.example.com"]`, `https://` origins only); an installed type's page, or one in a project you have not
-trusted, reaches nothing else.
+trusted, reaches nothing else. A manifest written before the rename, with `openArtifact` and `engines.openArtifact`, still
+loads: those fields are read as `openArtifacts` and `engines.openArtifacts`.
 
 ## Install someone else's type
 

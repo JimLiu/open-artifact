@@ -33,10 +33,25 @@ type Any = any;
 
 (() => {
   'use strict';
+  // ---- Names from before the rename (the protocol's legacy-wire.ts; this script imports types only, as it also runs
+  // from source with its types stripped, so they are spelled here). A Shell or a page runtime from before the rename
+  // puts its envelope's kind under `openArtifact` and names the Shell by `open_artifact_shell`.
+  const LEGACY_SHELL_PARAM = 'open_artifact_shell';
+  const LEGACY_ENVELOPE_KEY = 'openArtifact';
+  /** An envelope from an older peer (only `openArtifact`) with `openArtifacts` set; anything else as it is. */
+  const adoptLegacyEnvelope = <T,>(data: T): T => {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+    const record = data as Record<string, unknown>;
+    if (record.openArtifacts !== undefined || typeof record[LEGACY_ENVELOPE_KEY] !== 'string') return data;
+    return { ...record, openArtifacts: record[LEGACY_ENVELOPE_KEY] } as T;
+  };
+  /** An envelope to send with its kind under both keys. */
+  const withLegacyEnvelope = <T extends { openArtifacts: string }>(message: T): T => ({ ...message, [LEGACY_ENVELOPE_KEY]: message.openArtifacts });
+
   const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
   const params = new URLSearchParams(location.search);
   const LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d{1,5}$/;
-  const askedOuter = params.get('open_artifacts_shell') || '';
+  const askedOuter = params.get('open_artifacts_shell') || params.get(LEGACY_SHELL_PARAM) || '';
   // A loopback Shell is taken at once; any other only when the session names it (a site's app origin), so a page
   // that frames this one under a made-up parameter speaks to no one. Its messages until then wait in `outerEarly`.
   let outerOrigin: string | null = LOCAL_ORIGIN.test(askedOuter) ? askedOuter : null;
@@ -370,8 +385,8 @@ type Any = any;
       void fromPage(m);
       return;
     }
-    if (outer && ev.source === outer && ev.origin === outerOrigin) fromOuter(m as ShellToPage);
-    else if (outerPending && !session && ev.source === window.parent && ev.origin === askedOuter && outerEarly.length < 50) outerEarly.push(m);
+    if (outer && ev.source === outer && ev.origin === outerOrigin) fromOuter(adoptLegacyEnvelope(m) as ShellToPage);
+    else if (outerPending && !session && ev.source === window.parent && ev.origin === askedOuter && outerEarly.length < 50) outerEarly.push(adoptLegacyEnvelope(m));
   });
 
   async function fromPage(m: Any): Promise<void> {
@@ -1239,7 +1254,8 @@ type Any = any;
   function toOuter(msg: PageToShell): void {
     if (!outer || !outerOrigin) return;
     try {
-      outer.postMessage(msg, outerOrigin);
+      // Both envelope keys: a Shell from before the rename reads `openArtifact`.
+      outer.postMessage(withLegacyEnvelope(msg), outerOrigin);
     } catch {
       // the Shell went away
     }

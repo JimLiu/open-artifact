@@ -20,6 +20,8 @@
  * ({@link ArtifactWebShare}) and the shapes of the daemon's own routes for it ({@link WEB_SHARE_ROUTES}).
  */
 
+import { LEGACY_SHARE_ENDPOINTS } from './legacy-wire.ts';
+
 /** The share service's API origin when the settings name none. */
 export const DEFAULT_SHARE_ENDPOINT = 'https://open-artifacts.ai';
 
@@ -32,10 +34,14 @@ export const WEB_SHARE_API_PREFIX = '/api/v1';
 /** Where the person manages every share of theirs (and their computers) on the service's origin. */
 export const WEB_SHARE_ACCOUNT_PATH = '/account';
 
-/** The page where every share made at `endpoint` is managed, or `endpoint` as it is when it is not an address. */
+/**
+ * The page where every share made at `endpoint` is managed, or `endpoint` as it is when it is not an address. A share
+ * made at the official service's address before it moved (`LEGACY_SHARE_ENDPOINTS`) is managed on its new site.
+ */
 export function webShareAccountUrl(endpoint: string | undefined): string {
   try {
-    return `${new URL(String(endpoint)).origin}${WEB_SHARE_ACCOUNT_PATH}`;
+    const origin = new URL(String(endpoint)).origin;
+    return `${LEGACY_SHARE_ENDPOINTS.includes(origin) ? DEFAULT_SHARE_ENDPOINT : origin}${WEB_SHARE_ACCOUNT_PATH}`;
   } catch {
     return endpoint ?? '';
   }

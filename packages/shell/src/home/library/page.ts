@@ -5,7 +5,7 @@
  *
  * The page speaks the home page's host protocol with the app that frames it (`HomeToHost`): it says `home_hello`, takes
  * `host_hello` from an origin a connected adapter declared (any while none declared one, as the home page does), and
- * then sends `open_artifacts` for the artifact a card opens. Unframed, or without a host that shows artifacts, it opens
+ * then sends `open_artifact` for the artifact a card opens. Unframed, or without a host that shows artifacts, it opens
  * the artifact's Shell in its own place.
  *
  * Nothing here touches the DOM when imported, so the tests run it in Node.
@@ -15,6 +15,7 @@ import { artifactList, deleteAnswer, isNewer, openAnswer, pageView, thumbnailSta
 import {
   builtinStartOf,
   LIBRARY_ROUTES,
+  adoptLegacyEnvelope,
   hostToShellOf,
   isShellMessage,
   shellPath,
@@ -119,7 +120,7 @@ function showArtifact(env: LibraryHostEnv, artifact: { id: string; title: string
   const app = env.app();
   if (app?.caps.artifacts) {
     env.toApp(
-      { openArtifacts: 'open_artifacts', url: `open-artifacts://artifact/${artifact.id}`, id: artifact.id, title: artifact.title, type: artifact.type },
+      { openArtifacts: 'open_artifact', url: `open-artifacts://artifact/${artifact.id}`, id: artifact.id, title: artifact.title, type: artifact.type },
       app.origin,
     );
   } else env.navigate(shellPath(artifact.id));
@@ -162,7 +163,9 @@ export function libraryHost(env: LibraryHostEnv): PageHost {
 }
 
 /** Takes a `host_hello` from the frame's parent: the app, or null when the message is none. */
-export function appOf(message: unknown, origin: string): LibraryHostApp | null {
+export function appOf(received: unknown, origin: string): LibraryHostApp | null {
+  // A host on an older harness-kit says `openArtifact` only.
+  const message = adoptLegacyEnvelope(received);
   if (!isShellMessage(message) || message.openArtifacts !== 'host_hello') return null;
   const hello = hostToShellOf(message);
   if (!hello || hello.openArtifacts !== 'host_hello') return null;

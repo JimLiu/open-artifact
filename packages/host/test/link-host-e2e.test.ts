@@ -179,6 +179,9 @@ describe('Link on a Node host, end to end', () => {
     const hello = (await (await fetch(link('hello'), { headers: bearer(access) })).json()) as LinkHello;
     assert.equal(hello.user.id, ada.id);
     assert.equal(hello.version, HOST_VERSION);
+    // Both markers: a daemon from before the rename checks `openArtifact === 1`.
+    assert.equal(hello.openArtifacts, 1);
+    assert.equal((hello as unknown as { openArtifact?: number }).openArtifact, 1);
 
     // 2. Publish: a real archive under a fresh id.
     const chunks: Buffer[] = [];
@@ -255,6 +258,10 @@ describe('Link on a Node host, end to end', () => {
     response = await post('call', access, { id, action: 'open-artifacts.db.write', args: { writes: [{ op: 'set', path: 'elements/bycall', data: { type: 'note', x: 5, y: 5, text: 'By call', color: 'green' } }] } });
     assert.equal(response.status, 200, await response.clone().text());
     assert.match(await readFile(join(rooms.rootOf(id), 'db', 'elements', 'bycall.json'), 'utf8'), /By call/);
+    // A daemon from before the rename names the reserved actions the older way.
+    response = await post('call', access, { id, action: 'open-artifact.db.write', args: { writes: [{ op: 'set', path: 'elements/byoldcall', data: { type: 'note', x: 9, y: 9, text: 'By older call', color: 'green' } }] } });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.match(await readFile(join(rooms.rootOf(id), 'db', 'elements', 'byoldcall.json'), 'utf8'), /By older call/);
     response = await post('call', access, { id, action: 'upload', args: { file: '/etc/hosts' } });
     assert.equal(response.status, 400);
     assert.equal(((await response.json()) as { code: string }).code, 'unsupported');

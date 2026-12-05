@@ -1,4 +1,5 @@
 /** Following a link inside the doc: to a tab, a heading or another block, and the address that names one. */
+import { LEGACY_SHELL_PARAMS } from '@openartifactsai/runtime';
 import { toast } from '@openartifactsai/ui';
 import { TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
@@ -106,6 +107,8 @@ export function docLinkBase(): URL {
   }
   here.searchParams.delete('open_artifacts_shell');
   here.searchParams.delete('open_artifacts_id');
+  here.searchParams.delete(LEGACY_SHELL_PARAMS.shell);
+  here.searchParams.delete(LEGACY_SHELL_PARAMS.id);
   here.searchParams.delete('doc_link_base');
   return here;
 }

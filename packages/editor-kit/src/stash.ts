@@ -6,6 +6,8 @@
  * module keeps the storage guarded, the age limit and the debounce.
  */
 
+import { adoptLegacyBrowserStorage } from '@openartifactsai/runtime';
+
 /** How long a stash is kept, ms (three days). */
 export const STASH_KEEP_MS = 3 * 24 * 60 * 60 * 1000;
 
@@ -38,6 +40,8 @@ export function storedJson<T>(key: string, parse: (value: unknown) => T | null, 
   return {
     read() {
       try {
+        // A stash an older version left under its key (`open-artifact-design:recovery:…`) moves to this one first.
+        adoptLegacyBrowserStorage();
         const raw = storage()?.getItem(key);
         return raw ? parse(JSON.parse(raw)) : null;
       } catch {

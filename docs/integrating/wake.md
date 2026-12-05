@@ -153,7 +153,7 @@ one staged there does.
 | `session`, `workspace` | the target session |
 | `artifact`, `artifactId` | `open-artifacts://artifact/<id>` and the id |
 | `text` | the whole message, written for the agent |
-| `source` | the same message as data: `kind` (`open-artifacts.event`), `artifactId`, `url`, `title`, `root`, `viewUrl`, `threads` (`id`, `where`, `text`), `requests` (`id`, `label`, `text`, and with `wake.request.parts` `userText` and `selectionSnapshot`), `task` (`id`, `action`, `ok`), `summary` (one line, at most 120 characters), `reason`, `from` |
+| `source` | the same message as data: `kind` (`open-artifacts.event`; `open-artifact.event` to an adapter that speaks only the names from before the rename, see [names from before the rename](../spec/harness-api.md#names-from-before-the-rename)), `artifactId`, `url`, `title`, `root`, `viewUrl`, `threads` (`id`, `where`, `text`), `requests` (`id`, `label`, `text`, and with `wake.request.parts` `userText` and `selectionSnapshot`), `task` (`id`, `action`, `ok`), `summary` (one line, at most 120 characters), `reason`, `from` |
 
 The text has this shape for one comment:
 

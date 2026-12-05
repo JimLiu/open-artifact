@@ -13,6 +13,7 @@ import { checkBoardDocuments } from '../src/check.ts';
 import { artifactClipboardHtml, boardClipboardPayload, boardClipboardCopy, parseArtifactClipboardHtml } from '../src/clipboard.ts';
 import { duplicateSelection, linkCardFromPaste, pasteElements } from '../src/edits.ts';
 import { artifactAddressOfUrl, artifactAddressParts, elementAnchorId, normalizeImageHref, normalizeLinkHref } from '../src/links.ts';
+import { TEXT_LINK_PATTERN } from '../src/text/inline-markdown.ts';
 import { parseBoardContent } from '../src/normalize.ts';
 import { MAX_BOARD_ELEMENTS, type BoardContent, type BoardElement, type ContainerElement, type LinkElement, type NoteElement, type TableElement } from '../src/schema.ts';
 import { markdownLinkUrls } from '../src/text/inline-markdown.ts';
@@ -37,6 +38,15 @@ describe('links to elements of the board', () => {
     assert.equal(normalizeImageHref('#element=n1'), '#element=n1');
     assert.equal(normalizeLinkHref('javascript:alert(1)'), undefined);
     assert.deepEqual(artifactAddressParts(`open-artifacts://artifact/${OTHER}#element=e3`), { artifact: OTHER, place: '#element=e3' });
+  });
+
+  it('reads an open-artifact:// address from before the rename and writes it the new way', () => {
+    assert.deepEqual(artifactAddressParts(`open-artifact://artifact/${OTHER}#element=e3`), { artifact: OTHER, place: '#element=e3' });
+    assert.equal(normalizeLinkHref(`open-artifact://artifact/${OTHER}#slide-3`), `open-artifacts://artifact/${OTHER}#slide-3`);
+    assert.equal(normalizeImageHref(`open-artifact://artifact/${OTHER}`), `open-artifacts://artifact/${OTHER}`);
+    assert.ok(TEXT_LINK_PATTERN.test(`open-artifact://artifact/${OTHER}#element=e3`));
+    assert.ok(TEXT_LINK_PATTERN.test(`open-artifacts://artifact/${OTHER}`));
+    assert.equal(normalizeLinkHref(`open-artifactss://artifact/${OTHER}`), undefined);
   });
 
   it('turns a Shell page URL into the address it stands for, on the Shell only', () => {

@@ -49,6 +49,10 @@ harness.on('artifact', ({ session, artifact, change }) => myApp.card(session, ar
   `wake.mode`.
 - Under `embed.remote: 'ask'` (the default) a remote type's page reaches `open` only after `allowRemote` said yes.
 - Check `harness.features` by name before using anything newer than the base protocol.
+- Names from before the rename still work: the kit asks for the `open-artifacts-harness` subprotocol and then the older
+  `open-artifact-harness`, takes `open-artifact://` links as its own, and `./embed` sends and reads both envelope keys,
+  `openArtifacts` and `openArtifact`, so a Shell of that time works too
+  ([harness API](../../docs/spec/harness-api.md#names-from-before-the-rename)).
 - `daemon: { spawn }` starts the daemon process yourself. The kit passes `{ bin, args, env, logFile }` (no
   `ELECTRON_RUN_AS_NODE` in `env`) and still chooses the runtime, waits for the daemon, checks its version and tries
   the next runtime; return the process (anything with `once('exit')`) so a failed one is left at once. An Electron app

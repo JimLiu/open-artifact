@@ -71,7 +71,7 @@ describe('TypeServer', () => {
   it('answers health', async () => {
     const res = await openArtifacts('/__open-artifacts/health');
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { openArtifacts: 1, type: 'fake', version: '1.2.3', open: 0 });
+    assert.deepEqual(await res.json(), { openArtifacts: 1, type: 'fake', version: '1.2.3', open: 0, openArtifact: 1 });
   });
 
   it('rejects /__open-artifacts/* without the secret, with a wrong one, or from a page', async () => {

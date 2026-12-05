@@ -120,7 +120,9 @@ export async function hmacVerify(data: string | Uint8Array, signature: string, k
 // AES-GCM
 
 const SEALED_PREFIX = 'v1.';
-const HKDF_SALT = encoder.encode('open-artifacts-host');
+// The old product name on purpose, and for good: every sealed value an existing host stored was made with this salt,
+// and a new one would no longer open them.
+const HKDF_SALT = encoder.encode('open-artifact-host');
 
 async function aesKey(secret: string, purpose: string): Promise<CryptoKey> {
   const base = await crypto.subtle.importKey('raw', encoder.encode(secret), 'HKDF', false, ['deriveKey']);

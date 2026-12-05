@@ -22,7 +22,13 @@ import {
   OpenArtifactsError,
   READY_TIMEOUT_MS,
   TYPE_SERVER_ROUTES,
+  fetchCurrentOrLegacy,
+  isReservedActionName,
+  withLegacyEnvNames,
+  legacyServerUrl,
+  markerOf,
   shellPath,
+  type PeerNames,
   type OpenRequest,
   type OpenResult,
   type ReadyLine,
@@ -73,7 +79,7 @@ export function parseActions(raw: unknown): TypeAction[] {
   for (const item of raw.slice(0, 100)) {
     if (!item || typeof item !== 'object') continue;
     const a = item as Record<string, unknown>;
-    if (typeof a.name !== 'string' || !ACTION_NAME.test(a.name) || a.name.startsWith('open-artifacts.')) continue;
+    if (typeof a.name !== 'string' || !ACTION_NAME.test(a.name) || isReservedActionName(a.name)) continue;
     const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
     const description = text(a.description, 1000);
     out.push({
@@ -240,6 +246,15 @@ export class TypeServers {
   /** Servers in threads asked to stop and not ended yet ({@link drained}). */
   private readonly stopping = new Set<NodeChild>();
   private saidThreads = false;
+  /** Which names each type's server answers (a server on an SDK from before the rename: the older ones), by type id. */
+  private readonly names = new Map<string, PeerNames>();
+
+  /** What is known of `typeId`'s server's names. */
+  private namesOf(typeId: string): PeerNames {
+    let names = this.names.get(typeId);
+    if (!names) this.names.set(typeId, (names = {}));
+    return names;
+  }
 
   constructor(options: TypeServersOptions) {
     this.options = options;
@@ -313,14 +328,15 @@ export class TypeServers {
     const remote = typeLocation(type).remote;
     let response: Response;
     try {
-      response = await fetch(url, {
+      // A server the daemon did not build may be on an SDK from before the rename: its older routes answer then.
+      response = await fetchCurrentOrLegacy(fetch, url.href, {
         method,
         headers: { ...(secret ? { Authorization: `Bearer ${secret}` } : {}), ...(sent !== undefined ? { 'Content-Type': 'application/json' } : {}) },
         ...(sent !== undefined ? { body: JSON.stringify(sent) } : {}),
         // A remote type's redirect is refused, never followed (refuseRedirect).
         ...(remote ? { redirect: 'manual' as const } : {}),
         signal: AbortSignal.timeout(timeoutMs),
-      });
+      }, this.namesOf(type.id), legacyServerUrl);
     } catch (error) {
       throw new OpenArtifactsError('server_failed', `${type.id}: ${where(type, url)} did not answer (${failureOf(error, timeoutMs)}).`);
     }
@@ -359,7 +375,7 @@ export class TypeServers {
     const remote = typeLocation(type).remote;
     let response: Response;
     try {
-      response = await fetch(url, { method, headers: secret ? { Authorization: `Bearer ${secret}` } : {}, ...(remote ? { redirect: 'manual' as const } : {}), signal: abort.signal });
+      response = await fetchCurrentOrLegacy(fetch, url.href, { method, headers: secret ? { Authorization: `Bearer ${secret}` } : {}, ...(remote ? { redirect: 'manual' as const } : {}), signal: abort.signal }, this.namesOf(type.id), legacyServerUrl);
     } catch (error) {
       throw new OpenArtifactsError('server_failed', `${type.id}: ${where(type, url)} did not answer (${failureOf(error, timeoutMs)}).`);
     } finally {
@@ -470,7 +486,7 @@ export class TypeServers {
     // `url` with `start`: a server already running there (a developer's own) is used as it is.
     if (entry.url) {
       const base = templateBase(entry.url);
-      if (await this.healthy(base, null)) {
+      if (await this.healthy(base, null, this.namesOf(type.id))) {
         Object.assign(s, { base, state: 'ready', secret: null, child: null, error: null, misses: 0 });
         this.options.log(`server ${type.id}: using the one already at ${base}`);
         return base;
@@ -528,7 +544,8 @@ export class TypeServers {
       OPEN_ARTIFACTS_TYPE_RESTRICTED: type.trusted ? '0' : '1',
     };
     // `node` is this process's own runtime (startChild): a child process, or a worker thread with its own copy of `env`.
-    const env: NodeJS.ProcessEnv = { ...process.env, ...start.env, ...openArtifactsEnv };
+    // Each variable under its older name too: a type server built on an SDK from before the rename reads `OPEN_ARTIFACT_*`.
+    const env: NodeJS.ProcessEnv = { ...process.env, ...start.env, ...withLegacyEnvNames({ ...openArtifactsEnv }) };
     const readyMs = Number(process.env.OPEN_ARTIFACTS_SERVER_READY_MS) || READY_TIMEOUT_MS;
     return new Promise((resolveReady, rejectReady) => {
       let child: NodeChild;
@@ -568,7 +585,9 @@ export class TypeServers {
           } catch {
             continue;
           }
-          if (message?.openArtifacts !== 'ready') continue;
+          // A type server on an SDK from before the rename says `openArtifact`: it answers the older routes.
+          if (markerOf(message) !== 'ready') continue;
+          this.namesOf(type.id).legacy = message.openArtifacts === undefined;
           if (typeof message.url !== 'string' || !/^http:\/\//.test(message.url) || !isLoopbackUrl(message.url)) {
             fail(`its ready line has no loopback url: ${line.slice(0, 200)}`);
             return;
@@ -605,15 +624,14 @@ export class TypeServers {
     });
   }
 
-  private async healthy(base: string, secret: string | null): Promise<boolean> {
+  private async healthy(base: string, secret: string | null, names: PeerNames = {}): Promise<boolean> {
     try {
-      const response = await fetch(new URL(TYPE_SERVER_ROUTES.health.replace(/^\//, ''), base), {
+      const response = await fetchCurrentOrLegacy(fetch, new URL(TYPE_SERVER_ROUTES.health.replace(/^\//, ''), base).href, {
         headers: secret ? { Authorization: `Bearer ${secret}` } : {},
         signal: AbortSignal.timeout(3000),
-      });
+      }, names, legacyServerUrl);
       if (!response.ok) return false;
-      const body = (await response.json()) as { openArtifacts?: unknown };
-      return Number(body?.openArtifacts) >= 1;
+      return Number(markerOf(await response.json())) >= 1;
     } catch {
       return false;
     }
@@ -623,7 +641,7 @@ export class TypeServers {
   async checkHealth(): Promise<void> {
     for (const [id, s] of this.byType) {
       if (s.state !== 'ready' || !s.base) continue;
-      if (await this.healthy(s.base, s.secret)) {
+      if (await this.healthy(s.base, s.secret, this.namesOf(id))) {
         s.misses = 0;
         continue;
       }

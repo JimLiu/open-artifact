@@ -22,6 +22,11 @@ import {
   DATA_REFRESH_ACTION,
   HARNESS_PATH,
   HARNESS_SUBPROTOCOL,
+  LEGACY_HARNESS_SUBPROTOCOL,
+  LEGACY_SHELL_PARAMS,
+  adoptLegacyRequest,
+  currentArtifactsUrl,
+  withLegacyMarker,
   LIBRARY_ROUTES,
   WEB_SHARE_ROUTES,
   OpenArtifactsError,
@@ -448,6 +453,9 @@ const FALLBACK_SHELL = `<!doctype html>
     const at = new URL(boot.page, location.href);
     at.searchParams.set(${JSON.stringify(SHELL_PARAMS.shell)}, location.origin);
     at.searchParams.set(${JSON.stringify(SHELL_PARAMS.id)}, boot.id);
+    // Under their names before the rename too: a page that bundles an older runtime finds its Shell by them.
+    at.searchParams.set(${JSON.stringify(LEGACY_SHELL_PARAMS.shell)}, location.origin);
+    at.searchParams.set(${JSON.stringify(LEGACY_SHELL_PARAMS.id)}, boot.id);
     const frame = document.createElement('iframe');
     frame.name = ${JSON.stringify(SHELL_FRAME_NAME)};
     frame.allow = 'clipboard-read; clipboard-write; fullscreen';
@@ -599,6 +607,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   private readonly shellsServed = new Set<string>();
   private readonly typeEventClients = new Set<TypeEventClient>();
   private readonly typeTokens = new Map<string, string>();
+  /** Requests that came in under a path from before the rename (`adoptLegacyRequest`). */
+  private readonly legacyRequests = new WeakSet<IncomingMessage>();
   private readonly tokenTypes = new Map<string, string>();
   private readonly pages = new Map<string, OpenPage>();
   /** Opens for the Shell by artifact id: one in flight per artifact, kept {@link BOOT_REUSE_MS} once settled. */
@@ -1450,6 +1460,9 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       res.writeHead(421, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Misdirected request');
       return;
     }
+    // A peer from before the rename (an adapter, a CLI, a page) uses `/api/open-artifact.*`, `/__open-artifact/*` and
+    // `X-Open-Artifact-*`: the same routes.
+    if (adoptLegacyRequest(req)) this.legacyRequests.add(req);
     const url = new URL(req.url ?? '/', 'http://local');
     const p = url.pathname;
     const frameId = this.frameIdOf(req.headers.host);
@@ -1462,7 +1475,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     if (!isLoopback(req.socket.remoteAddress)) return this.notFound(req, res);
     if (p === '/__open-artifacts/health') {
       const health: DaemonHealth = { openArtifacts: 1, version: VERSION, nodeChildren: nodeChildren() };
-      return sendJson(res, 200, health);
+      // `openArtifact` too: a `harness-kit` from before the rename finds a running daemon by it.
+      return sendJson(res, 200, withLegacyMarker(health));
     }
     if (p === '/favicon.ico') {
       req.resume();
@@ -2319,7 +2333,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     if (typeMismatch(record, type)) return this.notFound(req, res);
     // The Shell's frame address visited as a page of its own (copied, opened from history): the Shell shows it. The
     // bare address (`page_url`, "Open in new tab") stays the page without the Shell.
-    if (req.method === 'GET' && req.headers['sec-fetch-dest'] === 'document' && url.searchParams.has(SHELL_PARAMS.shell)) {
+    if (req.method === 'GET' && req.headers['sec-fetch-dest'] === 'document' && (url.searchParams.has(SHELL_PARAMS.shell) || url.searchParams.has(LEGACY_SHELL_PARAMS.shell))) {
       res.writeHead(302, { Location: this.origin + shellPath(id), 'Cache-Control': 'no-store' }).end();
       return;
     }
@@ -3167,7 +3181,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       case R.create: {
         // From the home page: a type and a title, no session. The artifact belongs to nobody until an agent adopts it.
         const body = await readJsonBody<CreateArtifactRequest>(req);
-        const typeId = String(body.type ?? '').replace(/^open-artifacts:\/\/type\//, '');
+        const typeId = currentArtifactsUrl(String(body.type ?? '')).replace(/^open-artifacts:\/\/type\//, '');
         if (!typeId) throw new OpenArtifactsError('invalid_argument', 'type: the type id (or open-artifacts://type/<id>) to create from.');
         const folder = typeof body.folder === 'string' && body.folder.trim() ? body.folder.trim() : undefined;
         if (folder && !isAbsolute(folder) && !folder.startsWith('~')) throw new OpenArtifactsError('invalid_argument', 'folder: an absolute path (or ~/...).');
@@ -3657,7 +3671,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         return sendJson(res, 200, await this.runtime.call('runtime.update', body));
       }
       case 'session.attach':
-        return sendJson(res, 200, this.harnesses.pollAttach(await this.pollBody(req)));
+        return sendJson(res, 200, this.harnesses.pollAttach(await this.pollBody(req), { legacyNames: this.legacyRequests.has(req) }));
       case 'session.wait': {
         const body = await this.pollBody(req);
         const abort = new AbortController();
@@ -3764,6 +3778,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
       return;
     }
+    adoptLegacyRequest(req);
     const url = new URL(req.url ?? '/', 'http://local');
     if (url.pathname === HARNESS_PATH) {
       // Adapters are processes on this computer: a browser's Origin is not welcome here, nor is the network.
@@ -3771,8 +3786,11 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
         return;
       }
-      const ws = acceptWebSocket(req, socket, head, HARNESS_SUBPROTOCOL);
-      if (ws) this.harnesses.accept(ws);
+      // An adapter from before the rename asks for `open-artifact-harness` only; it is answered in that name.
+      const asked = String(req.headers['sec-websocket-protocol'] ?? '').split(',').map((name) => name.trim());
+      const legacyNames = !asked.includes(HARNESS_SUBPROTOCOL) && asked.includes(LEGACY_HARNESS_SUBPROTOCOL);
+      const ws = acceptWebSocket(req, socket, head, [HARNESS_SUBPROTOCOL, LEGACY_HARNESS_SUBPROTOCOL]);
+      if (ws) this.harnesses.accept(ws, { legacyNames });
       return;
     }
     if (url.pathname === `/api/open-artifacts.${LIBRARY_ROUTES.view}`) return this.viewSocket(req, socket, head, url);

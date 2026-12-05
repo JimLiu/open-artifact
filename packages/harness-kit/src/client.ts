@@ -8,6 +8,7 @@
 import {
   HARNESS_PATH,
   HARNESS_SUBPROTOCOL,
+  LEGACY_HARNESS_SUBPROTOCOL,
   OpenArtifactsError,
   PendingCalls,
   PROTOCOL_MAX,
@@ -166,7 +167,8 @@ export class HarnessClient {
     const state = this.options.autoStart === false ? await readDaemon(daemon.home ?? daemon.env?.OPEN_ARTIFACTS_HOME) : await ensureDaemon(daemon);
     if (!state) throw new OpenArtifactsError('no_daemon', 'No open-artifacts daemon is running.');
     this.state = state;
-    const ws = new WebSocket(`${state.url.replace(/^http/, 'ws')}${HARNESS_PATH}`, [HARNESS_SUBPROTOCOL]);
+    // The older subprotocol too, second: a daemon from before the rename accepts only that one; a current one picks the first.
+    const ws = new WebSocket(`${state.url.replace(/^http/, 'ws')}${HARNESS_PATH}`, [HARNESS_SUBPROTOCOL, LEGACY_HARNESS_SUBPROTOCOL]);
     this.ws = ws;
     await new Promise<void>((resolveOpen, rejectOpen) => {
       ws.addEventListener('open', () => resolveOpen(), { once: true });

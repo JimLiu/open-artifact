@@ -63,4 +63,5 @@ if [ -n "${BACKUP_S3:-}" ]; then
 fi
 
 # Keep the newest BACKUP_KEEP archives here (S3 keeps what its lifecycle rules say).
-ls -1 "$BACKUP_DIR"/open-artifacts-*.tar.gz 2>/dev/null | sort -r | tail -n +"$((BACKUP_KEEP + 1))" | while read -r old; do rm -f "$old"; done
+# Archives named open-artifact-* (before the rename to Open Artifacts) count too, oldest names last.
+ls -1 "$BACKUP_DIR"/open-artifacts-*.tar.gz "$BACKUP_DIR"/open-artifact-*.tar.gz 2>/dev/null | sort -r | tail -n +"$((BACKUP_KEEP + 1))" | while read -r old; do rm -f "$old"; done

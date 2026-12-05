@@ -573,7 +573,7 @@ In Docker (**not run here**), stop compose, then unpack into the volume through 
 
 ```sh
 docker compose down
-docker run --rm -v open-artifacts_oa-data:/data -v /srv/backups:/b alpine \
+docker run --rm -v open-artifact_oa-data:/data -v /srv/backups:/b alpine \
   sh -c 'rm -rf /data/* /data/.backup-host.db; tar -xzf /b/open-artifacts-….tar.gz -C /data && mv /data/.backup-host.db /data/host.db && chown -R 1000:1000 /data'
 docker compose up -d
 ```

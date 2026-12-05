@@ -286,6 +286,9 @@ describe('omp-open-artifacts', () => {
     const [again] = (await omp.emit('before_agent_start', { reason: 'revive', prompt: '', systemPrompt: ['base', '<open_artifacts>\nold\n</open_artifacts>', 'tail'] })) as Array<{ systemPrompt: string[] } | undefined>;
     assert.deepEqual(again?.systemPrompt, ['base', 'tail', AGENT_PROMPT]);
     assert.deepEqual(withPrompt(withPrompt(['base'], AGENT_PROMPT), AGENT_PROMPT), ['base', AGENT_PROMPT]);
+    // A turn revived from a session of before the rename carries the block under its older tag: replaced the same way.
+    assert.deepEqual(withPrompt(['base', '<open_artifact>\nold\n</open_artifact>'], AGENT_PROMPT), ['base', AGENT_PROMPT]);
+    assert.deepEqual(withPrompt(['base', '<open_artifact>\nmismatched\n</open_artifacts>'], AGENT_PROMPT), ['base', '<open_artifact>\nmismatched\n</open_artifacts>', AGENT_PROMPT]);
   });
 
   it('says when the agent runs and settles, and keeps a loop stop inside a run as running', async () => {

@@ -118,7 +118,7 @@ export function viewContents(origin: string, version: string): Record<string, un
  * page's `home_hello`), which says the page showed; a `securitypolicyviolation` for the frame says the host refused it.
  * With no artifact (`ShowArtifact` from an app's sidebar or side pane) it frames the library page without the bar,
  * answers its `home_hello` with `host_hello` (`caps.artifacts`, the view's theme), and shows the artifact a card or a
- * type tile asks for (`open_artifacts`) in the same frame, under the bar with a Library button back.
+ * type tile asks for (`open_artifact`) in the same frame, under the bar with a Library button back.
  * The page may go elsewhere by itself (the Shell's Switch artifact, All artifacts or close button): the view follows
  * what the frame says without loading it again. A `shell_hello` for another artifact puts that artifact in the bar, Open
  * in browser and Send comments; a `home_hello` while an artifact shows takes the view back to its library, or, for a card
@@ -200,7 +200,7 @@ iframe:not([src]){display:none}
     if(th==='light'||th==='dark')return th;
     return window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
   }
-  /* The library page's host_hello: it shows artifacts here (open_artifacts), in this view's theme. */
+  /* The library page's host_hello: it shows artifacts here (open_artifact), in this view's theme. */
   function helloLibrary(){
     var f=$('page').contentWindow;
     if(f&&libOrigin)f.postMessage({openArtifacts:'host_hello',caps:{artifacts:true},protocol:1,theme:{scheme:scheme()}},libOrigin);
@@ -301,7 +301,7 @@ iframe:not([src]){display:none}
         if(library||data.url!==url)show({url:url,view_url:at,title:str(m.title),type:str(m.type)},at);
       }
       /* The library page asks for the artifact a card or a tile opens. */
-      else if(library&&m.openArtifacts==='open_artifacts'&&art(m.id)){
+      else if(library&&m.openArtifacts==='open_artifact'&&art(m.id)){
         show({url:'open-artifacts://artifact/'+m.id,view_url:new URL('/a/'+m.id,data.view_url).href,title:str(m.title),type:str(m.type)});
       }
       return;

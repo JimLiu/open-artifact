@@ -36,7 +36,10 @@
 import {
   HOST_PROTOCOL,
   MAX_HOST_DESTINATIONS,
+  adoptLegacyEnvelope,
+  currentArtifactsUrl,
   shellToHostOf,
+  withLegacyEnvelope,
   type ChromeSaved,
   type HostCaps,
   type HostDestination,
@@ -267,8 +270,10 @@ export function embedArtifact(target: EmbedFrame | EmbedTransport, options: Embe
     }
   };
 
-  const send = (message: HostToShell): void => {
+  const send = (command: HostToShell): void => {
     if (stopped) return;
+    // Both envelope keys: a Shell (or, for a view, a daemon) from before the rename reads `openArtifact`.
+    const message = withLegacyEnvelope(command);
     if (frame) frame.contentWindow?.postMessage(message, shellOrigin!);
     else void Promise.resolve(transport!.send(message)).catch(report);
   };
@@ -316,7 +321,8 @@ export function embedArtifact(target: EmbedFrame | EmbedTransport, options: Embe
         break;
       case 'shell_ready': {
         // A top-level view's hello may have come before the host listened: what `shell_ready` says is enough.
-        info ??= { artifact: message.artifact, id: message.artifact.replace(/^open-artifacts:\/\/artifact\//, ''), title: '', type: '', version: '', protocol: HOST_PROTOCOL };
+        // A Shell from before the rename says `open-artifact://artifact/<id>`.
+        info ??= { artifact: message.artifact, id: currentArtifactsUrl(message.artifact).replace(/^open-artifacts:\/\/artifact\//, ''), title: '', type: '', version: '', protocol: HOST_PROTOCOL };
         const ready = info;
         safely(() => options.onReady?.(ready));
         resolveReady(ready);
@@ -432,7 +438,7 @@ export interface EmbedLibraryOptions {
   agentName?: string;
   theme?: HostTheme;
   /** Show this artifact (sets caps `artifacts`: the page sends it instead of navigating). */
-  onOpenArtifacts?(artifact: LibraryArtifact): void;
+  onOpenArtifact?(artifact: LibraryArtifact): void;
   onOpenSession?(request: { session: string | null; harness: string }): void;
   onNewSession?(request: { prompt: string; artifact: string }): void;
   /** The home page took the host's answer. */
@@ -464,7 +470,7 @@ export function embedLibrary(iframe: EmbedFrame, options: EmbedLibraryOptions = 
   const hello = (): HostToShell => {
     const caps: HostCaps = {};
     if (options.onOpenSession || options.onNewSession) caps.sessions = true;
-    if (options.onOpenArtifacts) caps.artifacts = true;
+    if (options.onOpenArtifact) caps.artifacts = true;
     const library: HostLibraryFilter = {};
     if (options.harness) library.harness = options.harness;
     if (options.workspace) library.workspace = options.workspace;
@@ -479,7 +485,8 @@ export function embedLibrary(iframe: EmbedFrame, options: EmbedLibraryOptions = 
     };
   };
   const send = (message: HostToShell): void => {
-    if (!stopped) iframe.contentWindow?.postMessage(message, origin);
+    // Both envelope keys: a home page from before the rename reads `openArtifact`.
+    if (!stopped) iframe.contentWindow?.postMessage(withLegacyEnvelope(message), origin);
   };
   const safely = (run: () => void): void => {
     try {
@@ -495,7 +502,8 @@ export function embedLibrary(iframe: EmbedFrame, options: EmbedLibraryOptions = 
 
   const onMessage = (event: MessageEvent): void => {
     if (stopped || event.source !== iframe.contentWindow || event.origin !== origin) return;
-    const data = event.data as Record<string, unknown> | null;
+    // A home page from before the rename says `openArtifact` only.
+    const data = adoptLegacyEnvelope(event.data) as Record<string, unknown> | null;
     if (!data || typeof data !== 'object') return;
     switch (data.openArtifacts) {
       case 'home_hello':
@@ -505,9 +513,9 @@ export function embedLibrary(iframe: EmbedFrame, options: EmbedLibraryOptions = 
       case 'home_ready':
         safely(() => options.onReady?.());
         break;
-      case 'open_artifacts': {
+      case 'open_artifact': {
         const artifact: LibraryArtifact = { url: text(data.url, 200), id: text(data.id, 100), title: text(data.title, 500), type: text(data.type, 100) };
-        if (artifact.url) safely(() => options.onOpenArtifacts?.(artifact));
+        if (artifact.url) safely(() => options.onOpenArtifact?.(artifact));
         break;
       }
       case 'open_session':

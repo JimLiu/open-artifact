@@ -1,7 +1,7 @@
 /**
  * Frame Runtime of frame-host. Loaded first in an original page's <head>, on
- * the page's own origin. It defines `window.openArtifacts` (and `window.claude`, the
- * same object): `use(name)` and the granted capabilities. Every call is a `__frame_cap` postMessage to the inner
+ * the page's own origin. It defines `window.openArtifacts` (and `window.claude` and the older `window.openArtifact`,
+ * the same object): `use(name)` and the granted capabilities. Every call is a `__frame_cap` postMessage to the inner
  * shell (the parent frame, whose origin the server wrote into
  * `window.__OPEN_ARTIFACTS_FRAME`); the shell carries it to the local backend and
  * answers. Nothing here talks to the network by itself.
@@ -1545,6 +1545,11 @@ import type { McpPageHost, McpPageModule } from './mcp.ts';
   // that redefines it changes only its own realm. A page that defined its own `window.claude` before this script keeps it.
   if (!Object.prototype.hasOwnProperty.call(window, 'claude')) {
     Object.defineProperty(window, 'claude', { value: w.openArtifacts, configurable: true, writable: false, enumerable: false });
+  }
+  // `window.openArtifact`: the name before the rename, kept as the same object so pages written then still run.
+  // Configurable as `claude` is, so a new page may declare its own `openArtifact`.
+  if (!Object.prototype.hasOwnProperty.call(window, 'openArtifact')) {
+    Object.defineProperty(window, 'openArtifact', { value: w.openArtifacts, configurable: true, writable: false, enumerable: false });
   }
 
   // OPEN_ARTIFACTS_FRAME_DEBUG: the page's errors and warnings also go to the inner shell's console (a page on its own origin is

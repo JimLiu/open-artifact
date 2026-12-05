@@ -25,6 +25,8 @@ import {
   FRAME_SAMPLE_ROUTES,
   declaredMcpServers,
   FRAME_STUBBED_CAPABILITIES,
+  LEGACY_CAPABILITY_IMPORT_PREFIX,
+  adoptLegacyManifest,
   RESTRICTED_FRAME_SANDBOX,
   declaredCapabilities,
   titleInHtml,
@@ -145,6 +147,8 @@ export function mountFrameCore(root: string, env: FrameEnv): FrameCore {
 
 /** Where a served page loads the Frame Runtime from (sendIndex puts it first in the page's <head>). */
 const RUNTIME_SRC = '/_runtime/open-artifacts-frame.js';
+/** {@link RUNTIME_SRC} before the rename: a page that saved its own document then may still hold it. */
+const LEGACY_RUNTIME_SRC = '/_runtime/open-artifact-frame.js';
 /** The page side of `sample`, which the runtime loads on the page's first `use("sample")` (client/sample.ts). */
 const SAMPLE_SRC = '/_runtime/open-artifacts-sample.js';
 /** The page side of `mcp`, loaded on the page's first `use("mcp")` (client/mcp.ts); its inner shell side, `/mcp-shell.js`. */
@@ -161,7 +165,7 @@ const SAMPLE_UNSERVED = 'tools_unavailable';
 export function withoutFrameRuntime(html: string): string {
   return html
     .replace(/<script>window\.__FRAME_PREAMBLE=[^<]*<\/script>/g, '')
-    .replace(new RegExp(`<script src="${RUNTIME_SRC.replace(/[.]/g, '\\.')}"></script>`, 'g'), '');
+    .replace(new RegExp(`<script src="(?:${RUNTIME_SRC.replace(/[.]/g, '\\.')}|${LEGACY_RUNTIME_SRC.replace(/[.]/g, '\\.')})"></script>`, 'g'), '');
 }
 
 /** One open artifact of an original type. */
@@ -249,7 +253,8 @@ export class FrameCore {
     this.files = new FileStore(root, { ownIndex: this.pageMode, ...guard });
     this.blobs = new BlobStore(root, guard);
     this.ver = this.files.manifest().ver;
-    this.config = env.type.manifest();
+    // A type written before the rename keeps its hints under `openArtifact`.
+    this.config = adoptLegacyManifest(env.type.manifest());
     this.typeVer = env.type.fingerprint();
     this.applyDeclaration(declaration);
     this.db.on('change', (paths: string[]) => this.dbChanged(paths));
@@ -1364,6 +1369,8 @@ export class FrameCore {
     if (p === SAMPLE_SRC) return this.sendScript(req, 'sample');
     if (p === MCP_SRC) return this.sendScript(req, 'mcp');
     if (p.startsWith('/_/openartifacts:')) return this.capabilityModule(req, p);
+    // A page written before the rename imports `/_/openartifact:<name>`: the same module.
+    if (p.startsWith(LEGACY_CAPABILITY_IMPORT_PREFIX)) return this.capabilityModule(req, `/_/openartifacts:${p.slice(LEGACY_CAPABILITY_IMPORT_PREFIX.length)}`, true);
     const blob = /^\/_blob\/([0-9a-f]{32})$/.exec(p);
     if (blob) return this.sendBlob(req, blob[1]!);
     const m = /^\/_f\/([A-Za-z0-9_-]{1,128})\/(.*)$/.exec(p);
@@ -1490,12 +1497,14 @@ export class FrameCore {
   }
 
   /** ESM addresses contain only the capability name and the optional contract of this host. */
-  private capabilityModule(req: FrameRequest, pathname: string): FrameReply {
+  private capabilityModule(req: FrameRequest, pathname: string, legacy = false): FrameReply {
     const match = /^\/_\/openartifacts:([a-z][a-z0-9]{0,23})(?:@(\d+\.\d+\.\d+))?$/.exec(pathname);
     if (!match) return deny(404, 'Unknown capability module.');
     const [, name, version] = match;
     if (version !== undefined && version !== CONTRACT) return deny(404, 'Contract not served by this frame.');
-    if (name === 'use' && !version) return this.sendScript(req, 'imports');
+    // The older `/_/openartifact:use` re-exports the one module, as the others do: a second copy of it at another
+    // address would be a second module instance, with references of its own.
+    if (name === 'use' && !version && !legacy) return this.sendScript(req, 'imports');
     if (name !== 'use' && name !== 'self' && name !== 'hot' && !BACKED.has(name) && !Object.hasOwn(STUBBED, name)) return deny(404, 'Unknown capability module.');
     const body = Buffer.from(name === 'use'
       ? 'export { at, default } from "/_/openartifacts:use";\n'

@@ -8,6 +8,7 @@
  * Platform neutral: no Node or DOM APIs.
  */
 
+import { adoptLegacyManifest } from './legacy-wire.ts';
 import type { ArtifactTypeManifest } from './manifest.ts';
 import type { TypeCheckProblem } from './type-authoring.ts';
 
@@ -226,7 +227,7 @@ export function manifestPackageProblems(manifest: ArtifactTypeManifest & Record<
       if (!('start' in e) && !('url' in e)) out.push({ level: 'error', code: 'share_entry_outside', file, message: '"entry" must be a relative path inside the type folder.' });
     } else out.push({ level: 'error', code: 'share_entry_outside', file, message: '"entry" must be a relative path inside the type folder.' });
   }
-  const hints = manifest.openArtifacts as Record<string, unknown> | undefined;
+  const hints = adoptLegacyManifest(manifest).openArtifacts as Record<string, unknown> | undefined;
   if (hints && typeof hints === 'object' && hints.network !== undefined) for (const p of networkProblems(hints.network)) out.push(p);
   return out;
 }
@@ -257,7 +258,7 @@ export function isHttpsOrigin(value: string): boolean {
 
 /** The origins a manifest declares in `openArtifacts.network`, those that are https origins. */
 export function networkOrigins(manifest: ArtifactTypeManifest | null | undefined): string[] {
-  const list = manifest?.openArtifacts?.network;
+  const list = adoptLegacyManifest(manifest)?.openArtifacts?.network;
   if (!Array.isArray(list)) return [];
   return [...new Set(list.filter((x): x is string => typeof x === 'string' && isHttpsOrigin(x)).map((x) => x.toLowerCase()))];
 }

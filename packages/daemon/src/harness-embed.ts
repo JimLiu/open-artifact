@@ -32,10 +32,12 @@ import {
   VIEW_TICKET_PARAM,
   artifactIdOf,
   artifactUrl,
+  currentArtifactsUrl,
   entryLocation,
   hostToShellOf,
   isLoopbackHost,
   shellToHostOf,
+  withLegacyEnvelope,
   type AdapterToDaemon,
   type EmbedOriginEntry,
   type EmbedOriginsResult,
@@ -84,7 +86,8 @@ export async function handleEmbedCall(method: (typeof EMBED_METHODS)[number], pa
 /** Sends a Shell message to the adapter whose view it came from (`shell.event`). False without a connection. */
 export function sendShellEvent(conn: AdapterConnection | null, params: ShellEventParams): boolean {
   if (!conn) return false;
-  void conn.call('shell.event', params).catch(() => undefined);
+  // The event under both envelope keys: an adapter on a `harness-kit` from before the rename reads `openArtifact`.
+  void conn.call('shell.event', { ...params, event: withLegacyEnvelope(params.event) }).catch(() => undefined);
   return true;
 }
 
@@ -171,7 +174,8 @@ export function remoteOf(type: { id: string; entry: ResolvedEntry | null | undef
 export function localArtifactIdOf(url: unknown, hosts: Iterable<string>): string | null {
   if (typeof url !== 'string' || !url.trim() || url.length > 4096) return null;
   const text = url.trim();
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(text) || /^open-artifacts:/i.test(text)) return artifactIdOf(text);
+  // `currentArtifactsUrl`: an `open-artifact://` address from before the rename is one of ours too.
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(text) || /^open-artifacts:/i.test(currentArtifactsUrl(text))) return artifactIdOf(text);
   let at: URL;
   try {
     at = new URL(text);

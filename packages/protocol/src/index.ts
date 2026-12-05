@@ -27,6 +27,7 @@
  * - `stream.ts`: reading a streamed body: server-sent events and newline-delimited lines.
  * - `pending.ts`: a table of calls waiting for their answer, each ended once (answer, deadline, abort, disconnect).
  * - `errors.ts`: errors on the wire.
+ * - `legacy-wire.ts`: the names the wire protocols had before the rename, still accepted from older peers and files.
  *
  * Everything here is platform neutral: no Node or DOM APIs.
  */
@@ -58,3 +59,4 @@ export * from './type-authoring.ts';
 export * from './type-package.ts';
 export * from './stream.ts';
 export * from './pending.ts';
+export * from './legacy-wire.ts';

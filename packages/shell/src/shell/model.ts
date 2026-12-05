@@ -3,7 +3,7 @@
  * store, so it runs under `node --test`.
  */
 
-import { ELEMENT_FRAGMENT, INLINE_VIEW_FRAGMENT, SLIDE_FRAGMENT, TAKE_OVER_OTHER_HOME, hostToShellOf, type ArtifactRequest, type RequestState, type SessionModelChoice, type SessionModelsResult } from '@openartifactsai/protocol';
+import { ELEMENT_FRAGMENT, INLINE_VIEW_FRAGMENT, LEGACY_SHELL_PARAMS, SLIDE_FRAGMENT, TAKE_OVER_OTHER_HOME, adoptLegacyEnvelope, hostToShellOf, type ArtifactRequest, type RequestState, type SessionModelChoice, type SessionModelsResult } from '@openartifactsai/protocol';
 import {
   CHROME_PEER_KEY,
   FRAME_DENIED_REASONS,
@@ -426,6 +426,9 @@ export function pageAddress(boot: Pick<ShellBoot, 'page' | 'id'> & Partial<Pick<
     const at = new URL(boot.page, shell.href);
     at.searchParams.set(SHELL_PARAMS.shell, shell.origin);
     at.searchParams.set(SHELL_PARAMS.id, boot.id);
+    // Under their names before the rename too: a type server's page on an older SDK or runtime finds its Shell by them.
+    at.searchParams.set(LEGACY_SHELL_PARAMS.shell, shell.origin);
+    at.searchParams.set(LEGACY_SHELL_PARAMS.id, boot.id);
     if (boot.type === 'slides' && SLIDE_FRAGMENT.test(shell.hash)) at.hash = shell.hash;
     if (boot.type !== undefined && inlineView({ type: boot.type }, shell.href, embedded)) at.hash = shell.hash;
     if (boot.type === 'docs') {
@@ -635,7 +638,8 @@ export function problemBoot(boot: ShellBoot, problem: string): ShellBoot {
  * reads as `not_open`: the address is asked for again either way.
  */
 export function frameDeniedReason(message: unknown): FrameDeniedReason | null {
-  const m = message as { openArtifacts?: unknown; reason?: unknown } | null;
+  // A type server on an older SDK sends the envelope under `openArtifact` only.
+  const m = adoptLegacyEnvelope(message) as { openArtifacts?: unknown; reason?: unknown } | null;
   if (!m || typeof m !== 'object' || m.openArtifacts !== 'frame_denied') return null;
   return (FRAME_DENIED_REASONS as readonly unknown[]).includes(m.reason) ? (m.reason as FrameDeniedReason) : 'not_open';
 }

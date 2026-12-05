@@ -8,12 +8,23 @@
  * `null` instead of hanging forever.
  */
 
+import { adoptLegacyBrowserStorage } from '@openartifactsai/protocol/legacy-wire';
 import {
   CONTRACT_VERSION,
   type CapabilityMap,
   type CapabilityName,
   type OpenArtifactsRuntime,
 } from './capabilities.ts';
+
+export { LEGACY_SHELL_PARAMS, adoptLegacyBrowserStorage, adoptLegacyStorage, type StorageList } from '@openartifactsai/protocol/legacy-wire';
+
+/** The global's name before the rename: editors built on an older runtime look for `window.openartifact`. */
+export const LEGACY_RUNTIME_GLOBAL = 'openartifact';
+const LEGACY_GLOBAL = LEGACY_RUNTIME_GLOBAL;
+
+/** The runtime installed on this page, under its name or the one from before the rename. */
+const installed = (): OpenArtifactsRuntime | undefined =>
+  globalThis.window?.openartifacts ?? (globalThis.window as { [LEGACY_GLOBAL]?: OpenArtifactsRuntime } | undefined)?.[LEGACY_GLOBAL];
 
 /** Something that can produce capability namespaces. */
 export interface CapabilityProvider {
@@ -59,11 +70,13 @@ export function createRuntime(provider: CapabilityProvider, options: RuntimeOpti
 }
 
 /**
- * Installs the runtime at `window.openartifacts` (once) and returns it.
- * A runtime already installed by the host wins: pages call this defensively.
+ * Installs the runtime at `window.openartifacts` (once, with `window.openartifact` as the same object for editors built
+ * before the rename) and returns it. A runtime already installed by the host wins: pages call this defensively. It
+ * first moves what an older version kept in this page's storage to the new keys.
  */
 export function installRuntime(provider: CapabilityProvider, options?: RuntimeOptions): OpenArtifactsRuntime {
-  const existing = globalThis.window?.openartifacts;
+  adoptLegacyBrowserStorage();
+  const existing = installed();
   if (existing) return existing;
   const runtime = createRuntime(provider, options);
   Object.defineProperty(window, 'openartifacts', {
@@ -72,12 +85,15 @@ export function installRuntime(provider: CapabilityProvider, options?: RuntimeOp
     enumerable: true,
     writable: false,
   });
+  if (!Object.prototype.hasOwnProperty.call(window, LEGACY_GLOBAL)) {
+    Object.defineProperty(window, LEGACY_GLOBAL, { value: runtime, configurable: false, enumerable: false, writable: false });
+  }
   return runtime;
 }
 
 /** Shortcut for `window.openartifacts?.use(name)` that never throws. */
 export async function useCapability<K extends CapabilityName>(name: K): Promise<CapabilityMap[K] | null> {
-  const runtime = globalThis.window?.openartifacts;
+  const runtime = installed();
   if (!runtime) return null;
   try {
     return await runtime.use(name);

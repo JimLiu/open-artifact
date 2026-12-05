@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { ConfigError, parseConfig } from '../src/core/config.ts';
+import { dataDirOf } from '../src/node/env.ts';
 
 const KEY = 'k'.repeat(32);
 
@@ -112,4 +116,18 @@ test('OA_AUTH, OA_OWNERS, OA_SIGNUP, OA_LINK_MAX_ROLE and OA_PUBLIC_ACCESS are v
   fails({ OA_SIGNUP: 'domain:' }, 'OA_SIGNUP');
   fails({ OA_LINK_MAX_ROLE: 'owner' }, 'OA_LINK_MAX_ROLE');
   fails({ OA_PUBLIC_ACCESS: 'maybe' }, 'OA_PUBLIC_ACCESS');
+});
+
+test('OA_DATA_DIR: as given, else ~/.open-artifacts-host, else a host from before the rename keeps ~/.open-artifact-host', () => {
+  const home = mkdtempSync(join(tmpdir(), 'open-artifacts-host-home-'));
+  try {
+    assert.equal(dataDirOf({ OA_DATA_DIR: ' /srv/oa ' }, home), resolve('/srv/oa'));
+    assert.equal(dataDirOf({}, home), join(home, '.open-artifacts-host'), 'neither exists: the new name');
+    mkdirSync(join(home, '.open-artifact-host'));
+    assert.equal(dataDirOf({}, home), join(home, '.open-artifact-host'), 'only the older one exists');
+    mkdirSync(join(home, '.open-artifacts-host'));
+    assert.equal(dataDirOf({}, home), join(home, '.open-artifacts-host'), 'the new one wins once it exists');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });

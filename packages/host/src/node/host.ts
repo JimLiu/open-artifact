@@ -11,7 +11,7 @@ import { chmod, mkdir, readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { LINK_API_PREFIX, OpenArtifactsError, titleInHtml, type DaemonHealth, type OpenArtifactsErrorCode } from '@openartifactsai/protocol';
+import { LINK_API_PREFIX, OpenArtifactsError, adoptLegacyPath, titleInHtml, withLegacyMarker, type DaemonHealth, type OpenArtifactsErrorCode } from '@openartifactsai/protocol';
 import { archiveEntries, ArchiveTooLarge, attachmentHeader, HttpError, importArchive, isTypeName, readArtifactTitle, TYPES, writeZip } from '@openartifactsai/type-server';
 import { APP_MAX_BODY_BYTES, appRouter, createAppHandler, siteTypeRoutes, guardAppOrigin, IMPORT_MAX_BYTES, isPotentiallyTrustworthyOrigin, type AppCtx, type AppServices } from '../core/app/index.ts';
 import { ensureOwnerKey } from '../core/auth/owner-key.ts';
@@ -269,13 +269,14 @@ export const PROXY_KEEP_ALIVE_MS = 130_000;
 async function health(driver: SqliteDriver, res: ServerResponse): Promise<void> {
   let status = 200;
   let body: DaemonHealth | { openArtifacts: 1; version: string; code: string; message: string } = { openArtifacts: 1, version: HOST_VERSION };
+  // Both markers: a daemon from before the rename checks `openArtifact === 1`.
   try {
     await driver.get('SELECT 1 AS ok');
   } catch (error) {
     status = 503;
     body = { ...body, code: 'unavailable', message: `The catalog does not answer: ${error instanceof Error ? error.message : String(error)}` };
   }
-  const text = JSON.stringify(body);
+  const text = JSON.stringify(withLegacyMarker(body));
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(text), 'cache-control': 'no-store' });
   res.end(res.req.method === 'HEAD' ? undefined : text);
 }
@@ -393,6 +394,8 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
     return kind.kind === 'stray' || kind.kind === 'malformed' ? wrongHostResponse(kind) : null;
   };
   const server = createServer({ requestTimeout: 0 }, (req, res) => {
+    // A daemon or page from before the rename asks `/api/open-artifact.*`, `/__open-artifact/*`, `/_open-artifact/*`.
+    adoptLegacyPath(req);
     // The health check answers on any name: a load balancer probes by address.
     if (req.url === HEALTH_PATH && (req.method === 'GET' || req.method === 'HEAD')) return void health(driver, res);
     forwarded(req);
@@ -407,6 +410,7 @@ export async function startHost(options: StartHostOptions): Promise<RunningHost>
     server.headersTimeout = PROXY_KEEP_ALIVE_MS + 5_000;
   }
   server.on('upgrade', (req, socket, head) => {
+    adoptLegacyPath(req);
     forwarded(req);
     const refusal = refused(req);
     if (refusal) return void socket.end(`HTTP/1.1 ${refusal.status} ${refusal.status === 421 ? 'Misdirected Request' : 'Bad Request'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);

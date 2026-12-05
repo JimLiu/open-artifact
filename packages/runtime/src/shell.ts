@@ -14,8 +14,11 @@
 import {
   CHROME_PEER_KEY,
   CHROME_PROTOCOL,
+  LEGACY_SHELL_PARAMS,
   MAX_CHROME_PEERS,
   SHELL_PARAMS,
+  adoptLegacyEnvelope,
+  withLegacyEnvelope,
   pinHostTheme,
   type ChromeCommand,
   type ChromeDraw,
@@ -86,7 +89,8 @@ export const SHELL_PROTOCOL = CHROME_PROTOCOL;
 /** Reads the Shell origin from the page URL, or `null` when not inside a Shell. */
 export function shellOrigin(href: string = location.href): string | null {
   if (typeof window === 'undefined' || window.parent === window) return null;
-  const value = new URL(href).searchParams.get('open_artifacts_shell');
+  const params = new URL(href).searchParams;
+  const value = params.get(SHELL_PARAMS.shell) ?? params.get(LEGACY_SHELL_PARAMS.shell);
   if (!value) return null;
   try {
     return new URL(value).origin;
@@ -101,7 +105,8 @@ export function shellOrigin(href: string = location.href): string | null {
  */
 export function shellArtifactId(href: string = location.href): string | null {
   if (!shellOrigin(href)) return null;
-  return new URL(href).searchParams.get(SHELL_PARAMS.id)?.trim() || null;
+  const params = new URL(href).searchParams;
+  return (params.get(SHELL_PARAMS.id) ?? params.get(LEGACY_SHELL_PARAMS.id))?.trim() || null;
 }
 
 /** Connects to the Shell, or returns `null` when the page is standalone. */
@@ -121,13 +126,14 @@ export function connectShell(): ShellConnection | null {
   const filesHandlers = new Set<(paths: string[]) => boolean>();
 
   const post = (message: Record<string, unknown>): void => {
-    window.parent.postMessage({ openArtifacts: message.openArtifacts, ...message }, origin);
+    // Both envelope keys: a Shell from before the rename reads `openArtifact`.
+    window.parent.postMessage(withLegacyEnvelope({ ...message, openArtifacts: String(message.openArtifacts) }), origin);
   };
   const sendReport = () => post({ openArtifacts: 'chrome_report', protocol: SHELL_PROTOCOL, report: lastReport });
 
   const onMessage = (event: MessageEvent): void => {
     if (event.origin !== origin || event.source !== window.parent) return;
-    const data = event.data as { openArtifacts?: unknown } | null;
+    const data = adoptLegacyEnvelope(event.data) as { openArtifacts?: unknown } | null;
     if (!data || typeof data !== 'object' || typeof data.openArtifacts !== 'string') return;
 
     switch (data.openArtifacts) {

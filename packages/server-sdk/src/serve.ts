@@ -23,7 +23,10 @@ import {
   OPEN_ARTIFACTS_PROTOCOL,
   OpenArtifactsError,
   TYPE_SERVER_ROUTES,
+  adoptLegacyRequest,
+  currentActionName,
   errorBody,
+  withLegacyMarker,
   type ArtifactTypeManifest,
   type CloseRequest,
   type ManifestHostHints,
@@ -598,7 +601,8 @@ export class TypeServer {
 
   /** The line the daemon waits for, with the protocol version and type for logs. */
   readyLine(): ReadyLine & { protocol: number; type: string } {
-    return { openArtifacts: 'ready', url: `${this.origin}/`, protocol: PROTOCOL, type: this.type };
+    // Both markers: a daemon from before the rename may start this server and waits for `openArtifact: 'ready'`.
+    return withLegacyMarker({ openArtifacts: 'ready', url: `${this.origin}/`, protocol: PROTOCOL, type: this.type });
   }
 
   /** Prints the ready line to `out` (default stdout). */
@@ -838,6 +842,8 @@ export class TypeServer {
       await site.content(req, res);
       return;
     }
+    // A daemon from before the rename asks `/__open-artifact/*`: the same routes.
+    adoptLegacyRequest(req);
     const url = new URL(req.url ?? '/', 'http://local');
     if (url.pathname.startsWith('/__open-artifacts/')) return this.openArtifactsRoute(req, res, url);
     return this.siteRequest(req, res, url);
@@ -901,7 +907,8 @@ export class TypeServer {
 
     if (path === TYPE_SERVER_ROUTES.health) {
       const health: TypeServerHealth = { openArtifacts: 1, type: this.type, version: this.version, open: this.byId.size };
-      return sendJson(res, 200, health);
+      // Both markers: a daemon from before the rename checks `openArtifact === 1`.
+      return sendJson(res, 200, withLegacyMarker(health));
     }
     if (path === TYPE_SERVER_ROUTES.open && !get) {
       const entry = await this.open(body as Partial<OpenRequest>);
@@ -937,7 +944,8 @@ export class TypeServer {
       return sendJson(res, 200, { actions });
     }
     if (path.startsWith(TYPE_SERVER_ROUTES.actions) && !get) {
-      const name = decodeURIComponent(path.slice(TYPE_SERVER_ROUTES.actions.length));
+      // A daemon from before the rename calls the reserved actions by their older names (`open-artifact.db.read`).
+      const name = currentActionName(decodeURIComponent(path.slice(TYPE_SERVER_ROUTES.actions.length)));
       const action = Object.hasOwn(this.options.actions ?? {}, name) ? this.options.actions![name] : undefined;
       if (!action) throw new OpenArtifactsError('unknown_action', `${this.type} has no action ${name}.`, { status: 404 });
       const entry = artifact(body.id);

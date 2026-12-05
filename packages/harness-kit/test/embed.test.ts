@@ -232,27 +232,57 @@ describe('embedArtifact over a transport (top-level view)', () => {
     listener!({ openArtifacts: 'place', artifact: ART, hash: '#3' });
     assert.equal(view.url(), `${SHELL}/a/art_aaaaaaaaaa#3`, 'the ticket is not part of the address');
     view.goto('#1');
-    assert.deepEqual(sent.at(-1), { openArtifacts: 'goto', hash: '#1' });
+    // Both envelope keys: a Shell from before the rename reads `openArtifact`.
+    assert.deepEqual(sent.at(-1), { openArtifacts: 'goto', hash: '#1', openArtifact: 'goto' });
     view.destroy();
     assert.equal(listener, null);
   });
 });
 
 describe('embedLibrary', () => {
-  it('answers home_hello with the library filter and artifacts cap, and reports open_artifacts', () => {
+  it('answers home_hello with the library filter and artifacts cap, and reports open_artifact', () => {
     const win = new FakeWindow();
     const frame = fakeFrame();
     const opened: string[] = [];
-    embedLibrary(frame, { url: `${SHELL}/`, window: win, harness: 'my-app', workspace: '/w/proj', onOpenArtifacts: (a) => opened.push(a.id) });
+    embedLibrary(frame, { url: `${SHELL}/`, window: win, harness: 'my-app', workspace: '/w/proj', onOpenArtifact: (a) => opened.push(a.id) });
     win.dispatch({ openArtifacts: 'home_hello' }, 'https://evil.example', frame.contentWindow);
     assert.equal(frame.sent.length, 0);
     win.dispatch({ openArtifacts: 'home_hello' }, SHELL, frame.contentWindow);
     assert.deepEqual(frame.sent[0], {
       origin: SHELL,
-      message: { openArtifacts: 'host_hello', caps: { artifacts: true }, protocol: HOST_PROTOCOL, harness: 'my-app', library: { harness: 'my-app', workspace: '/w/proj' } },
+      message: { openArtifacts: 'host_hello', caps: { artifacts: true }, protocol: HOST_PROTOCOL, harness: 'my-app', library: { harness: 'my-app', workspace: '/w/proj' }, openArtifact: 'host_hello' },
     });
-    win.dispatch({ openArtifacts: 'open_artifacts', url: ART, id: 'art_aaaaaaaaaa', title: 'Deck', type: 'slides' }, SHELL, frame.contentWindow);
+    win.dispatch({ openArtifacts: 'open_artifact', url: ART, id: 'art_aaaaaaaaaa', title: 'Deck', type: 'slides' }, SHELL, frame.contentWindow);
     assert.deepEqual(opened, ['art_aaaaaaaaaa']);
+  });
+
+  it('takes the messages of a home page from before the rename (keyed openArtifact only)', () => {
+    const win = new FakeWindow();
+    const frame = fakeFrame();
+    const opened: string[] = [];
+    embedLibrary(frame, { url: `${SHELL}/`, window: win, onOpenArtifact: (a) => opened.push(a.id) });
+    win.dispatch({ openArtifact: 'home_hello' }, SHELL, frame.contentWindow);
+    assert.equal(frame.sent[0]!.message.openArtifact, 'host_hello');
+    win.dispatch({ openArtifact: 'open_artifact', url: 'open-artifact://artifact/art_bbbbbbbbbb', id: 'art_bbbbbbbbbb', title: 'Old', type: 'slides' }, SHELL, frame.contentWindow);
+    assert.deepEqual(opened, ['art_bbbbbbbbbb']);
+  });
+});
+
+describe('embedArtifact with a Shell from before the rename', () => {
+  it('reads its messages keyed openArtifact and its open-artifact:// address, and sends it both keys', async () => {
+    const win = new FakeWindow();
+    const frame = fakeFrame();
+    const placed: string[] = [];
+    const view = embedArtifact(frame, { url: `${SHELL}/a/art_aaaaaaaaaa`, window: win, onPlace: ({ hash }) => placed.push(hash) });
+    const older = 'open-artifact://artifact/art_aaaaaaaaaa';
+    win.dispatch({ openArtifact: 'shell_ready', artifact: older }, SHELL, frame.contentWindow);
+    const info = await view.ready;
+    assert.equal(info.id, 'art_aaaaaaaaaa');
+    win.dispatch({ openArtifact: 'place', artifact: older, hash: '#4' }, SHELL, frame.contentWindow);
+    assert.deepEqual(placed, ['#4']);
+    view.goto('#2');
+    assert.deepEqual(frame.sent.at(-1), { origin: SHELL, message: { openArtifacts: 'goto', hash: '#2', openArtifact: 'goto' } });
+    view.destroy();
   });
 });
 

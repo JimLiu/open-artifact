@@ -16,6 +16,11 @@ This page lists the messages between an artifact's Shell (or the home page) and 
 Every message is an object with the key `openArtifacts` naming it. Host protocol version: `1` (`HOST_PROTOCOL`). Text
 fields are cut to 8000 characters (`MAX_HOST_TEXT`).
 
+Before the rename (0.22 and earlier) the key was `openArtifact`. The Shell, the home page and the kit send both keys, and
+read a message that has only `openArtifact` as if it had `openArtifacts`, so a host on an older kit and a newer Shell (or
+the other way round) still understand each other. Write `openArtifacts`; a Shell from before the rename may also send an
+artifact as `open-artifact://artifact/<id>`.
+
 ## Host → Shell
 
 | Message | Fields | |
@@ -25,7 +30,7 @@ fields are cut to 8000 characters (`MAX_HOST_TEXT`).
 
 `caps.sessions`: you can start and open sessions. `caps.toolbar`: you draw your own toolbar, so the Shell hides its
 close button. `caps.switcher`: your app lists and switches artifacts itself, so the Shell's title menu has no
-"Switch artifact" (with "All artifacts"). `caps.artifacts` (home page only): a click on an artifact sends `open_artifacts` instead of navigating.
+"Switch artifact" (with "All artifacts"). `caps.artifacts` (home page only): a click on an artifact sends `open_artifact` instead of navigating.
 `library` (home page only): list only that harness's artifacts (by the owner session's harness), or that folder's: the
 owner session works in it, the artifact's folder is under it, or the artifact was made for a project the folder is in
 or holds (so an artifact kept in the person's Open Artifacts folder is still listed for its project).
@@ -67,7 +72,7 @@ declared host, the Shell shows that notice over the top of the page instead.
 | --- | --- |
 | `home_hello` | — (sent to `*` on load) |
 | `home_ready` | — |
-| `open_artifacts` | `url`, `id`, `title`, `type` |
+| `open_artifact` | `url`, `id`, `title`, `type` |
 | `open_session`, `new_session` | as from the Shell |
 
 ## Artifact page → Shell: initial view and saving
@@ -143,7 +148,7 @@ the last place and without a ticket.
 
 ## `embedLibrary(iframe, options)`
 
-Options: `url`, `harness`, `workspace`, `agentName`, `theme`, `onOpenArtifacts(artifact)` (sets `caps.artifacts`),
+Options: `url`, `harness`, `workspace`, `agentName`, `theme`, `onOpenArtifact(artifact)` (sets `caps.artifacts`),
 `onOpenSession({ session, harness })`, `onNewSession({ prompt, artifact })`, `onReady()`, `onError`, `window`. Returns
 `{ setTheme(theme), destroy() }`.
 

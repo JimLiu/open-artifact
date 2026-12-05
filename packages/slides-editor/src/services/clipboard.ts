@@ -50,6 +50,12 @@ type Payload =
 
 let memory: Payload | null = null;
 
+/**
+ * The clipboard's attribute and payload key before the rename: a copy made in an editor from then (a tab left open
+ * across the update) still pastes.
+ */
+const LEGACY_CLIPBOARD = { attribute: 'data-open-artifact-clipboard', key: 'openArtifact' } as const;
+
 const escapeAttr = (text: string): string => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 /** Builds the payload of the current selection. */
@@ -84,11 +90,14 @@ function write(event: ClipboardEvent, payload: Payload, text: string): void {
 
 /** Reads our payload from pasted HTML. */
 function readPayload(html: string): Payload | null {
-  if (!html.includes('data-open-artifacts-clipboard')) return null;
+  if (!html.includes('data-open-artifacts-clipboard') && !html.includes(LEGACY_CLIPBOARD.attribute)) return null;
   try {
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    const raw = doc.querySelector('[data-open-artifacts-clipboard]')?.getAttribute('data-open-artifacts-clipboard');
-    const value = raw ? (JSON.parse(raw) as Payload) : null;
+    const raw =
+      doc.querySelector('[data-open-artifacts-clipboard]')?.getAttribute('data-open-artifacts-clipboard') ??
+      doc.querySelector(`[${LEGACY_CLIPBOARD.attribute}]`)?.getAttribute(LEGACY_CLIPBOARD.attribute);
+    const read = raw ? (JSON.parse(raw) as Payload & { [LEGACY_CLIPBOARD.key]?: unknown }) : null;
+    const value = read && read.openArtifacts === undefined && read[LEGACY_CLIPBOARD.key] === 'slides' ? ({ ...read, openArtifacts: 'slides' } as Payload) : read;
     return value && value.openArtifacts === 'slides' && value.v === 1 ? value : null;
   } catch {
     return null;

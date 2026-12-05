@@ -55,6 +55,7 @@ import {
   type ToolCallResult,
   type WakeRequestItem,
   type WakeThread,
+  isReservedActionName,
 } from '@openartifactsai/protocol';
 import { roleAtLeast } from '../authz/roles.ts';
 import type { CachedAccess } from '../authz/access.ts';
@@ -1025,7 +1026,7 @@ export class HostTools {
 
   async #callOp(args: ArtifactArgs): Promise<ToolCallResult> {
     const name = args.name;
-    if (typeof name !== 'string' || !ACTION_NAME.test(name) || name.startsWith('open-artifacts.')) {
+    if (typeof name !== 'string' || !ACTION_NAME.test(name) || isReservedActionName(name)) {
       throw invalid("call needs name, one of the type's actions.", 'Artifact {action: "read", url} lists them.');
     }
     const given = args.args ?? {};
