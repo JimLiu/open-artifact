@@ -731,8 +731,9 @@ at a file that exists in this repository.
   open-artifact starts (this camera, a doc's PDF export, Motion's `stills`) is reached and ended through `./chrome`
   (`src/chrome.ts`): the DevTools address is read from stderr or from the profile's `DevToolsActivePort`, a start that
   exits 0 is waited past (on Windows, Chrome started by an elevated process starts itself again without the
-  elevation, and the browser is a process nobody here started), and the browser is ended with `Browser.close` before
-  the child is stopped and the profile removed. The camera loads the
+  elevation, and the browser is a process nobody here started), and the browser is ended with `Browser.close`, waiting
+  for the process DevTools names (`SystemInfo.getProcessInfo`) to end, before the child is stopped and the profile
+  removed. The camera loads the
   inner shell at `/snapshot/<one-time credential>/` (`FrameSite.beginSnapshot`, claimed only while the visit lasts):
   a viewer of its own with the owner's level whose calls pass a read list (`SNAPSHOT_READS`) and are refused
   otherwise, with a quiet event stream (`hello` only, never the core's `connect()`: no peer, no reload). The shell

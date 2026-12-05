@@ -182,8 +182,9 @@ export async function launchChrome(chrome: string, args: string[] = []): Promise
     } catch {
       /* already closed */
     }
-    // Asked to end over DevTools, the browser hangs up once it has: it has 3 s to. The child started (gone already when
-    // the browser started itself again) has 3 s more to exit, then it is killed and the profile removed.
+    // Asked to end over DevTools, the browser has 3 s to hang up and 5 s more for its process to end, else it is killed.
+    // The child started (gone already when the browser started itself again) has 3 s more to exit, then it is killed and
+    // the profile removed.
     await closeBrowserAt(browserAt);
     await stopChild(child, { signal: null, graceMs: 3000, settleMs: 0 });
     removeProfile(profile);

@@ -91,32 +91,100 @@ export function waitForDevTools(wait: DevToolsWait): Promise<string> {
 }
 
 /**
- * Asks the browser serving DevTools at `endpoint` to end (`Browser.close`), and resolves once it has hung up, or after
- * `waitMs` (or at once when nothing listens there). Never rejects. Run this before stopping the child started: when the
- * browser started itself again, the child has exited already and stopping it reaches nothing.
+ * Asks the browser serving DevTools at `endpoint` to end (`Browser.close`), and resolves once its process has ended. A
+ * browser hangs up a moment before its process ends, and its profile must not be removed in between: still ending, it
+ * writes there again. Its process is the one DevTools names (`SystemInfo.getProcessInfo`), since it may be one this
+ * process never started; one still running `exitMs` after hanging up is killed. Resolves after `waitMs` when the browser
+ * does not hang up, at once when nothing listens there, and on hanging up when DevTools names no process. Never
+ * rejects. Run this before stopping the child started: when the browser started itself again, the child has exited
+ * already and stopping it reaches nothing.
  */
-export function closeBrowserAt(endpoint: string, waitMs = 3000): Promise<void> {
+export function closeBrowserAt(endpoint: string, waitMs = 3000, exitMs = 5000): Promise<void> {
   return new Promise<void>((resolve) => {
     let socket: WebSocket | undefined;
-    const timer = setTimeout(() => done(), waitMs);
-    const done = (): void => {
+    let pid: number | null = null;
+    let closing = false;
+    let hungUp = false;
+    let unanswered: ReturnType<typeof setTimeout> | undefined;
+    const timer = setTimeout(() => hangUp(), waitMs);
+    const askToClose = (): void => {
+      if (closing || hungUp) return;
+      closing = true;
+      socket!.send(JSON.stringify({ id: 2, method: 'Browser.close' }));
+    };
+    const hangUp = (): void => {
+      if (hungUp) return;
+      hungUp = true;
       clearTimeout(timer);
+      clearTimeout(unanswered);
       try {
         socket?.close();
       } catch {
         /* closed already */
       }
-      resolve();
+      if (pid === null) resolve();
+      else void waitForExit(pid, exitMs).then(resolve);
     };
     try {
       socket = new WebSocket(endpoint);
     } catch {
-      return done();
+      return hangUp();
     }
-    socket.addEventListener('open', () => socket!.send(JSON.stringify({ id: 1, method: 'Browser.close' })), { once: true });
-    socket.addEventListener('close', () => done(), { once: true });
-    socket.addEventListener('error', () => done(), { once: true });
+    socket.addEventListener(
+      'open',
+      () => {
+        socket!.send(JSON.stringify({ id: 1, method: 'SystemInfo.getProcessInfo' }));
+        // A browser that does not answer is asked to end all the same.
+        unanswered = setTimeout(askToClose, 1000);
+      },
+      { once: true },
+    );
+    socket.addEventListener('message', (event) => {
+      let answer: { id?: number; result?: { processInfo?: { type?: string; id?: number }[] } };
+      try {
+        answer = JSON.parse(String(event.data));
+      } catch {
+        return;
+      }
+      if (answer.id !== 1) return;
+      const browser = answer.result?.processInfo?.find((info) => info.type === 'browser')?.id;
+      if (typeof browser === 'number' && Number.isInteger(browser) && browser > 0 && browser !== process.pid) pid = browser;
+      askToClose();
+    });
+    socket.addEventListener('close', () => hangUp(), { once: true });
+    socket.addEventListener('error', () => hangUp(), { once: true });
   });
+}
+
+/** Whether process `pid` is there (one this process may not signal is). */
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Resolves true once process `pid` has ended, or false after `ms`. */
+async function ended(pid: number, ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  while (running(pid)) {
+    if (Date.now() >= deadline) return false;
+    await new Promise((done) => setTimeout(done, 25));
+  }
+  return true;
+}
+
+/** Resolves once process `pid` has ended: kills it after `ms`, and gives up a second after that. */
+async function waitForExit(pid: number, ms: number): Promise<void> {
+  if (await ended(pid, ms)) return;
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    return; // ended meanwhile
+  }
+  await ended(pid, 1000);
 }
 
 /**

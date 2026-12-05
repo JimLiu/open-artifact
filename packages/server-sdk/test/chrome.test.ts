@@ -128,27 +128,66 @@ describe('waitForDevTools', () => {
 });
 
 describe('closeBrowserAt', () => {
-  it('sends Browser.close and resolves once the browser hangs up', async () => {
+  /**
+   * A DevTools server standing in for a browser: it answers `SystemInfo.getProcessInfo` with `pid` as the browser (an
+   * error when `pid` is null, nothing when it is undefined), and hangs up on `Browser.close`.
+   */
+  async function devtools(pid: number | null | undefined): Promise<{ endpoint: string; asked: string[]; close: () => void }> {
     const asked: string[] = [];
     const server = createServer();
     server.on('upgrade', (request, socket, head) => {
       const ws = acceptWebSocket(request, socket, head);
       if (!ws) return;
       ws.handlers.message = (text) => {
-        asked.push(text);
-        ws.close(1000);
+        const { id, method } = JSON.parse(text) as { id: number; method: string };
+        asked.push(method);
+        if (method === 'Browser.close') return ws.close(1000);
+        if (pid === null) ws.sendText(JSON.stringify({ id, error: { code: -32601, message: `'${method}' wasn't found` } }));
+        else if (pid !== undefined) ws.sendText(JSON.stringify({ id, result: { processInfo: [{ type: 'renderer', id: 1 }, { type: 'browser', id: pid }] } }));
       };
     });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const { port } = server.address() as AddressInfo;
+    return { endpoint: `ws://127.0.0.1:${port}/devtools/browser/x`, asked, close: () => server.close() };
+  }
+
+  it('sends Browser.close and resolves once the browser hangs up, when DevTools names no process', async () => {
+    const browser = await devtools(null);
     try {
       const started = Date.now();
-      await closeBrowserAt(`ws://127.0.0.1:${port}/devtools/browser/x`, 10000);
+      await closeBrowserAt(browser.endpoint, 10000);
       assert.ok(Date.now() - started < 5000);
-      assert.deepEqual(asked.map((text) => JSON.parse(text).method), ['Browser.close']);
+      assert.deepEqual(browser.asked, ['SystemInfo.getProcessInfo', 'Browser.close']);
     } finally {
-      server.close();
+      browser.close();
+    }
+  });
+
+  it('asks a browser that does not say what its process is to end all the same', async () => {
+    const browser = await devtools(undefined);
+    try {
+      await closeBrowserAt(browser.endpoint, 10000);
+      assert.deepEqual(browser.asked, ['SystemInfo.getProcessInfo', 'Browser.close']);
+    } finally {
+      browser.close();
+    }
+  });
+
+  it('waits for the process DevTools names to end, and kills one still running after exitMs', async () => {
+    const { child } = node('setInterval(() => {}, 1000)');
+    await once(child, 'spawn');
+    const browser = await devtools(child.pid!);
+    try {
+      const started = Date.now();
+      await closeBrowserAt(browser.endpoint, 10000, 300);
+      assert.ok(Date.now() - started >= 300);
+      // Killed by its pid, it ends with SIGKILL here and with code 1 on Windows; either way it has ended.
+      if (child.exitCode === null && child.signalCode === null) await once(child, 'exit');
+      assert.deepEqual(browser.asked, ['SystemInfo.getProcessInfo', 'Browser.close']);
+    } finally {
+      browser.close();
+      child.kill('SIGKILL');
     }
   });
 
@@ -197,6 +236,29 @@ function browsersOn(profile: string): string[] {
 }
 
 describe('a Chrome that starts itself again', () => {
+  // 2026-12-04: on Linux CI the doc PDF's profile was still there 10 s after its browser had ended. The browser hangs up
+  // on Browser.close a moment before its process ends, and the profile was removed in between: the browser, still
+  // ending, wrote there again. Ending the browser waits for its process now.
+  it('ends the browser before closeBrowserAt resolves, not only its connection', { skip: RELAUNCH }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'chrome-relaunch-'));
+    const profile = profileDir();
+    const program = relaunching(dir, CHROME!);
+    const args = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []), 'about:blank'];
+    const child = spawn(program, args, { stdio: 'ignore' });
+    try {
+      const endpoint = await waitForDevTools({ child, profile, stderr: () => '', timeoutMs: 30000 });
+      const [browser] = browsersOn(profile).map((line) => Number(line.trim().split(/\s+/)[0]));
+      assert.ok(browser);
+      await closeBrowserAt(endpoint);
+      // Signal 0 only asks whether the process is there: right after, not after `ps` has had time to run.
+      assert.throws(() => process.kill(browser!, 0), { code: 'ESRCH' }, `browser ${browser} still running`);
+    } finally {
+      for (const line of browsersOn(profile)) process.kill(Number(line.trim().split(/\s+/)[0]), 'SIGKILL');
+      rmSync(profile, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('takes the snapshot, then ends the browser and removes its profile', { skip: RELAUNCH }, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'chrome-relaunch-'));
     const server = createServer((_request, response) => {
