@@ -26,6 +26,7 @@ import {
 } from '../../lib/thumbnail-picture.ts';
 import { saveDetails } from '../actions.ts';
 import { frameSize } from '../bridge.ts';
+import { detailsRights, hostViewPicture, useDetailsHost, type DetailsRights, type DetailsShown } from '../details-host.ts';
 import { useCloud, useRole, useTitle } from '../hooks.ts';
 import { actionOf, pageAddress } from '../model.ts';
 import { useBoot, useShell, type ShareDetails } from '../store.ts';
@@ -33,21 +34,24 @@ import { useBoot, useShell, type ShareDetails } from '../store.ts';
 /** The longest title the Library keeps. */
 const TITLE_MAX = 200;
 
-/** What Edit details may change: the title (a doc's only when its page renames it) and the thumbnail. */
-export interface DetailsRights {
-  title: boolean;
-  /** This computer's artifacts only: the thumbnail is kept by the Library here. */
-  thumbnail: boolean;
-}
-
-/** What the person may change in Edit details, or `null` when they may not change the details at all. */
+/** What the person may change in Edit details ({@link detailsRights}), or `null` when they may not change the details at all. */
 export function useDetailsRights(): DetailsRights | null {
   const boot = useBoot();
   const role = useRole();
   const cloud = !!useCloud();
-  const renames = useShell((state) => boot.type !== 'docs' || !!actionOf(state.report, 'rename_doc'));
-  if (boot.typeServer || !mayEdit(role)) return null;
-  return { title: renames, thumbnail: !cloud };
+  const docRenames = useShell((state) => !!actionOf(state.report, 'rename_doc'));
+  const host = useDetailsHost((state) => state.host);
+  return detailsRights({ typeServer: !!boot.typeServer, mayEdit: mayEdit(role), cloud, docs: boot.type === 'docs', docRenames, host });
+}
+
+/** The thumbnail shown now, and whether it was picked: the Library's, or on a type server's own Shell the page's. */
+function useThumbnail(): DetailsShown {
+  const hosted = !!useBoot().typeServer;
+  const thumbnail = useShell((state) => state.artifact?.thumbnail ?? null);
+  const picked = useShell((state) => !!state.artifact?.thumbnailPicked);
+  const hostThumbnail = useDetailsHost((state) => state.thumbnail);
+  const hostPicked = useDetailsHost((state) => state.thumbnailPicked);
+  return hosted ? { thumbnail: hostThumbnail, thumbnailPicked: hostPicked } : { thumbnail, thumbnailPicked: picked };
 }
 
 /** A thumbnail's box, in the thumbnail's shape: the picture, a note in its place, or an image sign. */
@@ -79,7 +83,7 @@ function PictureBox({ src, note, dim, busy, over, className, children }: { src: 
 /** The details card at the top of the Share panel. `focusEdit`: Edit details just closed, so its button takes the focus. */
 export function DetailsCard({ saved, focusEdit }: { saved: boolean; focusEdit: boolean }) {
   const title = useTitle();
-  const thumbnail = useShell((state) => state.artifact?.thumbnail ?? null);
+  const { thumbnail } = useThumbnail();
   const edit = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (focusEdit) edit.current?.focus({ preventScroll: true });
@@ -205,8 +209,7 @@ function viewSize(): Size | null {
 export function DetailsEditor({ only, rights, onClose, onDone }: { only: ShareDetails; rights: DetailsRights; onClose(): void; onDone(saved: boolean): void }) {
   const boot = useBoot();
   const current = useTitle();
-  const thumbnail = useShell((state) => state.artifact?.thumbnail ?? null);
-  const picked = useShell((state) => !!state.artifact?.thumbnailPicked);
+  const { thumbnail, thumbnailPicked: picked } = useThumbnail();
   const [title, setTitle] = useState(current);
   const [staged, setStaged] = useState<Staged | undefined>();
   const [busy, setBusy] = useState<'view' | 'file' | undefined>();
@@ -222,7 +225,7 @@ export function DetailsEditor({ only, rights, onClose, onDone }: { only: ShareDe
   const showsThumbnail = rights.thumbnail;
   const locked = saving || busy !== undefined;
   const empty = title.trim() === '';
-  const canView = !!boot.page && viewSize() !== null;
+  const canView = rights.view && !!boot.page && viewSize() !== null;
 
   useEffect(() => {
     mounted.current = true;
@@ -244,7 +247,10 @@ export function DetailsEditor({ only, rights, onClose, onDone }: { only: ShareDe
       const size = viewSize();
       const hash = new URL(pageAddress(boot, location.href) ?? location.href).hash;
       try {
-        if (size) picture = await pictureOf(await api.thumbnailView({ id: boot.id, ...size, ...(hash ? { hash } : {}) }));
+        if (size) {
+          const request = { ...size, ...(hash ? { hash } : {}) };
+          picture = await pictureOf(await (boot.typeServer ? hostViewPicture(request) : api.thumbnailView({ id: boot.id, ...request })));
+        }
       } catch {
         picture = undefined;
       }

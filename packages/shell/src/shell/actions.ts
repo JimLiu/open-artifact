@@ -36,6 +36,7 @@ import { answerOf as grantAnswerOf, coveredAsks, isRequestAsk, withPending, type
 import { answerRequestAsk } from './sample-permission.ts';
 import { installVitals, mark, takePrefetch, type Phase } from './preboot.ts';
 import { command, filesChanged, openExternal, toHost } from './bridge.ts';
+import { hostPickThumbnail, hostRename } from './details-host.ts';
 import { useShell, type WebShareState } from './store.ts';
 import { onSampleUsed } from './usage-actions.ts';
 import { models as modelRoutes, modelsServed, onSiteModelEvent, siteModels, siteModelsLoaded } from '../lib/models-backend.ts';
@@ -283,11 +284,14 @@ export async function saveDetails(change: DetailsChange): Promise<boolean> {
     errorToast(saved ? t('detailsRestSaved', { problem }) : problem);
     return false;
   };
+  // A type server's own Shell has no Library: the page that mounts it keeps the details (`setDetailsHost`).
+  const hosted = !!boot.typeServer;
   if (change.title !== undefined) {
     if (boot.type === 'docs') command({ cmd: 'rename', title: change.title });
     else {
       try {
-        store.mergeArtifact(await api.update({ id: boot.id, title: change.title }));
+        if (hosted) await hostRename(change.title);
+        else store.mergeArtifact(await api.update({ id: boot.id, title: change.title }));
       } catch (error) {
         return failed(WORDS_PROBLEM[wordsProblem(statusOf(error))]);
       }
@@ -296,8 +300,11 @@ export async function saveDetails(change: DetailsChange): Promise<boolean> {
   }
   if (change.picture !== undefined) {
     try {
-      const view = await api.pickThumbnail(boot.id, change.picture || null);
-      store.mergeArtifact({ ...view, thumbnailPicked: view.thumbnailPicked ?? false });
+      if (hosted) await hostPickThumbnail(change.picture || null);
+      else {
+        const view = await api.pickThumbnail(boot.id, change.picture || null);
+        store.mergeArtifact({ ...view, thumbnailPicked: view.thumbnailPicked ?? false });
+      }
     } catch (error) {
       return failed(THUMBNAIL_PROBLEM[thumbnailProblem(statusOf(error), !!change.uploaded)]);
     }

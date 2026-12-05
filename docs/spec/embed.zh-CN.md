@@ -139,6 +139,20 @@ Shell 读取 `GET /api/open-artifacts.embed`（`hosts`：已连接适配器在 `
 
 供测试用的数据属性：`header[data-shell-snapshot]`、`a[data-shell-snapshot-brand]`、`[data-shell-title]`（标题按钮，没有菜单时是纯文本；它的文字就是标题）、`button[data-shell-snapshot-menu]`（同一个按钮）、`time[data-shell-snapshot-updated]`（在打开的菜单里）、`[data-shell-snapshot-readonly]`、`[data-shell-snapshot-main="idle|busy|failed"]`。
 
+## 页面保存的详情
+
+给自己挂载 Shell 的 `App`、用类型服务器启动数据的页面（[做法](../integrating/embedding.zh-CN.md#在类型服务器自己的-shell-里编辑详情)），在 `packages/shell/src/shell/details-host.ts`。`setDetailsHost(host)` 告诉 Shell 页面怎么保存作品的详情；再调用一次就替换掉之前设的，`null` 去掉详情卡。对背后有作品库的 Shell 不起作用。
+
+| 字段 | |
+| --- | --- |
+| `thumbnail?` | 一开始显示的缩略图：`<img>` 能加载的地址，没有就是 `null` |
+| `thumbnailPicked?` | 这张缩略图是在编辑详情里选的（会显示“使用原图”） |
+| `rename?(title)` | 保存新标题（去掉首尾空白，1–200 个字符）。没有：编辑详情里没有标题。文档的标题总是由它的页面改 |
+| `pickThumbnail?(picture)` | 保存选好的缩略图（1200×630 的 JPEG `data:` URL），或者用 `null` 回到页面自己的那张；返回 `{ thumbnail, thumbnailPicked }`，即现在显示的。没有：编辑详情里没有缩略图，标题菜单里也没有“编辑缩略图” |
+| `viewPicture?({ width, height, hash? })` | 当前视图按这个尺寸（CSS 像素）和位置拍的 PNG：“使用当前视图”。没有：不提供 |
+
+回调抛错或 reject 就是保存失败：编辑详情会提示并保持打开，给它的内容不会显示出来。除前两个字段外什么都没给时，没有详情卡。
+
 ## 远程页面
 
 `remotePolicyOf`、`remoteGate` 以及类型 `RemotePagePolicy`、`AllowRemote` 从 kit 的主入口导出，给自己把关远程页面的应用用（[远程类型](../integrating/remote-types.zh-CN.md#显示远程页面)）。

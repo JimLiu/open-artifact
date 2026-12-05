@@ -16,7 +16,7 @@ import { closeShell, openSession, showAsk } from '../actions.ts';
 import { Account } from '../../components/Account.tsx';
 import { SiteBrand } from '../../components/SiteBrand.tsx';
 import { barSlots } from '../bar.ts';
-import { useAgentName, useCanOpenSession, useCloud, useOwner, useOwnerState, useWorking } from '../hooks.ts';
+import { useAgentName, useCanOpenSession, useCloud, useOwner, useOwnerState, useTitle, useWorking } from '../hooks.ts';
 import { SAVING_SHOWN_AFTER_MS, saveIndicator } from '../model.ts';
 import { useBoot, useShell } from '../store.ts';
 import { Peers } from './Peers.tsx';
@@ -136,7 +136,7 @@ export function TopBar() {
   const comments = useShell(s => s.report.comments ?? (s.pageReady ? undefined : s.rememberedChrome.comments));
   const commentsReady = useShell(s => s.pageReady && !!s.report.comments);
   const boot = useBoot();
-  const title = useShell(state => state.boot?.type === 'docs' ? state.report.title || state.boot.title : state.boot?.title);
+  const title = useTitle();
   const hostToolbar = useShell((state) => !!state.host?.caps.toolbar);
   const settings = useShell((state) => state.share.view?.cloud?.settings);
   const cloud = useCloud();
