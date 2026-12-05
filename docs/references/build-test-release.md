@@ -46,6 +46,7 @@ npm run e2e -- --keep                 # Keep temp artifact directories and print
 npm run e2e -- --concurrency 4        # Suites at once (default: half the cores, 2 to 8; longest suites start first)
 npm run e2e -- --only harness-compat  # Agent-app hosts built from examples/harness-node against a real daemon
 npm run e2e -- --only type-packages   # Two daemons in two temporary homes: pack on one, install and open on the other, import back
+npm run e2e -- --only legacy-runtime  # The harness-kit and daemon of v0.22.0 (from git) update onto the bridge package and start it
 npm run e2e -- --only page-sample,page-sample-harness,page-sample-usage,sheets-sample,page-mcp,host-sample   # Model calls and connectors: fake model endpoints and fake apps, no real model
 npm run test:sea                      # Build and run the single executable with no node on PATH (not in npm test or e2e)
 ```
@@ -161,12 +162,16 @@ the app icon (drawn by `scripts/placeholder-icon.ts`), stable bundle id (`dev.op
 are (`RunAsNode` on), signed ad hoc on this computer. `package:release` instead signs nested code with Developer ID,
 hardened runtime and timestamps, notarizes/staples the app before archiving, verifies the extracted ZIP, and separately
 signs/notarizes/staples the DMG; both pass Gatekeeper. Release packaging also writes the static Squirrel feed
-`desktop-updates-darwin-arm64.json` from the final ZIP (GitHub URL, version, size, SHA-256). Only release packages set
+`open-artifacts-updates-darwin-arm64.json` from the final ZIP (GitHub URL, version, size, SHA-256), and, for apps of
+before the rename (Open Artifact 0.19.x), the same ZIP as `Open-Artifact-<version>-darwin-arm64.zip` with the feed they
+read, `desktop-updates-darwin-arm64.json` (`LEGACY_UPDATE_BRIDGE` in `src/legacy.ts`; see `apps/desktop/RELEASING.md`).
+Only release packages set
 `desktopUpdates: true`; the signed macOS app checks GitHub desktop releases and uses Electron's native updater.
 Development, local ad hoc and test builds never check or install. Packaged, the app
 with no arguments uses the person's own home and port, so `test/packaged/` only starts it with `--home`, a port other
 than 4800, `--test-mode` and a throwaway `HOME`, and checks first that it then uses those folders only. A package
-declares no URL scheme; `OA_DESKTOP_URL_SCHEME=1 npm run package` adds `open-artifacts://` to its `Info.plist`
+declares no URL scheme; `OA_DESKTOP_URL_SCHEME=1 npm run package` adds `open-artifacts://` (and `open-artifact://`, of
+before the rename) to its `Info.plist`
 (`scripts/info-plist.ts`; checked by the unit tests, never built by them), and nothing registers it.
 `test/packaged/installed-apps.test.ts`, `installed-apps-names.test.ts`, `installed-apps-manage.test.ts` and
 `installed-apps-daemon.test.ts` install artifacts as apps from that package into the throwaway `HOME`'s
@@ -215,6 +220,17 @@ at a file that exists in this repository.
 
 `node scripts/build-npm.mjs` stages publishable packages into `dist/npm/`: the `@openartifactsai/*` libraries, `@openartifactsai/cli`, `dsh-open-artifacts`, `pi-open-artifacts` (copied from `plugins/pi` as it is: Pi loads its TypeScript directly) and `omp-open-artifacts` (copied from `plugins/omp` as it is: OMP loads its TypeScript too, and scans its `skills/` folder as an extension package). `@openartifactsai/library-page` is private and not staged: the DSH plugin bundles it into its `lib/client.js` and Open Artifacts Desktop into its window page; publish it when a host outside this repository needs it.
 `@openartifactsai/cli` is the skill folder: its `files` are `scripts/`, `vendor/`, `reference/` (the skill's guides, such as `new-type.md`) and `SKILL.md`.
+Every runtime folder built here (the skill folder, so `@openartifactsai/cli` and every plugin; the DSH plugin folder; the
+single executable's runtime; Desktop's runtime) also answers to the names it had before the rename, for the harness-kit
+and daemon of 0.22 that still run inside plugins installed then: `scripts/open-artifact.mjs` (tracked in the skill) and
+`vendor/open-artifact.mjs` (written by `writeLegacyBundle`) run the new entry and bundle, and `package.json` /
+`vendor/runtime.json` carry `openArtifact.protocols` beside `openArtifacts.protocols`. `scripts/legacy-runtime.mjs` holds
+these and the npm names below; the runtime names themselves are `LEGACY_RUNTIME` in `packages/harness-kit/src/runtimes.ts`.
+`node scripts/build-npm.mjs --legacy` stages the bridge packages into `dist/npm-legacy/`: the same code once more under
+the old names, `@open-artifact/cli` (whose only command is `open-artifact`; the new package has only `open-artifacts`,
+so both install globally side by side), `dsh-open-artifact`, `pi-open-artifact` and `omp-open-artifact`, each with a
+README that says where it moved. A 0.22 runtime installs `@open-artifact/cli` as an update, and from there updates from
+`@openartifactsai/cli`. `--out <dir>` stages either set somewhere else (the tests use it).
 The libraries are compiled with `tsc` (`rewriteRelativeImportExtensions`, which fixes `./x.ts` imports in the emitted JavaScript only); the script then rewrites relative `.ts`/`.tsx`/`.mts`/`.cts` specifiers in every staged `.d.ts` (compiled or authored) to `.js`/`.js`/`.mjs`/`.cjs` (`scripts/declaration-specifiers.mjs`, tested by `scripts/declaration-specifiers.test.mjs`) and fails the build if one is left.
 
 1. **Bump versions in lockstep**: every `@openartifactsai/*` package, `plugins/dsh`, `plugins/pi`, `plugins/omp`, `plugins/hermes/plugin.yaml` (the plugin reads its version there; its test checks it against the release), every plugin manifest (`plugins/orca/orca-plugin.json` included), and marketplace manifests share one version.
@@ -225,10 +241,15 @@ The libraries are compiled with `tsc` (`rewriteRelativeImportExtensions`, which 
 4. **Verify changelog**: `node scripts/changelog.mjs --check x.y.z` (it fails a release that needs `### Integrators` and lacks it, naming the files; in a shallow clone it skips that rule with a warning). The Publish to npm workflow checks out with `fetch-depth: 0`, so there the rule is always checked.
 5. **Commit, tag, and push**: tag `vx.y.z` and push the tag. `.github/workflows/publish-npm.yml` validates the changelog entry, publishes new versions to npm via trusted publishing, attaches `open-artifacts-plugins.zip` to the GitHub Release, uses the changelog entry as release notes, and—when the `ANTIGRAVITY_DEPLOY_KEY` (or `ANTIGRAVITY_REPO_TOKEN`) secret is configured—syncs `dist/plugins/antigravity/` to `openartifactsai/open-artifacts-agy` via `scripts/publish-antigravity-repo.mjs` (for `agy plugin install https://github.com/openartifactsai/open-artifacts-agy`), and—when the `GROK_PLUGIN_DEPLOY_KEY` (or `GROK_PLUGIN_REPO_TOKEN`) secret is configured—syncs `dist/plugins/grok/` to `openartifactsai/open-artifacts-grok` via `scripts/publish-grok-repo.mjs` (for `grok plugin install openartifactsai/open-artifacts-grok --trust`; that repository is what the Grok plugin marketplace lists), and—when the `ORCA_PLUGIN_DEPLOY_KEY` (or `ORCA_PLUGIN_REPO_TOKEN`) secret is configured—commits `dist/plugins/orca/` to `openartifactsai/open-artifacts-orca` and tags it `vx.y.z` via `scripts/publish-orca-repo.mjs` (Orca installs the newest `vX.Y.Z` tag there, for `orca plugin install openartifactsai/open-artifacts-orca`; the script refuses a tag whose version is not `plugins/orca/orca-plugin.json`'s), and—when the `SKILLS_DEPLOY_KEY` (or `SKILLS_REPO_TOKEN`) secret is configured—commits the built `skills/open-artifacts/` to `openartifactsai/open-artifacts-skills` (at `skills/open-artifacts/`, not the root: the Skills CLI's snapshot install keeps only `SKILL.md` of a root skill; `skills/README.md` becomes the repository's README) and tags it `vx.y.z` via `scripts/publish-skills-repo.mjs` (for `npx skills add openartifactsai/open-artifacts-skills`; the script refuses a tag whose version is not the skill's `vendor/runtime.json`).
 6. **The website is not part of the release**: it is maintained outside this repository and is deployed separately after a release, so the release is done when the Publish to npm workflow has passed.
+7. **0.23.0 only, the old names**: once the workflow has published the 0.23.0 packages under the new names (each new name claimed first with `--claim`, below), run from a computer, signed in to npm as a maintainer of the old packages: `node scripts/build-npm.mjs --legacy`, `node scripts/publish-npm.mjs --legacy --dry-run`, then `node scripts/publish-npm.mjs --legacy`, then `node scripts/publish-npm.mjs --deprecate-legacy --dry-run` and `node scripts/publish-npm.mjs --deprecate-legacy`. The workflow does neither: npm trusts it for the new names only (the old ones trusted the old repository's workflow), and `npm deprecate` needs a signed-in maintainer. `--legacy` refuses a version other than 0.23.0 and a bridge whose new dependencies npm does not have yet (the dry run lists both). `--deprecate-legacy` marks every old name, the `@open-artifact/*` libraries included, deprecated with a message naming its new package; `@open-artifact/cli` only below 0.23.0, because a 0.22 daemon never installs a deprecated version as an update and the bridge is how it reaches the new name. Later releases publish the new names only.
 
 Local/first-time helpers:
 - `node scripts/publish-npm.mjs --dry-run` — preview local npm publishing.
 - `node scripts/publish-npm.mjs --claim` — claim a brand-new npm package and register the GitHub Actions workflow as its trusted publisher.
+- A pre-release version (`0.23.0-rc.0`) is published under the `next` dist-tag (npm 11 refuses a pre-release with no tag), so `latest` stays on the last release. The one exception is a package npm doesn't have yet: npm points `latest` at its first version whatever the tag, until a release moves it. Claiming the new names with a pre-release (`--claim` on a pre-release staging) sets their trusted publisher before the release itself.
+- `node scripts/build-npm.mjs --legacy [--out <dir>]` — stage the bridge packages under the old names in `dist/npm-legacy/` (step 7).
+- `node scripts/publish-npm.mjs --legacy [--dry-run]` — publish the staged bridge packages from this computer (step 7; refused on CI).
+- `node scripts/publish-npm.mjs --deprecate-legacy [--dry-run]` — deprecate the old names, each pointing at its new package (step 7; `--dry-run` prints the `npm deprecate` calls).
 - `node scripts/publish-antigravity-repo.mjs [--build] [--dry-run]` — sync `dist/plugins/antigravity/` to `openartifactsai/open-artifacts-agy` and push the `v<version>` tag locally.
 - `node scripts/publish-grok-repo.mjs [--build] [--dry-run]` — sync `dist/plugins/grok/` to `openartifactsai/open-artifacts-grok` and push the `v<version>` tag from this computer (`--dry-run` lists the changes and pushes nothing).
 - `node scripts/publish-orca-repo.mjs [--build] [--dry-run]` — commit `dist/plugins/orca/` to `openartifactsai/open-artifacts-orca` and push the `v<version>` tag from this computer (`--dry-run` lists the changes and pushes nothing).

@@ -12,7 +12,7 @@
  * which most bill per query, and the owner's computer may be asleep anyway; the timer is a safety net, and people who
  * need newer figures press Refresh. It never refreshes an artifact that is not published, nor a dashboard whose owner
  * has not confirmed that its data goes with it (`ArtifactRecord.dataPublish`, kept in the daemon's record of the
- * artifact, `~/.open-artifacts/artifacts/<id>.json`): only the person's own word confirms it: publishing from the Share
+ * artifact, `~/.agents/open-artifacts/artifacts/<id>.json`): only the person's own word confirms it: publishing from the Share
  * panel (which says so, and sends `artifacts.publish {data: true}`), its "Publish its data", or a yes to the question
  * `open-artifacts publish` asks at a terminal (`artifacts.data {publish: true}`). A publish through the route without
  * that flag, an automatic publish and an agent's do not, so such a dashboard is published without rows until the

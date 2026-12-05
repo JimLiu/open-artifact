@@ -57,6 +57,7 @@ import {
   findCommentThread,
   restrictedTypeNotice,
   webShareAccountUrl,
+  isReservedActionName,
 } from '@openartifactsai/protocol';
 import { WorkspaceDirectory } from '@openartifactsai/protocol/workspace-files';
 import type { HarnessHub } from './harness.ts';
@@ -1614,7 +1615,7 @@ export class Tools {
     if (fresh?.reload && this.o.reopenPage) await this.o.reopenPage(record);
     else if (!forward) await this.o.openPage(record);
     // The type's own actions are checked against its list; the reserved open-artifacts.* ones are not listed.
-    const own = !name.startsWith('open-artifacts.');
+    const own = !isReservedActionName(name);
     const actions = own ? await this.knownActions(type, true) : null;
     const unknown = (names: TypeAction[] | null): OpenArtifactsError =>
       new OpenArtifactsError('unknown_action', `${type.id} has no action ${name}.`, {
@@ -1664,7 +1665,7 @@ export class Tools {
 
   private async callOp(args: ArtifactArgs, caller: SessionRef): Promise<ToolCallResult> {
     const record = this.o.store.require(args.url);
-    if (typeof args.name !== 'string' || !ACTION_NAME.test(args.name) || args.name.startsWith('open-artifacts.')) {
+    if (typeof args.name !== 'string' || !ACTION_NAME.test(args.name) || isReservedActionName(args.name)) {
       throw new OpenArtifactsError('invalid_argument', "call needs name, one of the type's actions.", { fix: 'Artifact {action: "read", url} lists them.' });
     }
     const given = args.args ?? {};

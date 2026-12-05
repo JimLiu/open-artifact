@@ -26,7 +26,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHarness, installSkill, localSkill, readDaemon, renderSkill, type Harness, type InstallSkillOptions } from '@openartifactsai/harness-kit';
+import { adoptLegacyEnv, createHarness, installSkill, localSkill, readDaemon, renderSkill, type Harness, type InstallSkillOptions } from '@openartifactsai/harness-kit';
 import { AGENT_PROMPT, TOOL_DEFINITIONS, toolCallContent, type CommandEntry, type SessionParams, type ToolCallResult, type ToolDefinition, type WakeDeliverParams, type WakeDeliverStatus } from '@openartifactsai/protocol';
 import type { OmpAgentEndEvent, OmpAi, OmpCompletion, OmpContext, OmpExtensionAPI, OmpTextContent, OmpToolResult } from './omp.ts';
 import { hostRuntime } from './runtime.ts';
@@ -61,7 +61,7 @@ export const PROFILE = {
 
 /** Options of {@link openArtifacts}, for tests and hosts that embed OMP. */
 export interface OpenArtifactsOmpOptions {
-  /** The Open Artifacts home (default `$OPEN_ARTIFACTS_HOME`, else `~/.open-artifacts`). */
+  /** The Open Artifacts home (default `$OPEN_ARTIFACTS_HOME`, else `~/.agents/open-artifacts`). */
   home?: string;
   /** The runtime this package carries (default {@link hostRuntime}); `null`: none, the kit finds one. */
   runtime?: { dir: string; version: string } | null;
@@ -99,8 +99,13 @@ export function defaultSkillsDir(from: string = import.meta.url): string | null 
   return fileURLToPath(new URL('../skills', from));
 }
 
-/** An always-on Open Artifacts prompt: one block, `<open_artifacts>` … `</open_artifacts>`. */
-const PROMPT_BLOCK = /^\s*<open_artifacts>[\s\S]*<\/open_artifacts>\s*$/;
+/**
+ * The prompt block's tag before the rename: a turn revived from a session of then carries `<open_artifact>` … and is
+ * replaced the same way.
+ */
+const LEGACY_PROMPT_TAG = 'open_artifact';
+/** An always-on Open Artifacts prompt: one block, `<open_artifacts>` … `</open_artifacts>` (or the older tag). */
+const PROMPT_BLOCK = new RegExp(`^\\s*<(open_artifacts|${LEGACY_PROMPT_TAG})>[\\s\\S]*<\\/\\1>\\s*$`);
 
 /** The system prompt with one Open Artifacts block, `prompt`, at the end (a revived turn already carries one). */
 export function withPrompt(systemPrompt: readonly string[], prompt: string): string[] {
@@ -171,6 +176,8 @@ export function openArtifacts(options: OpenArtifactsOmpOptions = {}): (omp: OmpE
 }
 
 function setup(omp: OmpExtensionAPI, options: OpenArtifactsOmpOptions): void {
+  // Our variables' names from before 0.23 (`OPEN_ARTIFACT_*`) count, as their new ones.
+  adoptLegacyEnv();
   const log = options.log ?? (process.env.OMP_OPEN_ARTIFACTS_DEBUG ? (line: string) => process.stderr.write(`${line}\n`) : () => undefined);
   const skillsDir = options.skillsDir === undefined ? defaultSkillsDir() : options.skillsDir;
   const refusalWindowMs = options.refusalWindowMs ?? 1000;

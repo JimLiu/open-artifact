@@ -24,6 +24,15 @@ omp plugin install ./plugins/omp
 
 只想试一次、不安装，用 `omp -e ./plugins/omp`。升级用 `omp plugin upgrade`。
 
+## 从 `omp-open-artifact` 换过来
+
+0.22 及以前这个包叫 `omp-open-artifact`，命令是 `/open-artifact`。换之前它照常能用，`omp plugin upgrade` 还会给它最后一次更新，0.23.0（见[Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)）。换装后开一个新的 OMP 会话：
+
+```bash
+omp plugin uninstall omp-open-artifact
+omp plugin install npm:omp-open-artifacts
+```
+
 ## 给 OMP 带来什么
 
 | 部分 | 作用 |

@@ -109,14 +109,14 @@ function __wbg_get_imports() {
         __wbg___wbindgen_throw_81fc77679af83bc6: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
         },
-        __wbg_error_4aac316f05be0ae7: function(arg0, arg1) {
+        __wbg_error_bbc98be7ebd4ebfb: function(arg0, arg1) {
             console.error(getStringFromWasm0(arg0, arg1));
         },
-        __wbg_now_b6a06de0b62c1c1e: function() {
+        __wbg_now_c6b3f0c6751395a7: function() {
             const ret = performance.now();
             return ret;
         },
-        __wbg_take_ef05fcde3118d089: function(arg0, arg1, arg2, arg3, arg4) {
+        __wbg_take_f608e8aa973d4a20: function(arg0, arg1, arg2, arg3, arg4) {
             arg0.take(getArrayU8FromWasm0(arg1, arg2), getStringFromWasm0(arg3, arg4));
         },
         __wbindgen_init_externref_table: function() {

@@ -21,14 +21,18 @@ test('Desktop launcher supplies isolated defaults and accepts explicit profile o
 });
 
 test('Desktop launcher --shared-home names the default home and no port of its own', () => {
-  const shared = developmentProfile(['--shared-home']);
+  // The person's own home is found where it is now (the home before 0.23 may be moved): never on this machine here.
+  const asked = [];
+  const findHome = (userHome) => (asked.push(userHome), join(userHome, '.agents/open-artifacts'));
+  const shared = developmentProfile(['--shared-home'], { findHome });
+  assert.deepEqual(asked, [homedir()]);
   assert.deepEqual(shared.problems, []);
   assert.equal(shared.sharedHome, true);
   assert.equal(shared.home, join(homedir(), '.agents/open-artifacts'));
   assert.equal(shared.port, null);
   assert.deepEqual(shared.args.slice(0, 2), ['--home', shared.home]);
   assert.ok(!shared.args.includes('4890'));
-  assert.throws(() => developmentProfile(['--shared-home', '--home', '/tmp/oa-desktop-custom']), /uses the default home/);
+  assert.throws(() => developmentProfile(['--shared-home', '--home', '/tmp/oa-desktop-custom'], { findHome }), /uses the default home/);
   assert.equal(developmentProfile().sharedHome, false);
 });
 

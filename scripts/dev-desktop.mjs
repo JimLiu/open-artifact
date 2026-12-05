@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { legacyEnvName } from '../packages/harness-kit/src/legacy.ts';
 import { DEFAULT_HOME, expandHome, resolveProfile } from '../apps/desktop/src/profile.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -13,17 +14,18 @@ const log = (line) => console.log(`[desktop:dev] ${line}`);
 
 /**
  * The profile the launcher runs: `<repo>/.desktop-dev` on port 4890 by default, or with `--shared-home` the person's
- * own home (`~/.agents/open-artifacts`) and whatever daemon serves it, named explicitly so a parent's
- * `OPEN_ARTIFACTS_HOME` cannot point the app elsewhere.
+ * own home (`~/.agents/open-artifacts`, found where it is now: `findHome`, harness-kit's `resolveHome` unless a test
+ * passes its own) and whatever daemon serves it, named explicitly so a parent's `OPEN_ARTIFACTS_HOME` cannot point the
+ * app elsewhere.
  */
-export function developmentProfile(argv = []) {
+export function developmentProfile(argv = [], { findHome } = {}) {
   for (const name of ['home', 'port']) {
     const at = argv.lastIndexOf(`--${name}`);
     if (at >= 0 && (!argv[at + 1] || argv[at + 1].startsWith('--'))) throw new Error(`--${name} needs a value`);
   }
   const defaults = argv.includes('--shared-home') ? ['--home', expandHome(DEFAULT_HOME)] : ['--home', join(ROOT, '.desktop-dev'), '--port', '4890'];
   const args = [...defaults, ...argv];
-  const profile = resolveProfile({ argv: args, env: {} });
+  const profile = resolveProfile({ argv: args, env: {}, ...(findHome ? { findHome } : {}) });
   if (profile.problems.length) throw new Error(profile.problems.join('\n'));
   return { ...profile, args };
 }
@@ -136,11 +138,14 @@ export async function runDesktop(argv) {
     const binary = createRequire(join(APP, 'package.json'))('electron');
     // A shared home's daemon is the person's: a daemon this run starts for it keeps their runtime updates.
     const env = { ...process.env, OA_DESKTOP_RENDERER_URL: `${vite.resolvedUrls.local[0]}dev.html`, ...(profile.sharedHome ? {} : { OPEN_ARTIFACTS_RUNTIME_UPDATE: 'off' }) };
-    if (profile.sharedHome) delete env.OPEN_ARTIFACTS_RUNTIME_UPDATE;
+    if (profile.sharedHome) for (const name of ['OPEN_ARTIFACTS_RUNTIME_UPDATE', legacyEnvName('OPEN_ARTIFACTS_RUNTIME_UPDATE')]) delete env[name];
     // Parent agent/plugin runtime paths must not override this checkout's bundled runtime.
-    for (const name of Object.keys(env)) if (name.startsWith('OPEN_ARTIFACTS_') && /_(BIN|DIR|URL)$/.test(name)) delete env[name];
-    delete env.OPEN_ARTIFACTS_BUILTIN_TYPES;
-    delete env.OPEN_ARTIFACTS_HARNESS_PROFILES;
+    // By their names before 0.23 too (OPEN_ARTIFACT_*), which the app's daemon would take for the new ones.
+    for (const name of Object.keys(env)) if (/^OPEN_ARTIFACTS?_/.test(name) && /_(BIN|DIR|URL)$/.test(name)) delete env[name];
+    for (const name of ['OPEN_ARTIFACTS_BUILTIN_TYPES', 'OPEN_ARTIFACTS_HARNESS_PROFILES']) {
+      delete env[name];
+      delete env[legacyEnvName(name)];
+    }
     delete env.ELECTRON_RUN_AS_NODE;
     const child = spawn(binary, [APP, ...profile.args], { env, stdio: ['inherit', 'inherit', 'inherit', 'ipc'] });
     const instance = { child, expected: false, ended: false, quitting: null, exited: null, ready: null };

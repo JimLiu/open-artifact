@@ -147,7 +147,8 @@ open-artifacts types pack ./path/to/folder --out ~/Desktop
 
 `artifact-type.json` 里的 `uid` 决定它在哪里都是同一个类型：改类型时保留它，用它做的作品才能一直打开。页面要访问
 别的网站时，把它们列在 `openArtifacts.network` 里（`["https://api.example.com"]`，只能是 `https://` 源）；安装后的
-类型、或者还没信任的项目里的类型，页面访问不了别的地方。
+类型、或者还没信任的项目里的类型，页面访问不了别的地方。改名前写的清单用 `openArtifact` 和 `engines.openArtifact`，
+照样能加载：这两个字段按 `openArtifacts` 和 `engines.openArtifacts` 读。
 
 ## 安装别人的类型
 

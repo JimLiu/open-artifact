@@ -124,6 +124,8 @@ describe('library page: host', () => {
       theme: 'dark',
     });
     assert.equal(appOf({ openArtifacts: 'home_ready' }, 'https://app.example'), null);
+    // An app on an older harness-kit keys its hello `openArtifact` only.
+    assert.deepEqual(appOf({ openArtifact: 'host_hello', protocol: 1, caps: { artifacts: true } }, 'https://app.example')?.caps, { artifacts: true });
     assert.equal(appOf('host_hello', 'https://app.example'), null);
   });
 });

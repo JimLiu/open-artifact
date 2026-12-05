@@ -82,10 +82,16 @@ website (open-artifacts.ai) is maintained outside this repository and is deploye
    profiles, the stdio bridge) also needs `### Integrators`; `--check` names the files.
 4. Check it with `node scripts/changelog.mjs --check x.y.z` (a shallow clone skips the Integrators rule with a
    warning; the publish workflow fetches full history, so it checks it), commit, tag `vx.y.z`, and push the tag.
+5. 0.23.0 only (the rename): new npm names are claimed first with `node scripts/publish-npm.mjs --claim`. Once the
+   workflow has passed, from a computer signed in to npm: `node scripts/build-npm.mjs --legacy`,
+   `node scripts/publish-npm.mjs --legacy` (the bridge packages under the old names), then
+   `node scripts/publish-npm.mjs --deprecate-legacy`; `--dry-run` first for each. See
+   `docs/references/build-test-release.md` (Releasing, step 7).
 
 Desktop's package and lockfile share the runtime version. Its separate `desktop-vx.y.z` tag triggers
 `.github/workflows/desktop-macos.yml` (Developer ID signing, notarization, native checks, immutable GitHub assets).
-Release packaging also generates `desktop-updates-darwin-arm64.json` from the signed ZIP for the desktop updater.
+Release packaging also generates `open-artifacts-updates-darwin-arm64.json` from the signed ZIP for the desktop updater,
+plus the files Open Artifact 0.19.x apps update from (`desktop-updates-darwin-arm64.json`, the ZIP under its old name).
 Use `mode=validate` before the first release; secrets live in `macos-release`. See `apps/desktop/RELEASING.md` (EN / zh-CN).
 
 ## Progressive-loading references

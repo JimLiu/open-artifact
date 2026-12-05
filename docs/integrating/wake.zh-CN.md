@@ -78,7 +78,7 @@ Shell 的 **Ask** 面板会去掉消息首尾的空白，按 UTF-8 最多接受 
 | `session`、`workspace` | 目标会话 |
 | `artifact`、`artifactId` | `open-artifacts://artifact/<id>` 和 id |
 | `text` | 完整的消息，写给 Agent 看 |
-| `source` | 同一条消息的数据形式：`kind`（`open-artifacts.event`）、`artifactId`、`url`、`title`、`root`、`viewUrl`、`threads`（`id`、`where`、`text`）、`requests`（`id`、`label`、`text`，有 `wake.request.parts` 时还有 `userText` 和 `selectionSnapshot`）、`task`（`id`、`action`、`ok`）、`summary`（一行，最多 120 个字符）、`reason`、`from` |
+| `source` | 同一条消息的数据形式：`kind`（`open-artifacts.event`；只讲改名前名字的适配器收到 `open-artifact.event`，见[改名前的名字](../spec/harness-api.zh-CN.md#改名前的名字)）、`artifactId`、`url`、`title`、`root`、`viewUrl`、`threads`（`id`、`where`、`text`）、`requests`（`id`、`label`、`text`，有 `wake.request.parts` 时还有 `userText` 和 `selectionSnapshot`）、`task`（`id`、`action`、`ok`）、`summary`（一行，最多 120 个字符）、`reason`、`from` |
 
 一条评论时，文本是这个样子：
 

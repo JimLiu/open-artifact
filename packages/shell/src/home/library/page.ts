@@ -15,6 +15,7 @@ import { artifactList, deleteAnswer, isNewer, openAnswer, pageView, thumbnailSta
 import {
   builtinStartOf,
   LIBRARY_ROUTES,
+  adoptLegacyEnvelope,
   hostToShellOf,
   isShellMessage,
   shellPath,
@@ -162,7 +163,9 @@ export function libraryHost(env: LibraryHostEnv): PageHost {
 }
 
 /** Takes a `host_hello` from the frame's parent: the app, or null when the message is none. */
-export function appOf(message: unknown, origin: string): LibraryHostApp | null {
+export function appOf(received: unknown, origin: string): LibraryHostApp | null {
+  // A host on an older harness-kit says `openArtifact` only.
+  const message = adoptLegacyEnvelope(received);
   if (!isShellMessage(message) || message.openArtifacts !== 'host_hello') return null;
   const hello = hostToShellOf(message);
   if (!hello || hello.openArtifacts !== 'host_hello') return null;

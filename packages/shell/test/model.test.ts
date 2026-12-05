@@ -202,6 +202,9 @@ describe('shell model', () => {
     const url = new URL(src!);
     assert.equal(url.searchParams.get('open_artifacts_shell'), 'http://127.0.0.1:4800');
     assert.equal(url.searchParams.get('open_artifacts_id'), 'art_1');
+    // Under their names before the rename too, for a page on an older SDK or runtime.
+    assert.equal(url.searchParams.get('open_artifact_shell'), 'http://127.0.0.1:4800');
+    assert.equal(url.searchParams.get('open_artifact_id'), 'art_1');
     assert.equal(url.searchParams.get('comment'), 't9');
     assert.equal(url.searchParams.get('x'), '1');
     assert.equal(pageAddress({ page: null, id: 'art_1' }, 'http://h/a/art_1'), null);

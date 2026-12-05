@@ -1,3 +1,4 @@
+import { LEGACY_SCHEME } from './legacy.ts';
 import { onThisComputer } from './offline.ts';
 export type NavigationDecision = { action: 'allow' | 'home' | 'block' } | { action: 'open-tab'; id: string } | { action: 'external'; url: string };
 /**
@@ -220,10 +221,13 @@ export function subframeAllowed(address: string, allowlist: OriginAllowlist, fra
 }
 
 
-/** `open-artifacts://artifact/<id>`, `/a/<id>` or a bare id → the id. */
+/** The start of an artifact's link, of the scheme or of the one before the rename (`links.ts` takes the whole link). */
+const ARTIFACT_LINK_START = new RegExp(`^(?:open-artifacts|${LEGACY_SCHEME}):\\/\\/artifact\\/([^/?#]+)`);
+
+/** `open-artifacts://artifact/<id>` (or `open-artifact://`, the scheme of before the rename), `/a/<id>` or a bare id → the id. */
 export function artifactIdOf(ref: unknown) {
   const text = String(ref ?? '').trim();
-  const link = /^open-artifacts:\/\/artifact\/([^/?#]+)/.exec(text);
+  const link = ARTIFACT_LINK_START.exec(text);
   if (link) return decodeURIComponent(link[1]);
   const shell = /\/a\/([^/?#]+)/.exec(text);
   if (/^https?:\/\//.test(text) && shell) return decodeURIComponent(shell[1]);

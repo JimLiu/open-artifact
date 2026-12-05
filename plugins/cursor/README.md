@@ -21,6 +21,16 @@ Run **Developer: Reload Window**. The extracted bundle also includes the Cursor 
 Replace the entire `~/.cursor/plugins/local/open-artifacts` folder with the `cursor/` folder from the new ZIP, retaining
 the installed folder name `open-artifacts`. Run **Developer: Reload Window**.
 
+## Switching from `open-artifact`
+
+Up to 0.22 the plugin was named `open-artifact`. It keeps working until you switch: its runtime keeps updating
+itself, to the newest `@openartifactsai/cli` (see [Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)).
+To switch, delete the old folder, then copy the new one as in [Install](#install) and run **Developer: Reload Window**:
+
+```bash
+rm -rf ~/.cursor/plugins/local/open-artifact
+```
+
 ## Where artifacts go
 
 New artifacts go in the folder Cursor works in: `artifacts/<slug>`. In a Git checkout the daemon adds

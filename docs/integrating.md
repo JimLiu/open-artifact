@@ -439,6 +439,14 @@ reports it in `hello`. The Shell uses it wherever it names the harness to a pers
 My App session…"), the open-session button and menu item, and the owner badge on the home page. Without a title the
 Shell shows your harness name as it is.
 
+## Names from before the rename
+
+Up to 0.22 the product was Open Artifact: `@open-artifact/harness-kit`, the subprotocol `open-artifact-harness`,
+`/api/open-artifact.*` routes, `X-Open-Artifact-*` headers, `open-artifact://` links and messages keyed `openArtifact`.
+Write the new names. An adapter, host page or type server built on 0.22 keeps working with a newer daemon: the daemon
+and the Shell still take the older names, and send them to a peer that speaks only those. What each side keeps is in
+[names from before the rename](spec/harness-api.md#names-from-before-the-rename) and the [embed reference](spec/embed.md#channels).
+
 ## Before you ship
 
 - [ ] Your harness name matches `^[a-z0-9][a-z0-9._-]{0,40}$` and is the same in `hello`, the profile and `--harness`.

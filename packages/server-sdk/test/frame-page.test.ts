@@ -194,6 +194,16 @@ describe('frame-host page mode', () => {
     for (const name of ['db@9.9.9', 'db@00.2.92', 'db/child', 'constructor', 'arbitrary']) {
       assert.equal((await get(name)).status, 404, name);
     }
+    // A page written before the rename imports `/_/openartifact:<name>`: the same modules. Its `use` re-exports the
+    // one loader rather than serving a second copy (a second module instance).
+    const older = (name: string) => http(port, { host, path: `/_/openartifact:${name}` });
+    assert.equal((await older('db')).text, (await get('db')).text);
+    assert.equal((await older(`db@${version}`)).status, 200);
+    const olderUse = await older('use');
+    assert.equal(olderUse.status, 200);
+    assert.match(String(olderUse.headers['content-type']), /javascript/);
+    assert.equal(olderUse.text, 'export { at, default } from "/_/openartifacts:use";\n');
+    assert.equal((await older('arbitrary')).status, 404);
   });
 
   it('a page with no index.html shows a neutral empty state, not an error', async () => {
@@ -479,6 +489,18 @@ describe('window.claude', () => {
     const own = Object.getOwnPropertyDescriptor(win, 'openArtifacts')!;
     assert.equal(own.configurable, false, 'window.openArtifacts is unchanged');
     assert.equal(own.writable, false);
+  });
+
+  it('keeps window.openArtifact, the name before the rename, as the same object', () => {
+    const win = run(undefined, 'window.openArtifact === window.openArtifacts && typeof openArtifact.use === "function"');
+    assert.equal(win.__after, true);
+    const d = Object.getOwnPropertyDescriptor(win, 'openArtifact')!;
+    assert.equal(d.writable, false);
+    assert.equal(d.configurable, true, 'a page may declare its own');
+    assert.equal(d.enumerable, false);
+    assert.doesNotThrow(() => run(undefined, 'const openArtifact = 1; openArtifact'));
+    const mine = { mine: true };
+    assert.equal(run((w) => { w.openArtifact = mine; }).openArtifact, mine, "a page's own openArtifact is left alone");
   });
 
   it('lets a classic script declare a top-level claude of its own', () => {

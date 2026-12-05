@@ -50,6 +50,8 @@ describe('the frame', () => {
     assert.equal(frameDeniedReason({ openArtifacts: 'frame_denied', reason: 'not_open' }), 'not_open');
     assert.equal(frameDeniedReason({ openArtifacts: 'frame_denied', reason: 'weird' }), 'not_open');
     assert.equal(frameDeniedReason({ openArtifacts: 'chrome_report' }), null);
+    // A type server on an older SDK keys it `openArtifact` only.
+    assert.equal(frameDeniedReason({ openArtifact: 'frame_denied', reason: 'not_granted' }), 'not_granted');
     assert.equal(frameDeniedReason(null), null);
   });
 

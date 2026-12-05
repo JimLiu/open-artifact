@@ -15,18 +15,18 @@
 | Data volume | A gp3 EBS volume, encrypted, 30 GiB by default, mounted at `/srv`. It holds Docker's state (the host's `/data` volume and Caddy's certificates), the checkout, `.env` and the local backups. When the stack deletes or replaces the volume, CloudFormation takes a snapshot first. |
 | Elastic IP | A fixed public address for the DNS records. |
 | Security group | Open to the world on 80/tcp (certificate challenges and redirects), 443/tcp and 443/udp (HTTP/3), for IPv4 and IPv6. Port 22 opens only to `SshCidr`, and only if you set it. |
-| Instance role | `AmazonSSMManagedInstanceCore`, so you can open a shell with Session Manager and need no SSH. If you give `BackupBucket`, it also gets read, write and list access to that bucket's `open-artifacts/` prefix. |
+| Instance role | `AmazonSSMManagedInstanceCore`, so you can open a shell with Session Manager and need no SSH. If you give `BackupBucket`, it also gets read, write and list access to that bucket's `open-artifact/` prefix. |
 
 On first boot, the user-data script does the following:
 
 1. It formats the data volume if the volume is new and mounts it at `/srv`.
 2. It installs Docker and keeps Docker's state under `/srv/docker`.
-3. It clones `RepoUrl` at `RepoRef` to `/srv/open-artifacts`.
+3. It clones `RepoUrl` at `RepoRef` to `/srv/open-artifact`.
 4. It writes `deploy/docker/.env` from `.env.example`, filling in your addresses and a newly generated
    `OA_SIGNING_KEYS`. It does this only once.
 5. It runs `docker compose up -d --build`.
 6. It sets up a systemd timer that runs `deploy/backup.sh` every day at about 03:30, writing to `/srv/backups` and,
-   if you gave a bucket, to `s3://<BackupBucket>/open-artifacts/`.
+   if you gave a bucket, to `s3://<BackupBucket>/open-artifact/`.
 
 Its log is `/var/log/open-artifacts-setup.log`.
 
@@ -64,13 +64,13 @@ Its log is `/var/log/open-artifacts-setup.log`.
 4. **Sign in as the owner.** Open a shell with the command in the `Shell` output, then:
 
    ```sh
-   sudo sh -c 'cd /srv/open-artifacts/deploy/docker && docker compose logs host'
+   sudo sh -c 'cd /srv/open-artifact/deploy/docker && docker compose logs host'
    ```
 
    The host prints the owner's sign-in address there once. If the logs have rotated away, make a new one:
-   `sudo sh -c 'cd /srv/open-artifacts/deploy/docker && docker compose exec host node packages/host/src/node/main.ts owner-key'`.
+   `sudo sh -c 'cd /srv/open-artifact/deploy/docker && docker compose exec host node packages/host/src/node/main.ts owner-key'`.
 5. **Add more sign-in methods** (Google, GitHub, your OIDC provider) or change any other setting:
-   edit `/srv/open-artifacts/deploy/docker/.env`, then run `docker compose up -d` in that folder.
+   edit `/srv/open-artifact/deploy/docker/.env`, then run `docker compose up -d` in that folder.
 
 The default is on-demand certificates over HTTP-01, which needs nothing else. To use one wildcard certificate through
 Cloudflare DNS instead, set `COMPOSE_FILE` and `CLOUDFLARE_API_TOKEN` in `.env` as that file describes.
@@ -81,7 +81,7 @@ Upgrade in place on the instance (**not run here**):
 
 ```sh
 sudo -i
-cd /srv/open-artifacts
+cd /srv/open-artifact
 BACKUP_DIR=/srv/backups deploy/backup.sh
 git fetch --depth 1 origin v0.16.1 && git checkout FETCH_HEAD    # or: git pull, to follow a branch
 cd deploy/docker && docker compose up -d --build
@@ -105,7 +105,7 @@ uses `restart: unless-stopped`.
 ## Backups and restore
 
 Each day the timer writes an archive to `/srv/backups` and keeps the newest seven. If you gave a bucket, it also
-uploads the archive to `s3://<BackupBucket>/open-artifacts/`. In S3, the bucket's lifecycle rules decide how long
+uploads the archive to `s3://<BackupBucket>/open-artifact/`. In S3, the bucket's lifecycle rules decide how long
 archives are kept; set them on the bucket.
 
 To run a backup now: `sudo systemctl start open-artifacts-backup.service`. Check the result with
@@ -115,10 +115,10 @@ To restore on the same instance or on a new one (**not run here**):
 
 ```sh
 sudo -i
-cd /srv/open-artifacts/deploy/docker
-aws s3 cp s3://my-backup-bucket/open-artifacts/open-artifacts-20261122T033000Z.tar.gz /srv/backups/
+cd /srv/open-artifact/deploy/docker
+aws s3 cp s3://my-backup-bucket/open-artifact/open-artifacts-20261122T033000Z.tar.gz /srv/backups/
 docker compose down
-docker run --rm -v open-artifacts_oa-data:/data -v /srv/backups:/b alpine \
+docker run --rm -v open-artifact_oa-data:/data -v /srv/backups:/b alpine \
   sh -c 'rm -rf /data/* /data/.backup-host.db; tar -xzf /b/open-artifacts-20261122T033000Z.tar.gz -C /data && mv /data/.backup-host.db /data/host.db && chown -R 1000:1000 /data'
 docker compose up -d
 ```

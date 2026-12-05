@@ -36,6 +36,19 @@ same arguments.
 A running gateway picks the plugin up when it is enabled; sessions opened before that see the tools from their next
 session on. Without step 2 the tools still work, and comments wait for the session's next turn.
 
+## Switching from `open-artifact`
+
+Up to 0.22 the plugin was linked as `~/.hermes/plugins/open-artifact`, with the skill `/open-artifact`. It keeps
+working until you switch: the runtime it starts keeps updating itself, to the newest `@openartifactsai/cli` (see
+[Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)). To switch, turn the old one off, remove its link and its skill,
+then follow [Install](#install) with the new ZIP:
+
+```bash
+hermes plugins disable open-artifact
+rm ~/.hermes/plugins/open-artifact       # the link, not the folder it points at
+rm -r ~/.hermes/skills/open-artifact
+```
+
 ## What it gives Hermes
 
 | Part | Does |

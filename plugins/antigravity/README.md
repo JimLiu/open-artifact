@@ -26,6 +26,13 @@ Re-run the same `agy plugin install https://github.com/openartifactsai/open-arti
 the entire `~/.gemini/config/plugins/open-artifacts/` folder with the new `antigravity/` folder from the release ZIP,
 retaining the installed folder name `open-artifacts`. Restart Antigravity and start a new conversation.
 
+## Switching from `open-artifact`
+
+Up to 0.22 the plugin was named `open-artifact`. It keeps working until you switch: its runtime keeps updating
+itself, to the newest `@openartifactsai/cli` (see [Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)).
+To switch, remove the old plugin (a copied install is the folder `~/.gemini/config/plugins/open-artifact/`), then
+install `open-artifacts` as in [Install](#install) and restart Antigravity.
+
 ## Where artifacts go
 
 New artifacts go in the folder Antigravity works in: `artifacts/<slug>`. In a Git checkout the daemon adds

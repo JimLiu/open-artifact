@@ -27,6 +27,17 @@ pi install ./plugins/pi
 
 To try it for one run without installing it, use `pi -e ./plugins/pi`. Upgrade with `pi update --extensions`.
 
+## Switching from `pi-open-artifact`
+
+Up to 0.22 this package was `pi-open-artifact`, with the `/open-artifact` command. It keeps working until you switch,
+and `pi update --extensions` brings it one last update, 0.23.0 (see
+[Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)). To switch, then start a new Pi session:
+
+```bash
+pi remove npm:pi-open-artifact
+pi install npm:pi-open-artifacts
+```
+
 ## What it gives Pi
 
 | Part | Does |
@@ -34,7 +45,7 @@ To try it for one run without installing it, use `pi -e ./plugins/pi`. Upgrade w
 | Tools `Artifact`, `ArtifactData`, `ArtifactComments` | Registered as Pi tools with the daemon's own schemas. Each call names the Pi session, so the artifacts it makes belong to that session. A daemon error fails the call, and its text keeps everything the daemon said (a conflict's current files included). Esc stops waiting for a call; nothing else times a call out. |
 | Comments and requests from the page | They reach the session that owns the artifact right away. Your own words become a user message: a new turn when Pi is idle, steered into the running turn otherwise. A collaborator's comment or a system message (a background task's result) becomes an `open-artifacts` custom message that the model reads and that is never taken for your words; it wakes an idle Pi the same way. What was sent while the session was closed comes when you open it again (`pi --resume`). |
 | System prompt | The always-on Open Artifacts prompt, as its own `<open_artifacts>` section of Pi's system prompt. |
-| Skill `open-artifacts` | Rendered for Pi (native tools, pages in the computer's browser) into `~/.open-artifacts/skills/pi/` and given to Pi on start. `/skill:open-artifacts` loads it. |
+| Skill `open-artifacts` | Rendered for Pi (native tools, pages in the computer's browser) into `~/.agents/open-artifacts/skills/pi/` and given to Pi on start. `/skill:open-artifacts` loads it. |
 | Command `/open-artifacts <type> <what to make>` | Runs the skill with your request, with the installed types as completions. |
 | Session state | `running` while Pi works and `idle` when it has settled, so pages say whether the agent is busy. Files Pi's own `write` and `edit` tools change are reported (`agent.wrote`), so an open page follows at once. |
 

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { notarize, signingConfig, signingPreflight, verifySignedApp } from '../scripts/macos-distribution.ts';
 import { sha256, validateCandidate, validateVersion, writeUpdateFeed } from '../scripts/release.ts';
 import { UPDATE_FEED } from '../src/app-update-feed.ts';
+import { LEGACY_UPDATE_FEED, legacyUpdateFeed, legacyUpdateZipOf } from '../src/legacy.ts';
 
 const identity = 'C'.repeat(40);
 const team = '22FY8U8BF9';
@@ -87,7 +88,19 @@ const expected = { tag: 'desktop-v0.16.0', source, identity, team };
 test('publication detects corrupted archives and checksum files before upload', async () => {
   const { directory, report } = await fixture();
   try {
-    assert.equal((await validateCandidate(directory, expected)).names.length, 6);
+    // The ZIP, the DMG, their checksums, release.json, the feed, and the update of 0.19.x apps (the ZIP under its old
+    // name, the old feed: `legacy.ts`).
+    assert.deepEqual((await validateCandidate(directory, expected)).names, [
+      'Open-Artifacts-0.16.0-darwin-arm64.zip',
+      'Open-Artifacts-0.16.0-darwin-arm64.dmg',
+      'Open-Artifacts-0.16.0-darwin-arm64.zip.sha256',
+      'Open-Artifacts-0.16.0-darwin-arm64.dmg.sha256',
+      'release.json',
+      UPDATE_FEED,
+      legacyUpdateZipOf('0.16.0'),
+      LEGACY_UPDATE_FEED,
+    ]);
+    assert.equal((await validateCandidate(directory, { ...expected, bridge: false })).names.length, 6);
     const file = join(directory, report.files[0].name);
     const bytes = readFileSync(file);
     writeFileSync(file, 'tampered');
@@ -128,6 +141,27 @@ test('publication rejects mismatched source/signer, unnotarized builds and unexp
       mutate(report);
       writeFileSync(join(directory, 'release.json'), JSON.stringify(report));
       await assert.rejects(validateCandidate(directory, expected));
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+  }
+});
+
+test('publication requires the update of 0.19.x apps to be the signed ZIP itself and its old feed', async () => {
+  for (const mutate of [
+    (directory: string) => writeFileSync(join(directory, legacyUpdateZipOf('0.16.0')), 'other bytes'),
+    (directory: string) => rmSync(join(directory, legacyUpdateZipOf('0.16.0'))),
+    (directory: string) => {
+      const feed: ReturnType<typeof legacyUpdateFeed> = JSON.parse(readFileSync(join(directory, LEGACY_UPDATE_FEED), 'utf8'));
+      feed.releases[0].updateTo.url = feed.releases[0].updateTo.url.replace('Open-Artifact-', 'Open-Artifacts-');
+      writeFileSync(join(directory, LEGACY_UPDATE_FEED), JSON.stringify(feed));
+    },
+    (directory: string) => rmSync(join(directory, LEGACY_UPDATE_FEED)),
+  ]) {
+    const { directory } = await fixture();
+    try {
+      mutate(directory);
+      await assert.rejects(validateCandidate(directory, expected));
+      // Without the bridge, neither is looked at.
+      assert.equal((await validateCandidate(directory, { ...expected, bridge: false })).names.length, 6);
     } finally { rmSync(directory, { recursive: true, force: true }); }
   }
 });

@@ -4,7 +4,9 @@ import type { ArtifactAppManifest } from './types.ts';
  * Where the app keeps things, decided before anything else runs.
  *
  * - The Open Artifacts home (the profile: the daemon, the library, the settings): `--home <dir>`, else
- *   `$OPEN_ARTIFACTS_HOME`, else `~/.agents/open-artifacts`.
+ *   `$OPEN_ARTIFACTS_HOME`, else `~/.agents/open-artifacts`. A run that may use the person's own home (a packaged app, a
+ *   shared one) finds it with harness-kit's `resolveHome`: the home before 0.23, `~/.agents/open-artifact`, is moved
+ *   there once, or used while both exist.
  * - The daemon's port: `--port <n>`, else `$OPEN_ARTIFACTS_PORT`, else the daemon's own setting (4800, or the next free one).
  * - Electron's own folders (`userData`, `sessionData`, `logs`, `crashDumps`): a packaged app run by the person,
  *   Electron's defaults; a development run, or any run in test mode (the packaged app's too), `<home>/desktop/…`, so it
@@ -26,9 +28,10 @@ import type { ArtifactAppManifest } from './types.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, resolve } from 'node:path';
+import { DEFAULT_HOME, LEGACY_HOME, envValue, legacyEnvName, resolveHome } from '@openartifactsai/harness-kit/legacy';
 
 /** The home the person's own agents use. */
-export const DEFAULT_HOME = '~/.agents/open-artifacts';
+export { DEFAULT_HOME };
 /** The port the person's own daemon listens on by default. */
 export const DEFAULT_PORT = 4800;
 
@@ -83,7 +86,14 @@ export interface ProfileOptions {
   packaged?: boolean;
   userHome?: string;
   accountHome?: string | null;
+  /**
+   * The person's own home under the user folder `userHome`, for a run that uses it (a packaged app, a shared one):
+   * harness-kit's `resolveHome`, which moves the home before 0.23 to the new place. Tests pass their own.
+   */
+  findHome?: (userHome: string) => string;
 }
+/** The person's own home under `userHome` (harness-kit's `resolveHome`, reading no variable). */
+const findOwnHome = (userHome: string) => resolveHome({ env: {}, userHome });
 export interface Profile {
   packaged: boolean;
   guarded: boolean;
@@ -101,15 +111,26 @@ export interface Profile {
   offline: boolean;
   problems: string[];
 }
-export function resolveProfile({ argv = [], env = {}, packaged = false, userHome = homedir(), accountHome = accountHomeDir() }: ProfileOptions = {}): Profile {
+export function resolveProfile({
+  argv = [],
+  env = {},
+  packaged = false,
+  userHome = homedir(),
+  accountHome = accountHomeDir(),
+  findHome = findOwnHome,
+}: ProfileOptions = {}): Profile {
   const problems: string[] = [];
-  const homeArg = argValue(argv, 'home') ?? env.OPEN_ARTIFACTS_HOME;
-  const home = expandHome(homeArg || DEFAULT_HOME, userHome);
+  // The variables by either name: this runs before anything adopts the names from before 0.23.
+  const homeArg = argValue(argv, 'home') ?? envValue(env, 'OPEN_ARTIFACTS_HOME');
+  let home = expandHome(homeArg || DEFAULT_HOME, userHome);
   const defaultHome = expandHome(DEFAULT_HOME, userHome);
-  // The default home under HOME, and under the account's real home folder (HOME may point elsewhere).
-  const defaultHomes = new Set([defaultHome, ...(accountHome ? [expandHome(DEFAULT_HOME, accountHome)] : [])]);
+  // The default home under HOME, and under the account's real home folder (HOME may point elsewhere), each also by its
+  // name before 0.23 (an older launcher or adapter names it).
+  const userHomes = [userHome, ...(accountHome && accountHome !== userHome ? [accountHome] : [])];
+  const ownHomeUnder = (path: string) => userHomes.find((dir) => path === expandHome(DEFAULT_HOME, dir) || path === expandHome(LEGACY_HOME, dir));
+  const isOwnHome = (path: string) => ownHomeUnder(path) !== undefined;
 
-  const portArg = argValue(argv, 'port') ?? env.OPEN_ARTIFACTS_PORT;
+  const portArg = argValue(argv, 'port') ?? envValue(env, 'OPEN_ARTIFACTS_PORT');
   let port: number | null = null;
   if (portArg !== undefined && portArg !== '') {
     port = Number(portArg);
@@ -128,7 +149,7 @@ export function resolveProfile({ argv = [], env = {}, packaged = false, userHome
       ? '--shared-home is not for test mode: a test run never uses the default home.'
       : packaged
         ? '--shared-home is for development runs: a packaged app uses the default home already.'
-        : !defaultHomes.has(home)
+        : !isOwnHome(home)
           ? `--shared-home uses the default home (${defaultHome}): leave out --home and OPEN_ARTIFACTS_HOME.`
           : null;
   if (sharedRefusal) problems.push(sharedRefusal);
@@ -137,7 +158,7 @@ export function resolveProfile({ argv = [], env = {}, packaged = false, userHome
   // person's own home, port or Electron folders, unless it is a shared one.
   const guarded = (!packaged || testMode) && !sharedHome;
   if (guarded) {
-    if (defaultHomes.has(home))
+    if (isOwnHome(home))
       problems.push(
         `This development or test run does not use the default home (${defaultHome}): pass --home <dir> or set OPEN_ARTIFACTS_HOME to a folder of its own.`,
       );
@@ -147,12 +168,16 @@ export function resolveProfile({ argv = [], env = {}, packaged = false, userHome
       );
     else if (port === null && !problems.some((line) => line.startsWith('--port')))
       problems.push(`This development or test run needs a port of its own for its daemon: pass --port <n> (not ${DEFAULT_PORT}) or set OPEN_ARTIFACTS_PORT.`);
+  } else {
+    // The person's own home: where it is now (the home before 0.23 is moved to the new place, or used while both exist).
+    const ownUnder = ownHomeUnder(home);
+    if (ownUnder !== undefined) home = findHome(ownUnder);
   }
 
   const appDir = guarded || sharedHome ? join(home, 'desktop') : null;
   // The Open Artifacts folder (`homeWorkspace`, where new artifacts go) of a guarded run stays in its home too: the
   // daemon's default, ~/OpenArtifacts, is the person's own, which their agents' daemon also writes into.
-  const workspaceEnv = env.OPEN_ARTIFACTS_HOME_WORKSPACE;
+  const workspaceEnv = envValue(env, 'OPEN_ARTIFACTS_HOME_WORKSPACE');
   const workspace = guarded ? (workspaceEnv ? expandHome(workspaceEnv, userHome) : `${home}-workspace`) : null;
   const debugRaw = argValue(argv, 'devtools-port') ?? env.OA_DESKTOP_DEBUG_PORT;
   const debugPort = debugRaw ? Number(debugRaw) : null;
@@ -238,8 +263,12 @@ export function daemonEnv(env: NodeJS.ProcessEnv, profile: DaemonProfile) {
     'ELECTRON_RUN_AS_NODE',
     'OA_DESKTOP_TEST',
     'OA_DESKTOP_DEBUG_PORT',
-  ])
+  ]) {
     delete out[name];
+    // Its name before 0.23 too, which the daemon would otherwise take for the new one.
+    const legacy = legacyEnvName(name);
+    if (legacy) delete out[legacy];
+  }
   out.OPEN_ARTIFACTS_HOME = profile.home;
   if (profile.port) out.OPEN_ARTIFACTS_PORT = String(profile.port);
   if (profile.workspace) out.OPEN_ARTIFACTS_HOME_WORKSPACE = profile.workspace;
@@ -334,8 +363,9 @@ function withoutArg(argv: readonly string[], name: string) {
 
 /**
  * The profile of a single-artifact app's run (see {@link resolveProfile}): the same switches and the same guards, but
- * the home is the one its own `artifact-app.json` names, never `--home`, never `$OPEN_ARTIFACTS_HOME`, never the
- * default (`ignoredHome` says what was given and not used). Electron's folders are this app's own,
+ * the home is the one its own `artifact-app.json` names, never `--home`, never `$OPEN_ARTIFACTS_HOME` (or its name
+ * before 0.23, `$OPEN_ARTIFACT_HOME`), never the default (`ignoredHome` says what was given and not used). A file that
+ * names the person's own home, by its name before 0.23 too (an app installed then), gets it where it is now. Electron's folders are this app's own,
  * `<home>/desktop/apps/<installId>/`, in every run (the person's too): Electron's single-instance lock is on that
  * folder, so the app never meets the desktop app's lock (which would make it a second desktop app) or another
  * artifact's. `--open` and links are not taken: this app shows its one artifact.
@@ -347,16 +377,18 @@ export function resolveArtifactAppProfile({
   packaged = true,
   userHome = homedir(),
   accountHome = accountHomeDir(),
+  findHome = findOwnHome,
 }: ProfileOptions & { manifest: ArtifactAppManifest }) {
-  const ignoredHome = argValue(argv, 'home') ?? env.OPEN_ARTIFACTS_HOME ?? null;
+  const ignoredHome = argValue(argv, 'home') ?? envValue(env, 'OPEN_ARTIFACTS_HOME') ?? null;
   const ownEnv = { ...env };
-  delete ownEnv.OPEN_ARTIFACTS_HOME;
+  for (const name of ['OPEN_ARTIFACTS_HOME', legacyEnvName('OPEN_ARTIFACTS_HOME')]) if (name) delete ownEnv[name];
   const base = resolveProfile({
     argv: [...withoutArg(withoutArg(argv, 'home'), 'open'), '--home', manifest.home],
     env: ownEnv,
     packaged,
     userHome,
     accountHome,
+    findHome,
   });
   const appDir = artifactAppDir(manifest.home, manifest.installId);
   return {

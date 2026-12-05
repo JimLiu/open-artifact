@@ -49,6 +49,11 @@ harness.on('artifact', ({ session, artifact, change }) => myApp.card(session, ar
   `wake.mode`.
 - Under `embed.remote: 'ask'` (the default) a remote type's page reaches `open` only after `allowRemote` said yes.
 - Check `harness.features` by name before using anything newer than the base protocol.
+- Names from before the rename still work: the kit asks for the `open-artifacts-harness` subprotocol and then the older
+  `open-artifact-harness`, takes `open-artifact://` links as its own, and `./embed` sends and reads both envelope keys,
+  `openArtifacts` and `openArtifact`, so a Shell of that time works too. A 0.22 daemon still running is found
+  (`readDaemon`, `daemonHealth`) and called (`api`) at its older paths, and `ensureDaemon` replaces it with a newer
+  runtime ([harness API](../../docs/spec/harness-api.md#names-from-before-the-rename)).
 - `daemon: { spawn }` starts the daemon process yourself. The kit passes `{ bin, args, env, logFile }` (no
   `ELECTRON_RUN_AS_NODE` in `env`) and still chooses the runtime, waits for the daemon, checks its version and tries
   the next runtime; return the process (anything with `once('exit')`) so a failed one is left at once. An Electron app
@@ -188,7 +193,7 @@ It answers `skill.get` (the protocol's template for your caps) and `commands.lis
 
 ## Entry points
 
-- `.`: `createHarness`, `HarnessClient`, `NO_REPLY`, `SAMPLE_REFUSAL_CODES`, `MCP_REFUSAL_CODES`, `ensureDaemon`, `readDaemon`, `restartDaemon`, `stopDaemon`, `api`, `isOlderVersion`, `openArtifactsHome`,
+- `.`: `createHarness`, `HarnessClient`, `NO_REPLY`, `SAMPLE_REFUSAL_CODES`, `MCP_REFUSAL_CODES`, `ensureDaemon`, `readDaemon`, `daemonHealth`, `restartDaemon`, `stopDaemon`, `api`, `isOlderVersion`, `openArtifactsHome`,
   the runtime choice (`selectRuntime`, `rankRuntimes`, `runtimeCandidates`, …), `remoteGate`, `contextBlock`,
   `installSkill`, `renderSkill`, `commands`.
 - `./testing`: `startFakeDaemon` (with `sample()` and `sampleDeltas` for `sample.create`, `mcpCall()` for `mcp.callTool`, `startSession()` for `session.start`, and `sessionModels()` for `session.models`).
@@ -196,3 +201,11 @@ It answers `skill.get` (the protocol's template for your caps) and `commands.lis
   top-level view; `switcher` hides the Shell's artifact switcher, `onSaved` and `saved` give the page's save state,
   `onModelUse` and `onModelNotice` what the hidden Shell bar's AI mark and notice would show) and
   `embedLibrary` (the home page). Reference: [docs/spec/embed.md](../../docs/spec/embed.md).
+- `./legacy` (also exported from `.`): the names from before 0.23, when Open Artifacts was "Open Artifact", that
+  installs still use. `adoptLegacyEnv(env)` copies each `OPEN_ARTIFACT_*` variable to its `OPEN_ARTIFACTS_*` name when
+  that one is unset (call it first thing in a process's entry; `ensureDaemon` and `createHarness` also read both).
+  `resolveHome()` finds the home: a named home as is; else `~/.agents/open-artifacts`, after renaming
+  `~/.agents/open-artifact` to it and leaving a link at the old path when only the old one exists; the old one when
+  both are folders (nothing is moved, and `open-artifacts doctor` says so). `resolveHomeDetail()` also says which
+  case it was. `withLegacyEnv(env)` gives a child process both spellings, and `defaultHomeWorkspace()` is
+  `~/OpenArtifacts`, or `~/OpenArtifact` when only that one exists.

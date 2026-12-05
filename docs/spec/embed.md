@@ -16,6 +16,11 @@ This page lists the messages between an artifact's Shell (or the home page) and 
 Every message is an object with the key `openArtifacts` naming it. Host protocol version: `1` (`HOST_PROTOCOL`). Text
 fields are cut to 8000 characters (`MAX_HOST_TEXT`).
 
+Before the rename (0.22 and earlier) the key was `openArtifact`. The Shell, the home page and the kit send both keys, and
+read a message that has only `openArtifact` as if it had `openArtifacts`, so a host on an older kit and a newer Shell (or
+the other way round) still understand each other. Write `openArtifacts`; a Shell from before the rename may also send an
+artifact as `open-artifact://artifact/<id>`.
+
 ## Host → Shell
 
 | Message | Fields | |

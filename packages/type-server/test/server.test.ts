@@ -623,7 +623,7 @@ describe('type server: top-level visits, stale frames and cached editor files', 
     // Nobody's: a framed page says so to its Shell; anything else gets what it got before.
     const framedDenied = await raw(framed(board), { 'sec-fetch-dest': 'iframe', ...guest });
     assert.equal(framedDenied.status, 403);
-    assert.match(framedDenied.body, /openArtifacts: 'frame_denied', reason: "not_granted"/);
+    assert.match(framedDenied.body, /"openArtifacts":"frame_denied","reason":"not_granted","openArtifact":"frame_denied"/);
     assert.match(framedDenied.body, /not shared with you/);
     assert.equal(framedDenied.headers['content-security-policy'], "default-src 'none'; script-src 'unsafe-inline'");
     const api = await raw(new URL('_api/session', board), { 'sec-fetch-dest': 'iframe', ...guest });
@@ -735,7 +735,8 @@ describe('type server: top-level visits, stale frames and cached editor files', 
         assert.equal(res.headers['cache-control'], 'no-store');
         assert.equal(res.headers['content-security-policy'], "default-src 'none'; script-src 'unsafe-inline'");
         assert.match(res.body, /This artifact is not open here\. Open it again\./);
-        assert.match(res.body, /<script>parent\.postMessage\(\{ openArtifacts: 'frame_denied', reason: "not_open" \}, '\*'\);<\/script>/);
+        // Both envelope keys: a Shell from before the rename reads `openArtifact`.
+        assert.match(res.body, /<script>parent\.postMessage\(\{"openArtifacts":"frame_denied","reason":"not_open","openArtifact":"frame_denied"\}, '\*'\);<\/script>/);
       }
     }
     for (const headers of [{}, { 'sec-fetch-dest': 'empty' }, { 'sec-fetch-dest': 'script' }] as Record<string, string>[]) {

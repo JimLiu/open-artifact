@@ -29,8 +29,11 @@ import type { MenuType } from './menu.ts';
  *
  * One app runs per profile (Electron's single-instance lock, on its userData folder): a second start hands its
  * arguments to it and exits 0; the one running comes to the front and opens what they ask (`--open`, links).
- * `open-artifacts://artifact/<id>` links (`links.ts`) come from the start's arguments, macOS's `open-url` and a second
- * start; the app never registers itself for the scheme.
+ * `open-artifacts://artifact/<id>` links (`links.ts`; `open-artifact://`, of before the rename, too) come from the
+ * start's arguments, macOS's `open-url` and a second start; the app never registers itself for the scheme.
+ *
+ * What an app updated from before the rename (0.19.x) left under the old names (Electron's folder, the keychain item of
+ * its sign-ins, the partitions, the install folder of "install as app") is taken over at start (`legacy.ts`).
  *
  *   electron . --home <dir> --port <n> [--open <artifact id>]… [open-artifacts://artifact/<id>]…
  *              [--test-mode --devtools-port <n> [--locale en|zh] [--theme light|dark] [--thumbnails] [--offline]]
@@ -52,6 +55,7 @@ import { libraryDefaultFolder, newArtifactFolder } from './folders.ts';
 import { TabHistory } from './history.ts';
 import { macosOps } from './installed-apps-macos.ts';
 import { installDirOf, InstalledApps } from './installed-apps.ts';
+import { adoptLegacyPartitions, adoptLegacyUserData, legacyInstallDirOf, useSafeStorageName } from './legacy.ts';
 import { createArg, idArg, libraryClient, patchArg } from './library.ts';
 import { linkedArtifact, opensOf } from './links.ts';
 import { blockedWhileOverlay, describeMenu, menuTemplate, templateCommands } from './menu.ts';
@@ -96,13 +100,33 @@ if (profile.paths) {
   app.setPath('sessionData', profile.paths.sessionData);
   app.setAppLogsPath(profile.paths.logs);
   app.setPath('crashDumps', profile.paths.crashDumps);
+} else {
+  // The person's run: Electron's default folder, `~/Library/Application Support/Open Artifacts`, worked out here (asking
+  // Electron would make it) and set, so that nothing follows the app's name to another one (`useSafeStorageName`
+  // below may name the app as before until it is ready). The folder of before the rename is renamed to it first
+  // (`legacy.ts`), before the lock, the settings or a session opens it.
+  const choice = adoptLegacyUserData(join(app.getPath('appData'), app.name));
+  if (choice.outcome !== 'new') log(`Electron's folder: ${choice.outcome} ${choice.userData}${choice.detail ? ` (${choice.detail})` : ''}`);
+  mkdirSync(choice.userData, { recursive: true });
+  app.setPath('userData', choice.userData);
+  app.setPath('sessionData', choice.userData);
 }
 // One app per profile: Electron's lock is its userData folder's (`<home>/desktop/user-data` for a development or test
 // run, and a shared development run's, so two homes never meet). A second start hands its arguments to the one running and leaves.
+// An app of before the rename that still runs in its own folder (`legacy-running`) holds this lock: the start goes to it.
 if (!app.requestSingleInstanceLock({ argv: process.argv.slice(1) })) {
   console.log('[desktop] another instance runs for this profile: its arguments were handed to it');
   app.exit(0);
   process.exit(0);
+}
+// The sessions' data of before the rename: the partitions' folders take the new names, and the keychain item the
+// cookies were encrypted with stays the one they were made with (`legacy.ts`). Before ready, before any session opens.
+{
+  const sessionData = app.getPath('sessionData');
+  const partitions = adoptLegacyPartitions(sessionData);
+  for (const line of partitions.moved) log(`partition renamed: ${line}`);
+  for (const line of partitions.failed) log(`partition not renamed: ${line}`);
+  useSafeStorageName(app, sessionData, log);
 }
 
 // ---- what asks to open an artifact: the start's arguments, macOS's open-url, a second start ----
@@ -1228,11 +1252,14 @@ async function start() {
   // (`InstallAppDialog.tsx`, from a card's menu, a sidebar row's, a tab's, or File → Install as App…) asks the state
   // when it opens and makes these calls. ----
   const installDir = installDirOf(homedir());
+  // The install folder of before the rename: the apps installed there stay there, and are managed there (`legacy.ts`).
+  const legacyInstallDirs = [legacyInstallDirOf(installDir)];
   /** Test mode: a step an install, uninstall or rebuild waits at until the test lets it go (`test.appsHold`). */
   let appsHold: { step: string; released: Promise<void>; release(): void } | null = null;
   const installedApps = new InstalledApps({
     home: profile.home,
     installDir,
+    legacyDirs: legacyInstallDirs,
     template: {
       bundlePath: app.isPackaged ? (bundleOfExecutable(process.execPath) ?? '') : '',
       executable: process.execPath,
@@ -1244,6 +1271,7 @@ async function start() {
     // The Trash is the Finder's (`shell.trashItem`); test mode never calls it (`macosOps` removes the test's own package).
     ops: macosOps({
       installDir,
+      legacyInstallDirs,
       iconsDir: join(process.resourcesPath ?? appRoot, 'app-icons'),
       testMode: profile.testMode,
       log,
@@ -1404,7 +1432,7 @@ async function start() {
   // else is left to itself.
   if (harness.connected) {
     const host = await daemonHostLive(profile.home, harness).catch(() => null);
-    if (host && daemonHostGone(host, installDir)) {
+    if (host && daemonHostGone(host, [installDir, ...legacyInstallDirs])) {
       log(`daemon ${host.pid} runs from files that are gone (${host.paths.join(', ')}): restarted`);
       await service.restart().catch((error: unknown) => log(`daemon restart: ${errorInfo(error).message ?? error}`));
     }

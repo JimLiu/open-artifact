@@ -1,11 +1,12 @@
 // Tag planning and publication use only Node built-ins; the publisher never receives Apple credentials.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, createReadStream, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { UPDATE_FEED, UPDATE_REPOSITORY, updateFeed, validateFeed } from '../src/app-update-feed.ts';
+import { LEGACY_UPDATE_BRIDGE, LEGACY_UPDATE_FEED, legacyUpdateFeed, legacyUpdateZipOf } from '../src/legacy.ts';
 
 const appRoot = resolve(import.meta.dirname, '..');
 const root = resolve(appRoot, '../..');
@@ -19,11 +20,21 @@ export async function sha256(file: string) {
   return hash.digest('hex');
 }
 
-/** Generated only from the final signed/notarized ZIP; uploaded with the immutable desktop release. */
-export async function writeUpdateFeed(directory: string, version: string, repository = UPDATE_REPOSITORY) {
+/**
+ * Generated only from the final signed/notarized ZIP; uploaded with the immutable desktop release. While
+ * `LEGACY_UPDATE_BRIDGE` (`legacy.ts`), also the update of the apps of before the rename (0.19.x): the same ZIP under
+ * their name, and their feed, which names it in their repository (GitHub sends that on to this one).
+ */
+export async function writeUpdateFeed(directory: string, version: string, repository = UPDATE_REPOSITORY, bridge = LEGACY_UPDATE_BRIDGE) {
   const zip = join(directory, `Open-Artifacts-${version}-darwin-arm64.zip`);
-  const feed = updateFeed(version, statSync(zip).size, await sha256(zip), repository);
+  const size = statSync(zip).size;
+  const digest = await sha256(zip);
+  const feed = updateFeed(version, size, digest, repository);
   writeFileSync(join(directory, UPDATE_FEED), `${JSON.stringify(feed, null, 2)}\n`);
+  if (!bridge) return;
+  // A clone where the file system can (APFS), else a copy: byte for byte the same ZIP.
+  copyFileSync(zip, join(directory, legacyUpdateZipOf(version)), constants.COPYFILE_FICLONE);
+  writeFileSync(join(directory, LEGACY_UPDATE_FEED), `${JSON.stringify(legacyUpdateFeed(version, size, digest), null, 2)}\n`);
 }
 
 export function validateVersion(tag: string, versions: string[]) {
@@ -59,7 +70,10 @@ interface Report {
   files: { name: string; sha256: string }[];
 }
 
-export async function validateCandidate(directory: string, expected: { tag: string; source: string; identity: string; team: string; repository?: string }) {
+export async function validateCandidate(
+  directory: string,
+  expected: { tag: string; source: string; identity: string; team: string; repository?: string; bridge?: boolean },
+) {
   const report = json<Report>(join(directory, 'release.json'));
   const version = validateVersion(expected.tag, [report.version]);
   ensure(report.schema === 1 && report.arch === 'arm64' && report.appId === 'dev.openartifact.desktop', 'Unexpected desktop release identity');
@@ -75,11 +89,20 @@ export async function validateCandidate(directory: string, expected: { tag: stri
     ensure(readFileSync(join(directory, `${name}.sha256`), 'utf8') === `${entry.sha256}  ${name}\n`, `Checksum file differs: ${name}`);
   }
   const zip = join(directory, names[0]);
+  const zipSha256 = await sha256(zip);
   const feed = json<unknown>(join(directory, UPDATE_FEED));
   validateFeed(feed, { version, size: statSync(zip).size }, expected.repository);
-  const generated = updateFeed(version, statSync(zip).size, await sha256(zip), expected.repository);
+  const generated = updateFeed(version, statSync(zip).size, zipSha256, expected.repository);
   ensure(JSON.stringify(feed) === JSON.stringify(generated), 'Update feed differs from the signed ZIP');
-  return { report, names: [...names, ...names.map(name => `${name}.sha256`), 'release.json', UPDATE_FEED] };
+  const assets = [...names, ...names.map(name => `${name}.sha256`), 'release.json', UPDATE_FEED];
+  if (!(expected.bridge ?? LEGACY_UPDATE_BRIDGE)) return { report, names: assets };
+  // The update of the apps of before the rename: the signed ZIP itself under their name, and their feed naming it.
+  const legacyZip = legacyUpdateZipOf(version);
+  ensure(await sha256(join(directory, legacyZip)).catch(() => '') === zipSha256, `${legacyZip} differs from the signed ZIP`);
+  const legacyFeed = json<unknown>(join(directory, LEGACY_UPDATE_FEED));
+  ensure(JSON.stringify(legacyFeed) === JSON.stringify(legacyUpdateFeed(version, statSync(zip).size, zipSha256)),
+    `${LEGACY_UPDATE_FEED} differs from the signed ZIP`);
+  return { report, names: [...assets, legacyZip, LEGACY_UPDATE_FEED] };
 }
 
 async function publish(directory: string) {

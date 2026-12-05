@@ -20,7 +20,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import type { DaemonState } from '@openartifactsai/protocol';
+import { currentMcpUiUri, type DaemonState } from '@openartifactsai/protocol';
 import { openArtifactsHome, writeJson } from './paths.ts';
 
 /** The card's resource. */
@@ -136,17 +136,19 @@ export async function serveChatGpt(options: ChatGptOptions): Promise<Server> {
       case 'resources/templates/list':
         return reply({ resourceTemplates: [] });
       case 'resources/read': {
-        if (params?.uri !== CARD_URI) return id === undefined ? null : { jsonrpc: '2.0', id, error: { code: -32002, message: `No resource ${String(params?.uri)}` } };
+        // A conversation from before the rename asks for `ui://open-artifact/card.html`: the same card.
+        if (typeof params?.uri !== 'string' || currentMcpUiUri(params.uri) !== CARD_URI) return id === undefined ? null : { jsonrpc: '2.0', id, error: { code: -32002, message: `No resource ${String(params?.uri)}` } };
         return reply({
           contents: [
             {
-              uri: CARD_URI,
+              // Under the address it was asked for, which the client matches its answer by.
+              uri: params.uri,
               mimeType: CARD_MIME,
               text: CARD_HTML,
               _meta: {
                 ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } },
                 'openai/widgetPrefersBorder': true,
-                'openai/widgetDescription': 'An Open Artifacts: its title and type, an Open button for its page, and a button that sends its comments to ChatGPT.',
+                'openai/widgetDescription': 'An Open Artifacts artifact: its title and type, an Open button for its page, and a button that sends its comments to ChatGPT.',
                 'openai/widgetCSP': { connect_domains: [], resource_domains: [] },
               },
             },

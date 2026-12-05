@@ -272,7 +272,7 @@ docker compose down
 ```
 
 ```bash
-docker run --rm -v open-artifacts_oa-data:/data -v /var/backups/open-artifacts:/b alpine sh -c 'rm -rf /data/* /data/.backup-host.db; tar -xzf /b/open-artifacts-20261122T094930Z.tar.gz -C /data && mv /data/.backup-host.db /data/host.db && chown -R 1000:1000 /data'
+docker run --rm -v open-artifact_oa-data:/data -v /var/backups/open-artifacts:/b alpine sh -c 'rm -rf /data/* /data/.backup-host.db; tar -xzf /b/open-artifacts-20261122T094930Z.tar.gz -C /data && mv /data/.backup-host.db /data/host.db && chown -R 1000:1000 /data'
 ```
 
 ```bash

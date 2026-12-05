@@ -35,7 +35,7 @@
  * {@link SiteServices} lets a test add routes or a handler asked first.
  */
 
-import { SHELL_PARAMS, SITE_TYPE_ROUTES, siteTypePagePath, type DaemonHealth } from '@openartifactsai/protocol';
+import { SHELL_PARAMS, SITE_TYPE_ROUTES, adoptLegacyFetchPath, siteTypePagePath, withLegacyMarker, type DaemonHealth } from '@openartifactsai/protocol';
 import {
   AccessCache,
   authRoutes,
@@ -403,6 +403,8 @@ export class Site {
     if (this.configError) {
       return new Response(`Open Artifacts is not configured: ${this.configError.message}\n`, { status: 500, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
     }
+    // A daemon or page from before the rename asks `/api/open-artifact.*`, `/__open-artifact/*`, `/_open-artifact/*`.
+    request = adoptLegacyFetchPath(request);
     const url = new URL(request.url);
     // A browser never sends the Worker's own call headers on.
     if (request.headers.has(ROOM_CALL_HEADER) || request.headers.has(HUB_CALL_HEADER) || request.headers.has(ARTIFACT_HEADER)) {
@@ -465,7 +467,8 @@ export class Site {
       status = 503;
       body = { ...body, code: 'unavailable', message: `The catalog does not answer: ${error instanceof Error ? error.message : String(error)}` };
     }
-    return new Response(request.method === 'HEAD' ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+    // Both markers: a daemon from before the rename checks `openArtifact === 1`.
+    return new Response(request.method === 'HEAD' ? null : JSON.stringify(withLegacyMarker(body)), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
   }
 
   /** Whether the catalog knows the artifact (found ids are remembered a minute: the object checks access anyway). */

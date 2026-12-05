@@ -462,6 +462,15 @@ service.
   - On origin B once `compat-frame` has gone and no origin is declared at all, the page is taken (`shell_ready`), but `comment_summon` comes with empty text.
 - The same cases against the two previous minor versions of `@openartifactsai/harness-kit` from npm have a place at the end of the file. That place is skipped, and says why: the kit is not published yet. To run it, install each version into a temporary folder and build the hosts with its `createHarness`.
 
+**Names from before the rename** (`legacy-wire.test.mjs`; (e) in Chrome, skipped, and says so, with `--no-browser`)
+
+- A real daemon (`open-artifacts daemon run` from source, in a temporary `OPEN_ARTIFACTS_HOME`), met the way programs written for 0.22 meet it. Nothing goes through `@openartifactsai/harness-kit`: each case speaks the wire as the 0.22 kit, CLI or page did.
+- (a) `GET /__open-artifact/health` answers 200 with `openArtifact: 1` (and `openArtifacts: 1`), as the 0.22 kit's `readDaemon` requires.
+- (b) A WebSocket at `/__harness` that asks only for `open-artifact-harness` gets that subprotocol; `hello`, `session.attach` and `tools.call` work. A user type whose `artifact-type.json` keeps its hints under `openArtifact` (and `engines.openArtifact`) is created from by its `open-artifact://type/…` address. A request from the page reaches the adapter as `wake.deliver` with `source.kind` `open-artifact.event`.
+- (c) A poller attaches at `POST /api/open-artifact.session.attach` with the `X-Open-Artifact-Harness` header, calls tools over `/mcp` with the 0.22 bridge's `X-Open-Artifact-*` headers and the Library API at `/api/open-artifact.artifacts.ask`, and `session.wait` at the older path hands it the wake with the older kind.
+- (d) An `open-artifact://artifact/<id>` address in `Artifact {action: "read"}` and `ArtifactData` is the artifact.
+- (e) In Chrome, a page that calls `window.openArtifact.use('db')` and one that imports `/_/openartifact:db` both write to the artifact's database, and the agent reads what they wrote.
+
 **Pi** (`pi.test.mjs`, no browser; skipped, and says why, when `pi` is not on `PATH` or Node.js is older than 22.19)
 
 - The real `pi` command loads the extension from `plugins/pi` (`pi -e plugins/pi`) against a real daemon (`open-artifacts daemon run` from source, in a temporary `OPEN_ARTIFACTS_HOME`, with a `note` user type). The model is a scripted local endpoint (OpenAI chat completions, streamed) named in the `models.json` of a temporary Pi agent folder (`PI_CODING_AGENT_DIR`, with `PI_OFFLINE=1`). Nothing reaches the network, and your own Pi settings, sessions and sign-ins are not read.
@@ -470,6 +479,16 @@ service.
 - (c) RPC mode (`pi --mode rpc`, kept running): the session attaches at start, since a daemon runs. `open-artifacts doctor --harness pi --session <id> --json` passes every conformance step, and `session`, `tools`, `commands` and `wake` are `ok`. The doctor's wake (a request from the page, in the owner's words) starts a Pi turn whose last message is a user message with the doctor's text. The suite prints each step that is not `ok`.
 - The collaborator's and the system's wakes (a custom message, never a user message), Esc during a call, the status, `agent.wrote` and the command are covered by the unit tests in `plugins/pi/test/`.
 - `OA_E2E_PI_EXTENSION=<folder>` runs the suite against another copy of the extension, such as the staged `dist/npm/pi-open-artifacts` packed and installed with npm, to check the package as Pi users get it.
+
+**Runtimes across the rename** (`legacy-runtime.test.mjs`, no browser; skipped, and says why, without git, without the `v0.22.0` tag, or before `npm run build` and `node scripts/build-skill.mjs`)
+
+- The plugins installed with Open Artifact 0.22 carry its harness-kit and daemon, which know a runtime by the old names. The suite runs that code itself: `packages/harness-kit`, `packages/protocol` and the daemon's `runtime.ts` and `paths.ts`, taken from the tag with `git show` into a temporary folder, with the old `OPEN_ARTIFACT_*` variables. The bridge packages are staged with `node scripts/build-npm.mjs --legacy --out <temporary folder>` and `npm pack`ed; a fake npm registry on 127.0.0.1 serves `@open-artifact/cli` (the bridge) and `@openartifactsai/cli` 99.0.0. Nothing reaches the network.
+- (a) The 0.22 daemon's `updateRuntime` takes the bridge as an update of `@open-artifact/cli` (its `openArtifact.protocols`, the sha512 checked) and installs it in `<home>/runtime/<version>/`.
+- (b) The 0.22 kit's `daemonStartPlan` picks that folder by its old entry, `scripts/open-artifact.mjs`, with the protocols of the `openArtifact` field. Its `startDaemonProcess`, with the home and port in `OPEN_ARTIFACT_HOME` and `OPEN_ARTIFACT_PORT`, starts this release's daemon: it writes `daemon.json` in that home, listens on that port, answers `/__open-artifacts/health` with the bridge's version, and runs from the installed folder.
+- (c) The 0.22 kit's `readDaemon` and `ensureDaemon` find that daemon and reuse it. They read `/__open-artifact/health`: until the daemon answers that route, the case says so and is skipped.
+- (d) The installed bridge, run through its old entry (`runtime status --json --check`, the registry in `OPEN_ARTIFACT_REGISTRY`), finds `@openartifactsai/cli` 99.0.0 as its update and asks the registry for no other package.
+- (e) The built skill folder, registered in `runtimes.json` as an adapter of this release registers its runtime, is a candidate for the 0.22 kit by its old entry and `vendor/runtime.json`.
+- The pieces (the shims, the bridge packages, the deprecations, a 0.22 runtime beside a new one, an update of the bridge, the old `.npmrc` scope, the profiles of 0.22) have unit tests in `scripts/legacy-runtime.test.mjs`, `packages/daemon/test/runtime-legacy.test.ts` and `packages/daemon/test/harness-profiles-legacy.test.ts`.
 
 **Type servers in worker threads** (`node-threads.test.mjs`, no browser)
 
@@ -493,6 +512,14 @@ service.
 - (g) Two checkouts with the same folder name get two folders (`app`, `app-<4 hex digits>`), each stable for its project, and neither session lists the other's artifacts.
 - (h) `open-artifacts doctor --json --harness claude-code` in a checkout: `artifacts-location` says the workspace and that it is the app's default; after `config set artifactsLocation home --local` it is a warning that names `claude --add-dir <the Open Artifacts folder>`, which goes away once `~/.claude/settings.json` lists the folder under `permissions.additionalDirectories`; `--harness pi` needs nothing. A project file with `trustedProjects` makes `project-settings` a warning naming the key, and nothing fails.
 - (i) In Chrome (skipped without it or without the built home page), the daemon's home page: every card of a session's artifact names its project by the folder's name; the row of projects above the list tells two projects of one name apart by the folder each is in and says how many artifacts each has; picking one shows that project's artifacts only (kept in the Open Artifacts folder, outside the checkout), and **All** brings the rest back.
+
+**Names from before 0.23** (`legacy-home.test.mjs`, no browser)
+
+- Open Artifacts was "Open Artifact" before 0.23; a person's machine still has its names. Each case runs a real daemon (`open-artifacts daemon run` from source) and the `open-artifacts` command line with a temporary `HOME` of its own; `note` is a static user type. Skipped when `git` is not installed. `run.mjs` removes every `OPEN_ARTIFACT_*` variable from the suites' environment, and `lib/cli.mjs` from a type's command line, since every process still reads them; this suite sets them itself.
+- (a) A library made by a daemon and put in the old home, `~/.agents/open-artifact`, with no `~/.agents/open-artifacts`: a daemon with no home named moves it to `~/.agents/open-artifacts`, leaves a link (a junction on Windows) at the old place that leads there, says so in `logs/daemon.log`, and still lists its artifact; `daemon status` from a later process names the new home.
+- (b) Every variable by its old name only (`OPEN_ARTIFACT_HOME`, `OPEN_ARTIFACT_HOME_WORKSPACE`, `OPEN_ARTIFACT_USER_TYPES`, …), as an adapter of 0.22 sets them: the daemon and the command line use that home and make the artifact in that Open Artifacts folder, and nothing is made under `HOME`.
+- (c) A checkout whose settings file has the old name, `.agents/open-artifact/settings.json`: its `artifactsDir` is used from a folder deep in the checkout and `config list` names it as the project's; `config set … --project` writes to that file and makes no `.agents/open-artifacts/`; a `.agents/open-artifacts/settings.json` added later comes before it.
+- (d) Both `~/.agents/open-artifact` and `~/.agents/open-artifacts` are folders: the daemon uses the old one and moves nothing (a file in the new one stays), its log says both exist, `daemon status` names the old home, and `doctor --json`'s `home` finding is a warning whose fix says to keep one of them.
 
 **Workspace confinement** (`workspace-confinement.test.mjs`, no browser)
 

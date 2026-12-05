@@ -21,6 +21,7 @@ import { watch, type FSWatcher } from 'node:fs';
 import { hostname } from 'node:os';
 import {
   DEFAULT_SHARE_ENDPOINT,
+  LEGACY_SHARE_ENDPOINTS,
   OpenArtifactsError,
   WEB_SHARE_DISABLED,
   WEB_SHARE_PREVIEW_MAX_BYTES,
@@ -84,6 +85,17 @@ const AUTO_STOPS = new Set(['unauthorized', 'forbidden', 'suspended', 'not_found
 const UPLOAD_RETRIES = new Set(['connect_failed', 'server_failed', 'rate_limited', 'checksum_mismatch', 'timeout']);
 
 const message = (error: unknown): string => (error as Error)?.message ?? String(error);
+
+/**
+ * The addresses one sign-in counts for: `endpoint` first, then, for the official service, its other addresses. The
+ * service moved from `openartifact.net` (`LEGACY_SHARE_ENDPOINTS`) to {@link DEFAULT_SHARE_ENDPOINT} and still takes
+ * the tokens it gave there, so a computer signed in before the move stays signed in. Shares made at the older address
+ * keep it as their endpoint.
+ */
+export function sameService(endpoint: string): string[] {
+  const official = [DEFAULT_SHARE_ENDPOINT, ...LEGACY_SHARE_ENDPOINTS];
+  return official.includes(endpoint) ? [endpoint, ...official.filter((at) => at !== endpoint)] : [endpoint];
+}
 
 /** One signed-in computer, as `share-accounts.json` keeps it. */
 interface StoredAccount {
@@ -226,16 +238,22 @@ export class WebShareHub {
     writeJson(files.shareAccounts(), data, 0o600);
   }
 
+  /** The sign-in of `endpoint`: its own token, else one kept for another address of the same service. */
   private stored(endpoint: string): StoredAccount | null {
-    const account = this.readAccounts().accounts[endpoint];
-    return account && typeof account.token === 'string' && account.token ? account : null;
+    const { accounts } = this.readAccounts();
+    for (const at of sameService(endpoint)) {
+      const account = accounts[at];
+      if (account && typeof account.token === 'string' && account.token) return account;
+    }
+    return null;
   }
 
-  /** Forgets the token of `endpoint` (signed out here, or the service no longer takes it). */
+  /** Forgets the token of `endpoint`, and of every other address of the same service (signed out here, or the service no longer takes it). */
   private forget(endpoint: string, why: string): boolean {
     const data = this.readAccounts();
-    if (!data.accounts[endpoint]) return false;
-    delete data.accounts[endpoint];
+    const held = sameService(endpoint).filter((at) => data.accounts[at]);
+    if (!held.length) return false;
+    for (const at of held) delete data.accounts[at];
     this.writeAccounts(data);
     this.o.log(`share: forgot the sign-in to ${endpoint} (${why})`);
     this.o.emit?.({ type: 'webshare/account' });

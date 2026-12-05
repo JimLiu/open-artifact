@@ -5,6 +5,8 @@
  * adapters, the Shell and pages can all share them.
  */
 
+import { currentArtifactsUrl } from './legacy-wire.ts';
+
 /** Protocol version spoken by daemons, adapters and type servers. */
 export const OPEN_ARTIFACTS_PROTOCOL = 1;
 
@@ -33,18 +35,21 @@ export function typeUrl(id: string): TypeUrl {
   return `open-artifacts://type/${id}`;
 }
 
-/** `open-artifacts://artifact/<id>` or a bare id → the id, or `null` when it is neither. */
+/**
+ * `open-artifacts://artifact/<id>` or a bare id → the id, or `null` when it is neither. An older
+ * `open-artifact://artifact/<id>` (written before the rename, in notes, prompts and links) names the same artifact.
+ */
 export function artifactIdOf(urlOrId: unknown): string | null {
   if (typeof urlOrId !== 'string') return null;
-  const match = /^open-artifacts:\/\/artifact\/([^/?#]+)/.exec(urlOrId.trim());
+  const match = /^open-artifacts:\/\/artifact\/([^/?#]+)/.exec(currentArtifactsUrl(urlOrId.trim()));
   const id = match ? match[1]! : urlOrId.trim();
   return ARTIFACT_ID.test(id) ? id : null;
 }
 
-/** `open-artifacts://type/<id>` or a bare id → the id, or `null` when it is neither. */
+/** `open-artifacts://type/<id>` (or an older `open-artifact://type/<id>`) or a bare id → the id, or `null` when it is neither. */
 export function typeIdOf(url: unknown): string | null {
   if (typeof url !== 'string') return null;
-  const match = /^open-artifacts:\/\/type\/([^/?#]+)/.exec(url.trim());
+  const match = /^open-artifacts:\/\/type\/([^/?#]+)/.exec(currentArtifactsUrl(url.trim()));
   if (match) return match[1]!;
   return TYPE_ID.test(url.trim()) ? url.trim() : null;
 }

@@ -24,6 +24,10 @@
 
 从 0.14.0 起，凡是改动了 Harness API、Shell 或唤醒消息、kit、随附 profile 或 stdio 分帧的版本，[CHANGELOG.md](../../CHANGELOG.md) 里都有一节 `### Integrators`，说明对你有什么变化。
 
+### 改名前的名字
+
+0.22 及以前产品叫 Open Artifact，名字里没有 `s`。请用本页的名字。daemon 仍然回答基于 0.22 写的适配器：子协议 `open-artifact-harness`，路由 `/api/open-artifact.*` 和 `/__open-artifact/health`（回答里 `openArtifacts: 1` 旁边还有 `openArtifact: 1`），请求头 `X-Open-Artifact-*`，以及工具参数里的链接 `open-artifact://artifact/<id>` 和 `open-artifact://type/<id>`（回答给出 `open-artifacts://`）。只要了 `open-artifact-harness` 子协议、或在 `/api/open-artifact.session.attach` 挂接的适配器，收到的唤醒 `source.kind` 是 `open-artifact.event`；其他适配器收到 `open-artifacts.event`。以 `open-artifact-harness` 连上的连接，收到的 `open-artifacts://` 链接都写成 `open-artifact://`，这是 0.22 的 kit 的 `owns()` 认的写法。kit 两个子协议都要，新的在前；还在运行的 0.22 daemon 它也找得到（按 `/__open-artifact/health`），调它的 Library API 走 `/api/open-artifact.*`，所以 `ensureDaemon` 会像对待任何更旧的 daemon 一样，用更新的运行时替换它。
+
 ## 功能
 
 `hello` 的回答列出 `features`。daemon 只列出它实现了的功能。

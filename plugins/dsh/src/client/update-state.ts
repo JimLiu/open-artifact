@@ -6,9 +6,12 @@ import type { PageUpdates } from '@openartifactsai/library-page';
 import { latestOf } from '@openartifactsai/library-page/library';
 import { PATHS, type PluginUpdate, type UpdateCheck } from '../shared/routes.ts';
 import { routeUrl } from './api.ts';
+import { adoptLegacyStorage } from '@openartifactsai/protocol/legacy-wire';
 
 export const NS = 'open-artifacts-updates';
-const HUB = Symbol.for('open-artifacts/dsh-updates');
+// The name from before the rename, on purpose: the half of a release from before it, still running while this one
+// draws, shares the hub under this name.
+const HUB = Symbol.for('open-artifact/dsh-updates');
 const DISMISSED_KEY = 'open-artifacts.update.dismissed';
 /** The first look, once the app has settled; then how often an app left open looks again. */
 export const FIRST_CHECK_MS = 3_000;
@@ -44,6 +47,7 @@ interface Hub {
 
 function readDismissed(): string {
   try {
+    adoptLegacyStorage(localStorage);
     return localStorage.getItem(DISMISSED_KEY) ?? '';
   } catch {
     return '';

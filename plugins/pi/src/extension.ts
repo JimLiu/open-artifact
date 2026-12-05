@@ -20,7 +20,7 @@
  */
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createHarness, installSkill, openArtifactsHome, readDaemon, renderSkill, type Harness, type InstallSkillOptions } from '@openartifactsai/harness-kit';
+import { adoptLegacyEnv, createHarness, installSkill, openArtifactsHome, readDaemon, renderSkill, type Harness, type InstallSkillOptions } from '@openartifactsai/harness-kit';
 import { AGENT_PROMPT, TOOL_DEFINITIONS, toolCallContent, type CommandEntry, type SessionParams, type ToolCallResult, type ToolDefinition, type WakeDeliverParams, type WakeDeliverStatus } from '@openartifactsai/protocol';
 import type { PiCompletion, PiContext, PiExtensionAPI, PiTextContent, PiToolResult } from './pi.ts';
 import { hostRuntime } from './runtime.ts';
@@ -57,7 +57,7 @@ export const PROFILE = {
 
 /** Options of {@link openArtifacts}, for tests and hosts that embed Pi. */
 export interface OpenArtifactsPiOptions {
-  /** The Open Artifacts home (default `$OPEN_ARTIFACTS_HOME`, else `~/.open-artifacts`). */
+  /** The Open Artifacts home (default `$OPEN_ARTIFACTS_HOME`, else `~/.agents/open-artifacts`). */
   home?: string;
   /** The runtime this package carries (default {@link hostRuntime}); `null`: none, the kit finds one. */
   runtime?: { dir: string; version: string } | null;
@@ -67,12 +67,15 @@ export interface OpenArtifactsPiOptions {
   log?: (line: string) => void;
 }
 
-/** The prompt's text without its outer `<open_artifacts>` tags, which Pi's section adds. */
+/** The prompt block's tag before the rename: a daemon from then still running sends `<open_artifact>` … in `skill.get`. */
+const LEGACY_PROMPT_TAG = 'open_artifact';
+
+/** The prompt's text without its outer `<open_artifacts>` tags (or the older ones), which Pi's section adds. */
 export function promptSection(prompt: string): string {
   return prompt
     .trim()
-    .replace(/^<open_artifacts>\s*/, '')
-    .replace(/\s*<\/open_artifacts>$/, '');
+    .replace(new RegExp(`^<(?:open_artifacts|${LEGACY_PROMPT_TAG})>\\s*`), '')
+    .replace(new RegExp(`\\s*<\\/(?:open_artifacts|${LEGACY_PROMPT_TAG})>$`), '');
 }
 
 /** A path as Pi's file tools take it (`@` prefix, `~`), made absolute against the session's folder. */
@@ -116,6 +119,8 @@ export function openArtifacts(options: OpenArtifactsPiOptions = {}): (pi: PiExte
 }
 
 function setup(pi: PiExtensionAPI, options: OpenArtifactsPiOptions): void {
+  // Our variables' names from before 0.23 (`OPEN_ARTIFACT_*`) count, as their new ones.
+  adoptLegacyEnv();
   const log = options.log ?? (process.env.PI_OPEN_ARTIFACTS_DEBUG ? (line: string) => process.stderr.write(`${line}\n`) : () => undefined);
   const skillsDir = options.skillsDir ?? join(openArtifactsHome(options.home), 'skills', HARNESS);
 

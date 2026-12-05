@@ -8,8 +8,11 @@
  * uninstalling that host does not take the machine back to an older daemon), and updates from npm.
  *
  * Updates. Source: the npm package `@openartifactsai/cli`, from the registry of the usual npm configuration
- * (`$npm_config_registry`, the `@openartifactsai:registry` or `registry` of `~/.npmrc`), overridden by
- * `$OPEN_ARTIFACTS_REGISTRY` or `settings.json` `runtime.registry`; plain `http` only for a loopback registry. A check
+ * (`$npm_config_registry`, the `@openartifactsai:registry` or `registry` of `~/.npmrc`; the old scope's
+ * `@open-artifact:registry` still counts), overridden by `$OPEN_ARTIFACTS_REGISTRY` or `settings.json`
+ * `runtime.registry`; plain `http` only for a loopback registry. A runtime installed as the last `@open-artifact/cli`
+ * (the 0.23.0 bridge release, so 0.22 runtimes reach the renamed package) runs this same code and updates from
+ * `@openartifactsai/cli` like any other. A check
  * requests the package's metadata (no credentials, no cookies, nothing about the person or their artifacts) and picks
  * the newest version that is no pre-release, not deprecated, within the person's pin, runs on this Node, and speaks the
  * Harness API of every adapter seen lately. An update downloads its tarball, refuses it unless its sha512 matches the
@@ -34,13 +37,16 @@ import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cp } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import {
   LEGACY_PROTOCOLS,
+  LEGACY_RUNTIME,
+  RUNTIME_ENTRY,
   compareVersions,
   isPrerelease,
   missingRuntimes,
+  packageProtocols,
   parseVersion,
   protocolRangeOf,
   rangesMeet,
@@ -73,6 +79,7 @@ import {
   type RuntimeUpdatePolicy,
   type RuntimeUpdateResult,
 } from '@openartifactsai/protocol';
+import { legacyMachinePolicyFile, newOrLegacy } from './legacy.ts';
 import { ensureDir, files, openArtifactsHome, readJson, writeJson } from './paths.ts';
 
 /** The npm package a runtime is. */
@@ -139,12 +146,16 @@ export function saveRuntimeSettings(patch: { [K in keyof RuntimeSettings]?: Runt
   writeJson(files.settings(), next);
 }
 
-/** The machine policy file this computer's administrator may place. */
-export function machinePolicyFile(env: NodeJS.ProcessEnv = process.env): string {
+/** The machine policy file this computer's administrator may place (the one placed before 0.23 when only that is there). */
+export function machinePolicyFile(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
   if (env.OPEN_ARTIFACTS_MACHINE_POLICY) return env.OPEN_ARTIFACTS_MACHINE_POLICY;
-  if (process.platform === 'darwin') return '/Library/Application Support/Open Artifacts/policy.json';
-  if (process.platform === 'win32') return join(env.ProgramData || 'C:\\ProgramData', 'Open Artifacts', 'policy.json');
-  return '/etc/open-artifacts/policy.json';
+  const file =
+    platform === 'darwin'
+      ? '/Library/Application Support/Open Artifacts/policy.json'
+      : platform === 'win32'
+        ? win32.join(env.ProgramData || 'C:\\ProgramData', 'Open Artifacts', 'policy.json')
+        : '/etc/open-artifacts/policy.json';
+  return newOrLegacy(file, legacyMachinePolicyFile(env, platform));
 }
 
 /** Whether updates are off for the whole computer, and by what. */
@@ -225,15 +236,28 @@ function npmrc(file: string): Record<string, string> {
 }
 
 /**
+ * The npm settings that name a registry for the package's scope: `@openartifactsai:registry`, then the one of the
+ * scope runtimes were published under before the rename (`@open-artifact:registry`, {@link LEGACY_RUNTIME}), so a
+ * mirror someone set up for the old scope still serves the updates.
+ */
+const REGISTRY_SCOPES = [RUNTIME_PACKAGE, LEGACY_RUNTIME.packageName].map((name) => `${name.split('/')[0]}:registry`);
+
+/**
  * The registry updates come from: `$OPEN_ARTIFACTS_REGISTRY`, `settings.json` `runtime.registry`, then npm's own
- * configuration (`$npm_config_@openartifactsai:registry`, `$npm_config_registry`, then the user `.npmrc`), then
- * {@link DEFAULT_REGISTRY}. Always ends with `/`.
+ * configuration (`$npm_config_<scope>:registry` for {@link REGISTRY_SCOPES}, `$npm_config_registry`, then the same
+ * keys of the user `.npmrc`), then {@link DEFAULT_REGISTRY}. Always ends with `/`.
  */
 export function registryUrl(env: NodeJS.ProcessEnv = process.env): string {
-  const scope = '@openartifactsai:registry';
   const lower = (name: string): string | undefined => env[name] ?? env[name.toUpperCase()];
   const rc = npmrc(env.NPM_CONFIG_USERCONFIG || env.npm_config_userconfig || join(homedir(), '.npmrc'));
-  const named = env.OPEN_ARTIFACTS_REGISTRY || runtimeSettings().registry || lower(`npm_config_${scope}`) || lower('npm_config_registry') || rc[scope] || rc.registry || DEFAULT_REGISTRY;
+  const named =
+    env.OPEN_ARTIFACTS_REGISTRY ||
+    runtimeSettings().registry ||
+    REGISTRY_SCOPES.map((scope) => lower(`npm_config_${scope}`)).find(Boolean) ||
+    lower('npm_config_registry') ||
+    REGISTRY_SCOPES.map((scope) => rc[scope]).find(Boolean) ||
+    rc.registry ||
+    DEFAULT_REGISTRY;
   return named.endsWith('/') ? named : `${named}/`;
 }
 
@@ -299,6 +323,7 @@ export interface PackageVersion {
   version: string;
   deprecated?: unknown;
   engines?: { node?: string };
+  /** The Harness API versions it speaks (`openArtifact.protocols` in versions published before the rename). */
   openArtifacts?: { protocols?: unknown };
   dist?: { tarball?: string; integrity?: string; shasum?: string; attestations?: { url?: string; provenance?: { predicateType?: string } } };
 }
@@ -360,7 +385,7 @@ export function unusable(manifest: PackageVersion | undefined, options: { pin?: 
   if (options.pin && !satisfies(manifest.version, options.pin)) return `outside the pin ${options.pin}`;
   const node = manifest.engines?.node;
   if (node && validRange(node) && !satisfies(process.versions.node, node)) return `needs Node ${node}`;
-  const protocols = protocolRangeOf(manifest.openArtifacts?.protocols) ?? LEGACY_PROTOCOLS;
+  const protocols = packageProtocols(manifest) ?? LEGACY_PROTOCOLS;
   if (!options.required.every((range) => rangesMeet(range, protocols))) return `speaks Harness API ${protocols.min}–${protocols.max}, which an adapter here does not`;
   if (!manifest.dist?.tarball || !sha512Of(manifest.dist.integrity).length) return 'no tarball with a sha512 integrity';
   return null;
@@ -599,7 +624,7 @@ export async function installFromRegistry(manifest: PackageVersion, registry: st
     if (pkg?.name !== RUNTIME_PACKAGE || pkg.version !== version) {
       throw new OpenArtifactsError('bad_archive', `The tarball is not ${RUNTIME_PACKAGE}@${version} (its package.json says ${String(pkg?.name)}@${String(pkg?.version)}).`);
     }
-    if (!runtimeInfo(staging)) throw new OpenArtifactsError('bad_archive', 'The tarball has no scripts/open-artifacts.mjs.');
+    if (!existsSync(join(staging, RUNTIME_ENTRY))) throw new OpenArtifactsError('bad_archive', `The tarball has no ${RUNTIME_ENTRY.split(sep).join('/')}.`);
     const record: InstallRecord = { version, integrity: String(manifest.dist!.integrity), tarball, registry, installedAt: new Date().toISOString(), attestation: attestationOf(manifest) };
     writeFileSync(join(staging, '.install.json'), `${JSON.stringify(record, null, 2)}\n`);
     const dir = publishFolder(staging, version);
@@ -815,7 +840,7 @@ export class RuntimeManager {
     const runtime = runtimeOfHello(params.runtime);
     if (!runtime) return this.options.log(`runtime: ${harness} said a runtime that is not { dir (absolute), version }; not recorded`);
     const info = runtimeInfo(runtime.dir);
-    if (!info) return this.options.log(`runtime: ${harness}'s runtime ${runtime.dir} has no scripts/open-artifacts.mjs; not recorded`);
+    if (!info) return this.options.log(`runtime: ${harness}'s runtime ${runtime.dir} has no ${RUNTIME_ENTRY.split(sep).join('/')}; not recorded`);
     if (info.version && info.version !== runtime.version) return this.options.log(`runtime: ${harness} says ${runtime.version} but ${runtime.dir} is ${info.version}; not recorded`);
     this.register({ ...runtime, harness });
   }
@@ -830,11 +855,13 @@ export class RuntimeManager {
 
   /**
    * Copies a registered runtime into `<home>/runtime/<version>/` when it is newer than every shared one and is a whole
-   * runtime (`vendor/open-artifacts.mjs` beside the entry), so the machine keeps it after its host is gone.
+   * runtime (`vendor/open-artifacts.mjs` beside the entry, or the old bundle of a 0.22 runtime), so the machine keeps it
+   * after its host is gone.
    */
   private adopt(record: RuntimeRecord): void {
     const home = openArtifactsHome();
-    if (this.copying || !existsSync(join(record.dir, 'vendor', 'open-artifacts.mjs'))) return;
+    const whole = [join('vendor', 'open-artifacts.mjs'), LEGACY_RUNTIME.bundle].some((bundle) => existsSync(join(record.dir, bundle)));
+    if (this.copying || !whole) return;
     if (resolve(record.dir).startsWith(resolve(sharedRuntimesOf(home)) + sep)) return;
     const newest = sharedRuntimes(home)[0]?.version;
     if (newest && compareVersions(record.version, newest) <= 0) return;

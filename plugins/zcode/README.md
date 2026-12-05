@@ -18,6 +18,13 @@ everything else working: page messages then ride the session hooks, and the agen
 Replace the marketplace folder at the same path with the one from the new release (or rebuild `dist/plugins/zcode`). Then open the plugin
 store, check for updates in the top bar, and update when a newer version shows.
 
+## Switching from `open-artifact`
+
+Up to 0.22 the plugin was named `open-artifact`. It keeps working until you switch: its runtime keeps updating
+itself, to the newest `@openartifactsai/cli` (see [Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)).
+To switch, uninstall **Open Artifact** in the plugin store and remove the marketplace that points at the old `zcode/`
+folder, then follow [Install](#install) with the new ZIP.
+
 ## Where artifacts go
 
 New artifacts go in the folder ZCode works in: `artifacts/<slug>`. In a Git checkout the daemon adds

@@ -9,6 +9,7 @@
 
 import {
   LIBRARY_ROUTES,
+  LEGACY_URL_SCHEME,
   OpenArtifactsError,
   TOOL_DEFINITIONS,
   artifactIdOf,
@@ -50,6 +51,7 @@ import {
 } from '@openartifactsai/protocol';
 import { HarnessClient, NO_REPLY, type HarnessConnectionState } from './client.ts';
 import { api, ensureDaemon, readDaemon, restartDaemon, stopDaemon, type EnsureDaemonOptions } from './daemon.ts';
+import { envValue } from './legacy.ts';
 import { commands, keepSkillInstalled, type InstallSkillOptions, type InstallSkillResult } from './skill.ts';
 import { contextBlock, readContext, type ArtifactContext } from './context.ts';
 import { remoteGate, remotePolicyOf, type AllowRemote, type RemotePage, type RemotePagePolicy } from './embed/remote.ts';
@@ -398,8 +400,8 @@ const WAKE_TIMEOUT_MS = 25_000;
 
 const sessionParams = (session: string | SessionParams): SessionParams => (typeof session === 'string' ? { session } : session);
 
-/** A string that is an Open Artifacts link. */
-const isLink = (value: unknown): boolean => typeof value === 'string' && value.trim().startsWith('open-artifacts://');
+/** A string that is an Open Artifacts link (or one as written before the rename, `open-artifact://`, still in transcripts). */
+const isLink = (value: unknown): boolean => typeof value === 'string' && (value.trim().startsWith('open-artifacts://') || value.trim().startsWith(LEGACY_URL_SCHEME));
 
 /** Whether a tool call is about an Open Artifacts link (`url` or `type_url`), so a harness with its own tools can route it. */
 export function ownsCall(args: Record<string, unknown> | null | undefined): boolean {
@@ -831,7 +833,7 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
     lifecycle = next.catch(() => undefined);
     return next;
   };
-  const homeOf = (): string | undefined => daemon.home ?? daemon.env?.OPEN_ARTIFACTS_HOME ?? undefined;
+  const homeOf = (): string | undefined => daemon.home ?? envValue(daemon.env, 'OPEN_ARTIFACTS_HOME') ?? undefined;
   const withoutToken = ({ token: _token, ...state }: DaemonState): Omit<DaemonState, 'token'> => state;
   /** The other connections of a running daemon (`harnesses`), this harness's own left out; `null` when unreadable. */
   const peersOf = async (state: DaemonState): Promise<HarnessDaemonPeer[] | null> => {

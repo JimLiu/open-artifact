@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
-    "./embed": "./src/embed/index.ts"
+    "./embed": "./src/embed/index.ts",
+    "./legacy": "./src/legacy.ts"
   },
   "dependencies": {
     "@openartifactsai/protocol": "0.22.0"

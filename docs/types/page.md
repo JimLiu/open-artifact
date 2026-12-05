@@ -138,6 +138,9 @@ if (room.available) room.on('vote', renderVote);
 
 `at(name)` returns a stable reference synchronously. The default `use(name)` waits for the frame handshake and resolves to that same reference. Use `available` to check this viewer's declaration and grant. Calls on an unavailable reference reject with `not_granted`. An explicit contract can be requested with `/_/openartifacts:db@0.2.92` or `at('db', {contract: '0.2.92'})`. The host accepts its current contract exactly. The page's existing `window.openArtifacts.use(name)` still resolves to its namespace or `null`.
 
+A page written before the rename keeps working: `/_/openartifact:<name>` imports the same module as
+`/_/openartifacts:<name>`, and `window.openArtifact` is the same object as `window.openArtifacts`.
+
 TypeScript pages can import `at` and the default `use` from `@openartifactsai/server-sdk/frame/imports`. To use that specifier directly in a browser, place this import map before the page's module scripts. Both names then resolve to the host's accessor.
 
 ```html

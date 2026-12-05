@@ -156,7 +156,8 @@ export function configSet(request: ConfigSetRequest): ConfigSetResponse {
     writeJson(files.settings(), saved);
     return { ok: true, key, value, scope, file: files.settings(), project: info.project };
   }
-  const file = join(info.dir, PROJECT_SETTINGS_FILE);
+  // The project's file where it is (one that has the name from before 0.23 stays at it); else a new one at its top.
+  const file = info.configFile ?? join(info.dir, PROJECT_SETTINGS_FILE);
   if (samePath(file, files.settings())) throw bad('This folder has no project settings file of its own: that path is your own settings file.', 'Leave out --project.');
   const raw = existsSync(file) ? readJson<unknown>(file, null) : {};
   if (!isObject(raw)) throw bad(`${file} is not a JSON object.`, 'Fix or remove it first.');

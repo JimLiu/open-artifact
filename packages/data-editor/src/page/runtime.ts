@@ -1,3 +1,4 @@
+import { LEGACY_RUNTIME_GLOBAL } from '@openartifactsai/runtime';
 import { create } from 'zustand';
 import type { CalculationReport, DashboardFile, Dataset, DatasetRun, SourceAddress, Table } from '@openartifactsai/data-core';
 import {
@@ -224,7 +225,8 @@ const throwRemovedHelper = (): never => {
 /** Calling it, or reading any property of it (`dash.scale.linear`), throws. */
 const REMOVED_HELPER: unknown = new Proxy(throwRemovedHelper, { get: throwRemovedHelper });
 
-function runPageScript(
+/** Runs one page script with its globals in scope; `failed` hears what it throws. Exported for its test. */
+export function runPageScript(
   script: PageScript,
   dash: DashApi,
   capabilities: PageCapabilities,
@@ -232,8 +234,9 @@ function runPageScript(
 ): void {
   const text = `${script.text}\n//# sourceURL=${getDashboardSourceUrl(script.file)}`;
   try {
-    // Page scripts are the author's own code, run as plain scripts with `dash` and `openartifacts` in scope.
-    Function('dash', 'openartifacts', `(function () {${text}\n}).call(this);`)(dash, capabilities);
+    // Page scripts are the author's own code, run as plain scripts with `dash` and `openartifacts` in scope; also as
+    // `openartifact`, its name before the rename, which scripts written then use.
+    Function('dash', 'openartifacts', LEGACY_RUNTIME_GLOBAL, `(function () {${text}\n}).call(this);`)(dash, capabilities, capabilities);
   } catch (error) {
     failed(script.file, error);
   }

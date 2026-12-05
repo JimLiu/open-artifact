@@ -556,6 +556,9 @@ docker compose exec host node packages/host/src/node/main.ts owner-key
   运行过：恢复的副本在另一个端口启动，owner key 登录成功（303），作品页返回 200。
 - **升级：** 先备份，然后 `git pull && npm ci && npm run build`，再重启服务。目录库会在启动时自动迁移。没有在两个版本之间
   实际升级过。
+- **0.23 之前搭的站点：** 没设 `OA_DATA_DIR` 时，数据在旧名字的 `~/.open-artifact-host` 里。只要没有
+  `~/.open-artifacts-host`，站点就接着用这个目录，什么都不搬。想换成新名字，先停服务，再把目录改名
+  （`mv ~/.open-artifact-host ~/.open-artifacts-host`）；服务里设了 `OA_DATA_DIR` 的什么都不用改。
 
 ## 安全，说清楚
 

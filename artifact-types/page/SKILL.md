@@ -17,7 +17,7 @@ A page artifact is a folder, `<root>`, whose `index.html` is the page: a whole H
 next to it (`app.js`, `style.css`, `images/logo.svg`) are served beside it, by relative URL. Nothing else is needed:
 no build step, no framework, no template. Open Artifacts injects its runtime first in the page's `<head>`, so the page
 finds `window.openArtifacts` ready when its own scripts run (`window.claude` is the same object, for a page written for
-claude.ai).
+claude.ai, and so is `window.openArtifact`, the name before the rename).
 
 Say "your page" to the person (or the word they use: tool, game, widget), and refer to it by its title, never by ids
 or folders.

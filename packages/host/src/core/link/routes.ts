@@ -17,7 +17,7 @@
  * replaced, its folder, sharing, links, guests and pins gone. Any other id in use is a `conflict`.
  */
 
-import { ARCHIVE_CONTENT_TYPE, ARTIFACT_ID, LINK_API_PREFIX, LINK_ROUTES, REQUEST_STATES, shellPath, type ArtifactRequest, type LinkArtifact, type RequestState, type LinkArtifactSummary, type LinkArtifactsResult, type LinkFile, type LinkHello, type LinkFilesResult, type LinkManifest, type LinkWrite } from '@openartifactsai/protocol';
+import { ARCHIVE_CONTENT_TYPE, ARTIFACT_ID, LINK_API_PREFIX, LINK_ROUTES, REQUEST_STATES, currentActionName, shellPath, withLegacyMarker, type ArtifactRequest, type LinkArtifact, type RequestState, type LinkArtifactSummary, type LinkArtifactsResult, type LinkFile, type LinkHello, type LinkFilesResult, type LinkManifest, type LinkWrite } from '@openartifactsai/protocol';
 import { invalidBearer, authenticate } from '../auth/session.ts';
 import { httpError, json, readBody, readJson, type BaseCtx, type Router } from '../http.ts';
 import type { AgentPrincipal, ArtifactRow, OutboxRecord } from '../types.ts';
@@ -123,7 +123,8 @@ export function linkApiRoutes<C extends BaseCtx>(router: Router<C>, services: Li
         ...(Object.keys(features).length ? { features } : {}),
         ...(services.siteTypes ? { typesPublish: ctx.config.typesPublish ?? 'admins' } : {}),
       };
-      return json(hello);
+      // Both markers: a daemon from before the rename checks `openArtifact === 1`.
+      return json(withLegacyMarker(hello));
     }),
   );
 
@@ -276,7 +277,8 @@ export function linkApiRoutes<C extends BaseCtx>(router: Router<C>, services: Li
     withAgent<C>(async (request, ctx, agent) => {
       const body = await bodyWithId(request, LINK_MAX_BODY_BYTES);
       const artifact = await ownedArtifact(ctx, agent, body.id);
-      const action = body.action;
+      // A daemon from before the rename names the reserved actions the older way (`open-artifact.db.read`).
+      const action = typeof body.action === 'string' ? currentActionName(body.action) : body.action;
       if (typeof action !== 'string' || !ACTION_NAME.test(action)) throw invalid('action is the name of an action.');
       if (LINK_REFUSED_ACTIONS.has(action)) throw httpError('unsupported', `${action} is not available on a hosted server; run it on the working copy.`, { status: 400 });
       if (body.args !== undefined && body.args !== null && !isRecord(body.args)) throw invalid('args is an object.');

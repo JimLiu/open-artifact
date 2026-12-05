@@ -62,7 +62,7 @@ node <skill>/scripts/open-artifacts.mjs wait --timeout 600000
      "open": "after_first_write"
    }
    ```
-   返回结果包含 `url`（`open-artifacts://artifact/<id>`）、`root`（本地目录路径）、`view_url` 以及该类型的 `instructions`。
+   返回结果包含 `url`（`open-artifacts://artifact/<id>`）、`root`（本地目录路径）、`view_url` 以及该类型的 `instructions`。改名前的 `open-artifact://` 地址在接受 `url` 或 `type_url` 的地方照样能用。
    - **文件夹放在哪**：不要传 `folder`。daemon 会选好文件夹并按标题起名：`<workspace>/artifacts/<slug>` 或 `~/OpenArtifacts/<项目>/<slug>`，取决于所在的应用和用户的[设置](settings.zh-CN.md)。用户要求放在项目里时传 `location: "workspace"`，要放进他们的 Open Artifacts 文件夹时传 `location: "home"`，只有用户给出确切路径时才传 `folder`。
    - **`root` 在你的工作文件夹之外**：返回结果的 `notes` 会说明。告诉用户文件夹在哪；如果你的应用不让你往那里写，用 `Artifact {action: "publish", url, files}` 发送文件，不要用自己的文件工具。
 4. **严格按类型说明写入内容**
@@ -172,5 +172,6 @@ open-artifacts types pack <id|文件夹> [--out <文件|文件夹>]             
   - 用户在主页新建或从文件夹添加的作品不属于任何会话（`owner` 为空），直到有会话 adopt 它、通过工具写它（文件、数据行、会写入的类型动作；只读不算），或者用户在它的页面上把它交给某个会话（在 Ask 面板里，或者在空作品自己的页面上，那里还会写明要做什么：此刻在线的会话，让能新开会话的应用为它新开一个，或者一个最近用过的会话：它的应用会用一条消息唤醒它，说用户把这份作品交给了它）。用户也可以在那里把一份已有会话拥有的作品转给别的会话或新会话；被转走的那个会话不会再收到这份作品页面发来的消息。消息说这是用户新建的、用户选了你或者把它交给了你时，先调 `Artifact {action: "adopt", url}` 取类型说明，刚调过就不用。从空白开始的作品（在主页新建时，或在 Shell 里点「从空白开始」，后者不改变归属）已经有该类型的初始文件，可能还有用户自己写的内容：改之前先读，在原有内容上修改，不要整体替换。接管消息给的 url 调 `adopt` 返回 `not_found` 时，说明这条消息来自另一个 home 上的 Open Artifacts 应用（比如开发版 Desktop 自己的 home，或另一个 `OPEN_ARTIFACTS_HOME`）：不要改为按文件夹 adopt，那个应用的页面看不到你写的内容；请告诉用户从你这个 home 上的应用发消息，或者把你连到那个应用的 home。
   - 模型来源和许可由用户决定：哪个模型替页面回答、哪些页面可以用模型或连接器、限额是多少，都在用户的对话框、页面的 **AI 模型**面板和**设置 → 模型**里定，不由你定。不要编辑 `models.json`、`grants.json` 或 `connectors.json`；改它们的接口会拒绝来自你会话内部的请求。见[设置](settings.zh-CN.md#模型允许和连接器)。
   - 设置同样由用户决定：`open-artifacts config set | unset`（作品放哪、Open Artifacts 文件夹、端口）在 agent 会话里会被拒绝，也不要替用户去编辑任何一份设置文件。`open-artifacts config` 和 `config get <key>` 只读取，在哪都能用。见[设置](settings.zh-CN.md)。
+  - 0.23 之前（Open Artifacts 还叫「Open Artifact」时）的名字仍然有效，原样留着：`~/.agents/open-artifact`（daemon 会自己搬它的 home）、`~/OpenArtifact`、项目里的 `.agents/open-artifact/settings.json`、`OPEN_ARTIFACT_*` 环境变量。不要自己把它们改名、搬走或复制成新名字。见 [0.23 之前的名字](settings.zh-CN.md#023-之前的名字)。
   - 停用或启用类型（`open-artifacts types enable | disable`）、信任项目里的类型（`types trust | untrust`），以及安装、更新、卸载类型（`types install | update | uninstall`）由用户决定：在 agent 会话里运行这些命令会被拒绝。请用户在自己的终端或主页的类型标签页里操作。重启 daemon（`open-artifacts daemon restart`）也一样，重启后每个已连接的应用和打开的页面都要重新连接。
 - **拒绝冒充与欺诈**：不得制作冒充真实个人或机构的页面、伪造真实收据/评论/记录，或伪装收集密码与支付信息的表单。

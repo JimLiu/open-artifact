@@ -29,6 +29,17 @@ omp plugin install ./plugins/omp
 
 To try it for one run without installing it, use `omp -e ./plugins/omp`. Upgrade with `omp plugin upgrade`.
 
+## Switching from `omp-open-artifact`
+
+Up to 0.22 this package was `omp-open-artifact`, with the `/open-artifact` command. It keeps working until you switch,
+and `omp plugin upgrade` brings it one last update, 0.23.0 (see
+[Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)). To switch, then start a new OMP session:
+
+```bash
+omp plugin uninstall omp-open-artifact
+omp plugin install npm:omp-open-artifacts
+```
+
 ## What it gives OMP
 
 | Part | Does |

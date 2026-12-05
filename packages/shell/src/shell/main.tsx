@@ -1,5 +1,6 @@
 /** Entry point of the Shell page (`/a/<id>`); the daemon injects the boot as `window.__OPEN_ARTIFACTS_BOOT__`. */
 
+import '../lib/legacy-storage.ts';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Toaster, TooltipProvider } from '@openartifactsai/ui';

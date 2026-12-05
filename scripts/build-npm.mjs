@@ -15,19 +15,32 @@
  *
  * Needs a build first: `npm run build` (the frame client, the DSH plugin) and `node scripts/build-skill.mjs`.
  *
- *   node scripts/build-npm.mjs              stage every package; prints them in publishing order
- *   node scripts/build-npm.mjs --order      print the folders in publishing order (dependencies first)
+ * With `--legacy` it stages the bridge packages in dist/npm-legacy/<folder>/ instead: the same `cli`,
+ * `dsh-open-artifacts`, `pi-open-artifacts` and `omp-open-artifacts`, under the names they had before the rename
+ * (`@open-artifact/cli` with only the `open-artifact` command, `dsh-open-artifact`, `pi-open-artifact`,
+ * `omp-open-artifact`) and with a README that says where they moved. Published once (0.23.0), they are the update the
+ * runtimes and plugins installed by the old names still look for (scripts/legacy-runtime.mjs).
+ *
+ *   node scripts/build-npm.mjs                      stage every package; prints them in publishing order
+ *   node scripts/build-npm.mjs --order              print the folders in publishing order (dependencies first)
+ *   node scripts/build-npm.mjs --legacy [--order]   the same for the bridge packages
+ *   node scripts/build-npm.mjs --names              print the names of the packages it stages, without staging
+ *   node scripts/build-npm.mjs … --out <dir>        stage in <dir> instead (the tests)
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { relativeTsSpecifiers, rewriteDeclarationSpecifiers } from './declaration-specifiers.mjs';
+import { LEGACY_RUNTIME_FILES, legacyPackageField, toBridge } from './legacy-runtime.mjs';
 import { missingSkillVendorFiles } from './vendor-types.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = join(ROOT, 'dist', 'npm');
+const LEGACY = process.argv.includes('--legacy');
+const outAt = process.argv.indexOf('--out');
+/** Where the packages are staged: dist/npm/, dist/npm-legacy/ for the bridge packages (`--legacy`), or `--out <dir>`. */
+const OUT = outAt > 0 && process.argv[outAt + 1] ? resolve(process.argv[outAt + 1]) : join(ROOT, 'dist', LEGACY ? 'npm-legacy' : 'npm');
 const TSC_OUT = join(ROOT, 'dist', 'npm-tsc');
 const REPOSITORY = 'https://github.com/openartifactsai/open-artifacts';
 
@@ -281,6 +294,7 @@ function stageCli() {
   rmSync(out, { recursive: true, force: true });
   cpSync(skill, out, { recursive: true });
   const daemon = readJson(join(ROOT, 'packages', 'daemon', 'package.json'));
+  const { protocols } = readJson(join(skill, 'vendor', 'runtime.json'));
   const published = {
     name: '@openartifactsai/cli',
     version: daemon.version,
@@ -293,7 +307,9 @@ function stageCli() {
     keywords: ['artifacts', 'slides', 'design', 'design-system', 'whiteboard', 'sheets', 'spreadsheet', 'data', 'docs', 'motion', 'animation', 'dashboard', 'page', 'mcp', 'agent'],
     ...common(daemon, 'skills/open-artifacts'),
     // The Harness API versions this runtime speaks: runtime updates install only versions every adapter here speaks.
-    ...(existsSync(join(skill, 'vendor', 'runtime.json')) ? { openArtifacts: { protocols: readJson(join(skill, 'vendor', 'runtime.json')).protocols } } : {}),
+    // Also by the field's old name, which the harness-kit and daemon of 0.22 read (scripts/legacy-runtime.mjs).
+    openArtifacts: { protocols },
+    ...legacyPackageField(protocols),
   };
   writeJson(join(out, 'package.json'), published);
   copyLegal(out);
@@ -329,12 +345,15 @@ function stageDsh() {
   const out = join(OUT, 'dsh-open-artifacts');
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  for (const entry of pkg.files) {
+  // The 0.22 entry beside the launcher (the build writes it; vendor/ has the 0.22 bundle name): with them the 0.22
+  // harness-kit and daemon take the plugin folder for a runtime too (scripts/legacy-runtime.mjs).
+  const [legacyEntry] = LEGACY_RUNTIME_FILES;
+  for (const entry of [...pkg.files, legacyEntry]) {
     if (!existsSync(join(source, entry))) fail(`plugins/dsh/${entry} is missing`);
     cpSync(join(source, entry), join(out, entry), { recursive: true });
   }
   const { private: _private, devDependencies: _dev, scripts: _scripts, ...rest } = pkg;
-  const published = { ...rest, files: [...pkg.files, 'LICENSE'], ...common(pkg, 'plugins/dsh') };
+  const published = { ...rest, files: [...pkg.files, legacyEntry, 'LICENSE'], ...common(pkg, 'plugins/dsh') };
   writeJson(join(out, 'package.json'), published);
   copyLegal(out);
   return published;
@@ -403,6 +422,35 @@ function publishingOrder(packages) {
   return order;
 }
 
+// ---------------------------------------------------------------- the bridge packages (--legacy)
+
+/** The CLI and the three plugin packages under their old names (scripts/legacy-runtime.mjs `toBridge`). */
+function stageLegacy() {
+  rmSync(OUT, { recursive: true, force: true });
+  mkdirSync(OUT, { recursive: true });
+  return [
+    ['cli', stageCli],
+    ['dsh-open-artifacts', stageDsh],
+    ['pi-open-artifacts', stagePi],
+    ['omp-open-artifacts', stageOmp],
+  ].map(([folder, stage]) => ({ folder, pkg: toBridge(join(OUT, folder), folder, stage(), { repository: REPOSITORY }) }));
+}
+
+/** The names of the packages this stages (without `--legacy`), for publish-npm --deprecate-legacy. */
+function packageNames() {
+  const name = (dir) => readJson(join(dir, 'package.json')).name;
+  return [
+    ...LIBRARIES.map((dir) => name(join(ROOT, 'packages', dir))),
+    '@openartifactsai/cli',
+    ...['dsh', 'pi', 'omp'].map((dir) => name(join(ROOT, 'plugins', dir))),
+  ];
+}
+
+if (process.argv.includes('--names')) {
+  console.log(packageNames().join('\n'));
+  process.exit(0);
+}
+
 if (process.argv.includes('--order')) {
   const packages = readdirSync(OUT)
     .filter((folder) => existsSync(join(OUT, folder, 'package.json')))
@@ -411,14 +459,19 @@ if (process.argv.includes('--order')) {
   process.exit(0);
 }
 
-compileLibraries();
-const staged = LIBRARIES.map((dir) => ({ folder: dir, pkg: stageLibrary(dir) }));
-staged.push({ folder: 'cli', pkg: stageCli() });
-staged.push({ folder: 'dsh-open-artifacts', pkg: stageDsh() });
-staged.push({ folder: 'pi-open-artifacts', pkg: stagePi() });
-staged.push({ folder: 'omp-open-artifacts', pkg: stageOmp() });
-rmSync(TSC_OUT, { recursive: true, force: true });
+let staged;
+if (LEGACY) staged = stageLegacy();
+else {
+  compileLibraries();
+  staged = LIBRARIES.map((dir) => ({ folder: dir, pkg: stageLibrary(dir) }));
+  staged.push({ folder: 'cli', pkg: stageCli() });
+  staged.push({ folder: 'dsh-open-artifacts', pkg: stageDsh() });
+  staged.push({ folder: 'pi-open-artifacts', pkg: stagePi() });
+  staged.push({ folder: 'omp-open-artifacts', pkg: stageOmp() });
+  rmSync(TSC_OUT, { recursive: true, force: true });
+}
 for (const folder of publishingOrder(staged)) {
   const { pkg } = staged.find((p) => p.folder === folder);
-  log(`dist/npm/${folder}  ${pkg.name}@${pkg.version}`);
+  const where = relative(ROOT, OUT);
+  log(`${where.startsWith('..') ? OUT : where.split('\\').join('/')}/${folder}  ${pkg.name}@${pkg.version}`);
 }

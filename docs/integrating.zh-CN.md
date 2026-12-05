@@ -333,6 +333,10 @@ daemon 通过 profile 认识每个 harness：标题、Agent 名字、层级、�
 
 把应用给人看的名字写在 profile 的 `title` 里；用 kit 时，`createHarness({ profile: { title: 'My App' } })` 会在 `hello` 里报告它。Shell 在所有给人看 harness 名字的地方都用它：提问面板（“消息会发给做这个作品的 My App 会话”）、打开会话的按钮和菜单项，以及首页上的所有者标记。没有标题时，Shell 原样显示你的 harness 名字。
 
+## 改名前的名字
+
+0.22 及以前产品叫 Open Artifact：`@open-artifact/harness-kit`、子协议 `open-artifact-harness`、`/api/open-artifact.*` 路由、`X-Open-Artifact-*` 请求头、`open-artifact://` 链接，以及键为 `openArtifact` 的消息。请写新名字。基于 0.22 写的适配器、宿主页面或类型服务，接新版 daemon 照样能用：daemon 和 Shell 仍然认旧名字，对只讲旧名字的一方也用旧名字发。各方保留了什么，见[改名前的名字](spec/harness-api.zh-CN.md#改名前的名字)和 [Embed 参考](spec/embed.zh-CN.md#通道)。
+
 ## 上线前检查
 
 - [ ] harness 名字符合 `^[a-z0-9][a-z0-9._-]{0,40}$`，并且在 `hello`、profile 和 `--harness` 里一致。

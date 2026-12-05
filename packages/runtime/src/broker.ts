@@ -24,6 +24,8 @@ import {
   CAP_NAME,
   CAP_PROTOCOL,
   REWIRED_MESSAGE,
+  adoptLegacyEnvelope,
+  withLegacyEnvelope,
   type CapError,
   type CapToPage,
   type CapToShell,
@@ -165,7 +167,8 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
   const post = (message: CapToShell, gesture = false): void => {
     // `includeUserActivation` lets the Shell see a click behind the call
     // (Chromium); other browsers ignore the option.
-    target.postMessage(message, gesture ? ({ targetOrigin: origin, includeUserActivation: true } as WindowPostMessageOptions) : { targetOrigin: origin });
+    // Both envelope keys: a Shell from before the rename reads `openArtifact`.
+    target.postMessage(withLegacyEnvelope(message), gesture ? ({ targetOrigin: origin, includeUserActivation: true } as WindowPostMessageOptions) : { targetOrigin: origin });
   };
 
   /** Ends a call that will get no answer. */
@@ -191,12 +194,12 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
       };
       permissionAsks.set(id, done);
       const message: PageToShell = { openArtifacts: 'sample_permission', id, op: 'request' };
-      target.postMessage(message, { targetOrigin: origin, includeUserActivation: true } as WindowPostMessageOptions);
+      target.postMessage(withLegacyEnvelope(message), { targetOrigin: origin, includeUserActivation: true } as WindowPostMessageOptions);
     });
 
   const onMessage = (event: MessageEvent): void => {
     if (event.source !== target || event.origin !== origin) return;
-    const data = event.data as CapToPage | null;
+    const data = adoptLegacyEnvelope(event.data) as CapToPage | null;
     const answer = data as { openArtifacts?: unknown; id?: unknown; state?: unknown } | null;
     if (answer?.openArtifacts === 'sample_permission_r' && typeof answer.id === 'string') {
       const state = answer.state;

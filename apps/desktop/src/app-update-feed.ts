@@ -1,6 +1,8 @@
 // Shared by the desktop updater and the release publisher. Desktop tags are independent of npm's v* tags/Latest.
 export const UPDATE_REPOSITORY = 'openartifactsai/open-artifacts';
-export const UPDATE_FEED = 'desktop-updates-darwin-arm64.json';
+// Not the feed name of before the rename (`desktop-updates-darwin-arm64.json`): a release carries that one too, for the
+// apps of before, and it names their ZIP in their repository (`legacy.ts`), which this app's check would refuse.
+export const UPDATE_FEED = 'open-artifacts-updates-darwin-arm64.json';
 const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 export const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};

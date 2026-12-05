@@ -18,6 +18,10 @@ import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
   HARNESS_MCP_CALL_TIMEOUT_MS,
+  LEGACY_URL_SCHEME,
+  LEGACY_WAKE_SOURCE_KIND,
+  WAKE_SOURCE_KIND,
+  currentArtifactsUrl,
   HARNESS_NAME,
   INBOX_RETURN_MAX,
   OpenArtifactsError,
@@ -195,6 +199,31 @@ export function systemBrowse(url: string): boolean {
 
 /** The harness the Open Artifacts Desktop app connects as: the app {@link HarnessHubOptions.openInDesktop} hands pages to. */
 export const DESKTOP_HARNESS = 'open-artifacts-desktop';
+/** {@link DESKTOP_HARNESS} before the rename: an Open Artifact Desktop not updated yet still says this one. */
+const LEGACY_DESKTOP_HARNESS = 'open-artifact-desktop';
+const isDesktopHarness = (harness: string | null): boolean => harness === DESKTOP_HARNESS || harness === LEGACY_DESKTOP_HARNESS;
+
+/**
+ * A wake as a peer from before the rename expects it. An adapter that connected with the older subprotocol
+ * (`open-artifact-harness`) or polls at the older paths (`/api/open-artifact.session.*`) was written against
+ * `source.kind` `open-artifact.event`, which the integrator guide documented, so it gets that kind; everyone else gets
+ * {@link WAKE_SOURCE_KIND}. Nothing else in the message changes.
+ */
+export function wakeForPeer<T extends { source?: unknown }>(conn: Pick<AdapterConnection, 'legacyNames'> | null | undefined, item: T): T {
+  if (!conn?.legacyNames || !item.source || typeof item.source !== 'object') return item;
+  const source = item.source as { kind?: unknown };
+  return source.kind === WAKE_SOURCE_KIND ? { ...item, source: { ...source, kind: LEGACY_WAKE_SOURCE_KIND } } : item;
+}
+
+/**
+ * A message as a kit from before the rename reads it: every `open-artifacts://` link spelled `open-artifact://`, the
+ * scheme that kit's `owns()` and its integrators know (an agent passes the links it was given back in its tool calls).
+ * The daemon takes either spelling in. Applied to the whole message text, so a file's content quoted in an answer reads
+ * the same way; only for a connection that came in by the older names.
+ */
+export function linksForPeer(text: string): string {
+  return text.includes('open-artifacts://') ? text.replaceAll('open-artifacts://', LEGACY_URL_SCHEME) : text;
+}
 
 /**
  * Starts the Open Artifacts Desktop app with an `open-artifacts://artifact/<id>` link, for when it is not connected:
@@ -246,6 +275,8 @@ export interface AdapterConnection {
   /** Takes `event` notifications. */
   subscribed: boolean;
   readonly polling: boolean;
+  /** Connected with the names from before the rename (see {@link wakeForPeer}). */
+  readonly legacyNames?: boolean;
   /** Sessions attached through it, by key. */
   readonly sessions: Map<string, SessionRef>;
   /** Calls the adapter. */
@@ -267,15 +298,17 @@ class SocketConnection implements AdapterConnection {
   subscribed = false;
   readonly polling = false;
   readonly sessions = new Map<string, SessionRef>();
+  readonly legacyNames: boolean;
 
   private readonly hub: HarnessHub;
   private readonly ws: WebSocketConnection;
   private readonly pending = new PendingCalls<string>();
   private nextId = 1;
 
-  constructor(hub: HarnessHub, ws: WebSocketConnection) {
+  constructor(hub: HarnessHub, ws: WebSocketConnection, legacyNames = false) {
     this.hub = hub;
     this.ws = ws;
+    this.legacyNames = legacyNames;
     ws.handlers = {
       message: (text) => void this.onMessage(text),
       close: () => this.hub.dropConnection(this),
@@ -284,7 +317,8 @@ class SocketConnection implements AdapterConnection {
 
   private send(message: RpcRequest | RpcResponse | { jsonrpc: '2.0'; id: null; error: { code: number; message: string } }): void {
     try {
-      this.ws.sendText(JSON.stringify(message));
+      const text = JSON.stringify(message);
+      this.ws.sendText(this.legacyNames ? linksForPeer(text) : text);
     } catch {
       /* the socket is going away; close handles it */
     }
@@ -375,9 +409,11 @@ class PollConnection implements AdapterConnection {
   lastSeen = Date.now();
   /** A poll took these out of {@link queue}: only now does the session's adapter have them. */
   took: ((messages: InboxMessage[]) => void) | null = null;
+  legacyNames: boolean;
 
-  constructor(harness: string, caps: AdapterCaps) {
+  constructor(harness: string, caps: AdapterCaps, legacyNames = false) {
     this.harness = harness;
+    this.legacyNames = legacyNames;
     this.caps = { ...caps, wake: caps.wake ?? {} };
   }
 
@@ -388,7 +424,7 @@ class PollConnection implements AdapterConnection {
   call: DaemonCall = async (method, params) => {
     if (method !== 'wake.deliver') throw new OpenArtifactsError('unsupported', `${method} is not available to a polling adapter.`);
     const wake = params as DaemonToAdapter['wake.deliver']['params'];
-    this.queue.push({ kind: 'wake', text: wake.text, source: wake.source, artifact: wake.artifact, artifactId: wake.artifactId, at: new Date().toISOString() });
+    this.queue.push(wakeForPeer(this, { kind: 'wake', text: wake.text, source: wake.source, artifact: wake.artifact, artifactId: wake.artifactId, at: new Date().toISOString() }));
     const open = !!this.waiter;
     this.flush();
     // With no poll open it waits here, in the daemon, for the adapter's next poll: `pending` says so to the wake router.
@@ -556,8 +592,8 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
   // ---- WebSocket adapters ----
 
   /** Takes an accepted WebSocket as an adapter connection. */
-  accept(ws: WebSocketConnection): AdapterConnection {
-    const conn = new SocketConnection(this, ws);
+  accept(ws: WebSocketConnection, options: { legacyNames?: boolean } = {}): AdapterConnection {
+    const conn = new SocketConnection(this, ws, options.legacyNames === true);
     this.connections.add(conn);
     return conn;
   }
@@ -581,7 +617,7 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
   // ---- polling adapters ----
 
   /** A polling adapter's session: its connection, made or found. What waited in the inbox goes with the answer. */
-  pollAttach(params: PollParams): { key: string; inbox: InboxMessage[] } {
+  pollAttach(params: PollParams, options: { legacyNames?: boolean } = {}): { key: string; inbox: InboxMessage[] } {
     const harness = String(params.harness ?? '');
     if (!HARNESS_NAME.test(harness)) throw new OpenArtifactsError('invalid_argument', 'harness: the harness name (body field or X-Open-Artifacts-Harness header).');
     const ref: SessionRef = { harness, session: params.session ?? null, workspace: params.workspace ?? null };
@@ -589,13 +625,15 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
     const key = this.remember(ref, params.title ? { title: params.title } : {})!;
     let conn = this.polls.get(key);
     if (!conn) {
-      conn = new PollConnection(harness, { wake: {}, ...(params.agentName ? { agentName: params.agentName } : {}) });
+      conn = new PollConnection(harness, { wake: {}, ...(params.agentName ? { agentName: params.agentName } : {}) }, options.legacyNames === true);
       conn.took = (messages) => this.options.pollTook?.(key, messages);
       this.polls.set(key, conn);
       this.connections.add(conn);
       this.options.log(`adapter ${harness} polling for ${key}`);
     }
     conn.lastSeen = Date.now();
+    // The latest attach says which names the poller speaks.
+    conn.legacyNames = options.legacyNames === true;
     conn.sessions.set(key, ref);
     const may = sessionMayOf(params.may);
     const role = typeof params.role === 'string' && params.role ? params.role.slice(0, 64) : undefined;
@@ -605,7 +643,7 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
     if (ended) this.options.turnEnded?.(ref);
     if (params.pid) this.registerPid(params.pid, ref);
     this.emit('changed');
-    return { key, inbox: this.options.inbox.take(key) };
+    return { key, inbox: this.options.inbox.take(key).map((item) => wakeForPeer(conn, item)) };
   }
 
   private pollOf(params: PollParams): { key: string; conn: PollConnection } {
@@ -874,7 +912,7 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
     const conn = this.connectionFor(ref);
     if (!conn?.caps.wake) return null;
     // The whole answer: the wake router checks it, and a `session` in it hands the artifact over (`wake.ts`).
-    const result = (await conn.call('wake.deliver', { session: ref.session ?? null, workspace: ref.workspace ?? null, ...payload })) as unknown;
+    const result = (await conn.call('wake.deliver', wakeForPeer(conn, { session: ref.session ?? null, workspace: ref.workspace ?? null, ...payload }))) as unknown;
     // `pending` is the daemon's own word (a poller's queue): an adapter's answer never carries it.
     if (!(conn instanceof PollConnection) && result && typeof result === 'object') delete (result as PendingAnswer).pending;
     return (result as PendingAnswer | WakeDeliverStatus | null | undefined) ?? null;
@@ -940,7 +978,7 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
   private async desktopOpen(params: { url: string; view_url: string; title?: string }): Promise<boolean> {
     let asked = false;
     for (const conn of this.connections) {
-      if (!conn.authed || conn.harness !== DESKTOP_HARNESS || !conn.caps.open) continue;
+      if (!conn.authed || !isDesktopHarness(conn.harness) || !conn.caps.open) continue;
       asked = true;
       const extras = this.embed.openExtras(conn, null, params.url);
       const result = await conn.call('host.open', { session: null, ...params, ...extras }).catch(() => null);
@@ -955,7 +993,7 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
       return false;
     }
     const launch = this.options.launchDesktop;
-    if (!launch || !/^open-artifacts:\/\/artifact\//.test(params.url)) return false;
+    if (!launch || !/^open-artifacts:\/\/artifact\//.test(currentArtifactsUrl(params.url))) return false;
     const launched = await launch(params.url).catch(() => false);
     this.options.log(`open ${params.url}: ${launched ? 'started Open Artifacts Desktop with the link' : 'Open Artifacts Desktop could not be started; the browser instead'}`);
     return launched;
@@ -1134,7 +1172,7 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
         if (params.pid) this.registerPid(params.pid, ref);
         this.emit('changed');
         // What waited for this session goes with the answer.
-        return { key, inbox: this.options.inbox.take(key) };
+        return { key, inbox: this.options.inbox.take(key).map((item) => wakeForPeer(conn, item)) };
       }
       case 'session.status': {
         const params = raw as unknown as SessionParams & { status: SessionStatus };
@@ -1176,14 +1214,14 @@ export class HarnessHub extends EventEmitter<{ changed: [] }> {
       }
       case 'inbox.take': {
         const key = sessionKeyOf(this.callerOf(conn, raw));
-        return { messages: key ? this.options.inbox.take(key) : [] };
+        return { messages: key ? this.options.inbox.take(key).map((item) => wakeForPeer(conn, item)) : [] };
       }
       case 'inbox.wait': {
         const params = raw as AdapterToDaemon['inbox.wait']['params'];
         const key = sessionKeyOf(this.callerOf(conn, params));
         if (!key) throw new OpenArtifactsError('invalid_argument', 'inbox.wait needs session or workspace.');
         const timeout = Math.min(Number(params.timeoutMs) || 600_000, INBOX_WAIT_MAX_MS);
-        return { messages: await this.options.inbox.wait(key, timeout) };
+        return { messages: (await this.options.inbox.wait(key, timeout)).map((item) => wakeForPeer(conn, item)) };
       }
       case 'inbox.return': {
         // Only this connection's own harness: an adapter puts back what it took for its sessions.

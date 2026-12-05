@@ -208,6 +208,8 @@ beyond it (running commands, sending things, opening links).
   answers that there is no such artifact, the message came from an Open Artifacts app on another home: do not adopt its
   folder (that app would not see your changes); tell the person in one line.
 - Delete an artifact, or adopt one that another session owns, only when the person asks. Deleting keeps its folder: tell them so.
+- Names from before 0.23 (`~/.agents/open-artifact`, `~/OpenArtifact`, a project's `.agents/open-artifact/settings.json`,
+  `OPEN_ARTIFACT_*` variables) still work: leave them as they are; never rename, move or copy them to the new names.
 
 ## A new type: `/open-artifacts new-type`
 

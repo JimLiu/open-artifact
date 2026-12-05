@@ -82,6 +82,15 @@ policy for each remote type. `embedOrigins()` lists them with
 `kind: "url"` and `remote: true`; [`examples/harness-node/allowlist.mjs`](../../examples/harness-node/allowlist.mjs)
 leaves them out until `trust(origin)`.
 
+## Type servers from before the rename
+
+A type server built before the rename, on this computer or another, answers `/__open-artifact/*` rather than
+`/__open-artifacts/*`. The daemon asks the new path first; on a 404 it asks the older one, and from then on goes there
+at once, calling reserved actions by their older names (`open-artifact.db.*`, `open-artifact.comments.*`). Its ready
+line and health may carry only the older marker, `openArtifact`; both are accepted. A server on the current
+`@openartifactsai/server-sdk` answers both paths and both markers, reads the `OPEN_ARTIFACT_*` variables an older daemon
+sets, and falls back from `/api/open-artifacts.type.*` to `/api/open-artifact.type.*` the same way.
+
 ## Checking it
 
 `open-artifacts doctor` probes each enabled remote type with a plain GET (no body, no token, no secret, no path, no

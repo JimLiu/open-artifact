@@ -36,7 +36,10 @@
 import {
   HOST_PROTOCOL,
   MAX_HOST_DESTINATIONS,
+  adoptLegacyEnvelope,
+  currentArtifactsUrl,
   shellToHostOf,
+  withLegacyEnvelope,
   type ChromeSaved,
   type HostCaps,
   type HostDestination,
@@ -267,8 +270,10 @@ export function embedArtifact(target: EmbedFrame | EmbedTransport, options: Embe
     }
   };
 
-  const send = (message: HostToShell): void => {
+  const send = (command: HostToShell): void => {
     if (stopped) return;
+    // Both envelope keys: a Shell (or, for a view, a daemon) from before the rename reads `openArtifact`.
+    const message = withLegacyEnvelope(command);
     if (frame) frame.contentWindow?.postMessage(message, shellOrigin!);
     else void Promise.resolve(transport!.send(message)).catch(report);
   };
@@ -316,7 +321,8 @@ export function embedArtifact(target: EmbedFrame | EmbedTransport, options: Embe
         break;
       case 'shell_ready': {
         // A top-level view's hello may have come before the host listened: what `shell_ready` says is enough.
-        info ??= { artifact: message.artifact, id: message.artifact.replace(/^open-artifacts:\/\/artifact\//, ''), title: '', type: '', version: '', protocol: HOST_PROTOCOL };
+        // A Shell from before the rename says `open-artifact://artifact/<id>`.
+        info ??= { artifact: message.artifact, id: currentArtifactsUrl(message.artifact).replace(/^open-artifacts:\/\/artifact\//, ''), title: '', type: '', version: '', protocol: HOST_PROTOCOL };
         const ready = info;
         safely(() => options.onReady?.(ready));
         resolveReady(ready);
@@ -479,7 +485,8 @@ export function embedLibrary(iframe: EmbedFrame, options: EmbedLibraryOptions = 
     };
   };
   const send = (message: HostToShell): void => {
-    if (!stopped) iframe.contentWindow?.postMessage(message, origin);
+    // Both envelope keys: a home page from before the rename reads `openArtifact`.
+    if (!stopped) iframe.contentWindow?.postMessage(withLegacyEnvelope(message), origin);
   };
   const safely = (run: () => void): void => {
     try {
@@ -495,7 +502,8 @@ export function embedLibrary(iframe: EmbedFrame, options: EmbedLibraryOptions = 
 
   const onMessage = (event: MessageEvent): void => {
     if (stopped || event.source !== iframe.contentWindow || event.origin !== origin) return;
-    const data = event.data as Record<string, unknown> | null;
+    // A home page from before the rename says `openArtifact` only.
+    const data = adoptLegacyEnvelope(event.data) as Record<string, unknown> | null;
     if (!data || typeof data !== 'object') return;
     switch (data.openArtifacts) {
       case 'home_hello':

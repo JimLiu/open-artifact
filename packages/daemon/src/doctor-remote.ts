@@ -12,7 +12,7 @@
  */
 
 import { api } from '@openartifactsai/harness-kit';
-import { TYPE_SERVER_ROUTES, entryLocation, type AdapterOpenCaps, type HarnessesResponse, type RemotePagePolicy, type ResolvedEntry } from '@openartifactsai/protocol';
+import { TYPE_SERVER_ROUTES, entryLocation, legacyServerUrl, type AdapterOpenCaps, type HarnessesResponse, type RemotePagePolicy, type ResolvedEntry } from '@openartifactsai/protocol';
 import type { DoctorCheck, DoctorContext, DoctorFinding } from './doctor.ts';
 import { harnessProfile } from './harness-profiles.ts';
 import { templateBase } from './servers.ts';
@@ -24,8 +24,19 @@ type Found = Omit<DoctorFinding, 'id'>;
 /** How long one probe may take, ms. */
 const PROBE_MS = 5_000;
 
-/** One GET with no credentials, no body, no redirect followed. */
+/**
+ * One GET with no credentials, no body, no redirect followed. A 404 at a path of ours is asked once more at its name
+ * before 0.23 (`/__open-artifact/…`), which a type server built then answers; that answer counts when it is not a 404.
+ */
 async function probe(url: URL): Promise<{ status: number; json: unknown } | { error: string }> {
+  const first = await probeOnce(url);
+  const older = 'status' in first && first.status === 404 ? legacyServerUrl(url.href) : null;
+  if (!older) return first;
+  const second = await probeOnce(new URL(older));
+  return 'status' in second && second.status !== 404 ? second : first;
+}
+
+async function probeOnce(url: URL): Promise<{ status: number; json: unknown } | { error: string }> {
   try {
     const response = await fetch(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(PROBE_MS), headers: { Accept: 'application/json' } });
     const text = await response.text().catch(() => '');

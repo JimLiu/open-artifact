@@ -32,7 +32,7 @@
  * them to a message), the person's selection on the page as context (`context`; no hook before a message is sent) and
  * `agent.wrote` (no event carries the paths DSH's own file tools wrote).
  */
-import { createHarness, localSkill, renderSkill, type Harness, type HarnessOptions } from '@openartifactsai/harness-kit';
+import { adoptLegacyEnv, createHarness, localSkill, renderSkill, type Harness, type HarnessOptions } from '@openartifactsai/harness-kit';
 import { AGENT_PROMPT, TOOL_DEFINITIONS, WAKE_SOURCE_KIND, type ToolDefinition, type ToolInputSchema, type WakeDeliverParams } from '@openartifactsai/protocol';
 import {
   service,
@@ -151,6 +151,8 @@ export function apply(ctx: DshContext, config: Config = {}): Plugin {
 
 /** {@link apply}, with what it builds on replaceable. */
 export function setup(ctx: DshContext, config: Config = {}, deps: SetupDeps = {}): Plugin {
+  // Our variables' names from before 0.23 (`OPEN_ARTIFACT_*`) count, as their new ones.
+  adoptLegacyEnv();
   const log = (level: 'warn' | 'info', message: string) => ctx.logger?.[level]?.(`open-artifacts: ${message}`);
   const agentName = config.agentName ?? 'Agent';
   const hostOpens = deps.hostOpens ?? new HostOpens();

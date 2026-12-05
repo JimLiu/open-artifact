@@ -24,7 +24,7 @@
  * The agent's own copy (the message's content) is the daemon's text, unchanged. Every string here is artifact content:
  * it is drawn as text, never as markup.
  */
-import { WAKE_SOURCE_KIND } from '@openartifactsai/protocol';
+import { LEGACY_WAKE_SOURCE_KIND, WAKE_SOURCE_KIND } from '@openartifactsai/protocol';
 
 /** One comment thread of a card. */
 export interface CardThread {
@@ -83,9 +83,12 @@ export interface SessionEventLike {
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
 
+/** Our wake kind; a chat's history from before the rename holds the older one. */
+const isWakeKind = (kind: unknown): boolean => kind === WAKE_SOURCE_KIND || kind === LEGACY_WAKE_SOURCE_KIND;
+
 /** Whether the event is a wake message of ours, as it is added to the chat. */
 export function isWakeEvent(event: SessionEventLike): boolean {
-  return event.type === 'user/message' && event.surfaceOp === 'append' && event.data?.source?.kind === WAKE_SOURCE_KIND;
+  return event.type === 'user/message' && event.surfaceOp === 'append' && isWakeKind(event.data?.source?.kind);
 }
 
 /** The sender, when it is a collaborator rather than the owner. */
