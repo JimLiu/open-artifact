@@ -70,7 +70,7 @@ import { homeProjectDir, projectMatcher, projectOf } from './project.ts';
 import { artifactsPlacement, workspaceArtifactsDir } from './settings.ts';
 import { ACTION_NAME, type TypeAction } from './servers.ts';
 import { changedFiles, sessionKeyOf, slugify, type ArtifactStore } from './store.ts';
-import { COPY_LINK_FIX, copyLinkOf } from './share-copy.ts';
+import { IMPORT_LINK_FIX, importLinkOf } from './import-link.ts';
 import { markerSourceOf, typeSourceOf } from './type-packages.ts';
 import { mcpPublishCheck } from './page-mcp.ts';
 import { isPageType, siteRefusal, skillBody, typeLocation, type ListedType, type TypeInfo, type TypeRegistry } from './types.ts';
@@ -442,9 +442,9 @@ export interface ToolsOptions {
    */
   touched?: (caller: SessionRef, id: string) => void;
   /**
-   * `Artifact import`: downloads the artifact a copy link names and adds it the way an import of an artifact archive
-   * does (`share-copy.ts`, the daemon's `importArchive`), in the folder and by the adoption {@link SharedImport} gives.
-   * Not given: `import` is unsupported.
+   * `Artifact import`: downloads the artifact a link names (a copy link of a share, or a design canvas shared on
+   * claude.ai) and adds it the way an import of an artifact archive does (`import-link.ts`, the daemon's
+   * `importArchive`), in the folder and by the adoption {@link SharedImport} gives. Not given: `import` is unsupported.
    */
   importShared?: (source: string, how: SharedImport) => Promise<SharedImported>;
 }
@@ -466,8 +466,10 @@ export interface SharedImported {
   record: ArtifactRecord;
   files: number;
   bytes: number;
-  /** The share page it is a copy of. */
+  /** The page it is a copy of. */
   copiedFrom: string;
+  /** What the copy leaves out, in a sentence each (an upload claude.ai no longer has). */
+  notes?: string[];
 }
 
 /** One file in a listing. */
@@ -1720,14 +1722,15 @@ export class Tools {
 
   /**
    * `import {source, folder?, location?, open?}`: a local copy of an artifact shared to the web, from its copy link or
-   * its share page link. The daemon downloads and checks every file and adds the copy the way an import of an artifact
-   * archive does; the new artifact is the caller's, in the folder {@link place} chooses from the share's title (or
-   * `folder`, which must not exist yet), and opens at once unless `open: "never"`.
+   * its share page link, or of a design canvas shared on claude.ai, from its link. The daemon downloads and checks
+   * every file and adds the copy the way an import of an artifact archive does; the new artifact is the caller's, in
+   * the folder {@link place} chooses from the title (or `folder`, which must not exist yet), and opens at once unless
+   * `open: "never"`.
    */
   private async importShared(args: ArtifactArgs, caller: SessionRef): Promise<ToolCallResult> {
     const source = typeof args.source === 'string' ? args.source.trim() : '';
-    if (!source) throw new OpenArtifactsError('invalid_argument', 'import takes source: the copy link of an artifact shared to the web.', { fix: COPY_LINK_FIX });
-    copyLinkOf(source);
+    if (!source) throw new OpenArtifactsError('invalid_argument', 'import takes source: the copy link of an artifact shared to the web, or the link of a design canvas shared on claude.ai.', { fix: IMPORT_LINK_FIX });
+    importLinkOf(source);
     if (args.open !== undefined && args.open !== 'now' && args.open !== 'never') {
       throw new OpenArtifactsError('invalid_argument', 'open: "now" (the default: the copy opens once it is made) or "never".');
     }
@@ -1781,7 +1784,7 @@ export class Tools {
       next: opened
         ? 'The copy is open for the person. In your reply, say in one line what you copied and include its view_url.'
         : 'In your reply, say in one line what you copied and include its view_url.',
-      ...(outside ? { notes: [outsideNote(record.root)] } : {}),
+      ...(outside || made.notes?.length ? { notes: [...(made.notes ?? []), ...(outside ? [outsideNote(record.root)] : [])] } : {}),
     };
   }
 

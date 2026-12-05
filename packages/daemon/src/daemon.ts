@@ -129,7 +129,7 @@ import { badModeVariable, nodeChildren } from './node-children.ts';
 import { readPreset, type CloudPreset } from './preset.ts';
 import { ReleaseGuard, releaseView, writeMarkerRelease } from './release-guard.ts';
 import { ARTIFACT_IMPORT_LIMITS, readArtifactArchive, unpackArtifactArchive, type ReadArchive } from './artifact-import.ts';
-import { fetchSharedCopy } from './share-copy.ts';
+import { fetchLinkedCopy } from './import-link.ts';
 import {
   PACKAGE_DOWNLOAD_MAX,
   fetchTypePackage,
@@ -818,18 +818,17 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       touched: (caller, id) => this.harnesses?.touch(caller, id),
       handOff: (id, owner, how) => this.wake.handOff(id, owner, how),
       importShared: async (source, how) => {
-        const shared = await fetchSharedCopy(source);
-        const title = shared.copy.title;
-        const done = await this.importArchive(shared.archive, {
-          label: shared.link.copyUrl,
-          copyOf: shared.copy.url,
+        const copy = await fetchLinkedCopy(source);
+        const title = copy.title;
+        const done = await this.importArchive(copy.archive, {
+          label: copy.label,
+          copyOf: copy.copyOf,
           workspace: how.workspace,
           where: (read) => how.dest(title || read.top),
           adopt: (root) => how.adopt(root, title || undefined),
           asked: how.asked,
         });
-        // The share's files, as its manifest counts them (not the marker written beside them).
-        return { record: done.record, files: shared.files, bytes: shared.bytes, copiedFrom: shared.copy.url };
+        return { record: done.record, files: copy.files, bytes: copy.bytes, copiedFrom: copy.copiedFrom, notes: copy.notes };
       },
     });
     this.guardToolCalls();
@@ -2221,7 +2220,8 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
    * `types.preview` and `artifacts.import`, whose body is a file: the bytes themselves (`application/octet-stream` or
    * `application/zip`, which only a caller with the daemon token sends, `?name=` for its name), or JSON `{ name, data }`
    * with the bytes in base64 (the home page), or `{ url }`, an address the daemon fetches: for a preview the package's,
-   * for an import the copy link of an artifact shared to the web (`share-copy.ts`).
+   * for an import the copy link of an artifact shared to the web or the link of a design canvas shared on claude.ai
+   * (`import-link.ts`).
    */
   private async packageCall(req: IncomingMessage, res: ServerResponse, name: string): Promise<void> {
     const preview = name === LIBRARY_ROUTES.typesPreview;
@@ -2268,21 +2268,21 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       return dest;
     };
     if (!bytes && json && typeof body.url === 'string' && body.url) {
-      const shared = await fetchSharedCopy(body.url);
-      const title = shared.copy.title;
-      const done = await this.importArchive(shared.archive, {
-        label: shared.link.copyUrl,
-        copyOf: shared.copy.url,
+      // A copy link of a share, or the link of a design canvas shared on claude.ai.
+      const copy = await fetchLinkedCopy(body.url);
+      const title = copy.title;
+      const done = await this.importArchive(copy.archive, {
+        label: copy.label,
+        copyOf: copy.copyOf,
         workspace,
         where: (read) => where(title || read.top),
         adopt: (root) => this.adoptFolder(root, title || undefined),
         asked: this.askedBy(req, name),
       });
-      // The share's files, as its manifest counts them (not the marker written beside them).
-      return sendJson(res, 201, { ...this.artifactView(done.record), files: shared.files, bytes: shared.bytes, copied_from: shared.copy.url });
+      return sendJson(res, 201, { ...this.artifactView(done.record), files: copy.files, bytes: copy.bytes, copied_from: copy.copiedFrom, ...(copy.notes.length ? { notes: copy.notes } : {}) });
     }
     if (!bytes || !bytes.byteLength) {
-      throw new OpenArtifactsError('invalid_argument', 'Send the zip (its bytes, or { name, data } in base64), or { url } with the copy link of an artifact shared to the web.');
+      throw new OpenArtifactsError('invalid_argument', 'Send the zip (its bytes, or { name, data } in base64), or { url } with the copy link of an artifact shared to the web or the link of a design canvas shared on claude.ai.');
     }
     const done = await this.importArchive(bytes, { label, workspace, where: (read) => where(read.top), adopt: (root) => this.adoptFolder(root), asked: this.askedBy(req, name) });
     return sendJson(res, 201, { ...this.artifactView(done.record), files: done.files, bytes: done.bytes });

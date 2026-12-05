@@ -78,6 +78,8 @@ open-artifacts import https://openartifacts.net/a/<id> --folder ./deck    # 分�
 - 所有者关闭了复制（`copy_not_allowed`）、分享已停止（`not_found`）或分享服务下架了它（`removed`）时，会被拒绝。
 - 制作副本不需要账号，也不需要登录。发给服务的只有请求本身：没有令牌，没有 cookie。任何 `https` 的分享服务都可以；只有本机（`localhost`、`127.0.0.1`）可以用 `http`。
 
+`open-artifacts import` 还接受 claude.ai 上分享的设计画布的链接，这不经过分享服务：见[把 claude.ai 上的设计搬过来](types/design.zh-CN.md#把-claudeai-上的设计搬过来)。
+
 ## 设置
 
 | 键 | 默认值 | 含义 |

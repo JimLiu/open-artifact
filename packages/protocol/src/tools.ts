@@ -133,7 +133,7 @@ export interface ArtifactArgs {
   location?: 'home' | 'workspace';
   /**
    * import: the copy link of an artifact shared to the web (`https://<host>/a/<id>/copy`), or its share page
-   * (`https://<host>/a/<id>`).
+   * (`https://<host>/a/<id>`); or the link of a design canvas shared on claude.ai (`https://claude.ai/artifact/<id>`).
    */
   source?: string;
   url?: string;
@@ -396,7 +396,7 @@ const ARTIFACT_SCHEMA: ToolInputSchema = {
     },
     source: {
       type: 'string',
-      description: 'import: the copy link of an artifact shared to the web (https://<host>/a/<id>/copy), or its share page link (https://<host>/a/<id>).',
+      description: 'import: the copy link of an artifact shared to the web (https://<host>/a/<id>/copy), or its share page link (https://<host>/a/<id>); or the link of a design canvas shared on claude.ai (https://claude.ai/artifact/<id>).',
     },
     url: { type: 'string', description: 'An artifact: open-artifacts://artifact/<id>, as publish returned it.' },
     files: {
@@ -509,7 +509,7 @@ export const TOOL_DESCRIPTIONS: Record<ToolName, string> = {
     '- open {url, panel?}: show it to the person in the computer\'s browser (or the app, when it shows pages), once its content is written. When your app has a built-in browser, open view_url there instead. panel "share" or "export" opens its Share panel or Export tab for them.',
     "- call {url, name, args?}: run one of the type's actions (check, upload, ...). A long one answers {task, pending: true}; its result comes later as a message.",
     '- adopt {url | folder}: take over an artifact, or add an existing folder. Only when the person asks.',
-    '- import {source}: make a local copy of an artifact shared to the web, from its copy link (https://…/a/<id>/copy) or its page link.',
+    '- import {source}: make a local copy of an artifact shared to the web, from its copy link (https://…/a/<id>/copy) or its page link, or of a design canvas shared on claude.ai (https://claude.ai/artifact/<id>), as a design.',
     "- share {url}: whether it is shared on the local network, and its links. Only the person changes that, in the page's Share panel.",
     '- delete {url}: forget an artifact; its folder stays. Only when the person asks.',
   ].join('\n'),

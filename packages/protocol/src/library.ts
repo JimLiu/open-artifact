@@ -755,8 +755,9 @@ export const LIBRARY_ROUTES = {
   /**
    * `POST` a zip (`Content-Type: application/zip`, `?folder=` optional): an artifact archive made into a local artifact,
    * opened only by a type of the uid its `.artifact.json` names (`type_missing` otherwise). Or JSON `{ url, folder? }`:
-   * a local copy of an artifact shared to the web, from its copy link (`parseWebShareCopyLink`), downloaded, checked
-   * and added the same way. From the CLI or the home page, never from a page.
+   * a local copy of an artifact shared to the web, from its copy link (`parseWebShareCopyLink`), or of a design canvas
+   * shared on claude.ai, from its link (`https://claude.ai/artifact/<id>`), downloaded, checked and added the same way.
+   * From the CLI or the home page, never from a page.
    */
   import: 'artifacts.import',
   /**
