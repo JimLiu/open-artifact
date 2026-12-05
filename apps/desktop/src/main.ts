@@ -56,7 +56,7 @@ import { TabHistory } from './history.ts';
 import { macosOps } from './installed-apps-macos.ts';
 import { installDirOf, InstalledApps } from './installed-apps.ts';
 import { adoptLegacyPartitions, adoptLegacyUserData, legacyInstallDirOf, useSafeStorageName } from './legacy.ts';
-import { createArg, idArg, libraryClient, patchArg, settingsCallArg, settingsRouteArg } from './library.ts';
+import { createArg, idArg, libraryClient, linkArg, patchArg, settingsCallArg, settingsRouteArg } from './library.ts';
 import { linkedArtifact, opensOf } from './links.ts';
 import { blockedWhileOverlay, describeMenu, menuTemplate, templateCommands } from './menu.ts';
 import { moveArtifact } from './move.ts';
@@ -980,6 +980,8 @@ async function start() {
     return out;
   });
   answer('library:restore', (trash) => library.restore(trash));
+  // A copy of an artifact shared to the web, where the daemon puts new ones; the page opens it as a card opens one.
+  answer('library:import-link', (url) => library.importLink(linkArg(url)));
   answer('library:create', async (request) => {
     const asked = createArg(request);
     // Under the folder chosen in Settings, named as the daemon would name it; else where the daemon puts new ones.
@@ -1096,6 +1098,8 @@ async function start() {
     // "Install as app" of an artifact (the one named, else the one in front): the window's dialog asks the rest.
     'install-app': (arg: unknown) => (toPage('install-app', { id: artifactArg(arg) }), true),
     'new-dialog': () => (toPage('new-dialog'), true),
+    // "Import from Link…": the home page's own dialog, on the home tab.
+    'import-link': () => (toPage('import-link'), true),
     'open-folder': async (arg: unknown) => {
       const folder = await pick(arg, { title: t('menu.openFolder') });
       if (!folder) return null;
@@ -1209,7 +1213,7 @@ async function start() {
   };
   /** Commands that need an artifact in front, and those that need the daemon. */
   const NEEDS_ARTIFACT = new Set(['reveal', 'move', 'close-tab', 'reload', 'install-app']);
-  const NEEDS_DAEMON = new Set(['new-dialog', 'open-folder', 'import', 'reveal', 'move', 'relocate', 'doctor']);
+  const NEEDS_DAEMON = new Set(['new-dialog', 'import-link', 'open-folder', 'import', 'reveal', 'move', 'relocate', 'doctor']);
   const enabled = (name: string) => {
     if (tabs.overlay && blockedWhileOverlay(name)) return false;
     if (NEEDS_ARTIFACT.has(name) && !currentArtifact()) return false;

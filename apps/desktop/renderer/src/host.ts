@@ -1,4 +1,4 @@
-import type { PageApi, PageHost, SettingsApi, SettingsCall } from '@openartifactsai/library-page';
+import { RouteError, type PageApi, type PageHost, type SettingsApi, type SettingsCall } from '@openartifactsai/library-page';
 import { errorInfo } from '../../src/errors.ts';
 import type { Reply } from '../../src/types.ts';
 import type { Translate } from './words.ts';
@@ -9,11 +9,11 @@ import { BUILTIN_START } from '@openartifactsai/protocol';
 
 const bridge = () => window.desktop;
 
-/** A bridge answer's value, or a throw with its words. */
+/** A bridge answer's value, or a throw with its words and its code (the daemon's, which the page reads). */
 async function unwrap<T>(answer: Promise<Reply<T>>): Promise<T> {
   const out = await answer;
-  if (!out || out.ok !== true) throw new Error(out?.error || 'no answer');
-  return out.value;
+  if (out?.ok === true) return out.value;
+  throw new RouteError(out?.error || 'no answer', out?.code);
 }
 
 /** What the page's store reads as a preview "address": only the artifact's id; the page itself stays in the main process. */
@@ -42,6 +42,7 @@ export const pageApi: PageApi = {
   update: (id, patch) => unwrap(bridge().library.update(id, patch)),
   remove: (id) => unwrap(bridge().library.remove(id)),
   restore: (trash) => unwrap(bridge().library.restore(trash)),
+  importLink: (link) => unwrap(bridge().library.importLink(link)),
   saveThumbnail: (id, version, jpeg) => unwrap(bridge().library.saveThumbnail(id, version, new Uint8Array(jpeg))),
   thumbnailUrl: (id, version) => `oa-thumbnail://artifact/${encodeURIComponent(id)}?v=${encodeURIComponent(version ?? '')}`,
   events(onEvent, onError) {

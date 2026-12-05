@@ -15,7 +15,8 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { desktopChangelog, releaseNotesSources } from '../src/changelog.ts';
 import { TabHistory } from '../src/history.ts';
-import { LibraryError, createArg, idArg, libraryClient, patchArg, settingsCallArg, settingsRouteArg, startsBlank } from '../src/library.ts';
+import { failureReply } from '../src/errors.ts';
+import { LibraryError, createArg, idArg, libraryClient, linkArg, patchArg, settingsCallArg, settingsRouteArg, startsBlank } from '../src/library.ts';
 import { SETTINGS_ROUTES, type SettingsRoute } from '@openartifactsai/library-page/library';
 import { OriginAllowlist, decide, decideServer, externalTarget, serverSubframeAllowed, shellArtifactId, subframeAllowed } from '../src/navigation.ts';
 import { daemonEnv, daemonOnDefaultPort, resolveProfile } from '../src/profile.ts';
@@ -634,6 +635,56 @@ describe('what the home page may ask', () => {
     assert.equal(sent.length, 1);
   });
 
+  it('a link to import from is the link of an artifact shared to the web, trimmed; anything else is invalid_argument', () => {
+    const page = 'https://openartifacts.net/a/abcdefghij0123456789';
+    assert.equal(linkArg(` ${page}/copy\n`), `${page}/copy`);
+    assert.equal(linkArg(page), page);
+    assert.equal(linkArg('http://127.0.0.1:8787/a/abcdefghij0123456789/copy'), 'http://127.0.0.1:8787/a/abcdefghij0123456789/copy');
+    for (const bad of ['https://example.com/', 'http://openartifacts.net/a/abcdefghij0123456789', 'file:///a/abcdefghij0123456789', `${page}?${'x'.repeat(2100)}`, '', 7, null]) {
+      assert.throws(() => linkArg(bad), (error: unknown) => error instanceof LibraryError && error.code === 'invalid_argument', String(bad).slice(0, 60));
+    }
+  });
+
+  it("Import from link posts the url to artifacts.import and answers with the copy; a failure keeps the daemon's code, and so does the bridge's answer", async () => {
+    const link = 'https://openartifacts.net/a/abcdefghij0123456789/copy';
+    const sent: { url: string; auth: string | null; method?: string; body?: BodyInit | null }[] = [];
+    let answer = () =>
+      new Response(JSON.stringify({ id: 'art_copy', title: 'Q3', type: 'slides', root: '/x/q3', createdAt: '2026-12-01T00:00:00Z', files: 2, bytes: 10, copied_from: link }), {
+        status: 201,
+        headers: { 'content-type': 'application/json' },
+      });
+    const fetchImpl: typeof fetch = async (url, init) => {
+      sent.push({ url: String(url), auth: new Headers(init?.headers).get('Authorization'), method: init?.method, body: init?.body });
+      return answer();
+    };
+    const client = libraryClient({ state: () => ({ url: 'http://127.0.0.1:4891', token: 'secret' }), fetchImpl });
+    const made = await client.importLink(link);
+    assert.equal(made.id, 'art_copy');
+    assert.equal(made.title, 'Q3');
+    assert.equal(made.sessionId, '');
+    assert.deepEqual(
+      sent.map(({ url, auth, method }) => [url, auth, method]),
+      [['http://127.0.0.1:4891/api/open-artifacts.artifacts.import', 'Bearer secret', 'POST']],
+    );
+    assert.deepEqual(JSON.parse(String(sent[0].body)), { url: link });
+    answer = () =>
+      new Response(JSON.stringify({ code: 'copy_not_allowed', message: 'The person who shared it does not allow copies of it.' }), {
+        status: 403,
+        headers: { 'content-type': 'application/json' },
+      });
+    const failed = await client.importLink(link).then(
+      () => assert.fail('it did not fail'),
+      (error: unknown) => error,
+    );
+    assert.ok(failed instanceof LibraryError);
+    assert.equal(failed.code, 'copy_not_allowed');
+    assert.equal(failed.status, 403);
+    // What the page gets over the bridge: the words and the code; an error with no code sends none.
+    assert.deepEqual(failureReply(failed), { ok: false, error: 'The person who shared it does not allow copies of it.', code: 'copy_not_allowed' });
+    assert.deepEqual(failureReply(new LibraryError('not connected to Open Artifacts')), { ok: false, error: 'not connected to Open Artifacts' });
+    assert.deepEqual(failureReply('down'), { ok: false, error: 'down' });
+  });
+
   it("the settings view's routes are its table's, by name; never the runtime's update, which this app runs itself", () => {
     const names = Object.keys(SETTINGS_ROUTES) as SettingsRoute[];
     assert.ok(names.includes('runtime.update'), 'the table no longer has runtime.update: this test asks the wrong thing');
@@ -1070,6 +1121,7 @@ describe('the menu bar', () => {
       'new-dialog',
       'open-folder',
       'import',
+      'import-link',
       'reveal',
       'move',
       'close-tab',
@@ -1104,6 +1156,22 @@ describe('the menu bar', () => {
       ['new:sheets', 'sheets'],
       ['close-tab', undefined],
     ]);
+  });
+
+  it('File has Import from Link… after Import…, in English and in Chinese; it runs the import-link command', () => {
+    const ids = (template: DesktopMenuItem[], label: string) =>
+      sub(template, label)
+        .filter((i) => i.type !== 'separator')
+        .map((i) => i.id);
+    const en = build('en');
+    assert.deepEqual(ids(en, 'File').slice(2, 5), ['open-folder', 'import', 'import-link']);
+    assert.equal(present(sub(en, 'File').find((i) => i.id === 'import-link')).label, 'Import from Link…');
+    assert.equal(present(sub(build('zh'), '文件').find((i) => i.id === 'import-link')).label, '从链接导入…');
+    assert.equal(present(sub(en, 'File').find((i) => i.id === 'import-link')).accelerator, undefined);
+    const ran: [string, unknown][] = [];
+    const clicking = menuTemplate({ t: wordsFor('en'), types, run: (name: string, arg) => ran.push([name, arg]), platform: 'darwin' });
+    present(present(sub(clicking, 'File').find((i) => i.id === 'import-link')).click)();
+    assert.deepEqual(ran, [['import-link', undefined]]);
   });
 
   it('greys out what needs an artifact in front, with the macOS shortcuts', () => {

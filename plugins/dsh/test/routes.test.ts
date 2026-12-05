@@ -165,11 +165,40 @@ describe('routes', () => {
     assert.ok(seen.every((s) => s.auth === `Bearer ${TOKEN}`));
   });
 
-  it("answers a daemon error with its words and the code's status", async () => {
+  it("answers a daemon error with its words, its code and the code's status", async () => {
     const { call } = routesWith(TOKEN);
     const response = await call(PATHS.update, { method: 'POST', query: { id: 'zz' }, body: JSON.stringify({ title: 'New' }) });
     assert.equal(response.status, 404);
-    assert.deepEqual(await response.json(), { error: 'No such thing.' });
+    assert.deepEqual(await response.json(), { error: 'No such thing.', code: 'not_found' });
+  });
+
+  it('imports from a link: only the url goes to artifacts.import, and the copy comes back in the page shape', async () => {
+    const link = 'https://openartifacts.net/a/abcdefghij0123456789/copy';
+    answers['/api/open-artifacts.artifacts.import'] = () => ({ status: 201, json: { ...artifact('copy1', { type: 'slides' }), files: 2, bytes: 10, copied_from: link } });
+    const { call } = routesWith(TOKEN);
+    const response = await call(PATHS.importLink, { method: 'POST', body: JSON.stringify({ url: link, folder: '/etc', name: 'x' }) });
+    assert.equal(response.status, 200);
+    const made = (await response.json()) as ReturnType<typeof pageView>;
+    assert.equal(made.id, 'copy1');
+    assert.equal(made.type, 'slides');
+    assert.equal(made.sessionId, '');
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]!.method, 'POST');
+    assert.equal(seen[0]!.auth, `Bearer ${TOKEN}`);
+    assert.deepEqual(JSON.parse(seen[0]!.body.toString()), { url: link });
+  });
+
+  it("answers a failed import with the daemon's code and status, and refuses a call with no url", async () => {
+    answers['/api/open-artifacts.artifacts.import'] = () => ({ status: 403, json: { code: 'copy_not_allowed', message: 'No copies.', fix: 'Ask the owner.' } });
+    const { call } = routesWith(TOKEN);
+    const refused = await call(PATHS.importLink, { method: 'POST', body: JSON.stringify({ url: 'https://openartifacts.net/a/abcdefghij0123456789' }) });
+    assert.equal(refused.status, 403);
+    assert.deepEqual(await refused.json(), { error: 'No copies.', code: 'copy_not_allowed' });
+    seen = [];
+    const empty = await call(PATHS.importLink, { method: 'POST', body: JSON.stringify({ url: 7 }) });
+    assert.equal(empty.status, 400);
+    assert.equal(((await empty.json()) as { code: string }).code, 'invalid_argument');
+    assert.equal(seen.length, 0);
   });
 
   it('opens without the daemon showing it itself, and answers with the session to show it in', async () => {
@@ -282,7 +311,7 @@ describe('settings route', () => {
     const { call } = routesWith(TOKEN);
     const bad = await ask(call, 'models.test', { body: {} });
     assert.equal(bad.status, 400);
-    assert.deepEqual(await bad.json(), { error: 'No such model.' });
+    assert.deepEqual(await bad.json(), { error: 'No such model.', code: 'invalid_argument' });
     const busy = await ask(call, 'usage.summary', {});
     assert.equal(busy.status, 503);
     assert.deepEqual(await busy.json(), { error: 'Busy.' });

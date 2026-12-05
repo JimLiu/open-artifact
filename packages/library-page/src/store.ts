@@ -12,6 +12,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { PageApi, PendingWindow } from './api.ts';
 import { NO_FILTERS, type Filters } from './filters.ts';
 import type { Translate } from './i18n.ts';
+import { importFailure, sharedLinkIn } from './import-link.ts';
 import type { OpenAnswer, PageArtifact, TypeTile } from './library/routes.ts';
 
 /** Where the list stands. */
@@ -34,6 +35,13 @@ export interface DialogState {
   id: string;
 }
 
+/** The dialog that imports an artifact shared to the web from its link: the link as typed, and why the last try failed. */
+export interface ImportDialogState {
+  link: string;
+  /** The page's words for the last failure, while the dialog stayed open; '' before any. */
+  error: string;
+}
+
 /** What the store holds. */
 export interface PageState {
   status: LoadStatus;
@@ -50,6 +58,10 @@ export interface PageState {
   /** The artifact whose actions menu is open. */
   menuFor: string | null;
   dialog: DialogState | null;
+  /** The import-from-a-link dialog, while it is open. */
+  importDialog: ImportDialogState | null;
+  /** A copy from a link is being made. It goes on when the dialog closes; one at a time. */
+  importing: boolean;
   /** The library's events are coming in. */
   live: boolean;
   /** Counts the host's asks to put the keyboard in the search box ({@link PageActions.focusSearch}); 0 before any. */
@@ -96,6 +108,19 @@ export interface PageActions {
   openSettings(section?: string): void;
   /** Back to the library. */
   closeSettings(): void;
+  /**
+   * Opens the import-from-a-link dialog: with the link being copied while a copy runs, else with `link` (a link pasted
+   * or dropped on the page), else empty. Needs the host's `PageApi.importLink`.
+   */
+  openImport(link?: string): void;
+  setImportLink(link: string): void;
+  /** Closes the dialog; a copy under way goes on, and says how it went in a notice. */
+  closeImport(): void;
+  /**
+   * Makes a copy from the dialog's link. Done: the dialog closes, the list reloads, the copy opens as a card opens it,
+   * and a notice says so. Failed: the dialog says why, or a notice does when the dialog was closed.
+   */
+  importLink(): Promise<void>;
 }
 
 /** The store's whole shape. */
@@ -160,6 +185,8 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
   const tried = new Set<string>();
   let watching: AbortController | null = null;
   let taking = false;
+  /** The link being copied. */
+  let copying = '';
 
   return createStore<PageStore>()((set, get) => {
     const patch = (id: string, change: Partial<PageArtifact>) =>
@@ -212,6 +239,8 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
       layout: readLayout(host.storage),
       menuFor: null,
       dialog: null,
+      importDialog: null,
+      importing: false,
       live: false,
       searchFocus: 0,
       settings: null,
@@ -356,8 +385,41 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
         };
       },
 
-      openSettings: (section) => set({ settings: section ?? '', menuFor: null, dialog: null }),
+      openSettings: (section) => set({ settings: section ?? '', menuFor: null, dialog: null, importDialog: null }),
       closeSettings: () => set({ settings: null }),
+
+      openImport(link) {
+        if (typeof api.importLink !== 'function') return;
+        // While a copy runs the dialog shows that one, its input off: another link waits until it is done.
+        set({ importDialog: { link: get().importing ? copying : (link ?? ''), error: '' }, menuFor: null, dialog: null });
+      },
+      setImportLink(link) {
+        if (get().importDialog !== null) set({ importDialog: { link, error: '' } });
+      },
+      closeImport: () => set({ importDialog: null }),
+
+      async importLink() {
+        const link = sharedLinkIn(get().importDialog?.link);
+        if (get().importing || link === null || typeof api.importLink !== 'function') return;
+        copying = link;
+        set({ importing: true, importDialog: { ...get().importDialog!, error: '' } });
+        let made: PageArtifact;
+        try {
+          made = await api.importLink(link);
+        } catch (error) {
+          const words = importFailure(error, t);
+          const open = get().importDialog;
+          set({ importing: false, ...(open !== null ? { importDialog: { ...open, error: words } } : {}) });
+          if (open === null) get().showToast(words, 'error');
+          return;
+        }
+        set({ importing: false, importDialog: null });
+        await get().reload();
+        const copy = get().artifacts.find((a) => a.id === made.id) ?? made;
+        await get().open(copy);
+        // Opening clears the notice, and says itself when it could not.
+        if (get().toast === null) get().showToast(t('importLink.done', { title: copy.title }));
+      },
 
       watchThumbnails() {
         const controller = new AbortController();

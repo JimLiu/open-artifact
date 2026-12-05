@@ -26,8 +26,9 @@ export { changelogState, closeChangelog, loadChangelog, loadUpcoming, markSeen, 
 export { EMPTY_SESSIONS, EnvProvider, usePageEnv, useSessionTitle, useUpdates, type PageEnv } from './env.tsx';
 export { countByType, inRange, isFiltered, NO_FILTERS, NO_PROJECT, projectChoices, projectName, visibleArtifacts, type Filters, type ProjectChoice } from './filters.ts';
 export { en, fallbackTranslate, fill, isKey, SETTINGS_EN, SETTINGS_ZH, translator, zh, type Key, type SettingsKey, type Translate } from './i18n.ts';
+export { dragOffersLink, droppedLink, importFailure, isEditableTarget, sharedLinkIn } from './import-link.ts';
 export { ArtifactsIcon, TYPE_ORDER, TypeIcon, typeStyle } from './look.tsx';
-export { createPageStore, StoreProvider, usePage, type DialogState, type Layout, type LoadStatus, type PageActions, type PageHost, type PageState, type PageStore, type PageStoreOptions, type Toast } from './store.ts';
+export { createPageStore, StoreProvider, usePage, type DialogState, type ImportDialogState, type Layout, type LoadStatus, type PageActions, type PageHost, type PageState, type PageStore, type PageStoreOptions, type Toast } from './store.ts';
 export { injectStyles, PAGE_CSS, UPDATE_CSS } from './styles.ts';
 export { ago, useNow } from './time.ts';
 export { Action, UpdatePanel } from './updates.tsx';

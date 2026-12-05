@@ -19,6 +19,7 @@ import {
   isNewer,
   openAnswer,
   pageView,
+  RouteError,
   SETTINGS_ROUTES,
   settingsRouteOf,
   thumbnailStamp,
@@ -45,7 +46,7 @@ import { forHost } from '../model.ts';
 export const routeUrl = (name: string, query?: Record<string, string>): string =>
   `/api/open-artifacts.${name}${query ? `?${new URLSearchParams(query)}` : ''}`;
 
-/** One Library API call: its JSON answer, or a throw with the daemon's words. */
+/** One Library API call: its JSON answer, or a throw with the daemon's words and its error code (a `RouteError`). */
 async function call<T>(fetcher: typeof fetch, name: string, init?: { query?: Record<string, string>; body?: unknown }): Promise<T> {
   const response = await fetcher(routeUrl(name, init?.query), {
     cache: 'no-store',
@@ -53,8 +54,10 @@ async function call<T>(fetcher: typeof fetch, name: string, init?: { query?: Rec
       ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(init.body) }
       : {}),
   });
-  const out = (await response.json().catch(() => ({}))) as T & { message?: unknown };
-  if (!response.ok) throw new Error(typeof out.message === 'string' && out.message ? out.message : `HTTP ${response.status}`);
+  const out = (await response.json().catch(() => ({}))) as T & { message?: unknown; code?: unknown };
+  if (!response.ok) {
+    throw new RouteError(typeof out.message === 'string' && out.message ? out.message : `HTTP ${response.status}`, typeof out.code === 'string' ? out.code : undefined);
+  }
   return out;
 }
 
@@ -89,6 +92,8 @@ export function daemonApi(
     update: async (id, patch) => shape(await post<ArtifactView>(LIBRARY_ROUTES.update, { id, ...patch })),
     remove: async (id) => deleteAnswer(await post<{ deleted?: string; folderKept?: string }>(LIBRARY_ROUTES.delete, { id }), id),
     restore: async (trash) => shape(await post<ArtifactView>(LIBRARY_ROUTES.restore, { id: trash })),
+    // The daemon downloads the share into a new artifact where new ones go (`artifacts.import` with a `url`).
+    importLink: async (link) => shape(await post<ArtifactView>(LIBRARY_ROUTES.import, { url: link })),
     async saveThumbnail(id, version, jpeg) {
       const response = await fetcher(routeUrl(LIBRARY_ROUTES.thumbnail, { id, v: version }), {
         method: 'POST',

@@ -20,14 +20,16 @@ const json = (body: unknown, status = 200): Response => Response.json(body, { st
 /** One artifact of the daemon's library as the page reads one: an owner of the plugin's harness is a DSH session. */
 export const pageView = (a: Partial<ArtifactView>): PageArtifact => shapeView(a, HARNESS);
 
-/** A failure the daemon answered with: its words, and the status the route answers with. */
+/** A failure the daemon answered with: its words, the status the route answers with, and the daemon's code. */
 export class DaemonError extends Error {
   readonly status: number;
+  readonly code: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code = '') {
     super(message);
     this.name = 'DaemonError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -121,7 +123,7 @@ export function libraryApi(options: RouteOptions = {}): LibraryApi {
   const api = async <T>(name: string, call: ApiCall = {}): Promise<T> => {
     const response = await send(name, call);
     const out = (await response.json().catch(() => ({}))) as T & { code?: string; message?: string };
-    if (!response.ok) throw new DaemonError(out.message ?? `HTTP ${response.status}`, STATUS[out.code ?? ''] ?? response.status);
+    if (!response.ok) throw new DaemonError(out.message ?? `HTTP ${response.status}`, STATUS[out.code ?? ''] ?? response.status, typeof out.code === 'string' ? out.code : '');
     return out;
   };
 
@@ -142,7 +144,9 @@ export function registerRoutes(routes: RouteRegistry, options: RouteOptions = {}
         try {
           return await handle(request);
         } catch (error) {
-          return json({ error: (error as Error)?.message ?? String(error) }, error instanceof DaemonError ? error.status : 502);
+          // The daemon's code goes with its words: the page says some failures in its own words (an import's).
+          const code = error instanceof DaemonError && error.code ? { code: error.code } : {};
+          return json({ error: (error as Error)?.message ?? String(error), ...code }, error instanceof DaemonError ? error.status : 502);
         }
       },
     });
@@ -197,6 +201,13 @@ export function registerRoutes(routes: RouteRegistry, options: RouteOptions = {}
 
   route(PATHS.restore, ['POST'], async (request) => {
     return json(pageView(await api<ArtifactView>(LIBRARY_ROUTES.restore, { body: { id: param(request, 'trash') } })));
+  });
+
+  // Import from link: the link alone goes on, and the daemon checks it.
+  route(PATHS.importLink, ['POST'], async (request) => {
+    const input = (await request.json().catch(() => null)) as { url?: unknown } | null;
+    if (typeof input?.url !== 'string' || !input.url) return json({ error: 'A url is needed.', code: 'invalid_argument' }, 400);
+    return json(pageView(await api<ArtifactView>(LIBRARY_ROUTES.import, { body: { url: input.url } })));
   });
 
   route(PATHS.events, ['GET'], async (request) => {

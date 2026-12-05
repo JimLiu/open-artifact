@@ -8,12 +8,15 @@ import type { TestProfile } from './lib/env.ts';
  * type, Open Folder… (the folder joins the library owned by nobody), Import… (a zip), Show in Finder, Move To… (the
  * folder really moves, the artifact still opens, the old folder is not made again), Close Tab, Reload, the sidebar,
  * zoom, previous and next tab, the Edit items on the editor in front (a contenteditable one and a text field), logs,
- * doctor, Settings (the home tab's settings view) and the new-artifact dialog. Test mode shows no dialog: the folder or
- * file is the test's.
+ * doctor, Settings (the home tab's settings view), Import from Link… (the home page's own dialog, and a code the daemon
+ * answers said in the page's words) and the new-artifact dialog. Test mode shows no dialog: the folder or file is the
+ * test's.
  */
 import { BUILTIN_START } from '@openartifactsai/protocol';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { launchApp, library } from './lib/app.ts';
@@ -69,7 +72,7 @@ describe('the menu bar', () => {
         .filter((i) => i.type !== 'separator')
         .map((i) => i.id ?? i.role);
     assert.deepEqual(ids('Open Artifacts'), ['about', 'check-updates', 'settings', 'services', 'hide', 'hideothers', 'unhide', 'quit']);
-    assert.deepEqual(ids('File'), ['new', 'new-dialog', 'open-folder', 'import', 'reveal', 'move', 'install-app', 'close-tab']);
+    assert.deepEqual(ids('File'), ['new', 'new-dialog', 'open-folder', 'import', 'import-link', 'reveal', 'move', 'install-app', 'close-tab']);
     assert.deepEqual(ids('Edit'), ['edit:undo', 'edit:redo', 'edit:cut', 'edit:copy', 'edit:paste', 'edit:paste-plain', 'edit:delete', 'edit:select-all']);
     assert.deepEqual(ids('View'), ['reload', 'toggle-sidebar', 'zoom-reset', 'zoom-in', 'zoom-out', 'fullscreen']);
     assert.deepEqual(ids('Window'), ['minimize', 'zoom', 'previous-tab', 'next-tab', 'front']);
@@ -280,7 +283,7 @@ describe('the menu bar', () => {
     assert.ok(app.lines.some((line) => line.includes('about (test mode: not shown)')));
   });
 
-  it("Settings… brings the home tab's settings view to the front (General); New Artifact… opens the window's dialog", T, async () => {
+  it("Settings… brings the home tab's settings view to the front (General); Import from Link… the page's dialog; New Artifact… the window's", T, async () => {
     await app.chrome.evaluate(`desktop.select(${JSON.stringify(doc)})`);
     assert.equal((await app.state()).current, doc);
     await run('settings');
@@ -293,6 +296,35 @@ describe('the menu bar', () => {
     assert.equal((await app.state()).overlay, false);
     await app.chrome.evaluate<boolean>("document.querySelector('[data-testid=settings-back]').click(), true");
     assert.ok(await until(async () => !(await app.chrome.evaluate<boolean>("!!document.querySelector('[data-testid=settings-view]')")), 5000));
+    // Import from Link…, from an artifact with the settings view open on the home tab: the library and the page's dialog.
+    await run('settings');
+    assert.ok(await app.chrome.waitFor("!!document.querySelector('[data-testid=settings-view]')", 5000), 'Settings did not open');
+    await app.chrome.evaluate(`desktop.select(${JSON.stringify(doc)})`);
+    assert.ok(await until(async () => (await app.state()).current === doc, 5000), 'the doc did not come to the front');
+    await run('import-link');
+    const dialog = '[data-testid=import-link-dialog]';
+    assert.ok(await app.chrome.waitFor(`!!document.querySelector('${dialog}')`, 5000), 'the import dialog did not open');
+    assert.ok(await until(async () => (await app.state()).current === 'home', 5000), 'the home tab did not come to the front');
+    assert.equal(await app.chrome.evaluate<boolean>("!!document.querySelector('[data-testid=settings-view]')"), false, 'the settings view stayed');
+    assert.equal((await app.state()).overlay, false);
+    // A link the daemon cannot copy (its server says the share was taken down): the dialog says so in the page's words,
+    // the daemon's code having come through the main process and the bridge.
+    const gone = createServer((_req, res) => void res.writeHead(410).end());
+    await new Promise<void>((resolve) => gone.listen(0, '127.0.0.1', resolve));
+    try {
+      const link = `http://127.0.0.1:${(gone.address() as AddressInfo).port}/a/abcdefghij0123456789/copy`;
+      await app.chrome.evaluate<boolean>(`document.querySelector('${dialog} input').focus(), true`);
+      await app.chrome.type(link);
+      await app.chrome.evaluate<boolean>(`document.querySelector('${dialog} [data-primary=true]').click(), true`);
+      assert.ok(
+        await app.chrome.waitFor(`document.querySelector('${dialog} [role=alert]')?.textContent === 'The share service took this artifact down.'`, 15_000),
+        `the dialog did not say the share was taken down: ${await app.chrome.evaluate<string>(`document.querySelector('${dialog}')?.textContent ?? ''`)}`,
+      );
+    } finally {
+      gone.close();
+    }
+    await app.chrome.evaluate<boolean>(`[...document.querySelectorAll('${dialog} .oa-btn')].find((b) => b.textContent.trim() === 'Cancel').click(), true`);
+    assert.ok(await until(async () => !(await app.chrome.evaluate<boolean>(`!!document.querySelector('${dialog}')`)), 5000), 'Cancel did not close the dialog');
     await run('new-dialog');
     assert.ok(await app.chrome.waitFor("!!document.querySelector('.new-type[data-type=docs]')", 5000), 'the new-artifact dialog did not open');
   });

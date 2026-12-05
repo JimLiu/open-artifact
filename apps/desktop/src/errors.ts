@@ -7,6 +7,11 @@ export function errorInfo(error: unknown): { message: string; code?: string; sta
     ...(typeof value.status === 'number' ? { status: value.status } : {}),
   };
 }
+/** A failed bridge answer: the error's words and, when it has one, its code (the daemon's `not_found`, …). */
+export function failureReply(error: unknown): { ok: false; error: string; code?: string } {
+  const { message, code } = errorInfo(error);
+  return { ok: false, error: message, ...(code ? { code } : {}) };
+}
 export function objectOf(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }

@@ -141,7 +141,10 @@ The window's page (`renderer/`, a React app bundled into `out/renderer/app.js`) 
 - **Menu bar** (`src/menu.ts`, built again when the language, the types or the tab in front change): the app menu
   (About, Settings… `⌘,`, Services, Hide, Quit); File (New ▸ each type in the new dialog's two groups, New… `⌘N`,
   Open Folder… `⌘O` adds a folder that holds an artifact (`artifacts.add`), Import… `⇧⌘O` a `.zip` of one
-  (`artifacts.import`), Show in Finder `⌥⌘R`, Move To…, Close Tab `⌘W`); Edit (the standard items, sent to the tab in
+  (`artifacts.import`), Import from Link… opens the home tab's dialog for the link of an artifact shared to the web
+  (the library page's Import from link; the page sends `{ url }` to `artifacts.import` over IPC as
+  `library:import-link`, and the copy goes where the daemon puts new ones, as Import…'s does), Show in Finder `⌥⌘R`,
+  Move To…, Close Tab `⌘W`); Edit (the standard items, sent to the tab in
   front, or to the window's page while a dialog is over it); View (Reload Tab `⌘R`, Toggle Sidebar `⌃⌘S`, Actual
   Size, Zoom In and Out, Enter Full Screen `⌃⌘F`); Window (the standard items, Previous and Next Tab `⇧⌘[` `⇧⌘]`);
   Help (the logs folder, Run doctor in the service panel). Its labels follow the app's language. The items for an
@@ -480,8 +483,9 @@ npm test         # builds, then runs test/*.test.ts one file at a time
   in Finder and Close); a download from another loopback server cancelled.
 - `menu.test.ts`: the menu bar's structure, shortcuts and greyed-out items, and each command by name: New by type,
   the Edit items, previous and next tab, Close Tab, Reload, the sidebar, zoom, Show in Finder, Move To… (the folder
-  moved, the artifact opening from there), Open Folder…, Import…, the logs, doctor, About, Settings, and the card's
-  and the sidebar row's menus.
+  moved, the artifact opening from there), Open Folder…, Import…, Import from Link… (from Settings: the home tab in
+  front with the dialog, and a link the share service took down said in it), the logs, doctor, About, Settings, and
+  the card's and the sidebar row's menus.
 - `offline.test.ts`: with `--offline`, and the daemon and the type servers sent to a proxy of the test's that
   refuses everything: Docs, Sheets, Slides and Whiteboard each made new, edited, quit, opened again with the edit,
   and exported once; the daemon and at least one type server are checked to run with the proxy variables

@@ -94,3 +94,23 @@ export interface DeleteAnswer {
   /** The folder, which stays where it is. */
   path: string;
 }
+
+/**
+ * A route's failure with the daemon's error code (`not_found`, `copy_not_allowed`, …) beside its words: what a host
+ * throws so the page can say what went wrong in its own words. The page reads `code` off any error ({@link errorCode}),
+ * so a host's own error with a string `code` does as well.
+ */
+export class RouteError extends Error {
+  readonly code: string | undefined;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = 'RouteError';
+    this.code = code || undefined;
+  }
+}
+
+/** The error code a failure carries (a string `code` on it); '' when it has none. */
+export function errorCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : '';
+}

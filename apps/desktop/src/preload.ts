@@ -87,7 +87,8 @@ const desktop: DesktopBridge = {
   },
   /**
    * What the menu bar asks of this page (`{ name, arg }`): `settings` (`{ section }`: the home tab's settings view),
-   * `new-dialog`, `service` (the service panel), `servers`, `install-app` (`{ id }`) or `toast` (`{ message, kind }`).
+   * `new-dialog`, `import-link` (the home page's Import from link dialog), `service` (the service panel), `servers`,
+   * `install-app` (`{ id }`) or `toast` (`{ message, kind }`).
    */
   onCommand: listen<import('./contracts.ts').PageCommand>('desktop:command'),
   /**
@@ -153,12 +154,13 @@ const desktop: DesktopBridge = {
   /** The tabs, the connection, back and forward, the sidebar and the look, now and on every change. */
   state: () => invoke('desktop:state')(),
   onState: listen<import('./contracts.ts').DesktopState>('desktop:state'),
-  /** The library, for the home page: each call answers `{ ok, value }` or `{ ok: false, error }`. */
+  /** The library, for the home page: each call answers `{ ok, value }` or `{ ok: false, error, code? }`. */
   library: {
     list: () => invoke('library:list')(),
     update: (id, patch) => invoke('library:update')(String(id), { ...patch }),
     remove: (id) => invoke('library:remove')(String(id)),
     restore: (trash) => invoke('library:restore')(String(trash)),
+    importLink: (url) => invoke('library:import-link')(String(url)),
     create: (type, title) => invoke('library:create')({ type: String(type), title: String(title ?? '') }),
     capture: (id, type) => invoke('library:capture')(String(id), String(type)),
     saveThumbnail: (id, version, jpeg) => invoke('library:save-thumbnail')(String(id), String(version), jpeg),

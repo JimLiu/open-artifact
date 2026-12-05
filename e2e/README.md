@@ -52,8 +52,8 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`, 
 "Anyone with the link" (on `127.0.0.1`, with `approve` for a sign-in, `failNext` to make one request fail, `holdUploads` to keep an upload
 under way, `takeDown` for a share the service removes and `restore` for one it brings back). It serves the copy links too
 (`/a/<id>/copy`, `/a/<id>/copy.json`), each live revision's files from a content origin of its own on `127.0.0.1`, and
-lists the requests made there (`contentRequests`). The daemon's unit tests, `shell-web-share.test.mjs` and
-`share-copy.test.mjs` use it. Nothing calls the real service.
+lists the requests made there (`contentRequests`). The daemon's unit tests, `shell-web-share.test.mjs`,
+`share-copy.test.mjs` and `library-import-link.test.mjs` use it. Nothing calls the real service.
 
 ## What is covered
 
@@ -593,6 +593,13 @@ lists the requests made there (`contentRequests`). The daemon's unit tests, `she
 - `Artifact {action: "import", source}` over `/mcp` in the host's session: the result has `open: "now"`, the host is asked to show the copy at its `view_url`, and the session lists it.
 - In Chrome, the copy's page shows its slide.
 - Copies turned off (`share <id> --no-copy`): `copy_not_allowed` with a fix, no file read and nothing written. Sharing stopped (`share <id> --stop`): the command says nothing is shared at the link and exits 1.
+
+**Importing from a link on the home page** (`library-import-link.test.mjs`, Chrome only)
+
+- A real daemon from source in a temporary `OPEN_ARTIFACTS_HOME` and `HOME` on a free port, its `share.endpoint` the fake share service; a host connects with `createHarness` and makes a page, and the person shares it (`open-artifacts account login`, `open-artifacts share <id> --yes`). No agent makes the copies: the person does, on the daemon's `/`.
+- The library's **Import from link** opens a dialog whose input has the keyboard. **Make a copy** is off with no link; `hello` shows the hint ("This is not the link of an artifact shared to the web.") and keeps it off; the copy link turns it on, and Enter makes the copy: a new artifact with the page's file, byte for byte, and a marker with a new id, which opens in the page's place (`/a/<id>`). The daemon log has the audit line naming the link.
+- Copies turned off (`share <id> --no-copy`): the dialog says "Its owner does not allow copies of it." as an alert, the input has the keyboard again with the link in it, no file is read, nothing is added and the page stays on `/`. Escape closes the dialog.
+- A paste on the page with nothing focused: other text does nothing; the share page link (with spaces around it) opens the dialog with the link in it, Make a copy on. A click on the scrim closes it. The copy link dropped as `text/uri-list` (past a `#` comment line) opens it too, the page taking the drag and the drop; Cancel closes it.
 
 **Saving while a person edits** (`shell-save.test.mjs`, Chrome only)
 

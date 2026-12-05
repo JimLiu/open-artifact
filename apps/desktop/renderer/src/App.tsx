@@ -113,6 +113,12 @@ export function App({ initial }: { initial: DesktopState }) {
       window.desktop.onCommand(({ name, arg }) => {
         if (name === 'settings') openSettings(typeof arg?.section === 'string' && arg.section ? arg.section : 'general');
         else if (name === 'new-dialog') setDialogOpen(true);
+        else if (name === 'import-link') {
+          // The page's own dialog, over the library on the home tab.
+          store.getState().closeSettings();
+          store.getState().openImport();
+          void window.desktop.select('home').then(() => window.desktop.focus());
+        }
         else if (name === 'service') setServicePanel({ ask: null });
         else if (name === 'servers') setServersOpen(true);
         else if (name === 'install-app' && typeof arg?.id === 'string') setInstallFor({ id: arg.id, title: titleOfId(arg.id) });
