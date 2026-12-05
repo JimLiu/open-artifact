@@ -200,7 +200,7 @@ export function cardContents(agent: string): Record<string, unknown> {
     _meta: {
       ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } },
       'openai/widgetPrefersBorder': true,
-      'openai/widgetDescription': `An Open Artifacts: its title and type, an Open button for its page, and a button that sends its comments to ${agent}.`,
+      'openai/widgetDescription': `An Open Artifacts artifact: its title and type, an Open button for its page, and a button that sends its comments to ${agent}.`,
       'openai/widgetCSP': { connect_domains: [], resource_domains: [] },
     },
   };

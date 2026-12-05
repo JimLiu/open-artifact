@@ -57,7 +57,7 @@ export const PROFILE = {
 
 /** Options of {@link openArtifacts}, for tests and hosts that embed Pi. */
 export interface OpenArtifactsPiOptions {
-  /** The Open Artifacts home (default `$OPEN_ARTIFACTS_HOME`, else `~/.open-artifacts`). */
+  /** The Open Artifacts home (default `$OPEN_ARTIFACTS_HOME`, else `~/.agents/open-artifacts`). */
   home?: string;
   /** The runtime this package carries (default {@link hostRuntime}); `null`: none, the kit finds one. */
   runtime?: { dir: string; version: string } | null;

@@ -917,7 +917,10 @@ in the daemon's, hosts' and type servers' request handlers; `adoptLegacyEnvelope
 Toward a peer that may be older, messages carry both keys (`withLegacyEnvelope`), HTTP asks the new path and, on a 404,
 the older one, remembered per peer (`fetchCurrentOrLegacy`), and an adapter that asked only for the older subprotocol, or
 attached at the older poll path, gets wakes whose `source.kind` is `open-artifact.event` (`wakeForPeer` in
-`harness.ts`).
+`harness.ts`); a socket by the older subprotocol is also sent `open-artifacts://` links as `open-artifact://`
+(`linksForPeer`, in its `send`). The kit's `readDaemon`, `daemonHealth` and `api` find and call a 0.22 daemon still
+running at its older paths (`daemonFetch` in `packages/harness-kit/src/daemon.ts`), so it is replaced like any older
+daemon; the doctor's remote probes retry a remote type server's older paths too.
 
 What the Shell's bar shows is one model, `barSlots` in `packages/shell/src/shell/bar.ts`, from the boot, the role
 (`roleOf`) and the host (`caps.toolbar`): the local owner, a type server's own Shell and its guests, a cloud site's

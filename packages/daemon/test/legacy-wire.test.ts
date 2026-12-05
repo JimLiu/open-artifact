@@ -27,7 +27,7 @@ import {
 import { readDaemon } from '../src/client.ts';
 import { BOOT_PLACEHOLDER, startDaemon, type Daemon } from '../src/daemon.ts';
 import { localArtifactIdOf } from '../src/harness-embed.ts';
-import { wakeForPeer } from '../src/harness.ts';
+import { linksForPeer, wakeForPeer } from '../src/harness.ts';
 import { files, writeJson } from '../src/paths.ts';
 import { linkDevice, namesOfHost } from '../src/remote.ts';
 import { TypeServers } from '../src/servers.ts';
@@ -119,6 +119,39 @@ test('wakeForPeer: the older kind for a connection that came in by the older nam
   assert.equal(wake.source.kind, WAKE_SOURCE_KIND, 'the wake given is not changed');
   const other = { text: 'x', source: { kind: 'something.else' } };
   assert.equal(wakeForPeer({ legacyNames: true }, other), other);
+});
+
+test('linksForPeer: a kit from before the rename is sent its own scheme, so its owns() still knows our links', () => {
+  const message = JSON.stringify({ jsonrpc: '2.0', id: 3, result: { content: [{ type: 'text', text: JSON.stringify({ url: 'open-artifacts://artifact/a1', type_url: 'open-artifacts://type/slides' }) }] } });
+  const sent = linksForPeer(message);
+  assert.ok(!sent.includes('open-artifacts://'));
+  assert.deepEqual(JSON.parse(JSON.parse(sent).result.content[0].text), { url: 'open-artifact://artifact/a1', type_url: 'open-artifact://type/slides' });
+  const plain = JSON.stringify({ jsonrpc: '2.0', id: 4, result: { ok: true } });
+  assert.equal(linksForPeer(plain), plain);
+});
+
+test('Harness API: a connection by the older subprotocol gets links as open-artifact://; one by the new, as they are', async () => {
+  const older = await harnessSocket([LEGACY_HARNESS_SUBPROTOCOL]);
+  const current = await harnessSocket([HARNESS_SUBPROTOCOL]);
+  try {
+    const say = (ws: WebSocket, harness: string) =>
+      new Promise<void>((resolveHello) => {
+        ws.addEventListener('message', () => resolveHello(), { once: true });
+        ws.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'hello', params: { harness, token: state.token } }));
+      });
+    await say(older, 'old-links');
+    await say(current, 'new-links');
+    const conns = [...(daemon.harnesses as unknown as { connections: Set<{ harness: string | null; notify(method: string, params: unknown): void }> }).connections];
+    const heard = (ws: WebSocket) => new Promise<string>((resolveText) => ws.addEventListener('message', (event) => resolveText(String(event.data)), { once: true }));
+    const oldHeard = heard(older);
+    const newHeard = heard(current);
+    for (const conn of conns) if (conn.harness === 'old-links' || conn.harness === 'new-links') conn.notify('event', { url: 'open-artifacts://artifact/a1' });
+    assert.equal(JSON.parse(await oldHeard).params.url, 'open-artifact://artifact/a1');
+    assert.equal(JSON.parse(await newHeard).params.url, 'open-artifacts://artifact/a1');
+  } finally {
+    older.close();
+    current.close();
+  }
 });
 
 test('an open-artifact:// address is one of ours', () => {

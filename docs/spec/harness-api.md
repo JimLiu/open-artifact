@@ -38,7 +38,10 @@ answers an adapter built on 0.22: the subprotocol `open-artifact-harness`, the r
 and links `open-artifact://artifact/<id>` and `open-artifact://type/<id>` in tool arguments (answers give
 `open-artifacts://`). An adapter that asked for `open-artifact-harness` only, or attached at
 `/api/open-artifact.session.attach`, gets wakes whose `source.kind` is `open-artifact.event`; every other adapter gets
-`open-artifacts.event`. The kit asks for both subprotocols, the new one first.
+`open-artifacts.event`. A connection by `open-artifact-harness` is also sent every `open-artifacts://` link as
+`open-artifact://`, the scheme a 0.22 kit's `owns()` knows. The kit asks for both subprotocols, the new one first; it
+still finds a 0.22 daemon that is running (by `/__open-artifact/health`) and calls its Library API at
+`/api/open-artifact.*`, so `ensureDaemon` replaces it with a newer runtime as it does any older daemon.
 
 ## Features
 

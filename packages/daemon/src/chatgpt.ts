@@ -148,7 +148,7 @@ export async function serveChatGpt(options: ChatGptOptions): Promise<Server> {
               _meta: {
                 ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } },
                 'openai/widgetPrefersBorder': true,
-                'openai/widgetDescription': 'An Open Artifacts: its title and type, an Open button for its page, and a button that sends its comments to ChatGPT.',
+                'openai/widgetDescription': 'An Open Artifacts artifact: its title and type, an Open button for its page, and a button that sends its comments to ChatGPT.',
                 'openai/widgetCSP': { connect_domains: [], resource_domains: [] },
               },
             },

@@ -12,6 +12,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { OpenArtifactsError, PROTOCOL_MAX, PROTOCOL_MIN, type DaemonHealth, type DaemonState, type ProtocolRange } from '@openartifactsai/protocol';
+import { fetchCurrentOrLegacy, legacyUrl, markerOf, withLegacyHeaderNames, type PeerNames } from '@openartifactsai/protocol/legacy-wire';
 import { adoptLegacyEnv, homeFromEnv, resolveHome, withLegacyEnv } from './legacy.ts';
 import { compareVersions, rankRuntimes, readRuntimePin, realOrResolved, runtimeCandidates, runtimeEnv, within, type OwnRuntime, type RuntimeCandidate } from './runtimes.ts';
 
@@ -81,12 +82,44 @@ export async function readDaemon(home?: string): Promise<DaemonState | null> {
   }
   if (!state?.url || !state.pid || !alive(state.pid)) return null;
   try {
-    const response = await fetch(`${state.url}/__open-artifacts/health`, { signal: AbortSignal.timeout(1500) });
-    const body = (await response.json()) as Partial<DaemonHealth>;
-    return body?.openArtifacts === 1 ? state : null;
+    const body = await daemonHealth(state, 1500);
+    return markerOf(body) === 1 ? state : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * What each daemon this process talked to answers to (by address and process): a daemon from before 0.23 answers only
+ * `/__open-artifact/*` and `/api/open-artifact.*`. Such a daemon is still found (so a newer runtime replaces it, as any
+ * older daemon) and still called while it runs.
+ */
+const peers = new Map<string, PeerNames>();
+function peerOf(state: DaemonState): PeerNames {
+  const key = `${state.url} ${state.pid}`;
+  let peer = peers.get(key);
+  if (!peer) peers.set(key, (peer = {}));
+  return peer;
+}
+
+/**
+ * A fetch of the daemon at the path given, or at its name before 0.23 when that daemon is older; the older path is sent
+ * the request headers by their older names too (`X-Open-Artifact-*`).
+ */
+function daemonFetch(state: DaemonState, url: string, init: RequestInit & { headers?: Record<string, string> }): Promise<Response> {
+  return fetchCurrentOrLegacy(
+    (target, options) => fetch(target, target === url ? options : { ...options, headers: withLegacyHeaderNames((options?.headers ?? {}) as Record<string, string>) }),
+    url,
+    init,
+    peerOf(state),
+    legacyUrl,
+  );
+}
+
+/** The daemon's health answer (`/__open-artifacts/health`; a daemon before 0.23: `/__open-artifact/health`). */
+export async function daemonHealth(state: DaemonState, timeoutMs = 3000): Promise<Partial<DaemonHealth>> {
+  const response = await daemonFetch(state, `${state.url}/__open-artifacts/health`, { signal: AbortSignal.timeout(timeoutMs) });
+  return (await response.json()) as Partial<DaemonHealth>;
 }
 
 /** Options of {@link ensureDaemon}. */
@@ -349,11 +382,14 @@ export interface ApiOptions {
   headers?: Record<string, string>;
 }
 
-/** One Library API call (`/api/open-artifacts.<name>`) with the daemon token. Returns the parsed JSON body. */
+/**
+ * One Library API call (`/api/open-artifacts.<name>`) with the daemon token. Returns the parsed JSON body. A daemon from
+ * before 0.23 still running is called at `/api/open-artifact.<name>`.
+ */
 export async function api<T = unknown>(state: DaemonState, name: string, body?: unknown, options: ApiOptions = {}): Promise<T> {
   const url = new URL(`/api/open-artifacts.${name}`, state.url);
   for (const [key, value] of Object.entries(options.query ?? {})) if (value !== undefined) url.searchParams.set(key, value);
-  const response = await fetch(url, {
+  const response = await daemonFetch(state, url.href, {
     method: options.method ?? (body === undefined ? 'GET' : 'POST'),
     headers: { ...options.headers, Authorization: `Bearer ${state.token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),

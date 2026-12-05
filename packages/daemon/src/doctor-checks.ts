@@ -8,7 +8,7 @@
 
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { api } from '@openartifactsai/harness-kit';
+import { api, daemonHealth } from '@openartifactsai/harness-kit';
 import { HARNESS_NAME, harnessProviderRef, type DaemonHealth, type HarnessesResponse, type ModelsListResponse, type ToolDefinition } from '@openartifactsai/protocol';
 import type { DoctorCheck } from './doctor.ts';
 import { CONFORMANCE_CHECKS } from './doctor-conformance.ts';
@@ -85,7 +85,7 @@ const nodeChildren: DoctorCheck = {
     if (!state) return { status: 'n/a', message: 'The daemon is not running' };
     let health: DaemonHealth | null = null;
     try {
-      health = (await (await fetch(`${state.url}/__open-artifacts/health`, { signal: AbortSignal.timeout(3000) })).json()) as DaemonHealth;
+      health = (await daemonHealth(state, 3000)) as DaemonHealth;
     } catch {
       return { status: 'warn', message: 'The daemon did not answer its health check', fix: 'Run open-artifacts doctor again; if it persists, restart the daemon (open-artifacts daemon stop).' };
     }

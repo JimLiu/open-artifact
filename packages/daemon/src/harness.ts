@@ -18,6 +18,7 @@ import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
   HARNESS_MCP_CALL_TIMEOUT_MS,
+  LEGACY_URL_SCHEME,
   LEGACY_WAKE_SOURCE_KIND,
   WAKE_SOURCE_KIND,
   currentArtifactsUrl,
@@ -215,6 +216,16 @@ export function wakeForPeer<T extends { source?: unknown }>(conn: Pick<AdapterCo
 }
 
 /**
+ * A message as a kit from before the rename reads it: every `open-artifacts://` link spelled `open-artifact://`, the
+ * scheme that kit's `owns()` and its integrators know (an agent passes the links it was given back in its tool calls).
+ * The daemon takes either spelling in. Applied to the whole message text, so a file's content quoted in an answer reads
+ * the same way; only for a connection that came in by the older names.
+ */
+export function linksForPeer(text: string): string {
+  return text.includes('open-artifacts://') ? text.replaceAll('open-artifacts://', LEGACY_URL_SCHEME) : text;
+}
+
+/**
  * Starts the Open Artifacts Desktop app with an `open-artifacts://artifact/<id>` link, for when it is not connected:
  * `open <link>` on macOS, true when it exited 0 (the system has an app for the link). False elsewhere, and where
  * `$OPEN_ARTIFACTS_DESKTOP_LAUNCH` is `off`, `none`, `0` or `false` (tests).
@@ -306,7 +317,8 @@ class SocketConnection implements AdapterConnection {
 
   private send(message: RpcRequest | RpcResponse | { jsonrpc: '2.0'; id: null; error: { code: number; message: string } }): void {
     try {
-      this.ws.sendText(JSON.stringify(message));
+      const text = JSON.stringify(message);
+      this.ws.sendText(this.legacyNames ? linksForPeer(text) : text);
     } catch {
       /* the socket is going away; close handles it */
     }

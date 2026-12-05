@@ -146,6 +146,9 @@ test('remote types: reachable, actions listed, deny warned with the fallback, un
       got.push({ method: req.method ?? '', path, auth: req.headers.authorization, body });
       if (path === '/r/__open-artifacts/health') return void res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"openArtifacts":1}');
       if (path === '/r/__open-artifacts/actions') return void res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"actions":[{"name":"stamp","title":"Stamp","effect":"read"}]}');
+      // A type server built before 0.23: only the older paths.
+      if (path === '/o/__open-artifact/health') return void res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"openArtifact":1}');
+      if (path === '/o/__open-artifact/actions') return void res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"actions":[{"name":"stamp","title":"Stamp","effect":"read"}]}');
       res.writeHead(404).end();
     });
   });
@@ -164,6 +167,7 @@ test('remote types: reachable, actions listed, deny warned with the fallback, un
   };
   add('farfar', { url: `http://0.0.0.0:${port}/r/{id}`, open: true, actions: true });
   add('gonegone', { url: `http://0.0.0.0:${downPort}/g/{id}`, open: true });
+  add('oldfar', { url: `http://0.0.0.0:${port}/o/{id}`, open: true, actions: true });
   const host = await createHarness({ harness: 'denyapp', home: TEST_HOME, autoStart: false, embed: { origins: ['http://127.0.0.1:2'], remote: 'deny' }, open: () => true });
   try {
     await host.ready();
@@ -172,6 +176,8 @@ test('remote types: reachable, actions listed, deny warned with the fallback, un
     assert.ok(lines.some((l) => /^ok Remote type farfar \(http:\/\/0\.0\.0\.0:\d+\) answers/.test(l)), lines.join('\n'));
     assert.ok(lines.some((l) => /^ok Remote type farfar: \/r\/__open-artifacts\/actions lists 1 action$/.test(l)), lines.join('\n'));
     assert.ok(lines.some((l) => /^fail Remote type gonegone .* could not be reached/.test(l)), lines.join('\n'));
+    assert.ok(lines.some((l) => /^ok Remote type oldfar \(http:\/\/0\.0\.0\.0:\d+\) answers \(\/o\/__open-artifacts\/health 200\)$/.test(l)), lines.join('\n'));
+    assert.ok(lines.some((l) => /^ok Remote type oldfar: \/o\/__open-artifacts\/actions lists 1 action$/.test(l)), lines.join('\n'));
     const deny = report.findings.find((f) => f.status === 'warn' && /farfar/.test(f.message));
     assert.match(deny?.message ?? '', /embed\.remote deny.*they open in the link/);
     assert.equal(report.ok, false);
@@ -188,6 +194,7 @@ test('remote types: reachable, actions listed, deny warned with the fallback, un
     host.close();
     rmSync(join(types, 'farfar'), { recursive: true, force: true });
     rmSync(join(types, 'gonegone'), { recursive: true, force: true });
+    rmSync(join(types, 'oldfar'), { recursive: true, force: true });
     stub.close();
   }
   const none = await runDoctor({ checks: REMOTE_CHECKS });
