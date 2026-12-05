@@ -75,9 +75,43 @@ function pageSocket(port: number, url: string, origin: string): Promise<{ socket
   });
 }
 
+/**
+ * Servers made by `make` listening at one port on 127.0.0.1 and on ::1, each address exactly (127.0.0.1 alone where
+ * there is no IPv6), so both `localhost` (whichever address it resolves to) and {@link call}'s 127.0.0.1 reach them.
+ *
+ * Not one server on every interface (`listen(0)`): a port another program listens on at 127.0.0.1 alone may be given
+ * to it all the same, and what is sent to 127.0.0.1 then reaches that program. 2026-12-04, macOS: the first request
+ * sent to 127.0.0.1 here was answered 404 by a desktop app, and once by a headless Chrome of another test run. An exact
+ * address is never given out twice, and nobody can listen on it after: the port's loopback addresses are these servers'.
+ */
+async function listenOnLoopback(make: () => Server): Promise<{ port: number; servers: Server[] }> {
+  const listen = (server: Server, port: number, address: string): Promise<NodeJS.ErrnoException | null> =>
+    new Promise((done) => {
+      server.once('error', done);
+      server.listen(port, address, () => {
+        server.off('error', done);
+        done(null);
+      });
+    });
+  for (let attempt = 1; ; attempt++) {
+    const v4 = make();
+    const refused = await listen(v4, 0, '127.0.0.1');
+    if (refused) throw refused;
+    const { port } = v4.address() as AddressInfo;
+    const v6 = make();
+    const taken = await listen(v6, port, '::1');
+    if (!taken) return { port, servers: [v4, v6] };
+    if (taken.code === 'EADDRNOTAVAIL' || taken.code === 'EAFNOSUPPORT') return { port, servers: [v4] };
+    // Another program listens on ::1 at that port: another port.
+    await new Promise<void>((done) => v4.close(() => done()));
+    if (attempt === 20) throw taken;
+  }
+}
+
 describe('Link on a Node host, end to end', () => {
   let dir: string;
-  let server: Server;
+  /** The server, on 127.0.0.1 and on ::1 ({@link listenOnLoopback}). */
+  let servers: Server[] = [];
   let port: number;
   let app: string;
   let config: HostConfig;
@@ -111,16 +145,17 @@ describe('Link on a Node host, end to end', () => {
     await mkdir(join(uiDir, 'shell'), { recursive: true });
     await mkdir(join(uiDir, 'home'), { recursive: true });
 
-    // The server first (on every interface, so `localhost` reaches it either way): its port is in the origins.
+    // The server first (on both loopback addresses, so `localhost` reaches it either way): its port is in the origins.
     let route: ReturnType<typeof dispatchByHost> | null = null;
-    server = createServer({ requestTimeout: 0 }, (req, res) => (route ? route.request(req, res) : res.writeHead(503).end()));
-    server.on('upgrade', (req, socket, head) => {
-      upgraded.add(socket);
-      socket.on('close', () => upgraded.delete(socket));
-      route?.upgrade(req, socket, head);
-    });
-    await new Promise<void>((done) => server.listen(0, done));
-    port = (server.address() as AddressInfo).port;
+    ({ port, servers } = await listenOnLoopback(() => {
+      const server = createServer({ requestTimeout: 0 }, (req, res) => (route ? route.request(req, res) : res.writeHead(503).end()));
+      server.on('upgrade', (req, socket, head) => {
+        upgraded.add(socket);
+        socket.on('close', () => upgraded.delete(socket));
+        route?.upgrade(req, socket, head);
+      });
+      return server;
+    }));
     app = `http://localhost:${port}`;
     config = parseConfig({ OA_APP_ORIGIN: app, OA_CONTENT_ORIGIN: `http://{id}.content.localhost:${port}`, OA_SIGNING_KEYS: 'e'.repeat(40), OA_OWNER_KEY: 'owner-key-for-the-link-e2e-0123456789' });
 
@@ -148,8 +183,8 @@ describe('Link on a Node host, end to end', () => {
     stopLink?.();
     // A test that failed before step 10 leaves the page's socket open.
     for (const socket of upgraded) socket.destroy();
-    server.closeAllConnections();
-    await new Promise<void>((done) => server.close(() => done()));
+    for (const server of servers) server.closeAllConnections();
+    await Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
     await rooms.stop();
     driver.close();
     await rm(dir, { recursive: true, force: true });
