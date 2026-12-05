@@ -45,6 +45,11 @@ export const PATHS = Object.freeze({
    * `@openartifactsai/library-page/library`), forwarded with the method the table gives; the daemon's JSON answer.
    */
   settings: `${ROUTE_BASE}.settings`,
+  /**
+   * POST with `{ url }`: a copy of an artifact shared to the web, from its link, made where the daemon puts new ones
+   * (`artifacts.import`); the copy in the page shape ({@link PageArtifact}). A failure has the daemon's `code`.
+   */
+  importLink: `${ROUTE_BASE}.import-link`,
 });
 
 /** This plugin's newer release, which the browser half installs over it. */

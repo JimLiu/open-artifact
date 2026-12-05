@@ -96,7 +96,14 @@ link. A share stopped elsewhere (at the service's site or from another computer)
 While a share allows copies, its page offers **Make a copy**. It gives the person a short prompt to paste into an agent
 app that has Open Artifacts; the prompt carries the share's copy link, `https://openartifacts.net/a/<id>/copy`. The
 agent makes the copy from it (`Artifact {action: "import", source: "<copy link>"}`) and it opens for the person. Make a
-copy still offers the files as a `.zip` to download, for someone without such an app.
+copy also offers the files as a `.zip` to download, for someone without Open Artifacts.
+
+Without an agent, make the copy on the home page (`open-artifacts open`, the library page Open Artifacts Desktop shows
+as its home tab too). **Import from link** (the link button at the top of the library; in Desktop also **File > Import
+from Link…**) asks for the link, either the copy link or the share page's own address, and **Make a copy** makes the
+copy in your Open Artifacts folder and opens it. A link pasted on the page outside any field, or dragged onto it, opens
+the same dialog with the link in it; nothing is copied until you choose Make a copy. A copy that cannot be made says
+why in the dialog, or in a notice when the dialog was closed meanwhile.
 
 From the command line:
 

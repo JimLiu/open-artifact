@@ -52,8 +52,8 @@ The real mouse (`page.click`, `clickTimes`, `rightClick`, `hover`, `dragMouse`, 
 "Anyone with the link" (on `127.0.0.1`, with `approve` for a sign-in, `failNext` to make one request fail, `holdUploads` to keep an upload
 under way, `takeDown` for a share the service removes and `restore` for one it brings back). It serves the copy links too
 (`/a/<id>/copy`, `/a/<id>/copy.json`), each live revision's files from a content origin of its own on `127.0.0.1`, and
-lists the requests made there (`contentRequests`). The daemon's unit tests, `shell-web-share.test.mjs` and
-`share-copy.test.mjs` use it. Nothing calls the real service.
+lists the requests made there (`contentRequests`). The daemon's unit tests, `shell-web-share.test.mjs`,
+`share-copy.test.mjs` and `library-import-link.test.mjs` use it. Nothing calls the real service.
 
 `lib/fake-claude-server.mjs` is a fake of claude.ai's shared artifacts, what `open-artifacts import` reads to copy a
 design canvas shared there (on `127.0.0.1`). `add` serves an artifact: its page (`/artifact/<id>`) names a content
@@ -417,6 +417,7 @@ whether it carried a token or a cookie (`requests`). `claude-import.test.mjs` us
 
 - A real daemon, started in the test's own process from source in a temporary home, and no agent session.
 - The home page (the library page, at `/`): its **Docs** tile makes an untitled doc and opens the Shell on the doc's editor, not the empty state, and the doc has `doc/doc.json` and no owner; its **Design** tile makes an untitled design, owned by nobody, that opens on the empty state.
+- Its **New** button (+), at the end of the tab row, lists the types only, the same as the tiles (no **New session**: this page starts none); **Sheets** from it makes an untitled sheet, owned by nobody, and opens its editor.
 - An empty whiteboard opens on the empty state with its hand-over prompt; **Start blank** opens its editor. An empty design shows no **Start blank**; its hand-over prompt tells the agent to ask the person what it should be when nothing says, and what the person types in **What should it be?** goes before that prompt. The prompt ends telling an agent on another home not to adopt the folder; the command line on a home of its own (its own daemon) adopting the url the prompt names is told the artifact is another home's (`not_found`, "Do not adopt the artifact's folder"), makes nothing there, and leaves the folder's `.artifact.json` and the artifact's owner as they were.
 - A Design System made blank opens on its welcome page; **Start by hand** brings its Colors section into view.
 - A blank doc no session owns: with no session online, its Ask pane offers the take-over prompt; a message sent from it waits in the unowned inbox, and a session that adopts the doc later gets it in that call's result, once.
@@ -600,6 +601,13 @@ whether it carried a token or a cookie (`requests`). `claude-import.test.mjs` us
 - `Artifact {action: "import", source}` over `/mcp` in the host's session: the result has `open: "now"`, the host is asked to show the copy at its `view_url`, and the session lists it.
 - In Chrome, the copy's page shows its slide.
 - Copies turned off (`share <id> --no-copy`): `copy_not_allowed` with a fix, no file read and nothing written. Sharing stopped (`share <id> --stop`): the command says nothing is shared at the link and exits 1.
+
+**Importing from a link on the home page** (`library-import-link.test.mjs`, Chrome only)
+
+- A real daemon from source in a temporary `OPEN_ARTIFACTS_HOME` and `HOME` on a free port, its `share.endpoint` the fake share service; a host connects with `createHarness` and makes a page, and the person shares it (`open-artifacts account login`, `open-artifacts share <id> --yes`). No agent makes the copies: the person does, on the daemon's `/`.
+- The library's **Import from link** opens a dialog whose input has the keyboard. **Make a copy** is off with no link; `hello` shows the hint ("This is not the link of an artifact shared to the web.") and keeps it off; the copy link turns it on, and Enter makes the copy: a new artifact with the page's file, byte for byte, and a marker with a new id, which opens in the page's place (`/a/<id>`). The daemon log has the audit line naming the link.
+- Copies turned off (`share <id> --no-copy`): the dialog says "Its owner does not allow copies of it." as an alert, the input has the keyboard again with the link in it, no file is read, nothing is added and the page stays on `/`. Escape closes the dialog.
+- A paste on the page with nothing focused: other text does nothing; the share page link (with spaces around it) opens the dialog with the link in it, Make a copy on. A click on the scrim closes it. The copy link dropped as `text/uri-list` (past a `#` comment line) opens it too, the page taking the drag and the drop; Cancel closes it.
 
 **Copying a design canvas shared on claude.ai** (`claude-import.test.mjs`; the third case in Chrome)
 

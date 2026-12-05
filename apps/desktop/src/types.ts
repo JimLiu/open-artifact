@@ -4,7 +4,8 @@ import type { TabStatus } from './tabs.ts';
 export type Log = (line: string) => void;
 export type MaybePromise<T> = T | Promise<T>;
 export type Unsubscribe = () => void;
-export type Reply<T> = { ok: true; value: T } | { ok: false; error: string };
+/** An answer across the bridge: the value, or the error's words and, when it has one, its code (the daemon's `not_found`, …). */
+export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; code?: string };
 export interface SavedState {
   state: 'saved' | 'saving' | 'unsaved' | 'reconnecting' | 'readonly';
   leaveLosesWork: boolean;

@@ -86,7 +86,7 @@ export type LibraryClient = ReturnType<typeof libraryClient>;
  * routes of its table (`SETTINGS_ROUTES`) the same way, by name, never `runtime.update`.
  */
 import { artifactList, deleteAnswer, pageView, SETTINGS_ROUTES, settingsRouteOf, type SettingsRoute } from '@openartifactsai/library-page/library';
-import { LIBRARY_ROUTES, builtinStartOf } from '@openartifactsai/protocol';
+import { LIBRARY_ROUTES, builtinStartOf, parseWebShareCopyLink } from '@openartifactsai/protocol';
 import { artifactIdOf } from './navigation.ts';
 
 /** The harness this app is to the daemon: an artifact a session of it owns would be its own (it attaches none). */
@@ -95,6 +95,8 @@ export const HARNESS = 'open-artifacts-desktop';
 const TITLE_MAX = 300;
 /** A trash entry's name: what `artifacts.delete` answers (`deleted`), the id or a folder name. */
 const TRASH_NAME = /^[A-Za-z0-9._-]{1,200}$/;
+/** The longest link the page may import from. */
+const LINK_MAX = 2048;
 
 export class LibraryError extends Error {
   status: number;
@@ -124,6 +126,15 @@ export function patchArg(value: unknown) {
   }
   if (!Object.keys(out).length) throw new LibraryError('nothing to change');
   return out;
+}
+
+/** A link the page sent to import from: the link of an artifact shared to the web, trimmed, or a throw (`invalid_argument`). */
+export function linkArg(value: unknown) {
+  const link = typeof value === 'string' ? value.trim() : '';
+  if (!link || link.length > LINK_MAX || !parseWebShareCopyLink(link)) {
+    throw new LibraryError('This is not the link of an artifact shared to the web.', { code: 'invalid_argument' });
+  }
+  return link;
 }
 
 /** What `create` takes from the page: a type id and an optional title. */
@@ -260,6 +271,15 @@ export function libraryClient({ state, fetchImpl = fetch }: { state: () => { url
       const made = await call(LIBRARY_ROUTES.import, { method: 'POST', query: { name }, body: bytes, contentType: 'application/zip' });
       if (typeof made?.id !== 'string' || !made.id) throw new LibraryError('the daemon imported no artifact');
       return made;
+    },
+    /**
+     * "Import from link": a copy of an artifact shared to the web, from its link (checked by `linkArg` first), made
+     * where the daemon puts new ones (`artifacts.import` with its `url`). A failure carries the daemon's code.
+     */
+    async importLink(url: string) {
+      const made = await call(LIBRARY_ROUTES.import, { body: { url } });
+      if (typeof made?.id !== 'string' || !made.id) throw new LibraryError('the daemon imported no artifact');
+      return pageView(made, HARNESS);
     },
     /** The artifact's folder was moved to `folder` (`artifacts.relocate`). */
     async relocate(id: string, folder: string) {

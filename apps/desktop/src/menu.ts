@@ -141,6 +141,7 @@ export function menuTemplate({
         sep,
         command('open-folder', t('menu.openFolder'), { accelerator: 'CmdOrCtrl+O' }),
         command('import', t('menu.import'), { accelerator: 'CmdOrCtrl+Shift+O' }),
+        command('import-link', t('menu.importLink')),
         sep,
         command('reveal', t('menu.reveal'), { accelerator: 'CmdOrCtrl+Alt+R' }),
         command('move', t('menu.move')),

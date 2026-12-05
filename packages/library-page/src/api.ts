@@ -21,6 +21,12 @@ export interface PageApi {
   thumbnailUrl(id: string, version: string): string;
   /** The library's events; the returned function stops them. Null where the browser has no EventSource. */
   events(onEvent: () => void, onError: () => void): (() => void) | null;
+  /**
+   * Makes a copy of an artifact shared to the web from its link (its page's Make a copy link, or the page's own
+   * address) in the library, where new artifacts go, and answers with the copy. A failure throws an error with the
+   * daemon's code (`RouteError`: `not_found`, `copy_not_allowed`, …). Without it the page offers no import from a link.
+   */
+  importLink?(link: string): Promise<PageArtifact>;
 }
 
 /** One settings call: its query (a GET's search parameters) and its JSON body (a POST's). */

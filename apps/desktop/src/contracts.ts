@@ -53,7 +53,7 @@ export interface DesktopState extends TabsSnapshot {
   overlay: boolean;
 }
 export type PageCommand =
-  | { name: 'new-dialog' | 'service' | 'servers'; arg?: never }
+  | { name: 'new-dialog' | 'import-link' | 'service' | 'servers'; arg?: never }
   /** The home tab's settings view, at `section` (General when none). */
   | { name: 'settings'; arg?: { section: string } }
   | { name: 'install-app'; arg: { id: string } }
@@ -229,6 +229,8 @@ export interface DesktopBridge {
     update(id: string, patch: { title?: string; pinned?: boolean }): Promise<Reply<PageArtifact>>;
     remove(id: string): Promise<Reply<DeleteAnswer>>;
     restore(trash: string): Promise<Reply<PageArtifact>>;
+    /** A copy of an artifact shared to the web, from its link; a failure carries the daemon's code. */
+    importLink(url: string): Promise<Reply<PageArtifact>>;
     create(type: string, title?: string): Promise<Reply<{ id: string; title: string }>>;
     capture(id: string, type: string): Promise<Reply<Uint8Array<ArrayBuffer>>>;
     saveThumbnail(id: string, version: string, jpeg: Uint8Array<ArrayBuffer>): Promise<Reply<string | null>>;
@@ -301,6 +303,7 @@ export interface DesktopIpc {
   'library:update': DesktopBridge['library']['update'];
   'library:remove': DesktopBridge['library']['remove'];
   'library:restore': DesktopBridge['library']['restore'];
+  'library:import-link': DesktopBridge['library']['importLink'];
   'library:create': (request: { type: string; title?: string }) => ReturnType<DesktopBridge['library']['create']>;
   'library:capture': DesktopBridge['library']['capture'];
   'library:save-thumbnail': DesktopBridge['library']['saveThumbnail'];

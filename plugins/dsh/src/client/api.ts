@@ -3,18 +3,18 @@
  * own pages call their routes, so the page works under whatever prefix the app is served at.
  */
 import type { ChangelogReader, PageApi, SettingsApi } from '@openartifactsai/library-page';
-import type { ChangelogAnswer } from '@openartifactsai/library-page/library';
+import { RouteError, type ChangelogAnswer } from '@openartifactsai/library-page/library';
 import { PATHS, type ArtifactList, type DeleteAnswer, type OpenAnswer, type PageArtifact } from '../shared/routes.ts';
 
 /** A route path as the page fetches it. */
 export const routeUrl = (path: string, params?: Record<string, string>): string =>
   `${path.slice(1)}${params ? `?${new URLSearchParams(params)}` : ''}`;
 
-/** One route call: its JSON answer, or a throw with the route's words. */
+/** One route call: its JSON answer, or a throw with the route's words and the daemon's code (a `RouteError`). */
 async function call<T>(path: string, params: Record<string, string>, init: RequestInit = { method: 'POST' }): Promise<T> {
   const response = await fetch(routeUrl(path, params), init);
-  const body = (await response.json().catch(() => ({}))) as T & { error?: unknown };
-  if (!response.ok) throw new Error(typeof body.error === 'string' ? body.error : `HTTP ${response.status}`);
+  const body = (await response.json().catch(() => ({}))) as T & { error?: unknown; code?: unknown };
+  if (!response.ok) throw new RouteError(typeof body.error === 'string' ? body.error : `HTTP ${response.status}`, typeof body.code === 'string' ? body.code : undefined);
   return body;
 }
 
@@ -36,6 +36,7 @@ export const httpApi: PageApi = {
   update: (id, patch) => call<PageArtifact>(PATHS.update, { id }, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) }),
   remove: (id) => call<DeleteAnswer>(PATHS.delete, { id }),
   restore: (trash) => call<PageArtifact>(PATHS.restore, { trash }),
+  importLink: (link) => call<PageArtifact>(PATHS.importLink, {}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: link }) }),
   async saveThumbnail(id, version, jpeg) {
     const out = await call<{ thumbnail?: unknown }>(PATHS.thumbnail, { id, v: version }, {
       method: 'POST',

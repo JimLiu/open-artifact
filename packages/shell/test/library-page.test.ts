@@ -125,6 +125,35 @@ describe('library page: daemon API', () => {
     assert.deepEqual((await api.list()).artifacts.map((a) => [a.id, a.sessionId]), [['mine', 'dsh-session'], ['theirs', '']]);
   });
 
+  it('imports from a link: POSTs the url to artifacts.import, and answers with the copy in the page shape', async () => {
+    const { fetcher, calls } = fakeFetch({ 'artifacts.import': { ...(artifact('copy_1') as object), files: 3, bytes: 120, copied_from: 'https://openartifacts.net/a/x' } });
+    const made = await daemonApi(fetcher).importLink!('https://openartifacts.net/a/abcdefghij0123456789/copy');
+    assert.equal(made.id, 'copy_1');
+    assert.equal(made.type, 'slides');
+    assert.equal(made.sessionId, '');
+    assert.deepEqual(
+      calls.map((c) => [c.url, c.init?.method]),
+      [['/api/open-artifacts.artifacts.import', 'POST']],
+    );
+    assert.deepEqual(bodyOf(calls[0]!), { url: 'https://openartifacts.net/a/abcdefghij0123456789/copy' });
+  });
+
+  it("throws the daemon's error code beside its words", async () => {
+    const fetcher = (async () =>
+      new Response(JSON.stringify({ code: 'copy_not_allowed', message: 'The owner does not allow copies.', fix: 'Ask the owner.' }), {
+        status: 403,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch;
+    await assert.rejects(daemonApi(fetcher).importLink!('https://openartifacts.net/a/abcdefghij0123456789'), {
+      name: 'RouteError',
+      code: 'copy_not_allowed',
+      message: 'The owner does not allow copies.',
+    });
+    // An answer that is not JSON: the status, and no code.
+    const bare = (async () => new Response('down', { status: 502 })) as typeof fetch;
+    await assert.rejects(daemonApi(bare).importLink!('https://openartifacts.net/a/abcdefghij0123456789'), { message: 'HTTP 502', code: undefined });
+  });
+
   it('addresses thumbnails by id and version', () => {
     assert.equal(daemonApi(fakeFetch({}).fetcher).thumbnailUrl('art_1', '7'), '/api/open-artifacts.artifacts.thumbnail?id=art_1&v=7');
   });
