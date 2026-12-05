@@ -25,7 +25,7 @@
 
 | 工具 | 支持的动作（action） | 用途 |
 | --- | --- | --- |
-| `Artifact` | `quickstart`、`list`、`publish`、`read`、`open`、`call`、`adopt`、`delete`、`share` | 发现类型和已有作品、创建/更新项目文件、调用类型专属动作（`check`、`upload`、`context`、`snapshot`、`read`、`update`、`export`、`import`、`asking` 等）、打开页面或面板。 |
+| `Artifact` | `quickstart`、`list`、`publish`、`read`、`open`、`call`、`adopt`、`import`、`delete`、`share` | 发现类型和已有作品、创建/更新项目文件、调用类型专属动作（`check`、`upload`、`context`、`snapshot`、`read`、`update`、`export`、`import`、`asking` 等）、打开页面或面板、用复制链接在本机复制一份分享到网上的作品（`import`）。 |
 | `ArtifactData` | `get`、`list`、`query`、`set`、`update`、`delete`、`str_replace`、`batch` | 读写 `db` 文档库类型（`whiteboard`、`data`、`motion`）的 JSON 文档，支持原子批处理。 |
 | `ArtifactComments` | `read`、`reply`、`resolve`、`reopen`、`wait` | 读取评论线程、以 Agent 身份回复、标记已解决/重新打开，或阻塞等待页面发来的评论。 |
 | `ShowArtifact` | `{url?}` | *仅在支持 MCP Apps（`io.modelcontextprotocol/ui`）的应用中可见。* 将作品实时页面嵌入应用中；省略 `url` 时（例如从 Antigravity 左侧边栏或侧边面板 `+` 菜单直接打开）打开 Open Artifacts 作品库：与 DSH 和 Desktop 相同的作品库页面，点卡片在同一视图里打开作品（带返回作品库的 **Library** 按钮），点类型卡片新建一个作品。应用不让页面在卡片里显示时（Codex 的卡片只显示 https 页面，本机页面会被拒绝），卡片会立刻说明情况，并给出“在浏览器中打开”（Open in browser）和可复制的页面地址。 |
@@ -160,6 +160,13 @@ open-artifacts types pack <id|文件夹> [--out <文件|文件夹>]             
 安装、更新、卸载类型（`open-artifacts types install | update | uninstall`）由用户决定：请用户在自己的终端或首页的
 **设置 → 类型**里操作。`open-artifacts import <zip>` 把另一台电脑上的作品压缩包导进来；返回 `type_missing` 时会写明要先
 安装哪个类型，`type_mismatch` 表示这里有一个同 id 的不同类型。
+
+复制链接（`https://openartifacts.net/a/<id>/copy`，或分享页面的链接 `https://openartifacts.net/a/<id>`）是别人分享到网上的作品。
+`Artifact {action: "import", source: "<链接>"}` 会在本机做一份副本：这台电脑上的一个新作品，归你的会话，并为用户打开
+（`open: "never"` 则不打开；`folder` 和 `location` 决定放在哪里，和 `publish` 一样）。答复和创建的答复同一个形状，另有
+`copied_from`（分享页面）和 `files`；回复里用一句话说明复制了什么，并附上它的 `view_url`。以下情况会被拒绝，并且什么都不写：
+`copy_not_allowed`（所有者关闭了复制）、`not_found`（分享已停止或链接不对）、`removed`（分享服务下架了它）、`type_missing`。
+在终端里用 `open-artifacts import <复制链接>` 效果相同。制作副本不会分享任何东西（见[把作品分享到网上](sharing.zh-CN.md#复制分享出来的作品)）。
 
 ## 6. 安全与权限边界
 

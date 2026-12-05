@@ -2,7 +2,7 @@
 
 [English](share-service.md)
 
-`open-artifacts share` 和 `open-artifacts account`（[把作品分享到网上](../sharing.zh-CN.md)）背后的东西：Shell 或命令行驱动的 daemon 路由、它发出的事件、它保存的内容，以及它调用的分享服务的 HTTP API。类型在 `packages/protocol/src/share.ts`；客户端在 `packages/daemon/src/web-share*.ts`。
+`open-artifacts share` 和 `open-artifacts account`（[把作品分享到网上](../sharing.zh-CN.md)）背后的东西：Shell 或命令行驱动的 daemon 路由、它发出的事件、它保存的内容，以及它调用的分享服务的 HTTP API；还有怎样从分享的复制链接做出副本（`Artifact import`、`open-artifacts import <复制链接>`）。类型在 `packages/protocol/src/share.ts`；客户端在 `packages/daemon/src/web-share*.ts`，副本在 `packages/daemon/src/share-copy.ts`。
 
 ## daemon 的路由
 
@@ -71,5 +71,32 @@
 | `GET`、`PATCH`、`DELETE /shares/<id>`；`GET /shares[?all=1]` | 读取、修改（`title`、`allow_copy`）、停止、列出。 |
 
 清单列出每个文件的 `path`、`size` 和 `sha256`，上传文件还有 `source` 和 `content_type`；它从不包含本机上的路径。上传文件的认法和类型服务器一样：`_blobs/<id>.<ext>`，或旁边有记录文件 `_blobs/<id>.json` 的裸文件 `_blobs/<id>`（`<id>` 是 32 个小写十六进制字符）。它列在 `_blob/<id>`，`source` 是它在文件夹里的路径，`content_type` 是类型服务器提供它时用的媒体类型（小写、不带参数）：`<id>.<ext>` 按扩展名；裸文件用记录里的 `contentType`，但只限白板接受的类型（PNG、JPEG、WebP、GIF、MP4、WebM、QuickTime），其他情况、包括记录读不出来时，都是 `application/octet-stream`。`_blobs/` 里的其他文件（裸上传文件的记录、同一个 id 的第二个文件）列在各自原来的路径上，所以一个 id 在 `_blob/<id>` 上不会有两个文件。以下路径会被拒绝（客户端会把它排除）：为空或超过 512 字节（UTF-8）；以 `/` 开头或结尾；有空的、`.` 或 `..` 段，或以点开头的段；含反斜杠或控制字符；以 `_oa/` 或 `_share/` 开头（不分大小写）。小写并做 Unicode NFC 后相同的两个路径不能同时分享。
+
+## 复制链接
+
+所有者允许复制的分享有一个复制链接 `<分享页面>/copy`（`https://openartifacts.net/a/<id>/copy`，`<id>` 是 20 个 `[a-z0-9]` 字符）。分享页面上的**复制一份**（英文界面是 Make a copy）把它放在一段提示里，让人粘贴到装有 Open Artifacts 的 agent 应用里。没有 Open Artifacts 的人打开这个链接，会得到一段纯文本，说明它是什么、怎样做副本；Open Artifacts 读的是 `<分享页面>/copy.json`：
+
+```json
+{ "share": "<id>", "url": "<分享页面>", "title": "…", "type": "slides", "updated_at": "…",
+  "content": "https://<content id>.openartifacts.net", "manifest": "https://<content id>.openartifacts.net/_share/manifest.json" }
+```
+
+或者一个失败：`not_found`（`404`：没有这个分享，或它不在上线状态）、`removed`（`410`：被服务下架）、`copy_not_allowed`（`403`：所有者关闭了复制）。
+
+客户端做的事（`fetchSharedCopy`；`parseWebShareCopyLink` 解析链接）：
+
+1. 它接受 `<分享页面>/copy`、`<分享页面>/copy.json` 或分享页面本身，结尾有没有斜杠都行，查询串和片段会被忽略；任何 `https` 主机都可以，纯 `http` 只限回环主机。其他的都是 `invalid_argument`。它从链接自己的源读取 `copy.json`。
+2. `content` 必须是 `https` 源（纯 `http` 只限回环主机），`manifest` 必须是它上面的地址。客户端先读清单，再从 `content` 按各自的 `path`（每一段都做百分号编码）读每个文件，同时最多 6 个，带 `sec-fetch-dest: empty`（浏览器会当作页面显示的路径，内容源只回应这样的请求），并把每个文件的大小和 sha256 与清单核对。
+3. 不跟随任何重定向（`download_failed`），除了请求本身什么都不发：没有令牌，没有 cookie。每个回答都有时间限制（`copy.json` 和清单各 30 秒，每个文件两分钟：`timeout`），副本也有限制（65,534 个文件，单个文件 256 MiB，总共 1,472 MiB：`too_large`）。对不上的文件是 `checksum_mismatch`。任何失败都会停止复制，什么都不写。
+4. 文件写到它们在文件夹里的路径（有 `source` 用 `source`，否则用 `path`；列在多个地址上的同一个上传文件只写一次），再加一个 `.artifact.json`，写着清单的 `type`，以及给出时把 `type_release` 写成 `release`。然后这个文件夹按导入作品压缩包的方式加进来：同样的检查，这台电脑上得有能打开它的类型（`type_missing`），一个新 id。分享自身的东西一样不带：副本没有 `share` 记录、历史和评论。daemon 日志里有一行 `audit:`，写明链接、分享页面和是谁要求的。
+
+两个入口：
+
+| 入口 | 请求 | 答复 |
+| --- | --- | --- |
+| `Artifact {action: "import", source, folder?, location?, open?}` | 工具调用（类别 `write`；需要 `create`）。`open: "now"`（默认）在调用方的应用里显示副本；`"never"` 不打开。 | 和创建的答复一样：`url`、`root`、`view_url`、`title`、`type`、`files`、`bytes`、`copied_from`（分享页面），显示了时有 `open`，以及 `note`、`next`。副本归这个会话。 |
+| `artifacts.import` | `POST` JSON `{ url, folder? }`（`open-artifacts import <复制链接> [--folder <dir>]`）；和导入压缩包一样，来自页面源的请求会被拒绝。 | `201`，带作品的视图、`files`、`bytes` 和 `copied_from`。 |
+
+站点的托管 MCP 对 `Artifact import` 回答 `unsupported`：副本要在想要它的那个人的电脑上做。
 
 测试使用运行在 `127.0.0.1` 上的假服务（`e2e/lib/fake-share-server.mjs`）；没有任何测试调用真实服务。

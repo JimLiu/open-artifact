@@ -64,7 +64,7 @@ and the command ends with the link.
 
 | Option | Means |
 | --- | --- |
-| `--no-copy` / `--copy` | Whether viewers may copy it into their own Open Artifacts. |
+| `--no-copy` / `--copy` | Whether viewers may copy it into their own Open Artifacts ([Make a copy](#making-a-copy-of-a-shared-artifact) on its page). |
 | `--auto on` / `--auto off` | Update the share by itself 30 seconds after you stop changing the artifact, at most once a minute. Off by default. |
 | `--update` | Send a new revision now. Only files that changed are uploaded; the service keeps the rest. |
 | `--status` | Show the link, when it was last updated, and its settings. For a share the service took down, it asks the service again and says why, and whether it was restored. |
@@ -90,6 +90,31 @@ so, with the reason the service gives, and this computer remembers it across res
 again. If the service later restores the share, sharing the artifact again (`open-artifacts share <id>`, or Share in
 the panel) sends its files to the same share, and the same link works again. Otherwise sharing it again makes a new
 link. A share stopped elsewhere (at the service's site or from another computer) always gets a new link.
+
+## Making a copy of a shared artifact
+
+While a share allows copies, its page offers **Make a copy**. It gives the person a short prompt to paste into an agent
+app that has Open Artifacts; the prompt carries the share's copy link, `https://openartifacts.net/a/<id>/copy`. The
+agent makes the copy from it (`Artifact {action: "import", source: "<copy link>"}`) and it opens for the person. Make a
+copy still offers the files as a `.zip` to download, for someone without such an app.
+
+From the command line:
+
+```bash
+open-artifacts import https://openartifacts.net/a/<id>/copy               # into your Open Artifacts folder
+open-artifacts import https://openartifacts.net/a/<id> --folder ./deck    # the share page's own link works too
+```
+
+- The copy is a new artifact of this computer, with an id of its own. Nothing of the share comes along (no link back,
+  no history, no comments), and the copy is not shared: changing it changes nothing on the web.
+- It is made from the share's current files, as the share service serves them. Each file's size and sha256 are checked
+  against the share's list, and any failure (a file that does not match, a link that stopped answering, a copy over
+  the size limits) writes nothing.
+- A type of this computer must open it: the copy of a type you do not have is refused (`type_missing`).
+- It is refused when the owner turned copies off (`copy_not_allowed`), sharing stopped (`not_found`) or the share
+  service took the share down (`removed`).
+- Making a copy needs no account and no sign-in. Only the requests themselves go to the service: no token, no cookie.
+  Any `https` share service works; plain `http` only on this computer (`localhost`, `127.0.0.1`).
 
 ## Settings
 
@@ -124,3 +149,6 @@ page, and writes each share, update, stop, settings change, sign-in and sign-out
 - Deleting a shared artifact does not take its link down: the delete answer says so (`web_share`). Tell the person; only
   they can stop it.
 - You may read the state: `open-artifacts share <id> --status --json`.
+- A copy link (`https://…/a/<id>/copy`, or a share page's link `https://…/a/<id>`) the person gives you is an artifact
+  someone shared: `Artifact {action: "import", source: "<the link>"}` makes a local copy of it and opens it for them.
+  Making a copy shares nothing.

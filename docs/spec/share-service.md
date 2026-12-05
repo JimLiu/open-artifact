@@ -4,8 +4,9 @@
 
 What sits under `open-artifacts share` and `open-artifacts account` ([Sharing an artifact to the web](../sharing.md)):
 the daemon's routes a Shell or a command line drives, the events it sends, what it keeps, and the HTTP API of the share
-service it calls. The types are in `packages/protocol/src/share.ts`; the client is
-`packages/daemon/src/web-share*.ts`.
+service it calls; and how a copy is made from a share's copy link (`Artifact import`, `open-artifacts import <copy
+link>`). The types are in `packages/protocol/src/share.ts`; the client is `packages/daemon/src/web-share*.ts` and, for
+copies, `packages/daemon/src/share-copy.ts`.
 
 ## The daemon's routes
 
@@ -94,5 +95,49 @@ one id never has two files at `_blob/<id>`. A path is refused (and left out by t
 512 bytes of UTF-8, starts or ends with `/`, has an empty, `.` or `..` segment or one starting with a dot, has a
 backslash or control character, or starts with `_oa/` or `_share/` (in any case). Two paths that are equal lowercased
 and in Unicode NFC cannot both be shared.
+
+## The copy link
+
+A share whose owner allows copies has a copy link, `<share page>/copy` (`https://openartifacts.net/a/<id>/copy`, `<id>`
+being 20 characters of `[a-z0-9]`). The share page's **Make a copy** gives it in a prompt to paste into an agent app
+with Open Artifacts. Opened without Open Artifacts, the link answers plain text that says what it is and how to make
+the copy; Open Artifacts reads `<share page>/copy.json` instead:
+
+```json
+{ "share": "<id>", "url": "<share page>", "title": "…", "type": "slides", "updated_at": "…",
+  "content": "https://<content id>.openartifacts.net", "manifest": "https://<content id>.openartifacts.net/_share/manifest.json" }
+```
+
+or a failure: `not_found` (`404`: no such share, or one not live), `removed` (`410`: taken down by the service),
+`copy_not_allowed` (`403`: the owner turned copies off).
+
+What the client does (`fetchSharedCopy`; `parseWebShareCopyLink` reads the link):
+
+1. It takes `<share page>/copy`, `<share page>/copy.json` or the share page itself, with or without a trailing slash,
+   ignoring a query and a fragment; any `https` host, plain `http` only on a loopback host. Anything else is
+   `invalid_argument`. It reads `copy.json` from the link's own origin.
+2. `content` must be an `https` origin (plain `http` only on a loopback host) and `manifest` an address on it. The
+   client reads the manifest, then each file from `content` at its `path`, every segment percent-encoded, six at a
+   time, with `sec-fetch-dest: empty` (the content origin serves a path a browser would show as a page only to such a
+   request), and checks each file's size and sha256 against the manifest.
+3. No redirect is followed (`download_failed`), and nothing is sent but the requests themselves: no token, no cookie.
+   Each answer has a time limit (30 seconds for `copy.json` and the manifest, two minutes a file: `timeout`), and a
+   copy has limits (65,534 files, 256 MiB a file, 1,472 MiB in all: `too_large`). A file that does not match is
+   `checksum_mismatch`. Any failure stops the copy, and nothing is written.
+4. The files go at their folder paths (`source`, else `path`; an upload listed at more than one address is written
+   once), with a `.artifact.json` holding the manifest's `type` and, when given, its `type_release` as `release`. The
+   folder is then added the way an archive is imported: the same checks, a type of this computer must open it
+   (`type_missing`), a new id. Nothing of the share's own comes along: the copy has no `share` record, history or
+   comments. The daemon log has an `audit:` line naming the link, the share page and who asked.
+
+Two ways in:
+
+| Way | Request | Answer |
+| --- | --- | --- |
+| `Artifact {action: "import", source, folder?, location?, open?}` | A tool call (kind `write`; needs `create`). `open: "now"` (the default) shows the copy in the caller's app; `"never"` leaves it closed. | Like a create's: `url`, `root`, `view_url`, `title`, `type`, `files`, `bytes`, `copied_from` (the share page), `open` when it was shown, `note`, `next`. The session owns the copy. |
+| `artifacts.import` | `POST` JSON `{ url, folder? }` (`open-artifacts import <copy link> [--folder <dir>]`); refused from a page's origin, as an archive import is. | `201` with the artifact's view, `files`, `bytes` and `copied_from`. |
+
+A site's hosted MCP answers `Artifact import` with `unsupported`: a copy is made on the computer of the person who
+wants it.
 
 Tests run against a fake service (`e2e/lib/fake-share-server.mjs`) on `127.0.0.1`; none calls the real one.

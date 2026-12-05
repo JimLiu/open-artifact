@@ -263,4 +263,17 @@ describe('unpackZip', () => {
     await assert.rejects(moveIntoPlace(again.temp, join(parent, 'pkg')), /exists already/);
     assert.deepEqual(leftovers(parent), ['pkg']);
   });
+
+  it('zips bytes held in memory: no file is read', async () => {
+    const mtime = new Date();
+    const text = Buffer.from('hello '.repeat(100));
+    const bytes = await zipBytes([
+      { name: 'pkg/a.txt', file: join(tmp, 'not-there'), data: text, size: text.byteLength, mode: 0o644, mtime },
+      { name: 'pkg/b.png', file: '', data: new Uint8Array([1, 2, 3]), size: 3, mode: 0o644, mtime },
+    ]);
+    const { files } = checkZip(bytes, RULES);
+    const out = await unpackZip(bytes, files, join(tmp, 'memory', 'pkg'), RULES.maxBytes);
+    assert.equal(readFileSync(join(out.temp, 'a.txt'), 'utf8'), text.toString('utf8'));
+    assert.deepEqual([...readFileSync(join(out.temp, 'b.png'))], [1, 2, 3]);
+  });
 });

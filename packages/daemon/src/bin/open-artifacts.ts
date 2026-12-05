@@ -80,8 +80,10 @@ open-artifacts types install <file.oatype|https://…> [--as <id>] [--yes]   sho
 open-artifacts types update <id> [--yes] | uninstall <id>   fetch an installed type again from its source, or remove it
 open-artifacts types publish <id> [--remote <site>] [--visibility private|site|link] | unpublish <id> [--remote <site>]
                                                      list a type of yours in a site's catalog, or take it off
-open-artifacts import <artifact.zip> [--folder <dir>] an artifact's archive (its Download zip) as an artifact here; its
-                                                     type (the same uid) must be here
+open-artifacts import <artifact.zip | copy link> [--folder <dir>]   an artifact's archive (its Download zip) as an
+                                                     artifact here, its type (the same uid) here too; or a copy of an
+                                                     artifact shared to the web, from its copy link
+                                                     (https://…/a/<id>/copy) or its page link
 open-artifacts artifact '<json args>'                 the Artifact tool; also: open-artifacts data '<json>', open-artifacts comments '<json>'
 open-artifacts open <url|id>                          print the view url (and ask the owner's harness to show it)
 open-artifacts wait [--timeout <ms>]                  wait for this session's next messages (OPEN_ARTIFACTS_SESSION / --session)
@@ -660,10 +662,17 @@ async function daemonUpload<T>(name: string, bytes: Uint8Array, query: Record<st
   return answer;
 }
 
-/** `open-artifacts import <zip> [--folder <dir>]`: an artifact's archive made into an artifact of this computer. */
+/**
+ * `open-artifacts import <zip | copy link> [--folder <dir>]`: an artifact's archive, or a copy of an artifact shared to
+ * the web (the daemon downloads it), made into an artifact of this computer.
+ */
 async function importCommand(file: string | undefined): Promise<void> {
   const folder = flag('folder');
-  if (!file) die('import <artifact.zip> [--folder <dir>]');
+  if (!file) die('import <artifact.zip | copy link> [--folder <dir>]');
+  if (isAddress(file)) {
+    out(await daemonCall<{ id: string; url?: string; root?: string; type?: string }>(LIBRARY_ROUTES.import, { url: file, ...(folder ? { folder: resolvePath(folder) } : {}) }));
+    return;
+  }
   let bytes: Buffer;
   const path = resolvePath(file);
   try {

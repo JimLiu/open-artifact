@@ -15,12 +15,15 @@
  * - What travels: the folder as the export archive carries it, minus `history/` and `comments.json`, with no
  *   `.artifact.json` and no other dot file; uploads in `_blobs/` are listed at the address the page asks for them,
  *   `_blob/<id>`.
+ * - A share whose owner allows copies has a copy link (`<share origin>/a/<id>/copy`, {@link parseWebShareCopyLink}):
+ *   anyone can make a local artifact from it, read from its `copy.json` ({@link WebShareCopy}), without signing in.
  *
  * This file holds the wire types of the service, the record the daemon keeps per shared artifact
  * ({@link ArtifactWebShare}) and the shapes of the daemon's own routes for it ({@link WEB_SHARE_ROUTES}).
  */
 
 import { LEGACY_SHARE_ENDPOINTS } from './legacy-wire.ts';
+import { isLoopbackHostName } from './network.ts';
 
 /** The share service's API origin when the settings name none. */
 export const DEFAULT_SHARE_ENDPOINT = 'https://open-artifacts.ai';
@@ -335,6 +338,91 @@ export interface WebShareStarted {
 
 /** The header that carries an upload's sha256. */
 export const WEB_SHARE_SHA256_HEADER = 'x-oa-sha256';
+
+// ---- the copy link --------------------------------------------------------------------------------------------------
+
+/**
+ * A copy link's failures, as `copy.json` answers them: `not_found` (404: an unknown share, one not live yet, or one
+ * whose sharing stopped), `removed` (410: the service took it down) and `copy_not_allowed` (403: its owner turned
+ * copying off).
+ */
+export type WebShareCopyErrorCode = 'not_found' | 'removed' | 'copy_not_allowed';
+
+/**
+ * `GET <share origin>/a/<id>/copy.json`: where the copy of a share comes from. No sign-in; the share must be live with
+ * `allow_copy` on.
+ */
+export interface WebShareCopy {
+  /** The share's id. */
+  share: string;
+  /** The share page (`<share origin>/a/<id>`). */
+  url: string;
+  title: string;
+  /** The artifact type id. */
+  type: string;
+  /** When the live content last changed. */
+  updated_at: string;
+  /** The live revision's content origin (`https://<content id>.<share host>`): every file is read from it at its `path`. */
+  content: string;
+  /** The revision's {@link WebShareStoredManifest}: `<content>/_share/manifest.json`. */
+  manifest: string;
+}
+
+/** `_share/manifest.json` under a content origin: what the service writes beside a revision's files when it goes live. */
+export interface WebShareStoredManifest {
+  /** The share's id. */
+  share: string;
+  title: string;
+  /** The artifact type id. */
+  type: string;
+  /** The type's release the artifact was last written with (`.artifact.json`'s `release`). */
+  type_release?: string | null;
+  /** The viewer version the revision is shown with. */
+  viewer: string;
+  updated_at: string;
+  allow_copy: boolean;
+  /** Every file the content origin serves for the revision ({@link WebShareManifestFile}; `source` is `null` when it is `path`). */
+  files: Array<Omit<WebShareManifestFile, 'source' | 'content_type'> & { source?: string | null; content_type?: string | null }>;
+}
+
+/** Where a copy link points: the service's share origin, the share's id, and the addresses derived from them. */
+export interface WebShareCopyLink {
+  /** The share origin (`https://openartifacts.net`). */
+  origin: string;
+  /** 20 characters of `[a-z0-9]`. */
+  id: string;
+  /** The share page: `<origin>/a/<id>`. */
+  pageUrl: string;
+  /** The copy link itself: `<origin>/a/<id>/copy`. */
+  copyUrl: string;
+  /** What the client reads: `<origin>/a/<id>/copy.json`. */
+  copyJsonUrl: string;
+}
+
+/** A share id: 20 characters of `[a-z0-9]`. */
+const SHARE_ID = /^[a-z0-9]{20}$/;
+
+/**
+ * Reads a copy link: `https://<host>/a/<id>/copy`, `…/copy.json` or the share page `https://<host>/a/<id>`, with or
+ * without a trailing slash, any query or fragment ignored. Any https host (another deployment of the service); plain
+ * http only on a loopback host. `null` for anything else (another scheme or path, a user name or password, a malformed
+ * id).
+ */
+export function parseWebShareCopyLink(link: string): WebShareCopyLink | null {
+  let url: URL;
+  try {
+    url = new URL(String(link).trim());
+  } catch {
+    return null;
+  }
+  if (url.username || url.password) return null;
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackHostName(url.hostname))) return null;
+  const match = /^\/a\/([^/]+)(?:\/(copy|copy\.json))?\/?$/.exec(url.pathname);
+  const id = match?.[1];
+  if (!id || !SHARE_ID.test(id)) return null;
+  const pageUrl = `${url.origin}/a/${id}`;
+  return { origin: url.origin, id, pageUrl, copyUrl: `${pageUrl}/copy`, copyJsonUrl: `${pageUrl}/copy.json` };
+}
 
 // ---- the manifest's path rules ------------------------------------------------------------------------------------
 

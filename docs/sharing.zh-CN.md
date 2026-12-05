@@ -45,7 +45,7 @@ open-artifacts share <id|url>
 
 | 选项 | 含义 |
 | --- | --- |
-| `--no-copy` / `--copy` | 是否允许看的人把它复制到自己的 Open Artifacts。 |
+| `--no-copy` / `--copy` | 是否允许看的人把它复制到自己的 Open Artifacts（页面上的[复制一份](#复制分享出来的作品)）。 |
 | `--auto on` / `--auto off` | 你停止修改作品 30 秒后自动更新分享，最多每分钟一次。默认关闭。 |
 | `--update` | 现在发送一个新版本。只上传改过的文件，其余的服务会保留。 |
 | `--status` | 显示链接、上次更新时间和设置。分享被服务下架时，会重新询问服务，说明原因以及是否已经恢复。 |
@@ -60,6 +60,23 @@ open-artifacts share <id|url>
 ### 分享被服务下架时
 
 分享服务可以下架一个链接（比如收到举报之后）。分享面板和 `share <id> --status` 会说明这件事和服务给出的原因；这台电脑会记住它，重启后也不丢，直到你再次分享这个作品。如果服务之后恢复了这个分享，再次分享作品（`open-artifacts share <id>`，或面板里的“分享”）会把文件发到同一个分享上，原来的链接重新可用；否则再次分享会得到一个新链接。在别处停止的分享（在服务的网站上或另一台电脑上）再次分享时总是得到新链接。
+
+## 复制分享出来的作品
+
+分享允许复制时，它的页面上有**复制一份**（英文界面是 Make a copy）。它给出一段简短的提示，让人粘贴到装有 Open Artifacts 的 agent 应用里；提示里带着这个分享的复制链接 `https://openartifacts.net/a/<id>/copy`。agent 用它做出副本（`Artifact {action: "import", source: "<复制链接>"}`），副本会为用户打开。没有这类应用的人，仍然可以在“复制一份”里把文件下载为 `.zip`。
+
+在命令行里：
+
+```bash
+open-artifacts import https://openartifacts.net/a/<id>/copy               # 放进你的 Open Artifacts 文件夹
+open-artifacts import https://openartifacts.net/a/<id> --folder ./deck    # 分享页面本身的链接也可以
+```
+
+- 副本是这台电脑上的一个新作品，有自己的 id。分享的东西一样都不带过来（没有指回去的链接、没有历史、没有评论），副本也不是分享状态：改它不会改动网上的任何东西。
+- 它用分享当前的文件做成，以分享服务提供的为准。每个文件的大小和 sha256 都会和分享的文件清单核对，任何失败（文件对不上、链接不再响应、副本超出大小限制）都不会写下任何东西。
+- 这台电脑上得有能打开它的类型：没有那个类型时副本会被拒绝（`type_missing`）。
+- 所有者关闭了复制（`copy_not_allowed`）、分享已停止（`not_found`）或分享服务下架了它（`removed`）时，会被拒绝。
+- 制作副本不需要账号，也不需要登录。发给服务的只有请求本身：没有令牌，没有 cookie。任何 `https` 的分享服务都可以；只有本机（`localhost`、`127.0.0.1`）可以用 `http`。
 
 ## 设置
 
@@ -87,3 +104,4 @@ open-artifacts config set share.endpoint https://share.example.com
 - 用户想要网页链接时，告诉他们在作品页面上用**分享 → 任何拿到链接的人**，或者在自己的终端里运行 `open-artifacts share <id>`（还没登录的话先运行 `open-artifacts account login`）。
 - 删除已分享的作品不会撤下它的链接：删除的答复会说明（`web_share`）。告诉用户；只有他们能停止它。
 - 你可以读取状态：`open-artifacts share <id> --status --json`。
+- 用户给你的复制链接（`https://…/a/<id>/copy`，或分享页面的链接 `https://…/a/<id>`）是别人分享的作品：`Artifact {action: "import", source: "<链接>"}` 会在本机做一份副本并为用户打开。制作副本不会分享任何东西。
