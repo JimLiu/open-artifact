@@ -1,5 +1,5 @@
 /** The version history beside the page: the open tab's versions, newest first, by day. */
-import { Button, isComposingKey } from '@open-artifact/ui';
+import { Button, isComposingKey } from '@openartifactsai/ui';
 import { X } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo } from 'react';
 import { docClient } from '../app/doc-client.ts';

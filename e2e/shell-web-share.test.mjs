@@ -1,5 +1,5 @@
 // Sharing an artifact to the web from the Shell's Share panel ("Anyone with the link"), on a real daemon
-// (`open-artifact daemon run`, from source, a temporary OPEN_ARTIFACT_HOME and HOME on a free port) with the built
+// (`open-artifacts daemon run`, from source, a temporary OPEN_ARTIFACTS_HOME and HOME on a free port) with the built
 // Slides type, in Chrome, against the fake share service (`lib/fake-share-server.mjs`): nothing reaches the real one.
 //
 //  (a) An agent's session cannot share: `webshare.start` with the agent header is refused (not_granted).
@@ -19,13 +19,13 @@ import fs from 'node:fs';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { createHarness } from '@open-artifact/harness-kit';
+import { createHarness } from '@openartifactsai/harness-kit';
 import { findChrome, launch } from './lib/browser.mjs';
 import { startFakeShareServer } from './lib/fake-share-server.mjs';
 import { until } from './lib/http.mjs';
 import { browserOff, removeTmp, repoRoot, skipFor, tmpDir, typePath } from './lib/target.mjs';
 
-const CLI = path.join(repoRoot, 'packages', 'daemon', 'src', 'bin', 'open-artifact.ts');
+const CLI = path.join(repoRoot, 'packages', 'daemon', 'src', 'bin', 'open-artifacts.ts');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 /** The service's limit on one file, and a file over it (the refused artifact's). */
 const FILE_LIMIT = 200_000;
@@ -50,7 +50,7 @@ function freePort() {
 
 const framed = async (page, expression) => (await page.evaluateAll(expression).catch(() => [])).find(v => v !== undefined && v !== null);
 const slide = text => `<section class="slide"><h1>${text}</h1><p>Body</p></section>\n`;
-const idOf = url => url.slice('open-artifact://artifact/'.length);
+const idOf = url => url.slice('open-artifacts://artifact/'.length);
 
 describe('sharing an artifact to the web from the Share panel', { skip: skip() }, () => {
   const ctx = {};
@@ -72,15 +72,15 @@ describe('sharing an artifact to the web from the Share panel', { skip: skip() }
       ...process.env,
       HOME: userHome,
       USERPROFILE: userHome,
-      OPEN_ARTIFACT_HOME: ctx.home,
-      OPEN_ARTIFACT_USER_TYPES: user,
-      OPEN_ARTIFACT_BUILTIN_TYPES: builtin,
-      OPEN_ARTIFACT_BROWSER: 'none',
-      OPEN_ARTIFACT_IDLE_MS: '0',
+      OPEN_ARTIFACTS_HOME: ctx.home,
+      OPEN_ARTIFACTS_USER_TYPES: user,
+      OPEN_ARTIFACTS_BUILTIN_TYPES: builtin,
+      OPEN_ARTIFACTS_BROWSER: 'none',
+      OPEN_ARTIFACTS_IDLE_MS: '0',
       // An automatic update a moment after the folder goes quiet, not 30 seconds.
-      OPEN_ARTIFACT_SHARE_AUTO_MS: '400',
+      OPEN_ARTIFACTS_SHARE_AUTO_MS: '400',
     };
-    for (const key of ['OPEN_ARTIFACT_EXTRA_TYPES', 'OPEN_ARTIFACT_SHELL_DIR', 'OPEN_ARTIFACT_HOME_DIR', 'OPEN_ARTIFACT_REMOTE', 'OPEN_ARTIFACT_REMOTE_TOKEN', 'OPEN_ARTIFACT_HARNESS', 'OPEN_ARTIFACT_SESSION', 'OPEN_ARTIFACT_DAEMON_BIN']) delete ctx.env[key];
+    for (const key of ['OPEN_ARTIFACTS_EXTRA_TYPES', 'OPEN_ARTIFACTS_SHELL_DIR', 'OPEN_ARTIFACTS_HOME_DIR', 'OPEN_ARTIFACTS_REMOTE', 'OPEN_ARTIFACTS_REMOTE_TOKEN', 'OPEN_ARTIFACTS_HARNESS', 'OPEN_ARTIFACTS_SESSION', 'OPEN_ARTIFACTS_DAEMON_BIN']) delete ctx.env[key];
     const port = await freePort();
     assert.notEqual(port, 4800);
     ctx.daemonOut = '';
@@ -102,7 +102,7 @@ describe('sharing an artifact to the web from the Share panel', { skip: skip() }
       return result;
     };
     const deck = async title => {
-      const made = await ctx.call({ action: 'publish', type_url: 'open-artifact://type/slides', title, open: 'never' });
+      const made = await ctx.call({ action: 'publish', type_url: 'open-artifacts://type/slides', title, open: 'never' });
       const viewUrl = (await ctx.call({ action: 'open', url: made.url })).view_url;
       const deckFile = path.join(made.root, 'project', 'deck.json');
       assert.ok(await until(() => fs.existsSync(deckFile), 15000), 'the server scaffolds the deck');
@@ -132,7 +132,7 @@ describe('sharing an artifact to the web from the Share panel', { skip: skip() }
 
   /** A `webshare.*` call to the daemon as the command line makes it (its token), with extra headers. */
   const daemonCall = async (route, { body, headers = {} } = {}) => {
-    const response = await fetch(`${ctx.state.url}/api/open-artifact.${route}`, {
+    const response = await fetch(`${ctx.state.url}/api/open-artifacts.${route}`, {
       method: body === undefined ? 'GET' : 'POST',
       headers: { authorization: `Bearer ${ctx.state.token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -143,7 +143,7 @@ describe('sharing an artifact to the web from the Share panel', { skip: skip() }
   /** Opens the artifact's Shell and its Share panel; resolves once the web section is in `stage`. */
   const openPanel = async (viewUrl, stage) => {
     const page = await ctx.browser.load(viewUrl, { ready: "document.querySelector('iframe')", ignore: [/favicon/, /\/device\?code=/] });
-    assert.ok(await until(() => framed(page, `document.querySelector('[data-open-artifact-mode="edit"] h1') ? true : undefined`), 20000), 'the slide did not show');
+    assert.ok(await until(() => framed(page, `document.querySelector('[data-open-artifacts-mode="edit"] h1') ? true : undefined`), 20000), 'the slide did not show');
     await page.evaluate(`document.querySelector('header button[aria-label="Share"]').click()`);
     if (stage) assert.ok(await page.waitFor(`document.querySelector('section[data-webshare="${stage}"]')`, 15000), `stage ${stage}: ${await page.evaluate('document.body.innerText')}`);
     return page;
@@ -158,7 +158,7 @@ describe('sharing an artifact to the web from the Share panel', { skip: skip() }
   const shareOf = id => [...ctx.fake.shares.values()].find(s => s.id === id);
 
   it('refuses webshare.start from an agent’s session', async () => {
-    const out = await daemonCall('webshare.start', { body: { id: ctx.deck.id }, headers: { 'x-open-artifact-agent': 'webshare-1' } });
+    const out = await daemonCall('webshare.start', { body: { id: ctx.deck.id }, headers: { 'x-open-artifacts-agent': 'webshare-1' } });
     assert.equal(out.status, 403);
     assert.equal(out.body.code, 'not_granted');
     assert.equal(ctx.fake.shares.size, 0);

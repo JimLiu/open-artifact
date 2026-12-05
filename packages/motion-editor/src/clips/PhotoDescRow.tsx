@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { announce } from '@open-artifact/editor-kit';
-import { PHOTO_DESC_MAX, SCENES_MODULE, cleanPhotoDesc, photoSceneDesc, withPhotoSceneDesc } from '@open-artifact/motion-core';
+import { announce } from '@openartifactsai/editor-kit';
+import { PHOTO_DESC_MAX, SCENES_MODULE, cleanPhotoDesc, photoSceneDesc, withPhotoSceneDesc } from '@openartifactsai/motion-core';
 import { filmSource } from '../host/live-film.ts';
 import { PanelRow } from '../tweaks/PanelSection.tsx';
 import { moduleDocuments, writeStep } from './edits.ts';

@@ -1,4 +1,4 @@
-import type { ArtifactView, DesktopSettings, HarnessesResponse, TypeServerRestartResult, TypeServersResponse, TypeView } from '@open-artifact/protocol';
+import type { ArtifactView, DesktopSettings, HarnessesResponse, TypeServerRestartResult, TypeServersResponse, TypeView } from '@openartifactsai/protocol';
 import { objectOf } from './errors.ts';
 export interface RemoteRecord {
   name: string;
@@ -78,18 +78,18 @@ export type LibraryClient = ReturnType<typeof libraryClient>;
 /**
  * The home page's calls, answered here: the daemon's Library API with its token, which never leaves this process.
  *
- * The answers are made into the page's shapes with `@open-artifact/library-page/library` (the same functions the DSH
+ * The answers are made into the page's shapes with `@openartifactsai/library-page/library` (the same functions the DSH
  * plugin's routes use). What would let the window's page reach the daemon by itself is kept here: the token, the
  * thumbnail's daemon address (the page gets an `oa-thumbnail:` address this process answers, `thumbnails.ts`), and a
  * type's preview page (the page gets an opaque name; the picture is taken here). The Shell's own address (`viewUrl`,
  * the link "Copy link" copies) carries nothing secret and is passed on as it is.
  */
-import { artifactList, deleteAnswer, pageView } from '@open-artifact/library-page/library';
-import { LIBRARY_ROUTES, builtinStartOf } from '@open-artifact/protocol';
+import { artifactList, deleteAnswer, pageView } from '@openartifactsai/library-page/library';
+import { LIBRARY_ROUTES, builtinStartOf } from '@openartifactsai/protocol';
 import { artifactIdOf } from './navigation.ts';
 
 /** The harness this app is to the daemon: an artifact a session of it owns would be its own (it attaches none). */
-export const HARNESS = 'open-artifact-desktop';
+export const HARNESS = 'open-artifacts-desktop';
 /** The longest title the page may set. */
 const TITLE_MAX = 300;
 /** A trash entry's name: what `artifacts.delete` answers (`deleted`), the id or a folder name. */
@@ -145,8 +145,8 @@ export const startsBlank = (type: string) => builtinStartOf(type) === 'blank';
 export function libraryClient({ state, fetchImpl = fetch }: { state: () => { url: string; token: string } | null; fetchImpl?: typeof fetch }) {
   const send = async (name: string, { query, body, method, contentType, signal }: SendOptions = {}) => {
     const s = state();
-    if (!s?.url || !s?.token) throw new LibraryError('not connected to Open Artifact');
-    const url = new URL(`/api/open-artifact.${name}`, s.url);
+    if (!s?.url || !s?.token) throw new LibraryError('not connected to Open Artifacts');
+    const url = new URL(`/api/open-artifacts.${name}`, s.url);
     for (const [key, value] of Object.entries(query ?? {})) if (value != null && value !== '') url.searchParams.set(key, String(value));
     const headers: Record<string, string> = { Authorization: `Bearer ${s.token}` };
     if (body !== undefined) headers['Content-Type'] = contentType ?? 'application/json';

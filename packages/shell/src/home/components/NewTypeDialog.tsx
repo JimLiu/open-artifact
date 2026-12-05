@@ -1,9 +1,9 @@
 /** "New type": an id, a name, a template and where it goes; then its folder and a prompt to give an agent. */
 
-import type { AuthoringScope, TypesNewResponse, TypeTemplate } from '@open-artifact/protocol';
+import type { AuthoringScope, TypesNewResponse, TypeTemplate } from '@openartifactsai/protocol';
 import { Copy } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Button, Dialog, Segmented, TextInput, toast } from '@open-artifact/ui';
+import { Button, Dialog, Segmented, TextInput, toast } from '@openartifactsai/ui';
 import { copyText } from '../../lib/format.ts';
 import { t } from '../../lib/i18n.ts';
 import { makeType } from '../actions.ts';

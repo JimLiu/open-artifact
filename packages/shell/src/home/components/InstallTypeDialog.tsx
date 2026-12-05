@@ -5,10 +5,10 @@
  * reads its recorded source again and shows the same.
  */
 
-import type { TypePackagePreview } from '@open-artifact/protocol';
+import type { TypePackagePreview } from '@openartifactsai/protocol';
 import { FileUp } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Button, Dialog, TextInput } from '@open-artifact/ui';
+import { Button, Dialog, TextInput } from '@openartifactsai/ui';
 import { t } from '../../lib/i18n.ts';
 import { installPackage, previewPackage } from '../actions.ts';
 import { useHome } from '../store.ts';

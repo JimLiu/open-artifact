@@ -119,7 +119,7 @@ describe('the Shell’s bar in a snapshot view', { skip: skip() }, () => {
         ask: !!document.querySelector('aside'),
       };
     })()`);
-    assert.deepEqual(bar.brand, { tag: 'A', href: '/', label: 'Open Artifact', target: null, icon: true, text: '', width: 32, height: 32 }, 'an icon the size of the bar’s buttons, no visible label, same tab');
+    assert.deepEqual(bar.brand, { tag: 'A', href: '/', label: 'Open Artifacts', target: null, icon: true, text: '', width: 32, height: 32 }, 'an icon the size of the bar’s buttons, no visible label, same tab');
     assert.deepEqual(bar.title, { tag: 'BUTTON', text: TITLE_TEXT, menu: true, chevron: true, popup: 'menu', expanded: 'false' });
     assert.equal(bar.readOnly.text, 'Read-only');
     assert.match(bar.readOnly.title, /read-only snapshot/i);
@@ -130,12 +130,12 @@ describe('the Shell’s bar in a snapshot view', { skip: skip() }, () => {
     assert.equal(bar.more, false, 'no ⋯ menu');
     assert.deepEqual(bar.order, ['shellSnapshotBrand', 'shellTitle', 'shellSnapshotReadonly', 'shellSnapshotMain']);
     // Only what a snapshot can do: no artifact menu, Share, History, comments, Ask, account or Close.
-    assert.deepEqual(bar.controls, ['Open Artifact', TITLE_TEXT, 'Make a copy']);
+    assert.deepEqual(bar.controls, ['Open Artifacts', TITLE_TEXT, 'Make a copy']);
     assert.equal(bar.height, 48);
     assert.equal(bar.ask, false);
     // The home link's name is its tooltip.
     await page.hover(...(await page.evaluate(`(() => { const r = document.querySelector('[data-shell-snapshot-brand]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`)));
-    assert.ok(await page.waitFor("[...document.querySelectorAll('[role=tooltip], [data-side]')].some(e => e.textContent.trim() === 'Open Artifact' && e.getClientRects().length)", 5000), 'the home link’s tooltip');
+    assert.ok(await page.waitFor("[...document.querySelectorAll('[role=tooltip], [data-side]')].some(e => e.textContent.trim() === 'Open Artifacts' && e.getClientRects().length)", 5000), 'the home link’s tooltip');
     await shots(page, 'snapshot-wide.png');
     await page.close();
   });
@@ -143,7 +143,7 @@ describe('the Shell’s bar in a snapshot view', { skip: skip() }, () => {
   it('?ask=1 and ?panel=share open nothing in a snapshot view', T, async () => {
     const page = await open('?ask=1&panel=share');
     assert.equal(await page.evaluate("!!document.querySelector('aside')"), false, 'no Ask pane');
-    assert.deepEqual(await page.evaluate(CONTROLS), ['Open Artifact', TITLE_TEXT, 'Make a copy']);
+    assert.deepEqual(await page.evaluate(CONTROLS), ['Open Artifacts', TITLE_TEXT, 'Make a copy']);
     await page.close();
   });
 
@@ -299,7 +299,7 @@ describe('the Shell’s bar in a snapshot view', { skip: skip() }, () => {
     assert.ok(narrow.readOnlyWidth <= 1, `the read-only mark is visually hidden (${narrow.readOnlyWidth}px)`);
     assert.equal(narrow.readOnlyName, 'Read-only', 'and still read out');
     assert.equal(narrow.brandWidth, 32);
-    assert.deepEqual(narrow.controls, ['Open Artifact', TITLE_TEXT, 'Make a copy']);
+    assert.deepEqual(narrow.controls, ['Open Artifacts', TITLE_TEXT, 'Make a copy']);
     await shots(page, 'snapshot-360.png');
     // The menu opens inside the narrow screen.
     await clickOn(page, TRIGGER, 'the title');

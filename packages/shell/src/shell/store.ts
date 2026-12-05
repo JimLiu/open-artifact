@@ -5,7 +5,7 @@
  */
 
 import { create } from 'zustand';
-import type { ArtifactDetail, ArtifactUsageSummary, ArtifactView, ChromeExportItem, ChromeReport, GrantAskEvent, GrantsListResponse, ModelsListResponse, SampleUsedEvent, ShareView, ShellBoot, WebShareAccountView, WebShareFacts, WebShareSignInStart, WebShareStatusView } from '@open-artifact/protocol';
+import type { ArtifactDetail, ArtifactUsageSummary, ArtifactView, ChromeExportItem, ChromeReport, GrantAskEvent, GrantsListResponse, ModelsListResponse, SampleUsedEvent, ShareView, ShellBoot, WebShareAccountView, WebShareFacts, WebShareSignInStart, WebShareStatusView } from '@openartifactsai/protocol';
 import type { DataPublishInfo } from '../lib/api.ts';
 import type { CloudInfo, ConnectStart, RemoteInfo } from '../lib/publish.ts';
 import { withAsk, withoutAsks } from './grant.ts';

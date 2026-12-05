@@ -96,7 +96,7 @@ describe('agents', () => {
     assert.equal(wakeLine(undefined), DEFAULT_WAKE_LINE);
     assert.equal(wakeLine('x'.repeat(201)), DEFAULT_WAKE_LINE);
     assert.equal(wakeLine('Handle the artifact messages.'), 'Handle the artifact messages.');
-    assert.match(toolLine('a1'), /url: "open-artifact:\/\/artifact\/a1"/);
+    assert.match(toolLine('a1'), /url: "open-artifacts:\/\/artifact\/a1"/);
     assert.match(toolLine('a1"; rm -rf /'), /\{action: "wait"\}/);
   });
 });

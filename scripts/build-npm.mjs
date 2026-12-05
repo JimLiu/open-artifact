@@ -3,14 +3,14 @@
  * Stages the npm packages in dist/npm/<folder>/, one folder per package, ready for `npm publish` from there. The
  * workspace's own package.json files stay private, so nothing is published from the repository by mistake.
  *
- *   @open-artifact/<library>  the libraries in LIBRARIES, compiled from TypeScript to JavaScript with .d.ts files
+ *   @openartifactsai/<library>  the libraries in LIBRARIES, compiled from TypeScript to JavaScript with .d.ts files
  *                             (src/ keeps its layout; exports point at the .js and .d.ts files)
- *   @open-artifact/cli        the skill folder (skills/open-artifact/): the `open-artifact` command with the daemon,
+ *   @openartifactsai/cli        the skill folder (skills/open-artifacts/): the `open-artifacts` command with the daemon,
  *                             the Shell and the built-in types vendored
- *   dsh-open-artifact         the DeepSeek Harness plugin (plugins/dsh/), its `files`
- *   pi-open-artifact          the Pi package (plugins/pi/): its TypeScript sources as they are (Pi loads them), and
+ *   dsh-open-artifacts         the DeepSeek Harness plugin (plugins/dsh/), its `files`
+ *   pi-open-artifacts          the Pi package (plugins/pi/): its TypeScript sources as they are (Pi loads them), and
  *                             the three packages above it runs on as dependencies, at this release's version
- *   omp-open-artifact         the OMP package (plugins/omp/): the same shape, with its `skills/` as they are (OMP scans
+ *   omp-open-artifacts         the OMP package (plugins/omp/): the same shape, with its `skills/` as they are (OMP scans
  *                             them in an extension package)
  *
  * Needs a build first: `npm run build` (the frame client, the DSH plugin) and `node scripts/build-skill.mjs`.
@@ -29,7 +29,7 @@ import { missingSkillVendorFiles } from './vendor-types.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'dist', 'npm');
 const TSC_OUT = join(ROOT, 'dist', 'npm-tsc');
-const REPOSITORY = 'https://github.com/JimLiu/open-artifact';
+const REPOSITORY = 'https://github.com/openartifactsai/open-artifacts';
 
 /** The workspace packages published as libraries (folders under packages/). Apps and the daemon stay private. */
 const LIBRARIES = [
@@ -264,69 +264,69 @@ function stageLibrary(dir) {
   else {
     writeFileSync(
       join(out, 'README.md'),
-      `# ${pkg.name}\n\n${pkg.description ?? ''}\n\nPart of [Open Artifact](${REPOSITORY}): slide decks, design canvases and whiteboards an agent makes\nand you view, edit and comment on in one local page. Source: [\`packages/${dir}\`](${REPOSITORY}/tree/main/packages/${dir}).\n`,
+      `# ${pkg.name}\n\n${pkg.description ?? ''}\n\nPart of [Open Artifacts](${REPOSITORY}): slide decks, design canvases and whiteboards an agent makes\nand you view, edit and comment on in one local page. Source: [\`packages/${dir}\`](${REPOSITORY}/tree/main/packages/${dir}).\n`,
     );
   }
   return published;
 }
 
-// ---------------------------------------------------------------- @open-artifact/cli
+// ---------------------------------------------------------------- @openartifactsai/cli
 
 function stageCli() {
-  const skill = join(ROOT, 'skills', 'open-artifact');
+  const skill = join(ROOT, 'skills', 'open-artifacts');
   const missing = missingSkillVendorFiles(skill, { repo: ROOT });
   if (missing.length > 0)
-    fail(`skills/open-artifact is incomplete (missing ${missing.join(', ')}); run npm run build, then node scripts/build-skill.mjs`);
+    fail(`skills/open-artifacts is incomplete (missing ${missing.join(', ')}); run npm run build, then node scripts/build-skill.mjs`);
   const out = join(OUT, 'cli');
   rmSync(out, { recursive: true, force: true });
   cpSync(skill, out, { recursive: true });
   const daemon = readJson(join(ROOT, 'packages', 'daemon', 'package.json'));
   const published = {
-    name: '@open-artifact/cli',
+    name: '@openartifactsai/cli',
     version: daemon.version,
     description:
-      'The open-artifact command: the local Open Artifact daemon with its Shell and the built-in types (slides, design, design system, whiteboard, sheets, data, docs, motion, page), an MCP server for agent apps, and the hooks that bring page comments back to the agent.',
+      'The open-artifacts command: the local Open Artifacts daemon with its Shell and the built-in types (slides, design, design system, whiteboard, sheets, data, docs, motion, page), an MCP server for agent apps, and the hooks that bring page comments back to the agent.',
     type: 'module',
-    bin: { 'open-artifact': 'scripts/open-artifact.mjs' },
+    bin: { 'open-artifacts': 'scripts/open-artifacts.mjs' },
     files: ['scripts', 'vendor', 'reference', 'SKILL.md', 'LICENSE', 'NOTICE'],
     engines: rootPkg.engines,
     keywords: ['artifacts', 'slides', 'design', 'design-system', 'whiteboard', 'sheets', 'spreadsheet', 'data', 'docs', 'motion', 'animation', 'dashboard', 'page', 'mcp', 'agent'],
-    ...common(daemon, 'skills/open-artifact'),
+    ...common(daemon, 'skills/open-artifacts'),
     // The Harness API versions this runtime speaks: runtime updates install only versions every adapter here speaks.
-    ...(existsSync(join(skill, 'vendor', 'runtime.json')) ? { openArtifact: { protocols: readJson(join(skill, 'vendor', 'runtime.json')).protocols } } : {}),
+    ...(existsSync(join(skill, 'vendor', 'runtime.json')) ? { openArtifacts: { protocols: readJson(join(skill, 'vendor', 'runtime.json')).protocols } } : {}),
   };
   writeJson(join(out, 'package.json'), published);
   copyLegal(out);
   writeFileSync(
     join(out, 'README.md'),
-    `# @open-artifact/cli
+    `# @openartifactsai/cli
 
-The \`open-artifact\` command of [Open Artifact](${REPOSITORY}): slide decks, design canvases and whiteboards an agent
+The \`open-artifacts\` command of [Open Artifacts](${REPOSITORY}): slide decks, design canvases and whiteboards an agent
 makes as folders of files, which you view, edit, comment on and export in one local page. Comments sent from the
 page come back to the agent. Needs Node.js 22.18 or later.
 
 \`\`\`bash
-npx @open-artifact/cli artifact '{"action":"list","scope":"types"}'   # the Artifact tool from the command line
-npx @open-artifact/cli mcp --harness <name>                           # a stdio MCP server for an agent app
-npx @open-artifact/cli daemon status
-npx @open-artifact/cli help
+npx @openartifactsai/cli artifact '{"action":"list","scope":"types"}'   # the Artifact tool from the command line
+npx @openartifactsai/cli mcp --harness <name>                           # a stdio MCP server for an agent app
+npx @openartifactsai/cli daemon status
+npx @openartifactsai/cli help
 \`\`\`
 
 It carries the daemon, the Shell and the built-in types, and starts the one local daemon when none runs. The same
-folder is the \`open-artifact\` skill (\`SKILL.md\`); the plugins for Claude Code, Codex, Cursor, Copilot,
+folder is the \`open-artifacts\` skill (\`SKILL.md\`); the plugins for Claude Code, Codex, Cursor, Copilot,
 Antigravity and Grok Build carry it too. See the [repository](${REPOSITORY}) for them.
 `,
   );
   return published;
 }
 
-// ---------------------------------------------------------------- dsh-open-artifact
+// ---------------------------------------------------------------- dsh-open-artifacts
 
 function stageDsh() {
   const source = join(ROOT, 'plugins', 'dsh');
   const pkg = readJson(join(source, 'package.json'));
   if (!existsSync(join(source, 'lib', 'index.js')) || !existsSync(join(source, 'vendor'))) fail('plugins/dsh is not built; run npm run build first');
-  const out = join(OUT, 'dsh-open-artifact');
+  const out = join(OUT, 'dsh-open-artifacts');
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   for (const entry of pkg.files) {
@@ -340,12 +340,12 @@ function stageDsh() {
   return published;
 }
 
-// ---------------------------------------------------------------- pi-open-artifact
+// ---------------------------------------------------------------- pi-open-artifacts
 
 function stagePi() {
   const source = join(ROOT, 'plugins', 'pi');
   const pkg = readJson(join(source, 'package.json'));
-  const out = join(OUT, 'pi-open-artifact');
+  const out = join(OUT, 'pi-open-artifacts');
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   for (const entry of pkg.files) {
@@ -363,12 +363,12 @@ function stagePi() {
   return published;
 }
 
-// ---------------------------------------------------------------- omp-open-artifact
+// ---------------------------------------------------------------- omp-open-artifacts
 
 function stageOmp() {
   const source = join(ROOT, 'plugins', 'omp');
   const pkg = readJson(join(source, 'package.json'));
-  const out = join(OUT, 'omp-open-artifact');
+  const out = join(OUT, 'omp-open-artifacts');
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   for (const entry of pkg.files) {
@@ -414,9 +414,9 @@ if (process.argv.includes('--order')) {
 compileLibraries();
 const staged = LIBRARIES.map((dir) => ({ folder: dir, pkg: stageLibrary(dir) }));
 staged.push({ folder: 'cli', pkg: stageCli() });
-staged.push({ folder: 'dsh-open-artifact', pkg: stageDsh() });
-staged.push({ folder: 'pi-open-artifact', pkg: stagePi() });
-staged.push({ folder: 'omp-open-artifact', pkg: stageOmp() });
+staged.push({ folder: 'dsh-open-artifacts', pkg: stageDsh() });
+staged.push({ folder: 'pi-open-artifacts', pkg: stagePi() });
+staged.push({ folder: 'omp-open-artifacts', pkg: stageOmp() });
 rmSync(TSC_OUT, { recursive: true, force: true });
 for (const folder of publishingOrder(staged)) {
   const { pkg } = staged.find((p) => p.folder === folder);

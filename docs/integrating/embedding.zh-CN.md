@@ -2,7 +2,7 @@
 
 [English](embedding.md)
 
-读完后你能在自己的应用里显示作品页面（放在框架里或顶层视图里），只放行属于 Open Artifact 的地址，响应 Shell 的请求，并保存缩略图和浏览位置。
+读完后你能在自己的应用里显示作品页面（放在框架里或顶层视图里），只放行属于 Open Artifacts 的地址，响应 Shell 的请求，并保存缩略图和浏览位置。
 
 ## 页面怎么到达你的界面
 
@@ -11,19 +11,19 @@ Agent 显示一个作品时（`Artifact {action: "open"}`、带 `open` 的 `publ
 | 字段 | 内容 |
 | --- | --- |
 | `session` | 发起的会话，或 `null` |
-| `url` | `open-artifact://artifact/<id>`：用它作键 |
+| `url` | `open-artifacts://artifact/<id>`：用它作键 |
 | `viewUrl` | Shell 页面，`http://127.0.0.1:<port>/a/<id>` |
 | `embedUrl` | 顶层视图要加载的地址：带一次性票据（`?oa_view=<ticket>`）的 `viewUrl`；框架宿主则就是 `viewUrl` |
 | `view` | 票据，给顶层视图用 |
 | `title` | 作品标题 |
 | `remote` | 类型页面在另一台电脑上时为 `{ type, origins }`（[远程类型](remote-types.zh-CN.md)） |
 
-没有显示时返回 `false`。daemon 会退而求其次：profile 写了 `"open": "browser"` 就用电脑的浏览器，否则由 Agent 把链接给人。人在 Open Artifact Desktop 里打开了“agent 做的作品在这个 App 里打开”（`settings.json` 的 `openInDesktop`，默认关）时，浏览器这一步改交给这个 App，工具结果里是 `opened_in: "desktop"`。自己显示页面的宿主永远不会被跳过。
+没有显示时返回 `false`。daemon 会退而求其次：profile 写了 `"open": "browser"` 就用电脑的浏览器，否则由 Agent 把链接给人。人在 Open Artifacts Desktop 里打开了“agent 做的作品在这个 App 里打开”（`settings.json` 的 `openInDesktop`，默认关）时，浏览器这一步改交给这个 App，工具结果里是 `opened_in: "desktop"`。自己显示页面的宿主永远不会被跳过。
 
-人在你的应用里打开作品（最近列表、粘贴的链接）、没有 Agent 发起时，调用 `oa.view(url)`（功能 `view.open`）。它回答同样的字段，`session` 为 `null`，自己不显示任何东西：由你把页面放进面板。只接受这个 daemon 自己的作品：`open-artifact://artifact/<id>` 或它自己的 `http://127.0.0.1:<port>/a/<id>`；其他地址是 `invalid_argument`，未知的 id 是 `not_found`。用 `mode: 'view'` 时它带一张新票据。远程类型的页面和 `open` 一样要经过 `allowRemote`；被拒绝时是 `not_granted`。
+人在你的应用里打开作品（最近列表、粘贴的链接）、没有 Agent 发起时，调用 `oa.view(url)`（功能 `view.open`）。它回答同样的字段，`session` 为 `null`，自己不显示任何东西：由你把页面放进面板。只接受这个 daemon 自己的作品：`open-artifacts://artifact/<id>` 或它自己的 `http://127.0.0.1:<port>/a/<id>`；其他地址是 `invalid_argument`，未知的 id 是 `not_found`。用 `mode: 'view'` 时它带一张新票据。远程类型的页面和 `open` 一样要经过 `allowRemote`；被拒绝时是 `not_granted`。
 
 ```js
-if (oa.features.includes('view.open')) pane.show(await oa.view('open-artifact://artifact/a1b2c3'));
+if (oa.features.includes('view.open')) pane.show(await oa.view('open-artifacts://artifact/a1b2c3'));
 ```
 
 ## 两种嵌入方式
@@ -41,17 +41,17 @@ const oa = await createHarness({
 
 ### 框架
 
-你的界面是一个网页，它把 Shell 放进 `<iframe>`，用 `postMessage` 通信。使用 `@open-artifact/harness-kit/embed` 里的 `embedArtifact`（不依赖 Node，在渲染进程里运行）：
+你的界面是一个网页，它把 Shell 放进 `<iframe>`，用 `postMessage` 通信。使用 `@openartifactsai/harness-kit/embed` 里的 `embedArtifact`（不依赖 Node，在渲染进程里运行）：
 
 ```js
-import { embedArtifact } from '@open-artifact/harness-kit/embed';
+import { embedArtifact } from '@openartifactsai/harness-kit/embed';
 
 const view = embedArtifact(iframe, { url: viewUrl, agentName: 'My Agent', onNewSession: ({ prompt }) => draft(prompt) });
 ```
 
 kit 用 `host_hello` 回答 Shell 的 `shell_hello`，只发给 Shell 的源，也只接收来自该 iframe 窗口和该源的消息。
 
-**你页面的源必须声明**在 `embed.origins` 里（在 `hello` 中作为 `caps.open.origins` 发出）。Shell 读取已连接适配器声明的源（`GET /api/open-artifact.embed`，字段 `hosts`），并判断发 hello 的宿主：
+**你页面的源必须声明**在 `embed.origins` 里（在 `hello` 中作为 `caps.open.origins` 发出）。Shell 读取已连接适配器声明的源（`GET /api/open-artifacts.embed`，字段 `hosts`），并判断发 hello 的宿主：
 
 | 判定 | 条件 | 宿主得到 |
 | --- | --- | --- |
@@ -155,7 +155,7 @@ if (oa.features.includes('view.context')) {
 
 ## 给持有链接者看的只读快照
 
-向公众展示作品快照的页面（不需要账号，什么都不能写，没有智能体，没有历史，没有其他在场的人）不在框架里加载 daemon 的 Shell：它打包 `packages/shell` 的源码，用自己的启动数据挂载 Shell 的 `App`（先设 `window.__OPEN_ARTIFACT_BOOT__`，再调 `loadBoot()`），并把能力代理指向这份快照（`resetBroker(() => provider)`），`e2e/fixtures/snapshot-shell/` 是这样做的一个小页面。启动数据里带上 `snapshot`，Shell 自己的顶栏就变成快照视图，你不必隐藏它（`?toolbar=0`）再另画一条顶栏：
+向公众展示作品快照的页面（不需要账号，什么都不能写，没有智能体，没有历史，没有其他在场的人）不在框架里加载 daemon 的 Shell：它打包 `packages/shell` 的源码，用自己的启动数据挂载 Shell 的 `App`（先设 `window.__OPEN_ARTIFACTS_BOOT__`，再调 `loadBoot()`），并把能力代理指向这份快照（`resetBroker(() => provider)`），`e2e/fixtures/snapshot-shell/` 是这样做的一个小页面。启动数据里带上 `snapshot`，Shell 自己的顶栏就变成快照视图，你不必隐藏它（`?toolbar=0`）再另画一条顶栏：
 
 - 左边：你的首页链接（一个图标：你的小图片，或一个房子图标；它的 label 是名称，也是悬停提示）、标题，以及淡色文字“只读”。
 - 点标题会在下方打开一个菜单：第一行是“更新于 27 分钟前”（只是一行说明，不是菜单项：随时间重新计算，悬停显示完整日期和时间），下面是你给的行（链接、操作和分隔线）。既没有更新时间也没有行时，标题是纯文本。
@@ -169,9 +169,9 @@ if (oa.features.includes('view.context')) {
 import { Copy, Flag, Printer } from 'lucide-react';
 import { setSnapshotActions } from '<shell>/src/shell/snapshot.ts';
 
-window.__OPEN_ARTIFACT_BOOT__ = {
+window.__OPEN_ARTIFACTS_BOOT__ = {
   ...boot, // id、title、type、page……与任何 Shell 相同
-  snapshot: { brand: { label: 'Open Artifact', href: '/' }, updatedAt: '2026-12-04T09:30:00Z' },
+  snapshot: { brand: { label: 'Open Artifacts', href: '/' }, updatedAt: '2026-12-04T09:30:00Z' },
 };
 setSnapshotActions({
   main: {

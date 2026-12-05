@@ -11,8 +11,8 @@ import { chmod, mkdir, readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { LINK_API_PREFIX, OpenArtifactError, titleInHtml, type DaemonHealth, type OpenArtifactErrorCode } from '@open-artifact/protocol';
-import { archiveEntries, ArchiveTooLarge, attachmentHeader, HttpError, importArchive, isTypeName, readArtifactTitle, TYPES, writeZip } from '@open-artifact/type-server';
+import { LINK_API_PREFIX, OpenArtifactsError, titleInHtml, type DaemonHealth, type OpenArtifactsErrorCode } from '@openartifactsai/protocol';
+import { archiveEntries, ArchiveTooLarge, attachmentHeader, HttpError, importArchive, isTypeName, readArtifactTitle, TYPES, writeZip } from '@openartifactsai/type-server';
 import { APP_MAX_BODY_BYTES, appRouter, createAppHandler, siteTypeRoutes, guardAppOrigin, IMPORT_MAX_BYTES, isPotentiallyTrustworthyOrigin, type AppCtx, type AppServices } from '../core/app/index.ts';
 import { ensureOwnerKey } from '../core/auth/owner-key.ts';
 import type { ProviderDeps } from '../core/auth/provider.ts';
@@ -110,7 +110,7 @@ export async function openCatalog(dataDir: string, config: Pick<HostConfig, 'sig
 
 /** The type server's `HttpError` as the host's error (so the client gets its code and status, not a 500). */
 function asHostError(error: unknown): unknown {
-  if (error instanceof HttpError) return new OpenArtifactError(error.code as OpenArtifactErrorCode, error.message, { status: error.status });
+  if (error instanceof HttpError) return new OpenArtifactsError(error.code as OpenArtifactsErrorCode, error.message, { status: error.status });
   return error;
 }
 
@@ -261,14 +261,14 @@ function firstHeader(value: string | string[] | undefined): string | undefined {
 }
 
 /** The health check (no session, on any host name): what the daemon's answers, once the catalog answers a query. */
-export const HEALTH_PATH = '/__open-artifact/health';
+export const HEALTH_PATH = '/__open-artifacts/health';
 
 /** How long an idle connection is kept open behind a trusted proxy, ms (longer than the proxies' own idle timeouts). */
 export const PROXY_KEEP_ALIVE_MS = 130_000;
 
 async function health(driver: SqliteDriver, res: ServerResponse): Promise<void> {
   let status = 200;
-  let body: DaemonHealth | { openArtifact: 1; version: string; code: string; message: string } = { openArtifact: 1, version: HOST_VERSION };
+  let body: DaemonHealth | { openArtifacts: 1; version: string; code: string; message: string } = { openArtifacts: 1, version: HOST_VERSION };
   try {
     await driver.get('SELECT 1 AS ok');
   } catch (error) {

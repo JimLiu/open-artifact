@@ -1,6 +1,6 @@
 /** The open tab's name in the page bar; it opens the tab list, with new tab, import, deleted tabs and where the tabs show. */
-import { ChromeButton, ChromeDivider, ChromePopover, PanelEdge, usePanelWidth } from '@open-artifact/editor-kit/react';
-import { cn, SwitchInput } from '@open-artifact/ui';
+import { ChromeButton, ChromeDivider, ChromePopover, PanelEdge, usePanelWidth } from '@openartifactsai/editor-kit/react';
+import { cn, SwitchInput } from '@openartifactsai/ui';
 import { ArchiveRestore, ChevronDown, FileUp, Plus } from 'lucide-react';
 import { type ReactNode, useId, useMemo } from 'react';
 import { useDisplay, useDocs } from '../app/store.ts';

@@ -21,7 +21,7 @@
  */
 
 /** The share service's API origin when the settings name none. */
-export const DEFAULT_SHARE_ENDPOINT = 'https://openartifact.net';
+export const DEFAULT_SHARE_ENDPOINT = 'https://open-artifacts.ai';
 
 /** The protocol version this client speaks (`GET /api/v1/meta`'s `protocol`). */
 export const WEB_SHARE_PROTOCOL = 1;
@@ -140,7 +140,7 @@ export interface WebShareErrorBody {
 }
 
 /**
- * What the daemon passes on beside an error's code and message (in `current`, as `OpenArtifactError` carries it): the
+ * What the daemon passes on beside an error's code and message (in `current`, as `OpenArtifactsError` carries it): the
  * fields of {@link WebShareErrorBody} the service sent, and `retry_after` (seconds) for `rate_limited`.
  */
 export interface WebShareErrorDetail {
@@ -416,10 +416,10 @@ export interface ArtifactWebShare {
 // ---- the daemon's routes for it -------------------------------------------------------------------------------------
 
 /**
- * The daemon's routes for sharing to the web, after `/api/open-artifact.`. Each one is for this computer's person: from
+ * The daemon's routes for sharing to the web, after `/api/open-artifacts.`. Each one is for this computer's person: from
  * the command line (the daemon token) or the daemon's own Shell and home page, never from an artifact's page or another
  * origin. Signing in, starting, updating, stopping and changing a share are refused to a caller that says it runs
- * inside an agent's session (`X-Open-Artifact-Agent`), as publishing is. When `share.enabled` is false, signing in,
+ * inside an agent's session (`X-Open-Artifacts-Agent`), as publishing is. When `share.enabled` is false, signing in,
  * the facts, starting, updating and the settings answer 403 `share_disabled`; stopping, refreshing, the list, the
  * account, the status, signing out and a sign-in's wait and cancel still answer, so a link shared before can always be
  * stopped. Failures carry the service's code ({@link WebShareErrorCode}), with its extra fields in `current`

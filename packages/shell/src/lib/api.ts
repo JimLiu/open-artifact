@@ -1,5 +1,5 @@
 /**
- * Typed helpers for the daemon's Library API (`/api/open-artifact.*`), as the Shell and
+ * Typed helpers for the daemon's Library API (`/api/open-artifacts.*`), as the Shell and
  * the home page call it from the daemon's own origin: reads are `GET`,
  * writes are `POST` with a JSON body (same-origin writes need no token).
  */
@@ -24,7 +24,7 @@ import {
   type ModelsSetRequest,
   type ModelsTestRequest,
   type ModelsTestResult,
-  type OpenArtifactErrorCode,
+  type OpenArtifactsErrorCode,
   type RuntimeStatus,
   type RuntimeUpdateResult,
   type ShareRequest,
@@ -44,7 +44,7 @@ import {
   type WebShareStatusView,
   type WebShareUser,
   WEB_SHARE_ROUTES,
-} from '@open-artifact/protocol';
+} from '@openartifactsai/protocol';
 import { BOOT_TIMEOUT_MS } from '../shell/preboot.ts';
 import type { CloudInfo, ConnectStart, ConnectWait, PublishResult, RemoteInfo, RemotesAnswer } from './publish.ts';
 import { browserEnv, sharedStream, type SharedStreamEnv } from './shared-events.ts';
@@ -52,7 +52,7 @@ import { browserEnv, sharedStream, type SharedStreamEnv } from './shared-events.
 /** A failed Library API call: the daemon's `{ code, message, fix? }` and the HTTP status. */
 export class ApiError extends Error {
   /** The protocol error code (`not_found`, `unsupported`…). */
-  readonly code: OpenArtifactErrorCode;
+  readonly code: OpenArtifactsErrorCode;
   /** HTTP status of the answer (0 when the request did not reach the daemon). */
   readonly status: number;
   /** What the caller can do about it, when the daemon said. */
@@ -60,7 +60,7 @@ export class ApiError extends Error {
   /** What the daemon sent beside the code (`current`): a share service refusal's limit, value, `retry_after`… */
   readonly current: (WebShareErrorDetail & Record<string, unknown>) | undefined;
 
-  constructor(code: OpenArtifactErrorCode, message: string, status: number, fix?: string, current?: Record<string, unknown>) {
+  constructor(code: OpenArtifactsErrorCode, message: string, status: number, fix?: string, current?: Record<string, unknown>) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
@@ -74,9 +74,9 @@ export class ApiError extends Error {
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 /**
- * `POST /api/open-artifact.artifacts.ask`'s answer: how the message reached the owner
+ * `POST /api/open-artifacts.artifacts.ask`'s answer: how the message reached the owner
  * session (`live` or `wait`: delivered; `inbox`: waits for its next turn).
- * Not in `@open-artifact/protocol` yet.
+ * Not in `@openartifactsai/protocol` yet.
  */
 export interface AskResult {
   via: 'live' | 'wait' | 'inbox' | (string & {});
@@ -85,7 +85,7 @@ export interface AskResult {
   id?: string;
 }
 
-/** `POST /api/open-artifact.artifacts.delete`'s answer. Not in `@open-artifact/protocol` yet. */
+/** `POST /api/open-artifacts.artifacts.delete`'s answer. Not in `@openartifactsai/protocol` yet. */
 export interface DeleteResult {
   deleted: string;
   /** The folder, which stays on disk. */
@@ -97,7 +97,7 @@ export interface DeleteResult {
   webShare?: { url: string; manage: string };
 }
 
-/** `POST /api/open-artifact.artifacts.open`'s answer (used by the Shell's dev boot). Not in `@open-artifact/protocol` yet. */
+/** `POST /api/open-artifacts.artifacts.open`'s answer (used by the Shell's dev boot). Not in `@openartifactsai/protocol` yet. */
 export interface OpenResult {
   view_url: string;
   page: string;
@@ -310,7 +310,7 @@ export function createLibraryApi(options: LibraryApiOptions = {}): LibraryApi {
   const base = (options.base ?? '').replace(/\/$/, '');
   const doFetch: FetchLike = options.fetch ?? ((input, init) => fetch(input, init));
   const url = (route: string, query?: Record<string, string>): string =>
-    `${base}/api/open-artifact.${route}${query ? `?${new URLSearchParams(query)}` : ''}`;
+    `${base}/api/open-artifacts.${route}${query ? `?${new URLSearchParams(query)}` : ''}`;
 
   async function call<T>(route: string, request: { query?: Record<string, string>; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
     const init: RequestInit =
@@ -439,7 +439,7 @@ export function errorText(error: unknown): string {
 
 const EVENT_TYPES = new Set(['artifacts/changed', 'types/changed', 'harness/changed', 'wake/state', 'request/state', 'grant/ask', 'grant/answered', 'sample/used', 'mcp/ask', 'mcp/answered', 'mcp/used', 'webshare/progress', 'webshare/account']);
 
-/** One `data:` line of `/api/open-artifact.events` → the event, or `null` when it is not one. */
+/** One `data:` line of `/api/open-artifacts.events` → the event, or `null` when it is not one. */
 export function parseLibraryEvent(data: string): LibraryEvent | null {
   try {
     const value: unknown = JSON.parse(data);
@@ -458,7 +458,7 @@ export type EventSourceLike = new (url: string) => {
 };
 
 /**
- * Listens to the daemon's event stream (`GET /api/open-artifact.events`). Returns a
+ * Listens to the daemon's event stream (`GET /api/open-artifacts.events`). Returns a
  * function that stops listening. The pages of this origin share one stream
  * (shared-events.ts), so they do not use up the browser's six connections to
  * the daemon; a given `EventSource`, or a browser without Web Locks, gets a

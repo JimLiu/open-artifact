@@ -6,7 +6,7 @@
  * Platform neutral.
  */
 
-import type { PluginEntry } from '@open-artifact/host-plugin';
+import type { PluginEntry } from '@openartifactsai/host-plugin';
 import type { Catalog } from '../catalog/catalog.ts';
 import type { HostConfig } from '../types.ts';
 import { auditToPlugins } from './hooks.ts';

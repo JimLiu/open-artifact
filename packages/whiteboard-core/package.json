@@ -1,5 +1,5 @@
 {
-  "name": "@open-artifact/whiteboard-core",
+  "name": "@openartifactsai/whiteboard-core",
   "version": "0.22.0",
   "private": true,
   "type": "module",
@@ -8,9 +8,9 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@open-artifact/live-store": "0.22.0",
-    "@open-artifact/protocol": "0.22.0",
-    "@open-artifact/wasm-wb-geom": "0.22.0"
+    "@openartifactsai/live-store": "0.22.0",
+    "@openartifactsai/protocol": "0.22.0",
+    "@openartifactsai/wasm-wb-geom": "0.22.0"
   },
   "license": "Apache-2.0"
 }

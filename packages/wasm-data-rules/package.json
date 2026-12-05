@@ -1,9 +1,9 @@
 {
-  "name": "@open-artifact/wasm-data-rules",
+  "name": "@openartifactsai/wasm-data-rules",
   "version": "0.22.0",
   "private": true,
   "type": "module",
-  "description": "Data rule patterns compiled from crates/open-artifact-data-rules to WebAssembly (generated/, built by scripts/build-wasm.mjs), loaded synchronously.",
+  "description": "Data rule patterns compiled from crates/open-artifacts-data-rules to WebAssembly (generated/, built by scripts/build-wasm.mjs), loaded synchronously.",
   "exports": {
     ".": "./src/index.ts"
   },

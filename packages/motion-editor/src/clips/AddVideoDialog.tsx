@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 import { ArrowUp, Film, ImageIcon, LoaderCircle, Pause, Play, Upload } from 'lucide-react';
-import { announce } from '@open-artifact/editor-kit';
-import { Button, Dialog, ScrubNumberField, cn } from '@open-artifact/ui';
-import { MIN_CLIP_SCENE_SECONDS, PHOTO_DESC_MAX, partTimedCaptions } from '@open-artifact/motion-core';
+import { announce } from '@openartifactsai/editor-kit';
+import { Button, Dialog, ScrubNumberField, cn } from '@openartifactsai/ui';
+import { MIN_CLIP_SCENE_SECONDS, PHOTO_DESC_MAX, partTimedCaptions } from '@openartifactsai/motion-core';
 import { readCaptionFile } from '../captions/caption-file.ts';
 import { useWorking } from '../stores/working.ts';
 import { addBatch, addPhoto, askFitAdded, editBatchFile, endBatchEdit, moveBatchFileUp, pickFiles, setPhotoDesc, setPhotoLength, toggleBatchFile } from './add-media.ts';

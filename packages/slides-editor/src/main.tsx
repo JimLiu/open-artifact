@@ -2,7 +2,7 @@
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Toaster, TooltipProvider } from '@open-artifact/ui';
+import { Toaster, TooltipProvider } from '@openartifactsai/ui';
 import { App } from './App.tsx';
 import { InlineView } from './components/InlineView.tsx';
 import { isInlineView } from './lib/inline-view.ts';

@@ -2,10 +2,10 @@
  * The home page's side of the host protocol: an app that embeds the home
  * page answers `home_hello` with `host_hello`; with `sessions` it can show
  * an artifact's owner session (`open_session`). The messages are
- * `@open-artifact/protocol`'s `HomeToHost`.
+ * `@openartifactsai/protocol`'s `HomeToHost`.
  */
 
-import { isShellMessage, type HomeToHost, type HostCaps, type HostLibraryFilter } from '@open-artifact/protocol';
+import { isShellMessage, type HomeToHost, type HostCaps, type HostLibraryFilter } from '@openartifactsai/protocol';
 import { HOME_BOOT_GLOBAL, homeBootOf, type HomeBootRead } from '../lib/cloud.ts';
 import { hostsForHellos } from '../lib/host-origins.ts';
 import { setSiteModels } from '../lib/models-backend.ts';
@@ -48,7 +48,7 @@ export function toHost(message: HomeToHost): void {
 
 function onMessage(event: MessageEvent): void {
   const message: unknown = event.data;
-  if (!embedded || event.source !== window.parent || !isShellMessage(message) || message.openArtifact !== 'host_hello') return;
+  if (!embedded || event.source !== window.parent || !isShellMessage(message) || message.openArtifacts !== 'host_hello') return;
   const origin = event.origin;
   // As the Shell: only an origin a connected adapter declared, while any did; only the last hello counts.
   void helloHosts().then(({ hosts, latest }) => {
@@ -62,13 +62,13 @@ function onMessage(event: MessageEvent): void {
     const host = homeHostOf(message, origin, declared);
     if (!host) return;
     useHome.getState().setHost(host);
-    window.parent.postMessage({ openArtifact: 'home_ready' } satisfies HomeToHost, origin);
+    window.parent.postMessage({ openArtifacts: 'home_ready' } satisfies HomeToHost, origin);
   });
 }
 
 /** Starts listening for the host and says hello when framed. Returns a function that stops. */
 export function startHost(): () => void {
   window.addEventListener('message', onMessage);
-  if (embedded) window.parent.postMessage({ openArtifact: 'home_hello' } satisfies HomeToHost, '*');
+  if (embedded) window.parent.postMessage({ openArtifacts: 'home_hello' } satisfies HomeToHost, '*');
   return () => window.removeEventListener('message', onMessage);
 }

@@ -272,9 +272,9 @@ describe('MCP client over Streamable HTTP', () => {
 describe('connectors.json', () => {
   it('lives beside settings.json, or where the environment says', () => {
     // Absolute paths of this computer (on Windows, /tmp/oa is D:\tmp\oa).
-    assert.equal(connectorsFile({ OPEN_ARTIFACT_HOME: '/tmp/oa' }), join(resolve('/tmp/oa'), 'connectors.json'));
-    assert.equal(connectorsFile({ OPEN_ARTIFACT_CONNECTORS: '/etc/c.json', OPEN_ARTIFACT_HOME: '/tmp/oa' }), resolve('/etc/c.json'));
-    assert.match(connectorsFile({}), /[\\/]\.agents[\\/]open-artifact[\\/]connectors\.json$/);
+    assert.equal(connectorsFile({ OPEN_ARTIFACTS_HOME: '/tmp/oa' }), join(resolve('/tmp/oa'), 'connectors.json'));
+    assert.equal(connectorsFile({ OPEN_ARTIFACTS_CONNECTORS: '/etc/c.json', OPEN_ARTIFACTS_HOME: '/tmp/oa' }), resolve('/etc/c.json'));
+    assert.match(connectorsFile({}), /[\\/]\.agents[\\/]open-artifacts[\\/]connectors\.json$/);
   });
 
   it('reads stdio and HTTP servers, with variables, and says what is wrong with the rest', () => {
@@ -299,7 +299,7 @@ describe('connectors.json', () => {
   });
 
   it('lists servers, reloads the file when it changes, and stops what went', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'open-artifact-connectors-'));
+    const dir = await mkdtemp(join(tmpdir(), 'open-artifacts-connectors-'));
     const file = join(dir, 'connectors.json');
     const host = new ConnectorsHost({ file });
     try {
@@ -348,7 +348,7 @@ describe('the mcp page routes', () => {
     fetch(new URL('_api/mcp/call', page), { ...init, method: 'POST', headers: { 'content-type': 'application/json', ...((init.headers as Record<string, string>) ?? {}) }, body: JSON.stringify(body) });
 
   before(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'open-artifact-mcp-routes-'));
+    dir = await mkdtemp(join(tmpdir(), 'open-artifacts-mcp-routes-'));
     const assets = join(dir, 'assets');
     await mkdir(join(assets, 'editors', 'whiteboard'), { recursive: true });
     await writeFile(join(assets, 'editors', 'whiteboard', 'index.html'), '<!doctype html><title>Whiteboard</title>');
@@ -413,7 +413,7 @@ describe('the mcp page routes', () => {
   });
 
   it('refuses guests, whatever their role', async () => {
-    const share = await fetch(new URL('/__open-artifact/share', page), {
+    const share = await fetch(new URL('/__open-artifacts/share', page), {
       method: 'POST',
       headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
       body: JSON.stringify({ id, lan: true }),

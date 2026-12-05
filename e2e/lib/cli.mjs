@@ -5,16 +5,16 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 
 /**
- * The environment the CLI sees: none of node:test's own variables, no daemon (OPEN_ARTIFACT_*), no design systems from this
+ * The environment the CLI sees: none of node:test's own variables, no daemon (OPEN_ARTIFACTS_*), no design systems from this
  * machine, and the state folder and HOME the suite gave it.
  */
 function childEnv(base, extra = {}) {
   const env = { ...process.env, ...base, ...extra };
   delete env.NODE_TEST_CONTEXT;
   delete env.NODE_OPTIONS;
-  delete env.OPEN_ARTIFACT_DESIGN_SYSTEMS;
-  delete env.OPEN_ARTIFACT_ASSETS;
-  for (const key of Object.keys(env)) if (key.startsWith('OPEN_ARTIFACT_') && !(key in base) && !(key in extra)) delete env[key];
+  delete env.OPEN_ARTIFACTS_DESIGN_SYSTEMS;
+  delete env.OPEN_ARTIFACTS_ASSETS;
+  for (const key of Object.keys(env)) if (key.startsWith('OPEN_ARTIFACTS_') && !(key in base) && !(key in extra)) delete env[key];
   return env;
 }
 
@@ -97,7 +97,7 @@ export function start(script, args, { cwd = path.dirname(script), env, timeout =
   });
 }
 
-/** The CLI of an installed type folder, with the suite's own environment (`env`: OPEN_ARTIFACT_TYPE_SERVER_HOME, HOME). */
+/** The CLI of an installed type folder, with the suite's own environment (`env`: OPEN_ARTIFACTS_TYPE_SERVER_HOME, HOME). */
 export function cli(typeDir, base = {}) {
   const script = path.join(typeDir, 'scripts', 'cli.mjs');
   const cwd = path.dirname(typeDir);

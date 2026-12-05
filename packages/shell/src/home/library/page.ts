@@ -1,6 +1,6 @@
 /**
- * The library page the daemon serves at `/_open-artifact/home/library/`: `@open-artifact/library-page` (the page the
- * DSH plugin and Open Artifact Desktop show) over the daemon's own Library API. An agent app that shows MCP Apps
+ * The library page the daemon serves at `/_open-artifacts/home/library/`: `@openartifactsai/library-page` (the page the
+ * DSH plugin and Open Artifacts Desktop show) over the daemon's own Library API. An agent app that shows MCP Apps
  * (Antigravity's sidebar and side pane) frames it in the `ShowArtifact` view.
  *
  * The page speaks the home page's host protocol with the app that frames it (`HomeToHost`): it says `home_hello`, takes
@@ -10,8 +10,8 @@
  *
  * Nothing here touches the DOM when imported, so the tests run it in Node.
  */
-import type { PageApi, PageHost, PageUpdates, UpdateState, UpdateWord } from '@open-artifact/library-page';
-import { artifactList, deleteAnswer, isNewer, openAnswer, pageView, thumbnailStamp } from '@open-artifact/library-page/library';
+import type { PageApi, PageHost, PageUpdates, UpdateState, UpdateWord } from '@openartifactsai/library-page';
+import { artifactList, deleteAnswer, isNewer, openAnswer, pageView, thumbnailStamp } from '@openartifactsai/library-page/library';
 import {
   builtinStartOf,
   LIBRARY_ROUTES,
@@ -23,14 +23,14 @@ import {
   type HostCaps,
   type RuntimeStatus,
   type TypeView,
-} from '@open-artifact/protocol';
+} from '@openartifactsai/protocol';
 
 /** The harness whose sessions this page can open: none (the page shows artifacts, it does not open sessions). */
 const NO_HARNESS = '';
 
 /** A Library API route's address on the daemon's own origin. */
 export const routeUrl = (name: string, query?: Record<string, string>): string =>
-  `/api/open-artifact.${name}${query ? `?${new URLSearchParams(query)}` : ''}`;
+  `/api/open-artifacts.${name}${query ? `?${new URLSearchParams(query)}` : ''}`;
 
 /** One Library API call: its JSON answer, or a throw with the daemon's words. */
 async function call<T>(fetcher: typeof fetch, name: string, init?: { query?: Record<string, string>; body?: unknown }): Promise<T> {
@@ -119,7 +119,7 @@ function showArtifact(env: LibraryHostEnv, artifact: { id: string; title: string
   const app = env.app();
   if (app?.caps.artifacts) {
     env.toApp(
-      { openArtifact: 'open_artifact', url: `open-artifact://artifact/${artifact.id}`, id: artifact.id, title: artifact.title, type: artifact.type },
+      { openArtifacts: 'open_artifact', url: `open-artifacts://artifact/${artifact.id}`, id: artifact.id, title: artifact.title, type: artifact.type },
       app.origin,
     );
   } else env.navigate(shellPath(artifact.id));
@@ -163,9 +163,9 @@ export function libraryHost(env: LibraryHostEnv): PageHost {
 
 /** Takes a `host_hello` from the frame's parent: the app, or null when the message is none. */
 export function appOf(message: unknown, origin: string): LibraryHostApp | null {
-  if (!isShellMessage(message) || message.openArtifact !== 'host_hello') return null;
+  if (!isShellMessage(message) || message.openArtifacts !== 'host_hello') return null;
   const hello = hostToShellOf(message);
-  if (!hello || hello.openArtifact !== 'host_hello') return null;
+  if (!hello || hello.openArtifacts !== 'host_hello') return null;
   return { origin, caps: hello.caps, theme: hello.theme?.scheme ?? null };
 }
 
@@ -189,11 +189,11 @@ export function updateStateOf(view: RuntimeUpdateView): UpdateState {
   const policy = status?.policy.update;
   const offered = !!available && policy !== 'off' && policy !== 'bundled' && (!running || isNewer(available, running));
   return {
-    updates: offered ? [{ name: 'Open Artifact', version: running, latest: available }] : [],
+    updates: offered ? [{ name: 'Open Artifacts', version: running, latest: available }] : [],
     phase: view.phase,
     to: view.to,
     restart: view.pending,
-    failure: view.phase === 'failed' ? { plugin: 'Open Artifact', message: view.error, left: 'kept' } : null,
+    failure: view.phase === 'failed' ? { plugin: 'Open Artifacts', message: view.error, left: 'kept' } : null,
     dismissed: view.dismissed,
   };
 }

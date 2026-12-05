@@ -1,6 +1,6 @@
 /** The page bar's width toggle: the page at its default width, or wide. */
-import { announce } from '@open-artifact/editor-kit';
-import { TipButton } from '@open-artifact/editor-kit/react';
+import { announce } from '@openartifactsai/editor-kit';
+import { TipButton } from '@openartifactsai/editor-kit/react';
 import { FoldHorizontal, UnfoldHorizontal } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useDisplay, useDocs } from '../app/store.ts';

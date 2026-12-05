@@ -98,8 +98,8 @@ jobs:
         env:
           OA_MAC_SIGNING_SHA1: ${{ vars.OA_MAC_SIGNING_SHA1 }}
           OA_APPLE_TEAM_ID: ${{ vars.OA_APPLE_TEAM_ID }}
-          OA_NOTARY_PROFILE: open-artifact-notary
-          OA_MAC_KEYCHAIN: ${{ runner.temp }}/open-artifact-signing.keychain-db
+          OA_NOTARY_PROFILE: open-artifacts-notary
+          OA_MAC_KEYCHAIN: ${{ runner.temp }}/open-artifacts-signing.keychain-db
         run: npm run package:release
       - name: Test the signed packaged app and installed artifact apps
         if: env.RELEASE_MODE != 'validate'
@@ -111,7 +111,7 @@ jobs:
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         if: success() && env.RELEASE_MODE != 'validate'
         with:
-          name: open-artifact-desktop-macos-arm64
+          name: open-artifacts-desktop-macos-arm64
           retention-days: 14
           if-no-files-found: error
           path: |
@@ -142,7 +142,7 @@ jobs:
       - name: Download the verified native candidate
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name open-artifact-desktop-macos-arm64 --dir "$RUNNER_TEMP/desktop-candidate"
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name open-artifacts-desktop-macos-arm64 --dir "$RUNNER_TEMP/desktop-candidate"
       - name: Publish immutable desktop assets and verify public downloads
         env:
           GH_TOKEN: ${{ github.token }}

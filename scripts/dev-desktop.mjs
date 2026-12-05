@@ -13,8 +13,8 @@ const log = (line) => console.log(`[desktop:dev] ${line}`);
 
 /**
  * The profile the launcher runs: `<repo>/.desktop-dev` on port 4890 by default, or with `--shared-home` the person's
- * own home (`~/.agents/open-artifact`) and whatever daemon serves it, named explicitly so a parent's
- * `OPEN_ARTIFACT_HOME` cannot point the app elsewhere.
+ * own home (`~/.agents/open-artifacts`) and whatever daemon serves it, named explicitly so a parent's
+ * `OPEN_ARTIFACTS_HOME` cannot point the app elsewhere.
  */
 export function developmentProfile(argv = []) {
   for (const name of ['home', 'port']) {
@@ -37,7 +37,7 @@ export function changeKind(path) {
   if (/^packages\/(ui|library-page)\/src\//.test(path)) return null;
   if (/^packages\/[^/]+\/(src\/|bin\/|generated\/|package\.json$|vite[^/]*\.[cm]?ts$|[^/]+\.html$)/.test(path)) return 'runtime';
   if (/^artifact-types\/[^/]+\/(?!scripts\/)/.test(path)) return 'runtime';
-  if (/^skills\/open-artifact\/reference\//.test(path) || /^scripts\/(build|build-skill|vendor-types)\.mjs$/.test(path)) return 'runtime';
+  if (/^skills\/open-artifacts\/reference\//.test(path) || /^scripts\/(build|build-skill|vendor-types)\.mjs$/.test(path)) return 'runtime';
   return null;
 }
 
@@ -83,7 +83,7 @@ export async function runDesktop(argv) {
     console.log(
       'Usage: npm run desktop -- [--home <dir>] [--port <n>] [--shared-home] [Electron app options]\n\n' +
         'Defaults: <repo>/.desktop-dev, port 4890. React/CSS updates in place; main/preload/runtime changes rebuild and restart.\n' +
-        '--shared-home: your own library (~/.agents/open-artifact) and the daemon your agents use; it is never stopped,\n' +
+        '--shared-home: your own library (~/.agents/open-artifacts) and the daemon your agents use; it is never stopped,\n' +
         'replaced or pinned, so runtime changes reach only a non-shared profile.',
     );
     return;
@@ -135,12 +135,12 @@ export async function runDesktop(argv) {
     abort.signal.throwIfAborted();
     const binary = createRequire(join(APP, 'package.json'))('electron');
     // A shared home's daemon is the person's: a daemon this run starts for it keeps their runtime updates.
-    const env = { ...process.env, OA_DESKTOP_RENDERER_URL: `${vite.resolvedUrls.local[0]}dev.html`, ...(profile.sharedHome ? {} : { OPEN_ARTIFACT_RUNTIME_UPDATE: 'off' }) };
-    if (profile.sharedHome) delete env.OPEN_ARTIFACT_RUNTIME_UPDATE;
+    const env = { ...process.env, OA_DESKTOP_RENDERER_URL: `${vite.resolvedUrls.local[0]}dev.html`, ...(profile.sharedHome ? {} : { OPEN_ARTIFACTS_RUNTIME_UPDATE: 'off' }) };
+    if (profile.sharedHome) delete env.OPEN_ARTIFACTS_RUNTIME_UPDATE;
     // Parent agent/plugin runtime paths must not override this checkout's bundled runtime.
-    for (const name of Object.keys(env)) if (name.startsWith('OPEN_ARTIFACT_') && /_(BIN|DIR|URL)$/.test(name)) delete env[name];
-    delete env.OPEN_ARTIFACT_BUILTIN_TYPES;
-    delete env.OPEN_ARTIFACT_HARNESS_PROFILES;
+    for (const name of Object.keys(env)) if (name.startsWith('OPEN_ARTIFACTS_') && /_(BIN|DIR|URL)$/.test(name)) delete env[name];
+    delete env.OPEN_ARTIFACTS_BUILTIN_TYPES;
+    delete env.OPEN_ARTIFACTS_HARNESS_PROFILES;
     delete env.ELECTRON_RUN_AS_NODE;
     const child = spawn(binary, [APP, ...profile.args], { env, stdio: ['inherit', 'inherit', 'inherit', 'ipc'] });
     const instance = { child, expected: false, ended: false, quitting: null, exited: null, ready: null };
@@ -265,7 +265,7 @@ export async function runDesktop(argv) {
         : `Profile: ${profile.home}; daemon port: ${profile.port}; renderer: ${vite.resolvedUrls.local[0]}dev.html`,
     );
     let initialized = false;
-    vite.watcher.add(['packages', 'artifact-types', 'scripts', 'apps/desktop/src', 'apps/desktop/scripts', 'apps/desktop/build.ts', 'skills/open-artifact/reference'].map((path) => join(ROOT, path)));
+    vite.watcher.add(['packages', 'artifact-types', 'scripts', 'apps/desktop/src', 'apps/desktop/scripts', 'apps/desktop/build.ts', 'skills/open-artifacts/reference'].map((path) => join(ROOT, path)));
     vite.watcher.on('all', (event, file) => {
       if (!['add', 'change', 'unlink'].includes(event) || abort.signal.aborted) return;
       const path = relative(ROOT, file);

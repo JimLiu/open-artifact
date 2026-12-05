@@ -31,7 +31,7 @@ export interface AppServices {
   archive(artifactId: string, method: 'GET' | 'HEAD'): Promise<Response>;
   /**
    * Unpacks an uploaded archive into the new artifact's folder; answers its type and a title. Refuses (with an
-   * `OpenArtifactError` or the type server's `HttpError`) anything that is not an artifact archive.
+   * `OpenArtifactsError` or the type server's `HttpError`) anything that is not an artifact archive.
    */
   importArchive(artifactId: string, bytes: Uint8Array): Promise<{ type: string; title: string }>;
   /** The built Shell's `index.html`, with the boot placeholder in it. */
@@ -44,7 +44,7 @@ export interface AppServices {
    */
   connected(artifactId: string): PrincipalRef[] | Promise<PrincipalRef[]>;
   /**
-   * A file of the built Shell or home page under `/_open-artifact/…` (hashed assets cached for a year,
+   * A file of the built Shell or home page under `/_open-artifacts/…` (hashed assets cached for a year,
    * `index.html` never), or null when there is no such file.
    */
   uiFile(pathname: string, request: Request): Promise<Response | null>;
@@ -66,7 +66,7 @@ export interface AppServices {
    */
   linkOnline?(userId: string): boolean | Promise<boolean>;
   /**
-   * Every plugin of the site's list, running or not (`GET /api/open-artifact.admin.plugins`). Left out: the site
+   * Every plugin of the site's list, running or not (`GET /api/open-artifacts.admin.plugins`). Left out: the site
    * has no plugin list.
    */
   pluginDescriptions?(): PluginDescription[];

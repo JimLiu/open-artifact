@@ -30,7 +30,7 @@
  *   not ours there and is ignored.
  */
 
-import { contentHostLabel } from '@open-artifact/protocol';
+import { contentHostLabel } from '@openartifactsai/protocol';
 import { httpError, parseCookies, serializeCookie, sessionCookie, type BaseCtx, type CookieOptions } from '../http.ts';
 import type { HostConfig, Principal, UserPrincipal, UserRecord } from '../types.ts';
 import { signInWith } from './accounts.ts';

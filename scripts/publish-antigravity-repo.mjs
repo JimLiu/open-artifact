@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * Publishes `dist/plugins/antigravity/` to the standalone Antigravity plugin
- * distribution repository (default: `JimLiu/open-artifact-agy`) so users can
+ * distribution repository (default: `openartifactsai/open-artifacts-agy`) so users can
  * install with:
  *
- *   agy plugin install https://github.com/JimLiu/open-artifact-agy
+ *   agy plugin install https://github.com/openartifactsai/open-artifacts-agy
  *
  * Usage:
  *   node scripts/publish-antigravity-repo.mjs [--repo owner/name] [--branch main] [--version x.y.z] [--build] [--dry-run]
@@ -23,14 +23,14 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pluginDir = join(repoRoot, 'dist', 'plugins', 'antigravity');
-const sourceRepoBlob = 'https://github.com/JimLiu/open-artifact/blob/main';
+const sourceRepoBlob = 'https://github.com/openartifactsai/open-artifacts/blob/main';
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? process.argv[i + 1] : undefined;
 };
 
-const targetRepo = arg('repo') || process.env.ANTIGRAVITY_REPO || 'JimLiu/open-artifact-agy';
+const targetRepo = arg('repo') || process.env.ANTIGRAVITY_REPO || 'openartifactsai/open-artifacts-agy';
 const branch = arg('branch') || 'main';
 const dryRun = process.argv.includes('--dry-run');
 const shouldBuild = process.argv.includes('--build');
@@ -48,14 +48,14 @@ const log = (msg) => console.log(`publish-antigravity-repo: ${msg}`);
 if (shouldBuild || !existsSync(join(pluginDir, 'plugin.json'))) {
   log('building dist/plugins/antigravity...');
   const buildArgs = [join(repoRoot, 'scripts', 'build-plugins.mjs'), '--only', 'antigravity'];
-  if (existsSync(join(repoRoot, 'skills', 'open-artifact', 'vendor', 'open-artifact.mjs'))) {
+  if (existsSync(join(repoRoot, 'skills', 'open-artifacts', 'vendor', 'open-artifacts.mjs'))) {
     buildArgs.push('--no-skill');
   }
   const run = spawnSync(process.execPath, buildArgs, { stdio: 'inherit' });
   if (run.status !== 0) throw new Error('build-plugins.mjs failed');
 }
 
-for (const required of ['plugin.json', 'mcp_config.json', 'hooks.json', 'skills/open-artifact/scripts/open-artifact.mjs']) {
+for (const required of ['plugin.json', 'mcp_config.json', 'hooks.json', 'skills/open-artifacts/scripts/open-artifacts.mjs']) {
   if (!existsSync(join(pluginDir, required))) {
     throw new Error(`missing required plugin file: ${join(pluginDir, required)}`);
   }
@@ -71,7 +71,7 @@ const rewriteReadmeLinks = (markdown) =>
     .replace(/\]\(\.\.\/\.\.\/([^)]+)\)/g, `](${sourceRepoBlob}/$1)`)
     .replace(/\]\(\.\.\/([^)]+)\)/g, `](${sourceRepoBlob}/plugins/$1)`);
 
-const scratchDir = mkdtempSync(join(tmpdir(), 'open-artifact-agy-'));
+const scratchDir = mkdtempSync(join(tmpdir(), 'open-artifacts-agy-'));
 const workDir = join(scratchDir, 'repo');
 const gitEnv = { ...process.env };
 

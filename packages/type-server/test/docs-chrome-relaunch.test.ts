@@ -12,7 +12,7 @@ import { it } from 'node:test';
 import { findChrome, launchChrome } from '../src/docs/chrome.ts';
 
 const CHROME = findChrome();
-const skip = process.platform === 'win32' ? 'the stand-in is a shell script' : CHROME ? false : 'no Chrome here (set OPEN_ARTIFACT_CHROME)';
+const skip = process.platform === 'win32' ? 'the stand-in is a shell script' : CHROME ? false : 'no Chrome here (set OPEN_ARTIFACTS_CHROME)';
 
 /** Browsers (not their helpers) still running on `profile`. */
 function browsersOn(profile: string): string[] {

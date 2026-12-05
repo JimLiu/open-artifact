@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { CalculationReport, DashboardFile, Dataset, DatasetRun, SourceAddress, Table } from '@open-artifact/data-core';
+import type { CalculationReport, DashboardFile, Dataset, DatasetRun, SourceAddress, Table } from '@openartifactsai/data-core';
 import {
   DASHBOARD_ENTRY_FILENAME,
   MAX_LOOK_CHARTS,
@@ -8,7 +8,7 @@ import {
   isValidDatasetId,
   parseParameters,
   readSourceAddress,
-} from '@open-artifact/data-core';
+} from '@openartifactsai/data-core';
 import { notLoadedPageDataResult, type DataEngine, type PageDataResult } from '../data/engine.ts';
 import { getDatasetLoadKey } from '../data/query-store.ts';
 import { applyPageLanguage } from '../platform/color-scheme.ts';
@@ -232,8 +232,8 @@ function runPageScript(
 ): void {
   const text = `${script.text}\n//# sourceURL=${getDashboardSourceUrl(script.file)}`;
   try {
-    // Page scripts are the author's own code, run as plain scripts with `dash` and `openartifact` in scope.
-    Function('dash', 'openartifact', `(function () {${text}\n}).call(this);`)(dash, capabilities);
+    // Page scripts are the author's own code, run as plain scripts with `dash` and `openartifacts` in scope.
+    Function('dash', 'openartifacts', `(function () {${text}\n}).call(this);`)(dash, capabilities);
   } catch (error) {
     failed(script.file, error);
   }
@@ -272,7 +272,7 @@ export interface PageMountOptions {
   editing?: boolean;
   /** `dash.setLink(fragment)`. */
   onLink?: (fragment: string) => void;
-  /** What `openartifact.use` gives the page's scripts (the session's, narrowed for a page, when left out). */
+  /** What `openartifacts.use` gives the page's scripts (the session's, narrowed for a page, when left out). */
   capabilities?: PageCapabilities;
 }
 

@@ -5,7 +5,7 @@
 
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { type DiskDoc, docFromDisk, shapeProblems } from '@open-artifact/docs-core';
+import { type DiskDoc, docFromDisk, shapeProblems } from '@openartifactsai/docs-core';
 import type { CheckFinding } from '../types.ts';
 import { DOC_DIR, DOC_FORMAT, MANIFEST_FILE, type Manifest, TABS_DIR, scaffoldDoc } from './store.ts';
 

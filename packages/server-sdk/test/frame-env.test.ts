@@ -61,7 +61,7 @@ function fakeEnv(over: Partial<FrameEnv> = {}): FrameEnv & { asked: string[] } {
       fingerprint: () => 'fp-1',
       // `user` with both scopes: the identity assertions below are about who asks, not about what the scopes withhold.
       declaration: () => ({ key: 'fake', capabilities: { db: {}, user: { scopes: ['profile', 'email'] }, room: {}, comments: {} }, monitoring: {} }),
-      manifest: () => ({ openArtifact: { flags: {} } }),
+      manifest: () => ({ openArtifacts: { flags: {} } }),
       indexHtml: () => TYPE_HTML,
       file: (rel) => {
         asked.push(`type:${rel}`);
@@ -258,13 +258,13 @@ describe('frame core on a site-like environment', () => {
       assert.match(text(reply(await core.request(req('alice', 'GET', '/shell.js')))), /FAKE-SHELL-JS/);
       assert.equal(reply(await core.request(req('alice', 'GET', '/comments.js'))).status, 404, 'the environment has none');
 
-      const runtime = await core.contentRequest(req(null, 'GET', '/_runtime/open-artifact-frame.js', { headers: { origin: PAGE } }));
+      const runtime = await core.contentRequest(req(null, 'GET', '/_runtime/open-artifacts-frame.js', { headers: { origin: PAGE } }));
       assert.match(text(runtime), /FAKE-RUNTIME-JS/);
       assert.equal(runtime.headers['Content-Security-Policy'], CSP, 'the page origin answers with its policy');
       const index = await core.contentRequest(req(null, 'GET', `/_f/${core.ver}/`, { headers: { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'cross-site', referer: `${SHELL}/` } }));
       assert.equal(index.status, 200);
       assert.match(text(index), /FAKE-TYPE-PAGE/);
-      assert.match(text(index), /window\.__OPEN_ARTIFACT_FRAME=/);
+      assert.match(text(index), /window\.__OPEN_ARTIFACTS_FRAME=/);
       assert.equal(index.headers['Content-Security-Policy'], CSP);
       const css = await core.contentRequest(req(null, 'GET', `/_f/${core.ver}/artifact-type/app.css`));
       assert.match(text(css), /FAKE-TYPE-CSS/);

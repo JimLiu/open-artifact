@@ -6,7 +6,7 @@ const running = { daemon: { url: 'http://127.0.0.1:7766', version: '0.20.0' }, e
 const stopped = { daemon: null, error: null, cli: true, connected: [], sessions: 0, waiting: 0 };
 const deck = {
   id: 'a1',
-  url: 'open-artifact://artifact/a1',
+  url: 'open-artifacts://artifact/a1',
   title: 'Launch deck',
   type: 'Slides',
   viewUrl: 'http://127.0.0.1:7766/a/a1',
@@ -67,8 +67,8 @@ test('no daemon: offers to start it, and how to install it', async () => {
     },
   });
   const view = await mount(panel, { host });
-  assert.ok(view.find({ text: 'npm i -g @open-artifact/cli' }));
-  await view.press({ role: 'button', text: 'Start Open Artifact' });
+  assert.ok(view.find({ text: 'npm i -g @openartifactsai/cli' }));
+  await view.press({ role: 'button', text: 'Start Open Artifacts' });
   assert.equal(started, 1);
   assert.deepEqual(view.errors, []);
   await view.unmount();

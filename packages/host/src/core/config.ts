@@ -31,7 +31,7 @@
  * Over http the session cookie drops its `__Host-` prefix and `Secure` flag, which browsers only keep over https.
  */
 
-import { isHttpsOrigin, isPrivateNetworkHostName, PRIVATE_NETWORK_HTTP_RULE, TYPES_PUBLISH_POLICIES, type TypesPublishPolicy } from '@open-artifact/protocol';
+import { isHttpsOrigin, isPrivateNetworkHostName, PRIVATE_NETWORK_HTTP_RULE, TYPES_PUBLISH_POLICIES, type TypesPublishPolicy } from '@openartifactsai/protocol';
 import type { AuthConfig, HostConfig, ShareRole, SignupPolicy, SiteSampleSetting } from './types.ts';
 import { MAX_LABEL_SUFFIX } from './page-host.ts';
 

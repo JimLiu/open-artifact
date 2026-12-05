@@ -1,6 +1,6 @@
 /**
  * The chat cards of what a person sends to the agent from an artifact. The daemon's wake carries a structured copy of
- * the event (`WakeSource`, kind `open-artifact.event`), and the server half hands it to the agent as a user message
+ * the event (`WakeSource`, kind `open-artifacts.event`), and the server half hands it to the agent as a user message
  * with that source (src/server/wake.ts). Here that message is claimed from the conversation, so the app does not draw
  * it as a plain context row, and drawn on the person's side of the chat (components/EventCards.tsx):
  *
@@ -24,7 +24,7 @@
  * The agent's own copy (the message's content) is the daemon's text, unchanged. Every string here is artifact content:
  * it is drawn as text, never as markup.
  */
-import { WAKE_SOURCE_KIND } from '@open-artifact/protocol';
+import { WAKE_SOURCE_KIND } from '@openartifactsai/protocol';
 
 /** One comment thread of a card. */
 export interface CardThread {

@@ -1,10 +1,10 @@
 /**
- * The Library API on the host (`/api/open-artifact.*`), as the Shell and the home page call it: the person's
+ * The Library API on the host (`/api/open-artifacts.*`), as the Shell and the home page call it: the person's
  * artifacts with their role on each, rename and per-person pins, trash and restore, the archive, an uploaded
  * archive as a new artifact (decision 21), the Shell's boot, and Ask (a request into the owner's outbox).
  */
 
-import { ARCHIVE_CONTENT_TYPE, askRequestText, type ArtifactDetail, type AskRequest, type CloudAskAnswer, type UpdateArtifactRequest, type WakeRequestItem } from '@open-artifact/protocol';
+import { ARCHIVE_CONTENT_TYPE, askRequestText, type ArtifactDetail, type AskRequest, type CloudAskAnswer, type UpdateArtifactRequest, type WakeRequestItem } from '@openartifactsai/protocol';
 import { newArtifactId, purgeArtifact } from '../catalog/catalog.ts';
 import { randomId } from '../crypto.ts';
 import { loadPrincipal, principalRef, type PrincipalRef } from '../authz/access.ts';
@@ -95,7 +95,7 @@ export async function artifactsWithRoles(
 
 /** Registers the Library routes. */
 export function libraryRoutes(router: Router<AppCtx>): void {
-  router.get('/api/open-artifact.artifacts', async (request, ctx) => {
+  router.get('/api/open-artifacts.artifacts', async (request, ctx) => {
     const { auth, person } = await signedIn(request, ctx);
     const trashed = new URL(request.url).searchParams.get('trashed') === '1';
     const query = { id: person.id, email: person.email ?? null, emailVerified: person.emailVerified === true, ...(person.groups ? { groups: person.groups } : {}) };
@@ -104,7 +104,7 @@ export function libraryRoutes(router: Router<AppCtx>): void {
     return json({ artifacts }, headers ? { headers } : {});
   });
 
-  router.get('/api/open-artifact.artifact', async (request, ctx) => {
+  router.get('/api/open-artifacts.artifact', async (request, ctx) => {
     const id = new URL(request.url).searchParams.get('id') ?? '';
     const { access, principal } = await reach(request, ctx, id);
     const view = await artifactViewFor(ctx, access.artifact, access.role, personOf(principal));
@@ -115,13 +115,13 @@ export function libraryRoutes(router: Router<AppCtx>): void {
     return json(detail);
   });
 
-  router.get('/api/open-artifact.artifacts.boot', async (request, ctx) => {
+  router.get('/api/open-artifacts.artifacts.boot', async (request, ctx) => {
     const id = new URL(request.url).searchParams.get('id') ?? '';
     const { access } = await reach(request, ctx, id);
     return json(await shellBoot(ctx, access.artifact, access.principal, access.role));
   });
 
-  router.post('/api/open-artifact.artifacts.update', async (request, ctx) => {
+  router.post('/api/open-artifacts.artifacts.update', async (request, ctx) => {
     const body = await bodyWithId<UpdateArtifactRequest>(request);
     const { access, principal } = await reach(request, ctx, body.id);
     const person = personOf(principal);
@@ -145,7 +145,7 @@ export function libraryRoutes(router: Router<AppCtx>): void {
     return json(await artifactViewFor(ctx, row, access.role, person));
   });
 
-  router.post('/api/open-artifact.artifacts.delete', async (request, ctx) => {
+  router.post('/api/open-artifacts.artifacts.delete', async (request, ctx) => {
     const body = await bodyWithId<{ id: string }>(request);
     const { access, principal } = await reach(request, ctx, body.id);
     if (access.role !== 'owner' || principal.kind !== 'user') throw refused('Only its owner deletes an artifact.');
@@ -160,7 +160,7 @@ export function libraryRoutes(router: Router<AppCtx>): void {
     return json({ deleted: access.artifact.id, folderKept: '' });
   });
 
-  router.post('/api/open-artifact.artifacts.restore', async (request, ctx) => {
+  router.post('/api/open-artifacts.artifacts.restore', async (request, ctx) => {
     const body = await bodyWithId<{ id: string }>(request);
     const seen = await visit(request, ctx, body.id);
     // The owner still has a trashed artifact (and nobody else does).
@@ -175,7 +175,7 @@ export function libraryRoutes(router: Router<AppCtx>): void {
     return json(await artifactViewFor(ctx, row, 'owner', seen.principal));
   });
 
-  router.post('/api/open-artifact.artifacts.purge', async (request, ctx) => {
+  router.post('/api/open-artifacts.artifacts.purge', async (request, ctx) => {
     const body = await bodyWithId<{ id: string }>(request);
     const seen = await visit(request, ctx, body.id);
     // Only the owner, and only from the trash: deleting for good is the second step.
@@ -193,7 +193,7 @@ export function libraryRoutes(router: Router<AppCtx>): void {
     return json({ purged: id });
   });
 
-  router.get('/api/open-artifact.artifact.archive', async (request, ctx) => {
+  router.get('/api/open-artifacts.artifact.archive', async (request, ctx) => {
     const id = new URL(request.url).searchParams.get('id') ?? '';
     const { access, principal } = await reach(request, ctx, id);
     if (!mayExport(access.role, access.artifact)) throw refused('The owner does not let viewers download this artifact.');
@@ -201,7 +201,7 @@ export function libraryRoutes(router: Router<AppCtx>): void {
     return ctx.archive(access.artifact.id, request.method === 'HEAD' ? 'HEAD' : 'GET');
   });
 
-  router.post('/api/open-artifact.artifacts.import', async (request, ctx) => {
+  router.post('/api/open-artifacts.artifacts.import', async (request, ctx) => {
     const { auth, person } = await signedIn(request, ctx);
     const type = (request.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
     if (type !== ARCHIVE_CONTENT_TYPE && type !== 'application/x-zip-compressed') {
@@ -230,7 +230,7 @@ export function libraryRoutes(router: Router<AppCtx>): void {
     return json(await artifactViewFor(ctx, row, 'owner', person), { status: 201 });
   });
 
-  router.post('/api/open-artifact.artifacts.ask', async (request, ctx) => {
+  router.post('/api/open-artifacts.artifacts.ask', async (request, ctx) => {
     const body = await bodyWithId<AskRequest>(request);
     const { access, principal } = await reach(request, ctx, body.id);
     if (!mayAsk(access.role, access.artifact)) throw refused(access.role === 'editor' ? 'The owner does not let editors ask their agent.' : 'Only its owner and editors ask the agent.');

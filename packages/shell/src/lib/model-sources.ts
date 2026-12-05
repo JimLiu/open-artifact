@@ -16,7 +16,7 @@ import {
   type ModelsTestRequest,
   type SampleEffort,
   type TierModels,
-} from '@open-artifact/protocol';
+} from '@openartifactsai/protocol';
 import type { LibraryApi } from './api.ts';
 import type { MessageKey } from './i18n.ts';
 

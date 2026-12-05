@@ -156,7 +156,7 @@ describe('cloud home page in Chrome', { skip: skip() }, () => {
     await upload(home, ctx.notArtifact);
     assert.ok(await home.waitFor("!!document.querySelector('[data-home-upload-error]')", 20000), 'no refusal shown');
     const said = await home.evaluate("document.querySelector('[data-home-upload-error]').innerText");
-    assert.match(said, /That zip is not an Open Artifact folder\. Use “Whole folder \(\.zip\)” from an artifact’s Export tab\./);
+    assert.match(said, /That zip is not an Open Artifacts folder\. Use “Whole folder \(\.zip\)” from an artifact’s Export tab\./);
     assert.equal(await home.evaluate('location.pathname'), '/');
     // Dismissed, it goes.
     await clickOn(home, "document.querySelector('[data-home-upload-error] button[aria-label=Dismiss]')", 'Dismiss');
@@ -227,9 +227,9 @@ describe('cloud home page in Chrome', { skip: skip() }, () => {
     console.log(`# Delete forever on the Node host: ${seen === 'purged' ? 'deleted for good (purge is wired)' : '501, the action is no longer offered and the artifact stays in the trash'}`);
     if (seen === 'purged') {
       // Gone for good: not in the trash any more, and not restorable.
-      const after = await home.evaluate(`fetch('/api/open-artifact.artifacts?trashed=1').then(r => r.json()).then(o => o.artifacts.map(a => a.id))`);
+      const after = await home.evaluate(`fetch('/api/open-artifacts.artifacts?trashed=1').then(r => r.json()).then(o => o.artifacts.map(a => a.id))`);
       assert.ok(!after.includes(id), `still in the trash list: ${after}`);
-      const restore = await home.evaluate(`fetch('/api/open-artifact.artifacts.restore', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: ${JSON.stringify(id)} }) }).then(r => r.status)`);
+      const restore = await home.evaluate(`fetch('/api/open-artifacts.artifacts.restore', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: ${JSON.stringify(id)} }) }).then(r => r.status)`);
       assert.equal(restore, 404);
     }
     if (seen === 'unsupported') {
@@ -313,7 +313,7 @@ describe('cloud home page in Chrome', { skip: skip() }, () => {
       ids.push(await ctx.home.evaluate('location.pathname.slice(3)'));
     }
     const [plan, retro] = ids;
-    const update = body => ctx.home.evaluate(`fetch('/api/open-artifact.artifacts.update', { method: 'POST', headers: { 'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then(r => r.status)`);
+    const update = body => ctx.home.evaluate(`fetch('/api/open-artifacts.artifacts.update', { method: 'POST', headers: { 'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then(r => r.status)`);
     assert.equal(await update({ id: plan, title: 'OPS-41 rollout board' }), 200);
     assert.equal(await update({ id: retro, title: 'Retro board', pinned: true }), 200);
 

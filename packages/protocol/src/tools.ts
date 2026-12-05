@@ -2,7 +2,7 @@
  * The agent's tools: `Artifact`, `ArtifactData` and `ArtifactComments`.
  *
  * The daemon implements them once; MCP (`POST /mcp`), the Harness API's
- * `tools.call`, the HTTP polling API and the `open-artifact` command line all land
+ * `tools.call`, the HTTP polling API and the `open-artifacts` command line all land
  * there. Adapters that register the tools in their harness themselves use
  * {@link TOOL_SCHEMAS} and {@link TOOL_DESCRIPTIONS}.
  */
@@ -77,12 +77,12 @@ export type CommentsAction = (typeof COMMENTS_ACTIONS)[number];
 
 /**
  * The last sentence of a take-over prompt (the empty artifact's, the Shell's "Ask agent"). The prompt names an artifact
- * of the Open Artifact home that made it; an agent whose daemon serves another home (a development app's own, another
- * `OPEN_ARTIFACT_HOME`) has no such artifact. Adopting the folder there would make a second record on the same folder,
+ * of the Open Artifacts home that made it; an agent whose daemon serves another home (a development app's own, another
+ * `OPEN_ARTIFACTS_HOME`) has no such artifact. Adopting the folder there would make a second record on the same folder,
  * whose writes the app's page never sees: the agent says so instead.
  */
 export const TAKE_OVER_OTHER_HOME =
-  'If adopt answers that there is no such artifact, your Open Artifact uses another home than the app this message came from: do not adopt its folder (the app would not see your changes); tell the person, in one line, to send it from an app on your home or to connect you to the app\'s.';
+  'If adopt answers that there is no such artifact, your Open Artifacts uses another home than the app this message came from: do not adopt its folder (the app would not see your changes); tell the person, in one line, to send it from an app on your home or to connect you to the app\'s.';
 
 /** A file to write with `publish`: text, or base64 bytes; `null` deletes. */
 export type PublishFile = string | { content: string; encoding?: 'utf8' | 'base64' } | null;
@@ -365,28 +365,28 @@ const ARTIFACT_SCHEMA: ToolInputSchema = {
     },
     type: {
       type: 'string',
-      description: 'list: only artifacts of this type (an id, or open-artifact://type/<id>). quickstart: the type already chosen (an id), to get its create call and steps without matching.',
+      description: 'list: only artifacts of this type (an id, or open-artifacts://type/<id>). quickstart: the type already chosen (an id), to get its create call and steps without matching.',
     },
     query: { type: 'string', description: 'list: only artifacts whose title contains this text.' },
     limit: { type: 'integer', description: 'list: how many to return (default 50, at most 200). read (file list): how many files (default and at most 400).' },
     cursor: { type: 'string', description: 'list / read (file list): the next_cursor of the previous page.' },
     type_url: {
       type: 'string',
-      description: 'publish without url: the type to create from (open-artifact://type/<id>, from quickstart). read without url: the type to describe.',
+      description: 'publish without url: the type to create from (open-artifacts://type/<id>, from quickstart). read without url: the type to describe.',
     },
     title: { type: 'string', description: "publish without url: the new artifact's name. quickstart: the name it will have, to find similar ones." },
     folder: {
       type: 'string',
       description:
-        "publish without url: the exact folder for the new artifact (absolute, or relative to the workspace), only when the person named one. Omitted: Open Artifact chooses the folder and its name. adopt: the folder to add.",
+        "publish without url: the exact folder for the new artifact (absolute, or relative to the workspace), only when the person named one. Omitted: Open Artifacts chooses the folder and its name. adopt: the folder to add.",
     },
     location: {
       type: 'string',
       enum: ['home', 'workspace'],
       description:
-        "publish without url: where the new artifact's folder goes when the person asked: workspace (in the project, under the working folder) or home (the person's Open Artifact folder). Omitted: what the person's settings say. The folder is named from the title either way.",
+        "publish without url: where the new artifact's folder goes when the person asked: workspace (in the project, under the working folder) or home (the person's Open Artifacts folder). Omitted: what the person's settings say. The folder is named from the title either way.",
     },
-    url: { type: 'string', description: 'An artifact: open-artifact://artifact/<id>, as publish returned it.' },
+    url: { type: 'string', description: 'An artifact: open-artifacts://artifact/<id>, as publish returned it.' },
     files: {
       type: 'object',
       additionalProperties: true,
@@ -423,7 +423,7 @@ const ARTIFACT_SCHEMA: ToolInputSchema = {
     cloud: {
       type: 'string',
       description:
-        "share: publish the artifact to this cloud remote (its name, as `open-artifact remote list` shows it). It works only on a remote the person set up and let agents publish to (agentMayPublish); otherwise the person publishes it, from the Share panel or with `open-artifact publish <id> --remote <name>`.",
+        "share: publish the artifact to this cloud remote (its name, as `open-artifacts remote list` shows it). It works only on a remote the person set up and let agents publish to (agentMayPublish); otherwise the person publishes it, from the Share panel or with `open-artifacts publish <id> --remote <name>`.",
     },
   },
 };
@@ -432,7 +432,7 @@ const DATA_SCHEMA: ToolInputSchema = {
   type: 'object',
   properties: {
     action: { type: 'string', enum: DATA_ACTIONS, description: 'What to do: get, list, query, set, update, delete, str_replace or batch.' },
-    url: { type: 'string', description: 'The artifact (open-artifact://artifact/<id>).' },
+    url: { type: 'string', description: 'The artifact (open-artifacts://artifact/<id>).' },
     collection: { type: 'string', description: 'The collection: alone for list / query (query needs it), with doc_id for one document.' },
     doc_id: { type: 'string', description: 'With collection: the document to get / set / update / delete / str_replace.' },
     path: { type: 'string', description: 'collection/doc_id, instead of the two.' },
@@ -467,7 +467,7 @@ const COMMENTS_SCHEMA: ToolInputSchema = {
   type: 'object',
   properties: {
     action: { type: 'string', enum: COMMENTS_ACTIONS, description: 'What to do: read, reply, resolve, reopen or wait.' },
-    url: { type: 'string', description: 'The artifact (open-artifact://artifact/<id>). wait: optional.' },
+    url: { type: 'string', description: 'The artifact (open-artifacts://artifact/<id>). wait: optional.' },
     thread_id: { type: 'string', description: 'read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), or a unique prefix of at least three characters.' },
     text: { type: 'string', description: 'reply: the answer.' },
     resolve: { type: 'boolean', description: 'reply: resolve the thread too.' },

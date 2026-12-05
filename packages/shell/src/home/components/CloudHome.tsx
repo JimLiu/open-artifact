@@ -5,7 +5,7 @@
 
 import { RotateCcw, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { Button, Dialog, EmptyState, IconButton, Tabs } from '@open-artifact/ui';
+import { Button, Dialog, EmptyState, IconButton, Tabs } from '@openartifactsai/ui';
 import { ago } from '../../lib/format.ts';
 import { t } from '../../lib/i18n.ts';
 import { loadTrash, purgeTrashed, restoreTrashed, uploadFiles } from '../actions.ts';

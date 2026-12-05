@@ -2,19 +2,19 @@
 
 [中文](share-service.zh-CN.md)
 
-What sits under `open-artifact share` and `open-artifact account` ([Sharing an artifact to the web](../sharing.md)):
+What sits under `open-artifacts share` and `open-artifacts account` ([Sharing an artifact to the web](../sharing.md)):
 the daemon's routes a Shell or a command line drives, the events it sends, what it keeps, and the HTTP API of the share
 service it calls. The types are in `packages/protocol/src/share.ts`; the client is
 `packages/daemon/src/web-share*.ts`.
 
 ## The daemon's routes
 
-Each is `/api/open-artifact.<name>` on the daemon (`WEB_SHARE_ROUTES`). They are the person's:
+Each is `/api/open-artifacts.<name>` on the daemon (`WEB_SHARE_ROUTES`). They are the person's:
 
 - **Who may call:** the command line (the daemon token) and the daemon's own Shell and home page. A request from any
   other origin, an artifact's page included, is refused `403`.
 - **Agents:** `webshare.signin`, `.start`, `.update`, `.stop` and `.settings` are refused (`403 not_granted`) when the
-  request carries `X-Open-Artifact-Agent` (a command run inside an agent's session). No MCP tool reaches any of them.
+  request carries `X-Open-Artifacts-Agent` (a command run inside an agent's session). No MCP tool reaches any of them.
 - **Turned off:** with `share.enabled` false, every route but `.account`, `.status`, `.signout`, `.signin.wait` and
   `.signin.cancel` answers `403 share_disabled`.
 - **Method:** `.account`, `.status`, `.facts` and `.list` are `GET`; the others are `POST` with a JSON body. Another

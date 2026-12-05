@@ -3,10 +3,10 @@
  * empty state (hand the artifact to an agent), or the problem state.
  */
 
-import { SHELL_FRAME_NAME, builtinStartOf } from '@open-artifact/protocol';
+import { SHELL_FRAME_NAME, builtinStartOf } from '@openartifactsai/protocol';
 import { Copy, FilePlus, LoaderCircle, MessageSquare, Play, RotateCw, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, cn } from '@open-artifact/ui';
+import { Button, cn } from '@openartifactsai/ui';
 import { copyText } from '../../lib/format.ts';
 import { t } from '../../lib/i18n.ts';
 import { attachFrame, embedded, frameLoaded } from '../bridge.ts';
@@ -50,7 +50,7 @@ const reducedMotion = (): boolean => {
 };
 
 /**
- * The artifact page, in the frame named `open-artifact-shell` with `open_artifact_shell` and `open_artifact_id` on its
+ * The artifact page, in the frame named `open-artifacts-shell` with `open_artifacts_shell` and `open_artifacts_id` on its
  * address. The frame loads at once under a cover that fades when the page is ready.
  */
 export function PageFrame() {

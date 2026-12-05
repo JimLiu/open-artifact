@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { ShareView, ShellBoot } from '@open-artifact/protocol';
+import type { ShareView, ShellBoot } from '@openartifactsai/protocol';
 import {
   accessRequest,
   addMembersRequest,

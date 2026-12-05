@@ -1,9 +1,9 @@
 {
-  "name": "@open-artifact/runtime",
+  "name": "@openartifactsai/runtime",
   "version": "0.22.0",
   "private": true,
   "type": "module",
-  "description": "The window.openartifact page runtime: capability contracts, the local provider and the Shell protocol.",
+  "description": "The window.openartifacts page runtime: capability contracts, the local provider and the Shell protocol.",
   "exports": {
     ".": "./src/index.ts",
     "./capabilities": "./src/capabilities.ts",
@@ -14,7 +14,7 @@
     "./roles": "./src/roles.ts"
   },
   "dependencies": {
-    "@open-artifact/protocol": "0.22.0"
+    "@openartifactsai/protocol": "0.22.0"
   },
   "license": "Apache-2.0"
 }

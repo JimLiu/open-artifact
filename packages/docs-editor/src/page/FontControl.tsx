@@ -1,6 +1,6 @@
 /** The page bar's font menu: a Headings list and a Text list, each with its chosen font and, when long, a search. */
-import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuLabel, ChromeMenuSeparator, ChromeSubmenu } from '@open-artifact/editor-kit/react';
-import type { DocFont } from '@open-artifact/docs-core';
+import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuLabel, ChromeMenuSeparator, ChromeSubmenu } from '@openartifactsai/editor-kit/react';
+import type { DocFont } from '@openartifactsai/docs-core';
 import { Search, Type } from 'lucide-react';
 import { Fragment, type KeyboardEvent, type ReactNode, useState } from 'react';
 import { type DocDisplay, useDisplay, useDocs } from '../app/store.ts';

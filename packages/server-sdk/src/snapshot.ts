@@ -3,10 +3,10 @@
  * driven with Node's own WebSocket (nothing to install). It loads a page at a
  * given size, waits for it to draw, and returns a PNG.
  *
- * Chrome is `$OPEN_ARTIFACT_CHROME`, else the usual install places; `findChrome()`
+ * Chrome is `$OPEN_ARTIFACTS_CHROME`, else the usual install places; `findChrome()`
  * answers `null` when there is none, and the action says so.
  *
- * Shared by the type server's `snapshot` action (`@open-artifact/type-server`
+ * Shared by the type server's `snapshot` action (`@openartifactsai/type-server`
  * re-exports it) and frame-host's (frame/snapshot-action.ts). Node only: the
  * frame core and a hosted site never import it.
  */
@@ -66,9 +66,9 @@ export const CANDIDATES: readonly string[] = [
   ...windowsCandidates(),
 ];
 
-/** The Chrome to run: `$OPEN_ARTIFACT_CHROME` when set, else the first one found; `null` when there is none. */
+/** The Chrome to run: `$OPEN_ARTIFACTS_CHROME` when set, else the first one found; `null` when there is none. */
 export function findChrome(): string | null {
-  const given = process.env.OPEN_ARTIFACT_CHROME;
+  const given = process.env.OPEN_ARTIFACTS_CHROME;
   if (given) return existsSync(given) ? given : null;
   return CANDIDATES.find((path) => existsSync(path)) ?? null;
 }
@@ -114,7 +114,7 @@ interface CdpMessage {
 
 /** Loads `request.url` in a fresh headless Chrome and returns the PNG of the viewport. */
 export async function snapshotPage(chrome: string, request: SnapshotRequest): Promise<Buffer> {
-  const profile = mkdtempSync(join(tmpdir(), 'open-artifact-snapshot-'));
+  const profile = mkdtempSync(join(tmpdir(), 'open-artifacts-snapshot-'));
   const stderr = join(profile, 'chrome-stderr.log');
   const fd = openSync(stderr, 'a');
   const child = spawn(

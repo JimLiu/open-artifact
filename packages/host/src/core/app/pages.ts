@@ -5,7 +5,7 @@
  * the Trash. Nobody else learns that it exists.
  */
 
-import { ARTIFACT_ID, shellPath } from '@open-artifact/protocol';
+import { ARTIFACT_ID, shellPath } from '@openartifactsai/protocol';
 import { escapeHtml, htmlPage, pageLanguage } from '../auth/pages.ts';
 import { redirect } from '../auth/flow.ts';
 import { SIGN_IN_PATH, SIGN_OUT_PATH } from '../auth/routes.ts';
@@ -16,9 +16,9 @@ import type { AppCtx } from './services.ts';
 import { CHECK_FAILED_SENTENCE, homeBoot, live, personOf, shellBoot, visit } from './views.ts';
 
 /** What the built Shell's `index.html` holds where the boot goes (as the daemon replaces it). */
-export const SHELL_BOOT_PLACEHOLDER = '/*__OPEN_ARTIFACT_BOOT__*/null';
+export const SHELL_BOOT_PLACEHOLDER = '/*__OPEN_ARTIFACTS_BOOT__*/null';
 /** What the built home page's `index.html` holds where its boot goes. */
-export const HOME_BOOT_PLACEHOLDER = '/*__OPEN_ARTIFACT_HOME__*/null';
+export const HOME_BOOT_PLACEHOLDER = '/*__OPEN_ARTIFACTS_HOME__*/null';
 
 const WORDS = {
   en: {

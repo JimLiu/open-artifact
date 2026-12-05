@@ -1,11 +1,11 @@
 /**
  * frame-host's `snapshot` action: a PNG of the page as headless Chrome draws it, for the agent to look at its own
- * work. The same contract as the built-in types' action (`@open-artifact/type-server`), plus `scheme`.
+ * work. The same contract as the built-in types' action (`@openartifactsai/type-server`), plus `scheme`.
  *
  * Local only: frame-host passes {@link localFrameActions}; `frameActions` (core.ts, which a hosted site serves) has no
  * `snapshot`, and nothing here is imported by the core. The camera loads the inner shell under a one-time credential
  * (`FrameSite.beginSnapshot`), a read-only viewer nobody else sees, and waits for the shell to say what it shows is
- * final (`data-open-artifact-shell`: the page revealed, or the problem card).
+ * final (`data-open-artifacts-shell`: the page revealed, or the problem card).
  */
 
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,7 +22,7 @@ export const SNAPSHOTS_KEPT = 20;
 const SNAPSHOT_NOTE = 'image is a PNG of the page as headless Chrome draws it now. Look at it with your own image or file tools.';
 
 /** What the camera waits for on the inner shell: the page revealed after its load, or the problem card. */
-export const SHELL_READY = "['revealed', 'problem'].includes(document.documentElement.dataset.openArtifactShell || '')";
+export const SHELL_READY = "['revealed', 'problem'].includes(document.documentElement.dataset.openArtifactsShell || '')";
 
 /** frame-host's `snapshot`. */
 export const snapshotAction: ServerAction = {
@@ -51,7 +51,7 @@ export const snapshotAction: ServerAction = {
     const chrome = findChrome();
     if (!chrome) {
       throw new FrameError('unsupported', 'snapshot needs Chrome, Chromium or Edge on this computer, and none was found.', 400, {
-        fix: "Install Google Chrome, or set OPEN_ARTIFACT_CHROME to a Chromium-based browser's path. Until then, ask the person to look at the page.",
+        fix: "Install Google Chrome, or set OPEN_ARTIFACTS_CHROME to a Chromium-based browser's path. Until then, ask the person to look at the page.",
       });
     }
     const site = artifact.site;

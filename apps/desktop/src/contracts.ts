@@ -1,8 +1,8 @@
 /** The three sandboxed preloads expose data-only APIs, shared with their pages and IPC handlers. */
-import type { EmbedSavedState } from '@open-artifact/harness-kit/embed';
+import type { EmbedSavedState } from '@openartifactsai/harness-kit/embed';
 import type { AppUpdateAction, AppUpdateView } from './app-update.ts';
-import type { ArtifactList, DeleteAnswer, PageArtifact } from '@open-artifact/library-page';
-import type { ChangelogAnswer } from '@open-artifact/library-page/library';
+import type { ArtifactList, DeleteAnswer, PageArtifact } from '@openartifactsai/library-page';
+import type { ChangelogAnswer } from '@openartifactsai/library-page/library';
 import type { ArtifactWindowSnapshot } from './artifact-window.ts';
 import type { InstallOutcome, InstalledAppState, RebuildOptions } from './installed-app-types.ts';
 import type { InstalledApps } from './installed-apps.ts';

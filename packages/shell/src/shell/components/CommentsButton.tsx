@@ -1,6 +1,6 @@
 import { ChevronDown, MessageCircle } from 'lucide-react';
-import type { ChromeCommand, ChromeReport } from '@open-artifact/protocol';
-import { Menu, MenuItem, Tooltip, cn } from '@open-artifact/ui';
+import type { ChromeCommand, ChromeReport } from '@openartifactsai/protocol';
+import { Menu, MenuItem, Tooltip, cn } from '@openartifactsai/ui';
 import { t } from '../../lib/i18n.ts';
 import { useShell } from '../store.ts';
 import { actionOf, countText, showsComments } from '../model.ts';

@@ -18,7 +18,7 @@
  * variable; the Worker answers every request with it (see `site.ts`) until it is fixed.
  */
 
-import { ConfigError, parseConfig, parseTrashDays, type HostConfig } from '@open-artifact/host';
+import { ConfigError, parseConfig, parseTrashDays, type HostConfig } from '@openartifactsai/host';
 import { parsePageNetwork } from './frames.ts';
 
 /** Whether a host name is this computer's (the only plain-http origins a Worker takes, for `wrangler dev`). */

@@ -12,8 +12,8 @@
 import { Copy, Flag, Link, Printer } from 'lucide-react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { ShellBoot } from '@open-artifact/protocol';
-import { Toaster, TooltipProvider } from '@open-artifact/ui';
+import type { ShellBoot } from '@openartifactsai/protocol';
+import { Toaster, TooltipProvider } from '@openartifactsai/ui';
 import { locale } from '../../../packages/shell/src/lib/i18n.ts';
 import { loadBoot } from '../../../packages/shell/src/shell/actions.ts';
 import { App } from '../../../packages/shell/src/shell/App.tsx';
@@ -31,7 +31,7 @@ interface Control {
 
 declare global {
   interface Window {
-    __OPEN_ARTIFACT_BOOT__?: ShellBoot | null;
+    __OPEN_ARTIFACTS_BOOT__?: ShellBoot | null;
     __SNAPSHOT_E2E__?: Control;
   }
 }
@@ -42,9 +42,9 @@ const rows = params.get('rows') !== '0';
 const page = new URL('page.html', location.href).href;
 const updatedAt = new Date(Date.now() - 27 * 60_000).toISOString();
 
-window.__OPEN_ARTIFACT_BOOT__ = {
+window.__OPEN_ARTIFACTS_BOOT__ = {
   id: 'art_snapshot',
-  url: 'open-artifact://artifact/art_snapshot',
+  url: 'open-artifacts://artifact/art_snapshot',
   title: 'Quarterly review for the whole team, with every number from the last three months',
   type: params.get('type') ?? 'page',
   typeTitle: 'Page',
@@ -59,7 +59,7 @@ window.__OPEN_ARTIFACT_BOOT__ = {
   agentName: 'Agent',
   userName: '',
   version: 'e2e',
-  snapshot: bare ? {} : { brand: { label: 'Open Artifact', href: '/' }, updatedAt },
+  snapshot: bare ? {} : { brand: { label: 'Open Artifacts', href: '/' }, updatedAt },
 };
 
 const control: Control = { presses: 0, progress: null, finish: null, fail: null, selected: [] };

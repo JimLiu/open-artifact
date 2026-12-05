@@ -9,7 +9,7 @@
  *     http://<id>.localhost:<port>/<type>/<token>/…    an artifact's pages (its content origin; Chrome resolves
  *                                                      *.localhost to loopback). A client that cannot resolve it
  *                                                      sends the request to localhost with the artifact in the
- *                                                      `x-open-artifact-artifact` header instead.
+ *                                                      `x-open-artifacts-artifact` header instead.
  *     http://localhost:<port>/_dev/shell/<id>/<type>/<token>   a bare frame around the page (the type server sends
  *                                                      top-level visits to the page back to its Shell: this).
  *     http://localhost:<port>/_dev/<id>/<call>         the room's calls: POST seed (JSON {path: base64}),
@@ -18,13 +18,13 @@
  *                                                      POST action/<name> (JSON args), GET connected,
  *                                                      POST disconnect ({keep}), GET stats, POST destroy.
  *
- * `/_open-artifact/**` (the editors, the Shell, `support.js`) is served by the platform from static assets before
+ * `/_open-artifacts/**` (the editors, the Shell, `support.js`) is served by the platform from static assets before
  * this runs (`run_worker_first: false`).
  */
 import { Buffer } from 'node:buffer';
-import type { TypeApiPresence, TypeApiWakeResult } from '@open-artifact/protocol';
-import type { Viewer } from '@open-artifact/runtime/capabilities';
-import { isTypeName } from '@open-artifact/type-server';
+import type { TypeApiPresence, TypeApiWakeResult } from '@openartifactsai/protocol';
+import type { Viewer } from '@openartifactsai/runtime/capabilities';
+import { isTypeName } from '@openartifactsai/type-server';
 import { ARTIFACT_HEADER, ArtifactRoom, type AssetsBinding, type RoomHost, type RoomState } from './room.ts';
 
 /** A Durable Object namespace, as far as this uses it. */
@@ -187,7 +187,7 @@ export class DevArtifactObject {
 /** The frame a page lives in under `wrangler dev` (the product's Shell brokers capabilities; this only frames). */
 function devShell(id: string, type: string, token: string): Response {
   const page = new URL(`${type}/${encodeURIComponent(token)}/`, devHost.pageBase(id));
-  page.searchParams.set('open_artifact_shell', origins.app);
+  page.searchParams.set('open_artifacts_shell', origins.app);
   const html = `<!doctype html><meta charset="utf-8"><title>dev ${type} ${id}</title>
 <style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}</style>
 <iframe src="${page.href.replace(/"/g, '&quot;')}" allow="clipboard-read; clipboard-write"></iframe>`;
@@ -207,7 +207,7 @@ export default {
       return new Response('Usage: /_dev/shell/<id>/<type>/<token>', { status: 400 });
     }
     const id = parts[1] === '_dev' ? parts[2] : artifactOf(request, url);
-    if (!id || !ID.test(id)) return new Response('No artifact named: use http://<id>.localhost:<port>/ or the x-open-artifact-artifact header.', { status: 404 });
+    if (!id || !ID.test(id)) return new Response('No artifact named: use http://<id>.localhost:<port>/ or the x-open-artifacts-artifact header.', { status: 404 });
     const headers = new Headers(request.headers);
     headers.set(ARTIFACT_HEADER, id);
     headers.set('x-dev-origin', url.origin);

@@ -1,8 +1,8 @@
 /**
- * The Open Artifact page: an entry in the app's left sidebar that lists every artifact in the open-artifact library,
+ * The Open Artifacts page: an entry in the app's left sidebar that lists every artifact in the open-artifacts library,
  * as Artifacts page lists a person's artifacts:
  *
- *   Open Artifact                          [search] [filter] [list/grid] [+]
+ *   Open Artifacts                          [search] [filter] [list/grid] [+]
  *
  *   Make something new
  *   [ Slides ] [ Design ] [ Whiteboard ] …
@@ -655,7 +655,7 @@ function TilePeek({ tile, anchor, t, onAct, onEnter, onLeave, onClose }: {
       className="oa-peek"
       role="group"
       aria-label={label}
-      data-testid="open-artifact-peek"
+      data-testid="open-artifacts-peek"
       data-type={tile.id}
       style={{ ...typeStyle(tile.id), ...place }}
       onPointerEnter={onEnter}
@@ -865,7 +865,7 @@ export function ArtifactsPage({ canCreate, theme, platform, searchButton = true,
   const toggle = (kind: 'filter' | 'create', anchor: HTMLElement) => setPopup((p) => (p?.kind === kind ? null : { kind, anchor }));
 
   return (
-    <section className="oa-page" aria-label={t('title')} data-testid="open-artifact-page" data-theme={theme} data-platform={platform}>
+    <section className="oa-page" aria-label={t('title')} data-testid="open-artifacts-page" data-theme={theme} data-platform={platform}>
       <div className="oa-scroll">
         <div className="oa-content">
           <div className="oa-heading">

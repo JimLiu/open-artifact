@@ -34,7 +34,7 @@ import type {
   UserInfo,
   UserPrincipal as PluginUserPrincipal,
   WakePayload,
-} from '@open-artifact/host-plugin';
+} from '@openartifactsai/host-plugin';
 import {
   ALL_FEATURES,
   answers,
@@ -53,8 +53,8 @@ import {
   type Checked,
   type HookName,
   type HookOutcome,
-} from '@open-artifact/host-plugin/contract';
-import { ARTIFACT_ID } from '@open-artifact/protocol';
+} from '@openartifactsai/host-plugin/contract';
+import { ARTIFACT_ID } from '@openartifactsai/protocol';
 import { SignInError } from '../auth/errors.ts';
 import { httpError, json } from '../http.ts';
 import type { ArtifactRow, Principal, UserPrincipal, UserRecord } from '../types.ts';

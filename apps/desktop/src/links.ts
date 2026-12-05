@@ -1,7 +1,7 @@
 /**
- * `open-artifact://` links and what a start asks to open.
+ * `open-artifacts://` links and what a start asks to open.
  *
- * The only link the app takes is `open-artifact://artifact/<id>`, with an id `idArg` accepts (`library.ts`); any
+ * The only link the app takes is `open-artifacts://artifact/<id>`, with an id `idArg` accepts (`library.ts`); any
  * other form (another host, a path or query after the id, a Shell address, a type link) is refused: the caller logs
  * it and does nothing. Links come from three places: a start's arguments, macOS's `open-url` event (which may come
  * before the app is ready), and a second start's arguments, which the single-instance lock hands to the app running.
@@ -14,14 +14,14 @@
 import { idArg } from './library.ts';
 
 /** The scheme. */
-export const SCHEME = 'open-artifact';
+export const SCHEME = 'open-artifacts';
 /** The longest link looked at. */
 const LINK_MAX = 300;
 
-/** The artifact id of `open-artifact://artifact/<id>`, or null for anything else. */
+/** The artifact id of `open-artifacts://artifact/<id>`, or null for anything else. */
 export function linkedArtifact(url: unknown) {
   if (typeof url !== 'string' || url.length > LINK_MAX) return null;
-  const match = /^open-artifact:\/\/artifact\/([^/?#\s]+)$/i.exec(url);
+  const match = /^open-artifacts:\/\/artifact\/([^/?#\s]+)$/i.exec(url);
   if (!match) return null;
   try {
     return idArg(match[1]);
@@ -35,7 +35,7 @@ export const isLink = (value: unknown) => typeof value === 'string' && value.toL
 
 /**
  * What a start's arguments ask to open, in order: each `--open <ref>` (an id, a link, a Shell address; a link is
- * checked as `linkedArtifact` checks it) and each bare `open-artifact:` argument. `refused`: the links that are not of
+ * checked as `linkedArtifact` checks it) and each bare `open-artifacts:` argument. `refused`: the links that are not of
  * the one accepted form.
  */
 export function opensOf(argv: readonly string[] | undefined) {

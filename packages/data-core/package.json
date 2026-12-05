@@ -1,5 +1,5 @@
 {
-  "name": "@open-artifact/data-core",
+  "name": "@openartifactsai/data-core",
   "version": "0.22.0",
   "private": true,
   "type": "module",
@@ -8,8 +8,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@open-artifact/live-store": "0.22.0",
-    "@open-artifact/wasm-data-rules": "0.22.0"
+    "@openartifactsai/live-store": "0.22.0",
+    "@openartifactsai/wasm-data-rules": "0.22.0"
   },
   "license": "Apache-2.0"
 }

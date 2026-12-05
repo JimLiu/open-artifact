@@ -30,7 +30,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, type Dirent, type FSWatcher } from 'node:fs';
 import { dirname, extname, join, sep } from 'node:path';
 import {
-  OpenArtifactError,
+  OpenArtifactsError,
   artifactUrl,
   linkSynced,
   serverWrittenPath,
@@ -45,7 +45,7 @@ import {
   type WakeItemIds,
   wakeItemsOf,
   type LinkWrite,
-  type OpenArtifactSettings,
+  type OpenArtifactsSettings,
   type RemoteErrorCode,
   type WakeRequestItem,
   type WakeSender,
@@ -59,7 +59,7 @@ import {
   type TypesPublishResponse,
   type TypesUnpublishResponse,
   TYPE_PUBLISHER_HEADER,
-} from '@open-artifact/protocol';
+} from '@openartifactsai/protocol';
 import type { Inbox } from './inbox.ts';
 import { inside, writeFileAtomic } from './paths.ts';
 import { tokenHash, type CloudPreset } from './preset.ts';
@@ -187,7 +187,7 @@ interface SignInFlow {
   expiresAt: number;
   abort: AbortController;
   done: Promise<LinkUser>;
-  outcome: { user: LinkUser } | { error: OpenArtifactError } | null;
+  outcome: { user: LinkUser } | { error: OpenArtifactsError } | null;
 }
 
 /** The sync state of one published artifact (in memory). */
@@ -229,7 +229,7 @@ interface EventStream {
 
 /** What a status or a tool result says while a host cannot be reached. */
 export function queuedNote(host: string): string {
-  return `${host} cannot be reached now. Edits made in the folder are kept and queued on this computer, and they sync when it is back (open-artifact remote status lists what is pending). Actions that run on the host (ArtifactData, ArtifactComments, a Docs or Sheets call) wait until then.`;
+  return `${host} cannot be reached now. Edits made in the folder are kept and queued on this computer, and they sync when it is back (open-artifacts remote status lists what is pending). Actions that run on the host (ArtifactData, ArtifactComments, a Docs or Sheets call) wait until then.`;
 }
 
 /** What `remote status` shows of one remote. */
@@ -248,7 +248,7 @@ export interface RemoteStatus {
   note?: string;
   /** The remote used when none is named (`settings.cloud.default`, or the only one); absent when it is not. */
   default?: boolean;
-  /** Added by an install-time preset (`OPEN_ARTIFACT_REMOTE`, `preset.json`). */
+  /** Added by an install-time preset (`OPEN_ARTIFACTS_REMOTE`, `preset.json`). */
   preset?: boolean;
   /** Reached over plain http beyond this computer: not encrypted. */
   insecure?: boolean;
@@ -322,7 +322,7 @@ export interface RemoteArtifactStatus {
 export interface LinkHubOptions {
   store: ArtifactStore;
   inbox: Inbox;
-  settings: () => OpenArtifactSettings;
+  settings: () => OpenArtifactsSettings;
   /** Routes a comment thread or page request to the artifact's owner, as the Type API's wake does. */
   wake: (id: string, item: WakeItem) => Promise<WakeResult>;
   /** Keeps a request the person only prepared for the owner's next turn, as the Type API's staged wake does. */
@@ -343,7 +343,7 @@ export interface LinkHubOptions {
   fetch?: typeof fetch;
   /** Saves a change to `settings.cloud` (the default remote) and makes it the settings in effect. */
   saveCloud?: (patch: { [K in keyof CloudSettings]?: CloudSettings[K] | null }) => void;
-  /** Plain http is allowed for any host (`OPEN_ARTIFACT_REMOTE_INSECURE_HTTP=1`). */
+  /** Plain http is allowed for any host (`OPEN_ARTIFACTS_REMOTE_INSECURE_HTTP=1`). */
   insecureHttp?: () => boolean;
   /** Live data of published dashboards (`data-refresh.ts`): told of publishes, unpublishes and refresh requests. */
   data?: LinkDataHooks;
@@ -368,10 +368,10 @@ export interface LinkHubOptions {
 }
 
 /** Why a site takes no published types: older, or its app and pages share one domain. */
-const TYPES_NO_SITE = 'This site keeps no published types (it is older than this Open Artifact, or it serves everything on one domain).';
+const TYPES_NO_SITE = 'This site keeps no published types (it is older than this Open Artifacts, or it serves everything on one domain).';
 
-/** How long `types.sites` waits for each site's list, ms (`OPEN_ARTIFACT_SITE_TYPES_MS`: tests set a short one). */
-const siteTypesMs = (): number => ((v) => (Number.isFinite(v) && v > 0 ? v : 5000))(Number(process.env.OPEN_ARTIFACT_SITE_TYPES_MS));
+/** How long `types.sites` waits for each site's list, ms (`OPEN_ARTIFACTS_SITE_TYPES_MS`: tests set a short one). */
+const siteTypesMs = (): number => ((v) => (Number.isFinite(v) && v > 0 ? v : 5000))(Number(process.env.OPEN_ARTIFACTS_SITE_TYPES_MS));
 /** The most types read from one site's list. */
 const SITE_TYPES_MAX = 500;
 
@@ -499,11 +499,11 @@ export class LinkHub {
   }
 
   private get retryMs(): number {
-    return envMs('OPEN_ARTIFACT_LINK_RETRY_MS', 1000);
+    return envMs('OPEN_ARTIFACTS_LINK_RETRY_MS', 1000);
   }
 
   private get rescanMs(): number {
-    return envMs('OPEN_ARTIFACT_LINK_RESCAN_MS', 30_000);
+    return envMs('OPEN_ARTIFACTS_LINK_RESCAN_MS', 30_000);
   }
 
   /** Back-off after `attempt` failures, with jitter: 1, 2, 4 ... times the base, at most 60 times it. */
@@ -643,7 +643,7 @@ export class LinkHub {
     try {
       host = checkHost(preset.remote, { insecureHttp: preset.insecureHttp === true || this.o.insecureHttp?.() === true });
     } catch (error) {
-      this.presetProblem = `OPEN_ARTIFACT_REMOTE: ${message(error)}`;
+      this.presetProblem = `OPEN_ARTIFACTS_REMOTE: ${message(error)}`;
       this.o.log(`link: preset: ${this.presetProblem}`);
       return;
     }
@@ -729,7 +729,7 @@ export class LinkHub {
       }
       this.approvalsTold.add(name);
       out.push(
-        `[Open Artifact] This computer is set up to publish artifacts to ${remote.host} (${name}), but it is not signed in there yet. ` +
+        `[Open Artifacts] This computer is set up to publish artifacts to ${remote.host} (${name}), but it is not signed in there yet. ` +
           `Ask the person to open ${flow.start.verification_uri_complete} and approve the code ${flow.start.user_code}; until then artifacts stay on this computer.`,
       );
     }
@@ -739,16 +739,16 @@ export class LinkHub {
   /** Changes the cloud settings a person chose (`remote default`, `remote auto`, the Share panel). */
   setCloud(patch: { default?: string | null; publish?: CloudPublishMode }): CloudStatus {
     if (patch.default !== undefined && patch.default !== null && !this.remotes.get(patch.default)) {
-      throw new OpenArtifactError('not_found', `No remote ${patch.default}.`, { fix: 'open-artifact remote list shows the remotes.' });
+      throw new OpenArtifactsError('not_found', `No remote ${patch.default}.`, { fix: 'open-artifacts remote list shows the remotes.' });
     }
-    if (patch.publish !== undefined && patch.publish !== 'auto' && patch.publish !== 'manual') throw new OpenArtifactError('invalid_argument', 'publish is "auto" or "manual".');
+    if (patch.publish !== undefined && patch.publish !== 'auto' && patch.publish !== 'manual') throw new OpenArtifactsError('invalid_argument', 'publish is "auto" or "manual".');
     // The only remote is the default whatever the setting says (`defaultRemote`): clearing could not hold, so it is
     // refused with what does what the person wants instead. With several, clearing holds: publish then asks which one,
     // and automatic publishing has nowhere to go until one is chosen (`remote status` says so).
     const names = Object.keys(this.remotes.list());
     if (patch.default === null && names.length === 1) {
-      throw new OpenArtifactError('invalid_argument', `${names[0]} is the only remote, so it is always the default: publishing without --remote uses it.`, {
-        fix: `To stop new artifacts going there by themselves: open-artifact remote auto off. To stop using the site: open-artifact remote remove ${names[0]}.`,
+      throw new OpenArtifactsError('invalid_argument', `${names[0]} is the only remote, so it is always the default: publishing without --remote uses it.`, {
+        fix: `To stop new artifacts going there by themselves: open-artifacts remote auto off. To stop using the site: open-artifacts remote remove ${names[0]}.`,
       });
     }
     const was = this.autoMode();
@@ -837,7 +837,7 @@ export class LinkHub {
     state.running = (async () => {
       const name = this.defaultRemote();
       try {
-        if (!name) throw new OpenArtifactError('not_found', 'There is no site to publish to.', { fix: 'Add one: open-artifact remote add <name> <https://host>, or choose the default with open-artifact remote default <name>.' });
+        if (!name) throw new OpenArtifactsError('not_found', 'There is no site to publish to.', { fix: 'Add one: open-artifacts remote add <name> <https://host>, or choose the default with open-artifacts remote default <name>.' });
         await this.publish(record, name);
         this.o.store.update(id, { autoPublish: null, updatedAt: this.o.store.get(id)?.updatedAt ?? record.updatedAt });
         this.o.log(`link: published ${id} to ${name} by itself`);
@@ -853,12 +853,12 @@ export class LinkHub {
           const where = name ? (this.remotes.get(name)?.host ?? name) : 'the cloud';
           this.tell(
             fresh,
-            `[Open Artifact] "${fresh.title}" (${artifactUrl(id)}) could not be published to ${where} yet: ${state.lastError} It stays on this computer (view_url is the local address) and is tried again by itself; open-artifact remote status shows how it stands. Nothing for you to do unless the person asks.`,
+            `[Open Artifacts] "${fresh.title}" (${artifactUrl(id)}) could not be published to ${where} yet: ${state.lastError} It stays on this computer (view_url is the local address) and is tried again by itself; open-artifacts remote status shows how it stands. Nothing for you to do unless the person asks.`,
           );
         }
         // A site that does not run this artifact (a page on an older site) refuses it every time: no retry until the
         // daemon starts again (the site may be updated by then).
-        if ((error as OpenArtifactError).code === 'unsupported') {
+        if ((error as OpenArtifactsError).code === 'unsupported') {
           if (this.autos.get(id) === state) this.autos.delete(id);
           return;
         }
@@ -877,7 +877,7 @@ export class LinkHub {
 
   /** The client of a remote; throws `not_found` when there is no such remote. */
   client(name: string): LinkClient {
-    if (!this.remotes.get(name)) throw new OpenArtifactError('not_found', `No remote ${name}.`, { fix: 'open-artifact remote list shows the remotes; open-artifact remote add <name> <https://host> adds one.' });
+    if (!this.remotes.get(name)) throw new OpenArtifactsError('not_found', `No remote ${name}.`, { fix: 'open-artifacts remote list shows the remotes; open-artifacts remote add <name> <https://host> adds one.' });
     let client = this.clients.get(name);
     if (!client) this.clients.set(name, (client = new LinkClient({ name, remotes: this.remotes, ...(this.o.fetch ? { fetch: this.o.fetch } : {}) })));
     return client;
@@ -906,21 +906,21 @@ export class LinkHub {
    * this computer's browser unless `browse` is false (the Shell shows the link itself).
    */
   async signIn(name: string, rawHost: unknown, options: { browse?: boolean; insecureHttp?: boolean } = {}): Promise<SignInStart> {
-    if (!REMOTE_NAME.test(name)) throw new OpenArtifactError('invalid_argument', 'A remote name is letters, digits, - and _ (at most 32), like work.');
+    if (!REMOTE_NAME.test(name)) throw new OpenArtifactsError('invalid_argument', 'A remote name is letters, digits, - and _ (at most 32), like work.');
     const host = checkHost(rawHost, { insecureHttp: options.insecureHttp === true || this.o.insecureHttp?.() === true });
     const have = this.remotes.get(name);
-    if (have && have.host !== host) throw new OpenArtifactError('conflict', `The remote ${name} is ${have.host}.`, { fix: `Remove it first (open-artifact remote remove ${name}), or choose another name.` });
+    if (have && have.host !== host) throw new OpenArtifactsError('conflict', `The remote ${name} is ${have.host}.`, { fix: `Remove it first (open-artifacts remote remove ${name}), or choose another name.` });
     this.flows.get(name)?.abort.abort();
-    const start = await linkDevice(host, { client: { name: 'Open Artifact daemon', harness: 'open-artifact', version: this.o.version } }, this.o.fetch);
+    const start = await linkDevice(host, { client: { name: 'Open Artifacts daemon', harness: 'open-artifacts', version: this.o.version } }, this.o.fetch);
     // Closed while the host answered: nothing polls after the daemon stops.
-    if (this.closed) throw new OpenArtifactError('timeout', 'The daemon is stopping.');
+    if (this.closed) throw new OpenArtifactsError('timeout', 'The daemon is stopping.');
     const abort = new AbortController();
     const flow: SignInFlow = { host, start, expiresAt: Date.now() + start.expires_in * 1000, abort, outcome: null, done: Promise.resolve({ id: '', name: '' }) };
     flow.done = pollDeviceToken(host, start, { signal: abort.signal, ...(this.o.fetch ? { fetch: this.o.fetch } : {}) }).then(
       (token) => {
         // Cancelled while the approving answer was on its way: nothing is kept.
         if (abort.signal.aborted) {
-          flow.outcome = { error: new OpenArtifactError('timeout', 'The sign-in was given up.') };
+          flow.outcome = { error: new OpenArtifactsError('timeout', 'The sign-in was given up.') };
           throw flow.outcome.error;
         }
         const existing = this.remotes.get(name);
@@ -946,7 +946,7 @@ export class LinkHub {
         return token.user;
       },
       (error: unknown) => {
-        const failure = error instanceof OpenArtifactError ? error : new OpenArtifactError('error', message(error));
+        const failure = error instanceof OpenArtifactsError ? error : new OpenArtifactsError('error', message(error));
         flow.outcome = { error: failure };
         throw failure;
       },
@@ -969,7 +969,7 @@ export class LinkHub {
   /** Waits up to `ms` for a sign-in: `done` with the user, or `pending`; a refusal or a code that ran out is thrown. */
   async signInResult(name: string, ms: number): Promise<{ status: 'done'; user: LinkUser } | { status: 'pending' }> {
     const flow = this.flows.get(name);
-    if (!flow) throw new OpenArtifactError('not_found', `No sign-in to ${name} is under way.`, { fix: `open-artifact remote add ${name} <https://host>` });
+    if (!flow) throw new OpenArtifactsError('not_found', `No sign-in to ${name} is under way.`, { fix: `open-artifacts remote add ${name} <https://host>` });
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([flow.done.catch(() => undefined), new Promise((done) => (timer = setTimeout(done, ms)))]);
@@ -1001,11 +1001,11 @@ export class LinkHub {
    * otherwise the next site connected would start receiving every new artifact without anyone deciding it.
    */
   removeRemote(name: string, force: boolean): { removed: string; unlinked: string[]; autoPublishOff?: true; default?: string | null } {
-    if (!this.remotes.get(name)) throw new OpenArtifactError('not_found', `No remote ${name}.`);
+    if (!this.remotes.get(name)) throw new OpenArtifactsError('not_found', `No remote ${name}.`);
     const published = this.o.store.list().filter((record) => record.remote?.name === name);
     if (published.length && !force) {
-      throw new OpenArtifactError('conflict', `${published.length} artifact${published.length === 1 ? ' is' : 's are'} published to ${name}: ${published.map((r) => r.id).join(', ')}.`, {
-        fix: `Unpublish ${published.length === 1 ? 'it' : 'them'} first (open-artifact unpublish <id>), or pass --force to keep ${published.length === 1 ? 'it' : 'them'} local only.`,
+      throw new OpenArtifactsError('conflict', `${published.length} artifact${published.length === 1 ? ' is' : 's are'} published to ${name}: ${published.map((r) => r.id).join(', ')}.`, {
+        fix: `Unpublish ${published.length === 1 ? 'it' : 'them'} first (open-artifacts unpublish <id>), or pass --force to keep ${published.length === 1 ? 'it' : 'them'} local only.`,
       });
     }
     for (const record of published) {
@@ -1110,28 +1110,28 @@ export class LinkHub {
    */
   async publish(record: ArtifactRecord, name: string, o: { withType?: boolean } = {}): Promise<ArtifactRecord> {
     const localOnly = this.o.localOnly?.(record);
-    if (localOnly) throw new OpenArtifactError('unsupported', localOnly, { fix: 'Keep it on this computer for now; open it here with Artifact {action: "open"}.' });
+    if (localOnly) throw new OpenArtifactsError('unsupported', localOnly, { fix: 'Keep it on this computer for now; open it here with Artifact {action: "open"}.' });
     if (record.remote) {
       if (record.remote.name === name) return record;
-      throw new OpenArtifactError('conflict', `${artifactUrl(record.id)} is published to ${record.remote.name} already.`, { fix: 'Unpublish it first (open-artifact unpublish <id>).' });
+      throw new OpenArtifactsError('conflict', `${artifactUrl(record.id)} is published to ${record.remote.name} already.`, { fix: 'Unpublish it first (open-artifacts unpublish <id>).' });
     }
     const client = this.client(name);
-    if (!client.signedIn()) throw new OpenArtifactError('unauthorized', `not signed in to ${name}`, { fix: `Sign in again: open-artifact remote add ${name} ${client.host}` });
+    if (!client.signedIn()) throw new OpenArtifactsError('unauthorized', `not signed in to ${name}`, { fix: `Sign in again: open-artifacts remote add ${name} ${client.host}` });
     const page = this.o.needsPages?.(record) === true;
     // A site that does not run pages (older, or single-origin) would refuse the type: say why here instead.
     if (page && (await client.hello()).features?.pages !== 1) {
-      throw new OpenArtifactError('unsupported', PAGE_NO_SITE, { fix: `Keep it on this computer for now; it can go to ${client.host} once that site is updated.` });
+      throw new OpenArtifactsError('unsupported', PAGE_NO_SITE, { fix: `Keep it on this computer for now; it can go to ${client.host} once that site is updated.` });
     }
     // A custom type: the site's catalog must have it (the same uid); `withType` publishes it there first.
     const custom = this.o.siteType?.(record) ?? null;
-    let typeError: OpenArtifactError | null = null;
+    let typeError: OpenArtifactsError | null = null;
     if (custom) {
       if ((await client.hello()).features?.types !== 1) {
-        throw new OpenArtifactError('unsupported', `${TYPES_NO_SITE} An artifact of the type ${custom.id} stays on this computer.`, { fix: `Keep it on this computer for now; it can go to ${client.host} once that site takes published types.` });
+        throw new OpenArtifactsError('unsupported', `${TYPES_NO_SITE} An artifact of the type ${custom.id} stays on this computer.`, { fix: `Keep it on this computer for now; it can go to ${client.host} once that site takes published types.` });
       }
       const uid = record.typeUid ?? custom.uid;
       if (custom.uid && record.typeUid && record.typeUid !== custom.uid) {
-        throw new OpenArtifactError('type_mismatch', `${artifactUrl(record.id)} was made with another type ${custom.id} (uid ${record.typeUid}) than the one on this computer (uid ${custom.uid}).`);
+        throw new OpenArtifactsError('type_mismatch', `${artifactUrl(record.id)} was made with another type ${custom.id} (uid ${record.typeUid}) than the one on this computer (uid ${custom.uid}).`);
       }
       if (o.withType) typeError = await this.withType(client, custom, uid, name, record.owner?.workspace ?? null);
     }
@@ -1140,18 +1140,18 @@ export class LinkHub {
     try {
       imported = await client.import(zip, { id: record.id, type: record.type, title: record.title });
     } catch (error) {
-      const code = (error as OpenArtifactError).code;
+      const code = (error as OpenArtifactsError).code;
       if (custom && typeError && (code === 'type_missing' || code === 'not_granted' || code === 'type_mismatch')) throw typeError;
       if (custom && (code === 'type_missing' || (code === 'not_granted' && /unpublished/.test((error as Error).message)))) {
-        throw new OpenArtifactError(code, `${(error as Error).message} The artifact was not published.`, {
-          fix: `Publish the type first: open-artifact types publish ${custom.id} --remote ${name}; or publish both at once: open-artifact publish ${record.id} --remote ${name} --with-type.`,
+        throw new OpenArtifactsError(code, `${(error as Error).message} The artifact was not published.`, {
+          fix: `Publish the type first: open-artifacts types publish ${custom.id} --remote ${name}; or publish both at once: open-artifacts publish ${record.id} --remote ${name} --with-type.`,
         });
       }
       if (code === 'type_missing' || code === 'type_mismatch') throw error;
-      if ((error as OpenArtifactError).code === 'conflict' || (error as OpenArtifactError).status === 409) {
+      if ((error as OpenArtifactsError).code === 'conflict' || (error as OpenArtifactsError).status === 409) {
         // An artifact this person unpublished there (in their trash) is replaced: what is left is one still published
         // (from another computer) or someone else's.
-        throw new OpenArtifactError('conflict', `${client.host} already has an artifact with the id ${record.id} that is still published there or is not yours: it could not be published there.`, {
+        throw new OpenArtifactsError('conflict', `${client.host} already has an artifact with the id ${record.id} that is still published there or is not yours: it could not be published there.`, {
           fix: 'If it is this artifact published from another computer, unpublish it there first (one you unpublished is replaced when you publish it again); otherwise publish a copy (Duplicate) instead.',
         });
       }
@@ -1177,29 +1177,29 @@ export class LinkHub {
    * site's members, and the artifact runs it. Answers the refusal of the type's publish when there was one (the
    * artifact's import is still tried: a site may have the type where this person cannot list it), else null.
    */
-  private async withType(client: LinkClient, type: TypeInfo, uid: string | null, name: string, workspace: string | null): Promise<OpenArtifactError | null> {
+  private async withType(client: LinkClient, type: TypeInfo, uid: string | null, name: string, workspace: string | null): Promise<OpenArtifactsError | null> {
     const listed = (await client.typesList()).types.find((t) => t.id === type.id);
     if (listed && listed.uid === uid && !listed.unpublished && (listed.version === type.version || !listed.mine)) return null;
     try {
       await this.publishType(type, name, listed ? undefined : 'link', workspace);
       return null;
     } catch (error) {
-      if (error instanceof OpenArtifactError && (error.code === 'not_granted' || error.code === 'conflict')) return error;
+      if (error instanceof OpenArtifactsError && (error.code === 'not_granted' || error.code === 'conflict')) return error;
       throw error;
     }
   }
 
   /**
-   * `open-artifact types publish`: a type of this computer packed (the `--for-share` checks) and sent to a site's
+   * `open-artifacts types publish`: a type of this computer packed (the `--for-share` checks) and sent to a site's
    * catalog (`link.types.import`). `visibility` is for a new type (default `private`) or to change it.
    */
   async publishType(type: TypeInfo, name: string, visibility?: SiteTypeVisibility, workspace: string | null = null): Promise<TypesPublishResponse> {
     const refusal = typePublishRefusal(type);
-    if (refusal) throw new OpenArtifactError('invalid_argument', refusal);
-    if (!this.o.packType) throw new OpenArtifactError('unsupported', 'This daemon cannot pack types.');
+    if (refusal) throw new OpenArtifactsError('invalid_argument', refusal);
+    if (!this.o.packType) throw new OpenArtifactsError('unsupported', 'This daemon cannot pack types.');
     const client = this.client(name);
-    if (!client.signedIn()) throw new OpenArtifactError('unauthorized', `not signed in to ${name}`, { fix: `Sign in again: open-artifact remote add ${name} ${client.host}` });
-    if ((await client.hello()).features?.types !== 1) throw new OpenArtifactError('unsupported', TYPES_NO_SITE, { fix: `Keep the type on this computer; ${client.host} takes it once that site is updated.` });
+    if (!client.signedIn()) throw new OpenArtifactsError('unauthorized', `not signed in to ${name}`, { fix: `Sign in again: open-artifacts remote add ${name} ${client.host}` });
+    if ((await client.hello()).features?.types !== 1) throw new OpenArtifactsError('unsupported', TYPES_NO_SITE, { fix: `Keep the type on this computer; ${client.host} takes it once that site is updated.` });
     const packed = await this.o.packType(type, workspace);
     const result = await client.typesImport(packed.bytes, visibility);
     this.o.log(`link: published the type ${type.id} ${result.type.version} to ${name} (${result.change}, visibility ${result.type.visibility}, sha256 ${result.type.sha256})`);
@@ -1220,22 +1220,22 @@ export class LinkHub {
         const got = await this.client(name).typesArchive(id, maxBytes);
         return { ...got, remote: name };
       } catch (error) {
-        const status = (error as OpenArtifactError).status;
-        if (status === 404) throw new OpenArtifactError('not_found', shared, { status, fix: `Check the address, or ask its publisher to share it with you (visibility site or link).` });
-        if (status === 403) throw new OpenArtifactError('not_granted', `${origin} does not let you download ${id}.`, { status, fix: 'Ask a site admin or the type\'s publisher.' });
+        const status = (error as OpenArtifactsError).status;
+        if (status === 404) throw new OpenArtifactsError('not_found', shared, { status, fix: `Check the address, or ask its publisher to share it with you (visibility site or link).` });
+        if (status === 403) throw new OpenArtifactsError('not_granted', `${origin} does not let you download ${id}.`, { status, fix: 'Ask a site admin or the type\'s publisher.' });
         throw error;
       }
     }
-    const address = `${origin}/api/open-artifact.types.package?${new URLSearchParams({ id })}`;
-    const signIn = `open-artifact remote add <name> ${origin}`;
+    const address = `${origin}/api/open-artifacts.types.package?${new URLSearchParams({ id })}`;
+    const signIn = `open-artifacts remote add <name> ${origin}`;
     try {
       const got = await fetchTypePackageAnswer(address, { maxBytes });
       return { bytes: got.bytes, publisher: decodedHeader(got.headers.get(TYPE_PUBLISHER_HEADER)), remote: null };
     } catch (error) {
-      const status = (error as OpenArtifactError).status;
-      if (status === 401) throw new OpenArtifactError('unauthorized', `${origin} asks you to sign in to download ${id}.`, { status, fix: `Sign in to that site from this computer (${signIn}), then install again.` });
-      if (status === 403) throw new OpenArtifactError('not_granted', `${origin} does not let you download ${id}.`, { status, fix: 'Ask a site admin or the type\'s publisher.' });
-      if (status === 404) throw new OpenArtifactError('not_found', shared, { status, fix: `If it is shared with you, sign in to that site from this computer (${signIn}) and install again.` });
+      const status = (error as OpenArtifactsError).status;
+      if (status === 401) throw new OpenArtifactsError('unauthorized', `${origin} asks you to sign in to download ${id}.`, { status, fix: `Sign in to that site from this computer (${signIn}), then install again.` });
+      if (status === 403) throw new OpenArtifactsError('not_granted', `${origin} does not let you download ${id}.`, { status, fix: 'Ask a site admin or the type\'s publisher.' });
+      if (status === 404) throw new OpenArtifactsError('not_found', shared, { status, fix: `If it is shared with you, sign in to that site from this computer (${signIn}) and install again.` });
       throw error;
     }
   }
@@ -1254,7 +1254,7 @@ export class LinkHub {
         .filter(([name]) => !o.only || name === o.only)
         .map(async ([name, remote]): Promise<SiteTypeList> => {
         const entry = (types: SiteTypeListed[], error: string | null, code: SiteTypeList['code']): SiteTypeList => ({ remote: name, host: remote.host, types, error, code });
-        if (!remote.refreshToken) return entry([], `This computer is not signed in to ${remote.host}: open-artifact remote add ${name} ${remote.host} signs in again.`, 'signed_out');
+        if (!remote.refreshToken) return entry([], `This computer is not signed in to ${remote.host}: open-artifacts remote add ${name} ${remote.host} signs in again.`, 'signed_out');
         const abort = new AbortController();
         let timer: ReturnType<typeof setTimeout> | undefined;
         const late = new Promise<'late'>((done) => {
@@ -1278,11 +1278,11 @@ export class LinkHub {
           return entry(types, null, null);
         } catch (error) {
           if (abort.signal.aborted) return entry([], `${remote.host} did not answer within ${Math.round(timeoutMs / 1000)} seconds. Try again later.`, 'timeout');
-          const e = error as OpenArtifactError;
+          const e = error as OpenArtifactsError;
           if (e?.status === 404 || e?.code === 'not_found' || e?.code === 'unsupported') return entry([], `${remote.host}: ${TYPES_NO_SITE}`, 'unsupported');
           const code = remoteErrorCode(error);
           if (code === 'unreachable') return entry([], `${remote.host} cannot be reached now. Try again later.`, 'unreachable');
-          if (code === 'signed_out') return entry([], `This computer is not signed in to ${remote.host} any more: open-artifact remote add ${name} ${remote.host} signs in again.`, 'signed_out');
+          if (code === 'signed_out') return entry([], `This computer is not signed in to ${remote.host} any more: open-artifacts remote add ${name} ${remote.host} signs in again.`, 'signed_out');
           return entry([], `${remote.host} did not list its types: ${plainText(e?.message ?? String(error), 300)}`, code === 'refused' ? 'refused' : 'error');
         } finally {
           clearTimeout(timer);
@@ -1291,11 +1291,11 @@ export class LinkHub {
     );
   }
 
-  /** `open-artifact types unpublish`: delisted on the site while artifacts use it, else removed. */
+  /** `open-artifacts types unpublish`: delisted on the site while artifacts use it, else removed. */
   async unpublishType(id: string, name: string): Promise<TypesUnpublishResponse> {
     const client = this.client(name);
-    if (!client.signedIn()) throw new OpenArtifactError('unauthorized', `not signed in to ${name}`, { fix: `Sign in again: open-artifact remote add ${name} ${client.host}` });
-    if ((await client.hello()).features?.types !== 1) throw new OpenArtifactError('unsupported', TYPES_NO_SITE);
+    if (!client.signedIn()) throw new OpenArtifactsError('unauthorized', `not signed in to ${name}`, { fix: `Sign in again: open-artifacts remote add ${name} ${client.host}` });
+    if ((await client.hello()).features?.types !== 1) throw new OpenArtifactsError('unsupported', TYPES_NO_SITE);
     const result = await client.typesUnpublish(id);
     this.o.log(`link: unpublished the type ${id} from ${name} (${result.removed ? 'removed' : `delisted: ${result.artifacts} artifact(s) use it`})`);
     return { ...result, remote: name, host: client.host };
@@ -1303,11 +1303,11 @@ export class LinkHub {
 
   /** Takes an artifact off its host: a last sync brings the host's version home, then the record is local only. */
   async unpublish(record: ArtifactRecord): Promise<ArtifactRecord> {
-    if (!record.remote) throw new OpenArtifactError('invalid_argument', `${artifactUrl(record.id)} is not published.`);
+    if (!record.remote) throw new OpenArtifactsError('invalid_argument', `${artifactUrl(record.id)} is not published.`);
     const client = this.client(record.remote.name);
     await this.syncNow(record.id);
     const state = this.syncs.get(record.id);
-    if (state?.lastError) throw new OpenArtifactError('connect_failed', `Could not bring the host's version home first: ${state.lastError}`, { fix: 'Try again once the host is reachable.' });
+    if (state?.lastError) throw new OpenArtifactsError('connect_failed', `Could not bring the host's version home first: ${state.lastError}`, { fix: 'Try again once the host is reachable.' });
     await client.unpublish(record.id);
     this.untrack(record.id);
     this.o.log(`link: unpublished ${record.id} from ${record.remote.name}`);
@@ -1322,7 +1322,7 @@ export class LinkHub {
   /** Whether an action on this artifact runs on the host instead of the local type server. */
   forwards(record: ArtifactRecord, type: TypeInfo | null, action: string): boolean {
     if (!record.remote || LOCAL_ACTIONS.has(action) || this.renders(record, type, action)) return false;
-    if (action.startsWith('open-artifact.comments.') || action.startsWith('open-artifact.db.')) return true;
+    if (action.startsWith('open-artifacts.comments.') || action.startsWith('open-artifacts.db.')) return true;
     if (FORWARDED_ACTIONS.has(action)) return true;
     return !!type?.store && SERVER_STORES.has(type.store);
   }
@@ -1358,19 +1358,19 @@ export class LinkHub {
    */
   async call(record: ArtifactRecord, action: string, args: Record<string, unknown>, effect: 'read' | 'write' = 'write'): Promise<unknown> {
     const remote = record.remote;
-    if (!remote) throw new OpenArtifactError('invalid_argument', `${artifactUrl(record.id)} is not published.`);
-    if (action.startsWith('open-artifact.db.')) await this.syncNow(record.id).catch(() => undefined);
+    if (!remote) throw new OpenArtifactsError('invalid_argument', `${artifactUrl(record.id)} is not published.`);
+    if (action.startsWith('open-artifacts.db.')) await this.syncNow(record.id).catch(() => undefined);
     let out: unknown;
     try {
       out = await this.client(remote.name).call(record.id, action, this.inlineFiles(action, args));
     } catch (error) {
-      if ((error as OpenArtifactError).code !== 'connect_failed') throw error;
-      throw new OpenArtifactError('connect_failed', `${(error as Error).message}. ${queuedNote(remote.host)}`, { fix: 'Try the action again later; meanwhile edit the files in the folder, which sync when the host is back.' });
+      if ((error as OpenArtifactsError).code !== 'connect_failed') throw error;
+      throw new OpenArtifactsError('connect_failed', `${(error as Error).message}. ${queuedNote(remote.host)}`, { fix: 'Try the action again later; meanwhile edit the files in the folder, which sync when the host is back.' });
     }
     const state = this.syncs.get(record.id);
     if (effect === 'write' && state) {
       const until = Date.now() + AGENT_PATH_MS;
-      const written = action === 'open-artifact.db.write' ? (out as { writes?: Array<{ path?: unknown }> } | null)?.writes : undefined;
+      const written = action === 'open-artifacts.db.write' ? (out as { writes?: Array<{ path?: unknown }> } | null)?.writes : undefined;
       for (const write of Array.isArray(written) ? written : []) if (typeof write?.path === 'string' && write.path) state.agentPaths.set(`db/${write.path}.json`, until);
       state.agentUntil = Date.now() + AGENT_CALL_MS;
       await this.syncNow(record.id).catch(() => undefined);
@@ -1380,14 +1380,14 @@ export class LinkHub {
 
   /** A db write's `file_path` (a file on this computer) becomes its `data`: the host cannot read this computer's files. */
   private inlineFiles(action: string, args: Record<string, unknown>): Record<string, unknown> {
-    if (action !== 'open-artifact.db.write' || !Array.isArray(args.writes)) return args;
+    if (action !== 'open-artifacts.db.write' || !Array.isArray(args.writes)) return args;
     const writes = (args.writes as Array<Record<string, unknown>>).map((write) => {
       if (typeof write?.file_path !== 'string' || !write.file_path) return write;
       let data: unknown;
       try {
         data = JSON.parse(readFileSync(write.file_path, 'utf8'));
       } catch (error) {
-        throw new OpenArtifactError('invalid_argument', `file_path ${write.file_path}: ${message(error)}`);
+        throw new OpenArtifactsError('invalid_argument', `file_path ${write.file_path}: ${message(error)}`);
       }
       const { file_path: _file, ...rest } = write;
       return { ...rest, data };
@@ -1502,7 +1502,7 @@ export class LinkHub {
           state.lastError = message(error);
           state.lastCode = remoteErrorCode(error);
           this.o.log(`link: sync of ${id} failed: ${state.lastError}`);
-          if ((error as OpenArtifactError).code !== 'unauthorized' && this.syncs.get(id) === state && !this.closed) {
+          if ((error as OpenArtifactsError).code !== 'unauthorized' && this.syncs.get(id) === state && !this.closed) {
             const wait = this.backoff(state.attempt++);
             state.retry = setTimeout(() => void this.syncNow(id), wait);
             state.retry.unref?.();
@@ -1705,7 +1705,7 @@ export class LinkHub {
       const paths = [...new Set(conflicts)];
       this.tell(
         fresh,
-        `[Open Artifact] People changed ${paths.length === 1 ? 'a file' : `${paths.length} files`} of "${fresh.title}" (${artifactUrl(id)}) on ${remote.host} that you changed too: ${paths.join(', ')}. ` +
+        `[Open Artifacts] People changed ${paths.length === 1 ? 'a file' : `${paths.length} files`} of "${fresh.title}" (${artifactUrl(id)}) on ${remote.host} that you changed too: ${paths.join(', ')}. ` +
           `Their version is now in the folder${kept.length ? `; yours is kept under ${root}/_agent/conflicts/` : ''}. Read ${paths.length === 1 ? 'it' : 'them'} again (Artifact {action: "read", url, paths}) and re-apply your change.`,
       );
     }
@@ -1780,7 +1780,7 @@ export class LinkHub {
         stream.lastError = message(error);
         stream.lastCode = remoteErrorCode(error);
         this.o.log(`link: ${name}: events: ${stream.lastError}`);
-        if ((error as OpenArtifactError).code === 'unauthorized' || (error as OpenArtifactError).code === 'not_found') break;
+        if ((error as OpenArtifactsError).code === 'unauthorized' || (error as OpenArtifactsError).code === 'not_found') break;
       }
       stream.connected = false;
       if (signal.aborted || this.closed) break;
@@ -1878,7 +1878,7 @@ export class LinkHub {
           this.o.log(`link: ${record.id} was removed from ${name}: local only now`);
           this.tell(
             record,
-            `[Open Artifact] "${record.title}" (${artifactUrl(record.id)}) was removed from ${record.remote.host}: it is a local artifact again, its folder ${record.root} as it was at the last sync. Its view_url is local again.`,
+            `[Open Artifacts] "${record.title}" (${artifactUrl(record.id)}) was removed from ${record.remote.host}: it is a local artifact again, its folder ${record.root} as it was at the last sync. Its view_url is local again.`,
           );
           return;
         }

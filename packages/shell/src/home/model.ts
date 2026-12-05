@@ -12,7 +12,7 @@ import {
   type ProjectChoice,
   type Sharing,
   type TypeView,
-} from '@open-artifact/protocol';
+} from '@openartifactsai/protocol';
 import type { HomeHost } from './host.ts';
 import type { BadgeState } from '../components/OwnerBadge.tsx';
 
@@ -42,7 +42,7 @@ export function forHost(list: readonly ArtifactView[], filter: HostLibraryFilter
   const inside = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}/`) || path.startsWith(`${folder}\\`);
   const workspace = filter.workspace ? trim(filter.workspace) : null;
   const under = (path: string | null | undefined): boolean => !!workspace && !!path && inside(trim(path), workspace);
-  // Kept in the person's Open Artifact folder, an artifact is its project's still: the workspace may be a folder of it.
+  // Kept in the person's Open Artifacts folder, an artifact is its project's still: the workspace may be a folder of it.
   const ofProject = (project: string | null | undefined): boolean => !!workspace && !!project && (inside(trim(project), workspace) || inside(workspace, trim(project)));
   return list.filter(
     (a) => (!filter.harness || a.owner?.harness === filter.harness) && (!workspace || under(a.owner?.workspace) || under(a.root) || ofProject(a.project)),
@@ -217,7 +217,7 @@ export function latestLoads(): LatestLoads {
 /** The host a `host_hello` makes; `null` for anything else (pure, for tests). */
 export function homeHostOf(message: unknown, origin: string, declared: boolean): HomeHost | null {
   const hello = hostToShellOf(message);
-  if (!hello || hello.openArtifact !== 'host_hello') return null;
+  if (!hello || hello.openArtifacts !== 'host_hello') return null;
   return { origin, caps: hello.caps, harness: hello.harness ?? null, agentName: hello.agentName ?? null, declared, library: hello.library ?? null };
 }
 
@@ -229,5 +229,5 @@ export function thumbnailSrc(artifact: Pick<ArtifactView, 'id' | 'thumbnail'>): 
   const value = artifact.thumbnail?.trim();
   if (!value) return null;
   if (value.startsWith('/') || /^[a-z][a-z0-9+.-]*:/i.test(value)) return value;
-  return `/api/open-artifact.${LIBRARY_ROUTES.thumbnail}?id=${encodeURIComponent(artifact.id)}&v=${encodeURIComponent(value)}`;
+  return `/api/open-artifacts.${LIBRARY_ROUTES.thumbnail}?id=${encodeURIComponent(artifact.id)}&v=${encodeURIComponent(value)}`;
 }

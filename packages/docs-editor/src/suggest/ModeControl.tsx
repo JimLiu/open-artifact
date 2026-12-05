@@ -1,5 +1,5 @@
 /** The page bar's mode menu: Editing or Suggesting, and every open suggestion accepted or rejected at once. */
-import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator } from '@open-artifact/editor-kit/react';
+import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator } from '@openartifactsai/editor-kit/react';
 import { Check, ChevronDown, Pencil, PenLine, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useDocs } from '../app/store.ts';

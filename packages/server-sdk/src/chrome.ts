@@ -1,6 +1,6 @@
 /**
  * Reaching a headless Chrome started with `--remote-debugging-port=0` and a `--user-data-dir` of its own, and ending it.
- * Node only. Used by every headless Chrome open-artifact starts: the `snapshot` camera (`./snapshot.ts`), a doc's PDF
+ * Node only. Used by every headless Chrome open-artifacts starts: the `snapshot` camera (`./snapshot.ts`), a doc's PDF
  * export and Motion's stills.
  *
  * Chrome says where it serves DevTools twice: a `DevTools listening on ws://…` line on stderr, and a

@@ -1,5 +1,5 @@
 /** The line at the foot of the page after a decision ("Suggestion accepted"), with Undo while it can be taken back. */
-import { ChromeButton } from '@open-artifact/editor-kit/react';
+import { ChromeButton } from '@openartifactsai/editor-kit/react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { formatChord } from '../selbar/chords.ts';
 import { undoLastDecision } from './decide.ts';

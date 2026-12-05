@@ -2,8 +2,8 @@
  * The top bar’s More menu: the open tab’s word count (while it can be edited), rename, the comments list and margin,
  * version history, locking the doc (owners) and the keyboard shortcuts.
  */
-import { announce } from '@open-artifact/editor-kit';
-import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, ALT, MOD } from '@open-artifact/editor-kit/react';
+import { announce } from '@openartifactsai/editor-kit';
+import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, ALT, MOD } from '@openartifactsai/editor-kit/react';
 import { Check, History, Keyboard, Lock, LockOpen, MessageSquareOff, MessagesSquare, MoreHorizontal, Pencil } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { maybeSession } from '../app/session.ts';

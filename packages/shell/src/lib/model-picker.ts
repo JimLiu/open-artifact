@@ -5,7 +5,7 @@
  * agent app's command-line choice.
  */
 
-import type { HarnessCliChoiceView, HarnessModelChoice, ModelCatalogEntry, ModelEffort, ModelTier } from '@open-artifact/protocol';
+import type { HarnessCliChoiceView, HarnessModelChoice, ModelCatalogEntry, ModelEffort, ModelTier } from '@openartifactsai/protocol';
 import type { MessageKey } from './i18n.ts';
 
 /** A model name that may be typed (as the daemon checks it): no control characters, no leading `-` or space. */

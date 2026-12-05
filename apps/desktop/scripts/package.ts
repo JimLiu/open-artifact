@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Packages the built app as `dist/Open Artifact-darwin-arm64/Open Artifact.app` (macOS arm64).
+ * Packages the built app as `dist/Open Artifacts-darwin-arm64/Open Artifacts.app` (macOS arm64).
  * Local builds are signed ad hoc. --release requires Developer ID + notarization credentials and also creates
  * signed, notarized ZIP / DMG assets in dist/release. Run `npm run build` first (`npm run package` does both).
  *
@@ -15,7 +15,7 @@
  * - Electron's fuses are left as they are: `RunAsNode` stays on, the daemon and the type servers run on the app's own
  *   executable as Node.
  * - No URL scheme is declared unless `OA_DESKTOP_URL_SCHEME=1` is set (`scripts/info-plist.ts`: then `Info.plist`
- *   declares `open-artifact://`); either way nothing is installed or registered (no `lsregister`).
+ *   declares `open-artifacts://`); either way nothing is installed or registered (no `lsregister`).
  * - Electron's zip comes from the cache `@electron/get` keeps (`~/Library/Caches/electron`) when it is there, so a
  *   package needs no network then; otherwise `@electron/get` downloads it.
  * - Signing: ad hoc locally; --release signs nested code inside out with hardened runtime and a secure timestamp.
@@ -34,7 +34,7 @@ import { distributeMac, signingConfig, signingPreflight } from './macos-distribu
 const here = join(import.meta.dirname, '..');
 const dist = join(here, 'dist');
 const stage = join(dist, 'stage');
-const NAME = 'Open Artifact';
+const NAME = 'Open Artifacts';
 export const BUNDLE_ID = 'dev.openartifact.desktop';
 
 const fail = (line: string) => {
@@ -50,7 +50,7 @@ if (release && execFileSync('git', ['status', '--porcelain', '--untracked-files=
   fail('release packaging requires committed, clean sources.');
 const signing = release ? signingConfig() : null;
 if (signing) signingPreflight(signing);
-for (const path of ['out/main.mjs', 'out/preload.cjs', 'out/renderer/index.html', 'out/CHANGELOG.md', 'resources/runtime/scripts/open-artifact.mjs']) {
+for (const path of ['out/main.mjs', 'out/preload.cjs', 'out/renderer/index.html', 'out/CHANGELOG.md', 'resources/runtime/scripts/open-artifacts.mjs']) {
   if (!existsSync(join(here, path))) fail(`${path} is missing: run npm run build in apps/desktop first.`);
 }
 const pkg = readJson<{ name: string; version: string; description: string; license: string }>(join(here, 'package.json'));
@@ -86,7 +86,7 @@ function cachedZipDir() {
 const zipDir = cachedZipDir();
 const urlScheme = urlSchemeFromEnv();
 const extendInfo = infoPlistAdditions({ urlScheme, bundleId: BUNDLE_ID });
-if (urlScheme) console.log('package: OA_DESKTOP_URL_SCHEME=1: Info.plist declares open-artifact://');
+if (urlScheme) console.log('package: OA_DESKTOP_URL_SCHEME=1: Info.plist declares open-artifacts://');
 console.log(`package: Electron ${electronVersion} ${zipDir ? `from the cache (${zipDir})` : 'downloaded by @electron/get'}`);
 
 const [appDir] = await packager({

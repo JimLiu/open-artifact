@@ -26,8 +26,8 @@
  *   worked out for the owner and the user grants, with their live role and the live epoch).
  */
 
-import type { TypeApiPresence, TypeApiWakeResult } from '@open-artifact/protocol';
-import type { Viewer } from '@open-artifact/runtime/capabilities';
+import type { TypeApiPresence, TypeApiWakeResult } from '@openartifactsai/protocol';
+import type { Viewer } from '@openartifactsai/runtime/capabilities';
 import {
   AccessCache,
   checkPageToken,
@@ -59,12 +59,12 @@ import {
   type HostEventMap,
   type HostEventName,
   type PrincipalRef,
-} from '@open-artifact/host';
-import { isTypeName, readArtifactTitle, type TypeApiLike } from '@open-artifact/type-server';
-import { shellPath } from '@open-artifact/protocol';
+} from '@openartifactsai/host';
+import { isTypeName, readArtifactTitle, type TypeApiLike } from '@openartifactsai/type-server';
+import { shellPath } from '@openartifactsai/protocol';
 import type { RoomHost } from './room.ts';
 import { colorOf, frameLevelOf, PAGE_TYPE, pageNetworkPolicy, pageTitleOf, type PageNetwork, type PlacedPage, type RoomFrameTypes, type RoomPages } from './frames.ts';
-import type { FramePerson, FrameViewer } from '@open-artifact/server-sdk/frame/env';
+import type { FramePerson, FrameViewer } from '@openartifactsai/server-sdk/frame/env';
 
 /** Longest a role answer is kept in an object, ms. */
 export const ACCESS_MAX_AGE_MS = 2_000;

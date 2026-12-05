@@ -9,7 +9,7 @@
  * `boot.typeServer.role` (its LAN guests), else the owner (the local daemon only serves its owner).
  */
 
-import type { ArtifactRole, CloudAgentView, CloudSiteUi, GeneralAccess, HomeBoot, ShareCloudView, ShareRequest, ShareRole, ShareView, ShellBoot } from '@open-artifact/protocol';
+import type { ArtifactRole, CloudAgentView, CloudSiteUi, GeneralAccess, HomeBoot, ShareCloudView, ShareRequest, ShareRole, ShareView, ShellBoot } from '@openartifactsai/protocol';
 import type { MessageKey } from './i18n.ts';
 import { typePageOf } from './site-types.ts';
 import { siteSampleOf } from './site-models.ts';
@@ -31,9 +31,9 @@ export interface HomeBootRead {
 }
 
 /** The global a cloud host fills in the home page's `index.html`, replacing {@link HOME_BOOT_PLACEHOLDER}. */
-export const HOME_BOOT_GLOBAL = '__OPEN_ARTIFACT_HOME__';
+export const HOME_BOOT_GLOBAL = '__OPEN_ARTIFACTS_HOME__';
 /** The placeholder in the home page's `index.html` the host replaces with a {@link HomeBoot} as JSON. */
-export const HOME_BOOT_PLACEHOLDER = '/*__OPEN_ARTIFACT_HOME__*/null';
+export const HOME_BOOT_PLACEHOLDER = '/*__OPEN_ARTIFACTS_HOME__*/null';
 
 /** A boot (the Shell's or the home page's) that a cloud host served. */
 export function isCloud<B extends { cloud?: unknown }>(boot: B | null | undefined): boot is B & { cloud: NonNullable<B['cloud']> } {

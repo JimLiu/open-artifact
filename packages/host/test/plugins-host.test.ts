@@ -9,7 +9,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import type { ArtifactView, HomeBoot } from '@open-artifact/protocol';
+import type { ArtifactView, HomeBoot } from '@openartifactsai/protocol';
 import { GUARD_PATHS, guards } from '../src/core/plugins/hooks.ts';
 import { PLUGIN_ROUTE_MAX_BYTES } from '../src/core/app/routes.ts';
 import { HOME_HTML, bootOf, makeApp, type TestApp } from './app-fixture.ts';
@@ -29,7 +29,7 @@ function countQueries(app: TestApp): () => number {
 }
 
 async function list(app: TestApp, cookie: string): Promise<ArtifactView[]> {
-  const response = await app.fetch('/api/open-artifact.artifacts', { cookie });
+  const response = await app.fetch('/api/open-artifacts.artifacts', { cookie });
   assert.equal(response.status, 200);
   return ((await response.json()) as { artifacts: ArtifactView[] }).artifacts;
 }
@@ -53,7 +53,7 @@ test('without plugins the context has none, and the list and an artifact cost wh
       const queries = countQueries(app);
       const before = queries();
       assert.equal((await list(app, ada.cookie)).length, 4);
-      assert.equal((await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie: ada.cookie })).status, 200);
+      assert.equal((await app.fetch(`/api/open-artifacts.artifact?id=${board.id}`, { cookie: ada.cookie })).status, 200);
       costs.push(queries() - before);
     }
     assert.equal(costs[1], costs[0], 'an empty list costs nothing');
@@ -88,7 +88,7 @@ test('authz.role grants a role, is cached for cacheSeconds, and ctx.host.access.
     const bob = await app.person('Bob');
     const board = await app.artifact(ada.user);
     const role = async (): Promise<string> => {
-      const response = await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie: bob.cookie });
+      const response = await app.fetch(`/api/open-artifacts.artifact?id=${board.id}`, { cookie: bob.cookie });
       assert.equal(response.status, 200);
       return ((await response.json()) as ArtifactView).role ?? 'none';
     };
@@ -102,7 +102,7 @@ test('authz.role grants a role, is cached for cacheSeconds, and ctx.host.access.
     assert.ok(app.refreshed.includes('*'), 'live pages are told');
     assert.equal(await role(), 'viewer');
     // Ada (the owner) keeps hers: the plugin has no opinion.
-    const mine = await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie: ada.cookie });
+    const mine = await app.fetch(`/api/open-artifacts.artifact?id=${board.id}`, { cookie: ada.cookie });
     assert.equal(((await mine.json()) as ArtifactView).role, 'owner');
   } finally {
     await app.close();
@@ -116,7 +116,7 @@ test('authz.role that fails denies (fail closed); a role hook failing never lets
     const bob = await app.person('Bob');
     const board = await app.artifact(ada.user);
     await app.catalog.upsertGrant({ artifactId: board.id, subjectKind: 'user', subject: bob.user.id, role: 'viewer', createdBy: ada.user.id });
-    const response = await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie: bob.cookie });
+    const response = await app.fetch(`/api/open-artifacts.artifact?id=${board.id}`, { cookie: bob.cookie });
     // Refused (fail closed), and told why: the check failed, not "not shared with you".
     const sentence = "A permission check could not be completed just now. Try again in a moment; if it persists, the site's operator can see why in the audit log.";
     assert.equal(response.status, 403);
@@ -132,7 +132,7 @@ test('authz.role that fails denies (fail closed); a role hook failing never lets
     // Someone with no access at all, and an anonymous visitor, are told nothing more than before.
     const eve = await app.person('Eve');
     const other = await app.artifact(eve.user);
-    assert.equal((await app.fetch(`/api/open-artifact.artifact?id=${other.id}`)).status, 401);
+    assert.equal((await app.fetch(`/api/open-artifacts.artifact?id=${other.id}`)).status, 401);
   } finally {
     await app.close();
   }
@@ -260,11 +260,11 @@ test('every app-route guard refuses with the plugin sentence, before the action 
       const body = (await response.json()) as { code: string; message: string };
       assert.deepEqual([body.code, body.message], ['not_granted', `No ${action} here.`]);
     };
-    await refused(await app.fetch(`/api/open-artifact.artifact.archive?id=${board.id}`, { cookie: ada.cookie }), 'artifact.export');
-    await refused(await app.fetch('/api/open-artifact.artifacts.import', { cookie: ada.cookie, body: JSON.stringify({ title: 'Up' }), headers: { 'content-type': 'application/zip' } }), 'artifact.import');
-    await refused(await app.fetch('/api/open-artifact.artifacts.ask', { cookie: ada.cookie, body: { id: board.id, text: 'hello' } }), 'agent.ask');
-    await refused(await app.fetch('/api/open-artifact.artifact.share', { cookie: ada.cookie, body: { id: board.id, access: 'link' } }), 'share.change');
-    await refused(await app.fetch('/api/open-artifact.artifacts.delete', { cookie: ada.cookie, body: { id: board.id } }), 'artifact.delete');
+    await refused(await app.fetch(`/api/open-artifacts.artifact.archive?id=${board.id}`, { cookie: ada.cookie }), 'artifact.export');
+    await refused(await app.fetch('/api/open-artifacts.artifacts.import', { cookie: ada.cookie, body: JSON.stringify({ title: 'Up' }), headers: { 'content-type': 'application/zip' } }), 'artifact.import');
+    await refused(await app.fetch('/api/open-artifacts.artifacts.ask', { cookie: ada.cookie, body: { id: board.id, text: 'hello' } }), 'agent.ask');
+    await refused(await app.fetch('/api/open-artifacts.artifact.share', { cookie: ada.cookie, body: { id: board.id, access: 'link' } }), 'share.change');
+    await refused(await app.fetch('/api/open-artifacts.artifacts.delete', { cookie: ada.cookie, body: { id: board.id } }), 'artifact.delete');
     // Nothing happened.
     const row = await app.catalog.getArtifact(board.id);
     assert.equal(row?.trashedAt, null);
@@ -281,7 +281,7 @@ test('a guard that throws refuses (fail closed) with a sentence to try again', a
   try {
     const ada = await app.person('Ada');
     const board = await app.artifact(ada.user);
-    const response = await app.fetch('/api/open-artifact.artifacts.delete', { cookie: ada.cookie, body: { id: board.id } });
+    const response = await app.fetch('/api/open-artifacts.artifacts.delete', { cookie: ada.cookie, body: { id: board.id } });
     assert.equal(response.status, 403);
     assert.match(((await response.json()) as { message: string }).message, /could not be checked just now/);
     assert.equal((await app.catalog.getArtifact(board.id))?.trashedAt, null);
@@ -298,7 +298,7 @@ test('the import guard of a known type removes the unpacked folder when it refus
       removed.push(id);
     };
     const ada = await app.person('Ada');
-    const send = (type: string) => app.fetch('/api/open-artifact.artifacts.import', { cookie: ada.cookie, body: JSON.stringify({ type, title: 'Up' }), headers: { 'content-type': 'application/zip' } });
+    const send = (type: string) => app.fetch('/api/open-artifacts.artifacts.import', { cookie: ada.cookie, body: JSON.stringify({ type, title: 'Up' }), headers: { 'content-type': 'application/zip' } });
     const docs = await send('docs');
     assert.equal(docs.status, 403);
     assert.equal(removed.length, 1);
@@ -328,11 +328,11 @@ test('events reach the plugins after the fact; audit entries go through the one 
   try {
     const ada = await app.person('Ada');
     const board = await app.artifact(ada.user, { title: 'Old' });
-    assert.equal((await app.fetch('/api/open-artifact.artifacts.update', { cookie: ada.cookie, body: { id: board.id, title: 'New' } })).status, 200);
-    assert.equal((await app.fetch('/api/open-artifact.artifacts.ask', { cookie: ada.cookie, body: { id: board.id, text: 'tidy up' } })).status, 200);
-    assert.equal((await app.fetch('/api/open-artifact.artifacts.delete', { cookie: ada.cookie, body: { id: board.id } })).status, 200);
-    assert.equal((await app.fetch('/api/open-artifact.artifacts.restore', { cookie: ada.cookie, body: { id: board.id } })).status, 200);
-    assert.equal((await app.fetch('/api/open-artifact.artifacts.import', { cookie: ada.cookie, body: JSON.stringify({ title: 'Up' }), headers: { 'content-type': 'application/zip' } })).status, 201);
+    assert.equal((await app.fetch('/api/open-artifacts.artifacts.update', { cookie: ada.cookie, body: { id: board.id, title: 'New' } })).status, 200);
+    assert.equal((await app.fetch('/api/open-artifacts.artifacts.ask', { cookie: ada.cookie, body: { id: board.id, text: 'tidy up' } })).status, 200);
+    assert.equal((await app.fetch('/api/open-artifacts.artifacts.delete', { cookie: ada.cookie, body: { id: board.id } })).status, 200);
+    assert.equal((await app.fetch('/api/open-artifacts.artifacts.restore', { cookie: ada.cookie, body: { id: board.id } })).status, 200);
+    assert.equal((await app.fetch('/api/open-artifacts.artifacts.import', { cookie: ada.cookie, body: JSON.stringify({ title: 'Up' }), headers: { 'content-type': 'application/zip' } })).status, 201);
     await app.plugins!.idle();
     assert.deepEqual(
       heard.filter(([name]) => name !== 'audit'),
@@ -361,8 +361,8 @@ test('an event handler that throws or hangs never slows or breaks the request', 
     const ada = await app.person('Ada');
     const board = await app.artifact(ada.user);
     const started = Date.now();
-    assert.equal((await app.fetch('/api/open-artifact.artifacts.update', { cookie: ada.cookie, body: { id: board.id, title: 'New' } })).status, 200);
-    assert.equal((await app.fetch('/api/open-artifact.artifacts.delete', { cookie: ada.cookie, body: { id: board.id } })).status, 200);
+    assert.equal((await app.fetch('/api/open-artifacts.artifacts.update', { cookie: ada.cookie, body: { id: board.id, title: 'New' } })).status, 200);
+    assert.equal((await app.fetch('/api/open-artifacts.artifacts.delete', { cookie: ada.cookie, body: { id: board.id } })).status, 200);
     assert.ok(Date.now() - started < 150, 'the requests did not wait');
     await app.plugins!.idle();
     assert.ok(app.logs.some((line) => line.includes('boom')), app.logs.join('\n'));
@@ -404,19 +404,19 @@ test('plugin routes: the session person, anonymous with a Bearer header, same-or
   }
 });
 
-test('GET /api/open-artifact.admin.plugins: the list for a site admin, settings by name only; refused to others', async () => {
+test('GET /api/open-artifacts.admin.plugins: the list for a site admin, settings by name only; refused to others', async () => {
   const app = await makeApp({ plugins: [{ ...plugin('keyed', { config: { token: { type: 'secret' } } }), config: { token: 'x'.repeat(40) } }] });
   try {
     const admin = await app.person('Root', 'root@example.com', { siteRole: 'admin' });
     const member = await app.person('Ada');
-    const answer = await app.fetch('/api/open-artifact.admin.plugins', { cookie: admin.cookie });
+    const answer = await app.fetch('/api/open-artifacts.admin.plugins', { cookie: admin.cookie });
     assert.equal(answer.status, 200);
     assert.equal(answer.headers.get('cache-control'), 'no-store');
     const text = await answer.text();
     assert.ok(!text.includes('x'.repeat(40)), 'no secret value');
     const body = JSON.parse(text) as { plugins: Array<{ id: string }> };
     assert.deepEqual(body.plugins.map((p) => p.id), ['keyed']);
-    const refused = await app.fetch('/api/open-artifact.admin.plugins', { cookie: member.cookie });
+    const refused = await app.fetch('/api/open-artifacts.admin.plugins', { cookie: member.cookie });
     assert.equal(refused.status, 403);
     assert.equal(((await refused.json()) as { message: string }).message, 'Only a site admin sees the plugin list.');
   } finally {
@@ -441,7 +441,7 @@ test('share.invited: one per person newly named, with the Shell address; share.c
     const ada = await app.person('Ada');
     const bob = await app.person('Bob');
     const board = await app.artifact(ada.user);
-    const response = await app.fetch('/api/open-artifact.artifact.share', { cookie: ada.cookie, body: { id: board.id, members: { 'email:new@example.com': 'viewer', 'email:bob@example.com': 'editor' } } });
+    const response = await app.fetch('/api/open-artifacts.artifact.share', { cookie: ada.cookie, body: { id: board.id, members: { 'email:new@example.com': 'viewer', 'email:bob@example.com': 'editor' } } });
     assert.equal(response.status, 200);
     await app.plugins!.idle();
     assert.equal(changed, 1);
@@ -449,7 +449,7 @@ test('share.invited: one per person newly named, with the Shell address; share.c
     assert.ok(invited.every((i) => i.url === `${app.config.appOrigin}/a/${board.id}`), JSON.stringify(invited));
     assert.deepEqual(invited.map((i) => i.role).sort(), ['editor', 'viewer']);
     // Changing a role is not a new invitation.
-    const again = await app.fetch('/api/open-artifact.artifact.share', { cookie: ada.cookie, body: { id: board.id, access: 'link' } });
+    const again = await app.fetch('/api/open-artifacts.artifact.share', { cookie: ada.cookie, body: { id: board.id, access: 'link' } });
     assert.equal(again.status, 200);
     await app.plugins!.idle();
     assert.equal(invited.length, 2);
@@ -480,7 +480,7 @@ test('wake.deliver: a delivered Ask is not put in the outbox; without one it is'
     const ada = await app.person('Ada');
     const board = await app.artifact(ada.user);
     const ask = async (): Promise<unknown> => {
-      const { id, ...rest } = (await (await app.fetch('/api/open-artifact.artifacts.ask', { cookie: ada.cookie, body: { id: board.id, text: 'go' } })).json()) as { id?: string };
+      const { id, ...rest } = (await (await app.fetch('/api/open-artifacts.artifacts.ask', { cookie: ada.cookie, body: { id: board.id, text: 'go' } })).json()) as { id?: string };
       assert.match(id ?? '', /^ask_/);
       return rest;
     };
@@ -524,7 +524,7 @@ test("the home page's boot carries the plugins' brand and the links a page may f
     assert.equal(page.status, 200);
     const html = await page.text();
     assert.notEqual(html, HOME_HTML);
-    const boot = bootOf(html, '__OPEN_ARTIFACT_HOME__') as HomeBoot;
+    const boot = bootOf(html, '__OPEN_ARTIFACTS_HOME__') as HomeBoot;
     assert.deepEqual(boot.cloud?.site, {
       links: [
         { label: 'Help', href: 'https://help.example.com/', where: 'account-menu' },
@@ -568,7 +568,7 @@ test("the list entry's cacheSeconds replaces the plugin's: 0 asks authz.role on 
   try {
     const ada = await app.person('Ada');
     const board = await app.artifact(ada.user);
-    for (let i = 0; i < 3; i++) assert.equal((await app.fetch(`/api/open-artifact.artifact?id=${board.id}`, { cookie: ada.cookie })).status, 200);
+    for (let i = 0; i < 3; i++) assert.equal((await app.fetch(`/api/open-artifacts.artifact?id=${board.id}`, { cookie: ada.cookie })).status, 200);
     assert.ok(asked >= 3, `${asked}`);
   } finally {
     await app.close();

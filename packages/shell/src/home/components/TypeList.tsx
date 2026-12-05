@@ -6,10 +6,10 @@
  * computer is connected to (`ConnectedSiteTypes`).
  */
 
-import type { TypesProject, TypeView } from '@open-artifact/protocol';
+import type { TypesProject, TypeView } from '@openartifactsai/protocol';
 import { Download, Plus, RefreshCw, Shapes, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
-import { Button, EmptyState, SwitchInput } from '@open-artifact/ui';
+import { Button, EmptyState, SwitchInput } from '@openartifactsai/ui';
 import { api } from '../../lib/api.ts';
 import { t } from '../../lib/i18n.ts';
 import { setProjectTrusted, setTypeEnabled, uninstallType } from '../actions.ts';

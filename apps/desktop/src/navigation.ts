@@ -17,7 +17,7 @@ export type NavigationDecision = { action: 'allow' | 'home' | 'block' } | { acti
  * - an http(s) address elsewhere: handed to the system browser;
  * - anything else: blocked.
  *
- * The sites this computer is connected to (`remotes`: Open Artifact servers an artifact is published to) are a list of
+ * The sites this computer is connected to (`remotes`: Open Artifacts servers an artifact is published to) are a list of
  * their own (`setServers`, refreshed with the list), never part of the local allowlist: a local view (the daemon's
  * partition) never loads a site's page, and a site's page is shown only in a view of the servers' partition
  * (`tabs.ts`). In such a view (`decideServer`):
@@ -220,10 +220,10 @@ export function subframeAllowed(address: string, allowlist: OriginAllowlist, fra
 }
 
 
-/** `open-artifact://artifact/<id>`, `/a/<id>` or a bare id → the id. */
+/** `open-artifacts://artifact/<id>`, `/a/<id>` or a bare id → the id. */
 export function artifactIdOf(ref: unknown) {
   const text = String(ref ?? '').trim();
-  const link = /^open-artifact:\/\/artifact\/([^/?#]+)/.exec(text);
+  const link = /^open-artifacts:\/\/artifact\/([^/?#]+)/.exec(text);
   if (link) return decodeURIComponent(link[1]);
   const shell = /\/a\/([^/?#]+)/.exec(text);
   if (/^https?:\/\//.test(text) && shell) return decodeURIComponent(shell[1]);

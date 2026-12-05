@@ -1,5 +1,5 @@
 /**
- * `open-artifact account …` and `open-artifact share …`: sharing artifacts to the web from the command line.
+ * `open-artifacts account …` and `open-artifacts share …`: sharing artifacts to the web from the command line.
  *
  *   account login [--endpoint <url>] [--no-browser] [--json]   sign this computer in to the share service
  *   account logout [--endpoint <url>] [--json]                 sign it out (the token is revoked there)
@@ -15,7 +15,7 @@
  * token: nothing here ever sees it.
  */
 
-import { OpenArtifactError, WEB_SHARE_ROUTES, type WebShareAccountView, type WebShareFacts, type WebShareListed, type WebShareSignInStart, type WebShareStatusView, type WebShareUser } from '@open-artifact/protocol';
+import { OpenArtifactsError, WEB_SHARE_ROUTES, type WebShareAccountView, type WebShareFacts, type WebShareListed, type WebShareSignInStart, type WebShareStatusView, type WebShareUser } from '@openartifactsai/protocol';
 import type { PersonAct } from './agent-session.ts';
 
 /** What the command line gives this module. */
@@ -46,7 +46,7 @@ const valueOf = (args: string[], name: string): string | undefined => {
   return value;
 };
 
-const usage = (text: string): OpenArtifactError => new OpenArtifactError('invalid_argument', text);
+const usage = (text: string): OpenArtifactsError => new OpenArtifactsError('invalid_argument', text);
 
 /** Bytes for a person: `1.2 MB`. */
 export function bytesText(n: number): string {
@@ -69,8 +69,8 @@ const who = (user: WebShareUser | null | undefined): string => user?.name || use
 
 /** `account status` as lines. */
 export function accountText(view: WebShareAccountView): string {
-  const lines = [`Share service: ${view.endpoint}${view.enabled ? '' : ' (sharing is turned off: open-artifact config set share.enabled true)'}`];
-  if (!view.signedIn) lines.push(view.signIn ? `Signing in: open ${view.signIn.verification_uri_complete} and check the code ${view.signIn.user_code}.` : 'Not signed in: open-artifact account login');
+  const lines = [`Share service: ${view.endpoint}${view.enabled ? '' : ' (sharing is turned off: open-artifacts config set share.enabled true)'}`];
+  if (!view.signedIn) lines.push(view.signIn ? `Signing in: open ${view.signIn.verification_uri_complete} and check the code ${view.signIn.user_code}.` : 'Not signed in: open-artifacts account login');
   else {
     lines.push(`Signed in as ${who(view.user)}${view.device ? ` (this computer: ${view.device.name})` : ''}.`);
     if (view.usage && view.limits) lines.push(`Shares: ${view.usage.shares} of ${view.limits.shares}; ${bytesText(view.usage.bytes)} of ${bytesText(view.limits.total_bytes)}.`);
@@ -84,7 +84,7 @@ export function shareStatusText(view: WebShareStatusView): string {
     const failed = view.progress?.phase === 'failed' ? `\nThe last try failed: ${view.progress.error}` : '';
     const ended = view.ended
       ? view.ended.status === 'removed'
-        ? `\nIts link ${view.ended.url} was taken down by the share service${view.ended.reason ? `: ${view.ended.reason}` : ''}${/[.!?]$/.test(view.ended.reason ?? '') ? '' : '.'}${view.remote?.status === 'pending' ? `\nThe share service has restored it: share it again (open-artifact share ${view.id}) to make the same link live.` : ''}`
+        ? `\nIts link ${view.ended.url} was taken down by the share service${view.ended.reason ? `: ${view.ended.reason}` : ''}${/[.!?]$/.test(view.ended.reason ?? '') ? '' : '.'}${view.remote?.status === 'pending' ? `\nThe share service has restored it: share it again (open-artifacts share ${view.id}) to make the same link live.` : ''}`
         : `\nIts link ${view.ended.url} was stopped at the share service.`
       : '';
     return `${view.id} is not shared to the web.${ended}${failed}`;
@@ -92,10 +92,10 @@ export function shareStatusText(view: WebShareStatusView): string {
   const s = view.share;
   const lines = [
     `${view.id} is shared: ${s.url}`,
-    `Anyone with the link can see it (read-only)${s.allow_copy ? ' and copy it into their own Open Artifact' : ''}.`,
-    `Last updated ${s.updated_at}; ${s.auto ? 'updates by itself 30 s after you stop changing it' : 'updated only when you update it (open-artifact share <id> --update)'}.`,
+    `Anyone with the link can see it (read-only)${s.allow_copy ? ' and copy it into their own Open Artifacts' : ''}.`,
+    `Last updated ${s.updated_at}; ${s.auto ? 'updates by itself 30 s after you stop changing it' : 'updated only when you update it (open-artifacts share <id> --update)'}.`,
   ];
-  if (view.behind) lines.push('It changed since: the link shows the last update (open-artifact share <id> --update).');
+  if (view.behind) lines.push('It changed since: the link shows the last update (open-artifacts share <id> --update).');
   if (view.auto.last_error) lines.push(`The last automatic update failed: ${view.auto.last_error}`);
   if (view.progress && view.progress.phase !== 'done' && view.progress.phase !== 'failed') lines.push(`Uploading: ${bytesText(view.progress.bytes_done)} of ${bytesText(view.progress.bytes_total)} (${view.progress.files_done} of ${count(view.progress.files_total, 'file')}).`);
   if (view.remote === null) lines.push('It is no longer shared at the service.');
@@ -139,7 +139,7 @@ async function withProgress<T>(io: ShareCommandIo, id: string, run: Promise<T>):
   }
 }
 
-/** Runs `open-artifact account <sub>`. Throws the daemon's error on a failure. */
+/** Runs `open-artifacts account <sub>`. Throws the daemon's error on a failure. */
 export async function accountCommand(sub: string | undefined, io: ShareCommandIo): Promise<void> {
   const { args, out } = io;
   const json = has(args, 'json');
@@ -148,7 +148,7 @@ export async function accountCommand(sub: string | undefined, io: ShareCommandIo
   switch (sub ?? 'status') {
     case 'login': {
       const noBrowser = has(args, 'no-browser');
-      io.personOnly('share-login', `open-artifact account login${at}${noBrowser ? ' --no-browser' : ''}`);
+      io.personOnly('share-login', `open-artifacts account login${at}${noBrowser ? ' --no-browser' : ''}`);
       const started = await io.call<WebShareSignInStart>(WEB_SHARE_ROUTES.signIn, { ...(endpoint ? { endpoint } : {}), app: 'cli', ...(noBrowser ? { browse: false } : {}) });
       io.say(
         started.opened
@@ -181,7 +181,7 @@ export async function accountCommand(sub: string | undefined, io: ShareCommandIo
   }
 }
 
-/** Runs `open-artifact share <artifact | list>`. Throws the daemon's error on a failure. */
+/** Runs `open-artifacts share <artifact | list>`. Throws the daemon's error on a failure. */
 export async function shareCommand(target: string | undefined, io: ShareCommandIo): Promise<void> {
   const { args, out } = io;
   const json = has(args, 'json');
@@ -218,20 +218,20 @@ export async function shareCommand(target: string | undefined, io: ShareCommandI
   }
   if (refresh) return show(await io.call<WebShareStatusView>(WEB_SHARE_ROUTES.refresh, { id: target }));
   if (stop) {
-    io.personOnly('share-stop', `open-artifact share ${target} --stop`);
+    io.personOnly('share-stop', `open-artifacts share ${target} --stop`);
     const view = await io.call<WebShareStatusView>(WEB_SHARE_ROUTES.stop, { id: target });
     return out(json ? view : `Stopped sharing ${view.id}: its link no longer opens.`);
   }
   const current = await io.call<WebShareStatusView>(WEB_SHARE_ROUTES.status, undefined, { id: target });
   const settings = async (view: WebShareStatusView): Promise<WebShareStatusView> => {
     if (auto === undefined && (allowCopy === undefined || !view.share)) return view;
-    if (auto !== undefined) io.personOnly('share-auto', `open-artifact share ${target} --auto ${auto}`);
-    if (allowCopy !== undefined) io.personOnly('share-settings', `open-artifact share ${target} --${allowCopy ? 'copy' : 'no-copy'}`);
+    if (auto !== undefined) io.personOnly('share-auto', `open-artifacts share ${target} --auto ${auto}`);
+    if (allowCopy !== undefined) io.personOnly('share-settings', `open-artifacts share ${target} --${allowCopy ? 'copy' : 'no-copy'}`);
     return io.call<WebShareStatusView>(WEB_SHARE_ROUTES.settings, { id: target, ...(auto !== undefined ? { auto: auto === 'on' } : {}), ...(allowCopy !== undefined ? { allow_copy: allowCopy } : {}) });
   };
   if (update) {
-    io.personOnly('share-update', `open-artifact share ${target} --update`);
-    if (!current.share) throw new OpenArtifactError('not_found', `${current.id} is not shared to the web.`, { fix: `Share it: open-artifact share ${target}.` });
+    io.personOnly('share-update', `open-artifacts share ${target} --update`);
+    if (!current.share) throw new OpenArtifactsError('not_found', `${current.id} is not shared to the web.`, { fix: `Share it: open-artifacts share ${target}.` });
     const view = await settings(await withProgress(io, current.id, io.call<WebShareStatusView>(WEB_SHARE_ROUTES.update, { id: target })));
     return show(view, json ? undefined : 'Updated.');
   }
@@ -240,14 +240,14 @@ export async function shareCommand(target: string | undefined, io: ShareCommandI
     if (auto === undefined && allowCopy === undefined) return show(current);
     return show(await settings(current));
   }
-  if (!current.enabled) throw new OpenArtifactError('share_disabled', 'Sharing to the web is turned off on this computer.', { fix: 'Turn it on: open-artifact config set share.enabled true.' });
+  if (!current.enabled) throw new OpenArtifactsError('share_disabled', 'Sharing to the web is turned off on this computer.', { fix: 'Turn it on: open-artifacts config set share.enabled true.' });
   // A first share: the person sees what goes and says yes.
-  io.personOnly('share-start', `open-artifact share ${target}${noCopy ? ' --no-copy' : ''}${auto ? ` --auto ${auto}` : ''}`);
+  io.personOnly('share-start', `open-artifacts share ${target}${noCopy ? ' --no-copy' : ''}${auto ? ` --auto ${auto}` : ''}`);
   const facts = await io.call<WebShareFacts>(WEB_SHARE_ROUTES.facts, undefined, { id: target });
-  if (!facts.signedIn) throw new OpenArtifactError('unauthorized', `This computer is not signed in to the share service (${facts.endpoint}).`, { fix: 'Sign in first: open-artifact account login.' });
-  if (!facts.can_share && facts.refusal) throw new OpenArtifactError(facts.refusal.code, facts.refusal.message);
+  if (!facts.signedIn) throw new OpenArtifactsError('unauthorized', `This computer is not signed in to the share service (${facts.endpoint}).`, { fix: 'Sign in first: open-artifacts account login.' });
+  if (!facts.can_share && facts.refusal) throw new OpenArtifactsError(facts.refusal.code, facts.refusal.message);
   if (!yes) {
-    if (!io.interactive) throw new OpenArtifactError('invalid_argument', `Nothing was shared: there is no terminal to ask at.\n${factsText(facts)}`, { fix: `Read the above, then run open-artifact share ${target} --yes.` });
+    if (!io.interactive) throw new OpenArtifactsError('invalid_argument', `Nothing was shared: there is no terminal to ask at.\n${factsText(facts)}`, { fix: `Read the above, then run open-artifacts share ${target} --yes.` });
     io.say(factsText(facts));
     const answer = (await io.ask('Share it? [y/N] ')).trim().toLowerCase();
     if (answer !== 'y' && answer !== 'yes') return out('Nothing was shared.');

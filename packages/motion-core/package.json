@@ -1,5 +1,5 @@
 {
-  "name": "@open-artifact/motion-core",
+  "name": "@openartifactsai/motion-core",
   "version": "0.22.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@open-artifact/wasm-motion": "0.22.0"
+    "@openartifactsai/wasm-motion": "0.22.0"
   },
   "license": "Apache-2.0"
 }

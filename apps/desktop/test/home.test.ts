@@ -1,4 +1,4 @@
-import type { ArtifactView } from '@open-artifact/protocol';
+import type { ArtifactView } from '@openartifactsai/protocol';
 import type { SettingsValues } from '../src/settings.ts';
 import type { TestApp as DesktopTestApp } from './lib/app.ts';
 import { present } from './lib/assertions.ts';
@@ -331,7 +331,7 @@ describe('the home page, the sidebar and the tab bar', () => {
       seen.push(document.cookie, document.documentElement.outerHTML, location.href);
       for (const entry of performance.getEntries()) seen.push(entry.name);
       let fetched = 'blocked';
-      try { await fetch(${js(`${url}/api/open-artifact.artifacts`)}); fetched = 'reached'; } catch {}
+      try { await fetch(${js(`${url}/api/open-artifacts.artifacts`)}); fetched = 'reached'; } catch {}
       return { text: seen.join('\\n'), fetched };
     })()`);
     assert.equal(reachable.text.includes(token), false, 'the token is reachable from the page');
@@ -346,14 +346,14 @@ describe('the home page, the sidebar and the tab bar', () => {
   it("an agent's artifacts say their project, and the filter's Project submenu narrows the library to it", T, async () => {
     const daemon = daemonState(profile);
     // Two sessions, each in a folder of its own (no checkout around it: the folder is the project). Nothing is set, so
-    // their artifacts go under the profile's Open Artifact folder, outside both projects.
+    // their artifacts go under the profile's Open Artifacts folder, outside both projects.
     const shop = join(profile.root, 'code', 'shop');
     const site = join(profile.root, 'code', 'site');
     for (const dir of [shop, site]) mkdirSync(dir, { recursive: true });
     const make = async (title: string, workspace: string) => {
       const result = (await library(daemon, 'tools.call', {
         name: 'Artifact',
-        arguments: { action: 'publish', type_url: 'open-artifact://type/docs', title, open: 'never' },
+        arguments: { action: 'publish', type_url: 'open-artifacts://type/docs', title, open: 'never' },
         caller: { harness: 'mcp', session: `session-${title}`, workspace },
       })) as { url?: string; root?: string; error?: unknown };
       assert.equal(result.error, undefined, js(result));

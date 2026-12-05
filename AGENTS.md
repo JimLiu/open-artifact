@@ -1,6 +1,6 @@
 # Notes for coding agents
 
-Open Artifact is an open, local-first platform that lets any coding agent produce live, editable, commentable artifacts
+Open Artifacts is an open, local-first platform that lets any coding agent produce live, editable, commentable artifacts
 (slides, UI designs, design systems, whiteboards, spreadsheets, data dashboards, docs, and animated films) stored as
 plain folders on disk.
 
@@ -11,12 +11,12 @@ plain folders on disk.
 | Path | Role |
 | --- | --- |
 | `artifact-types/<type>/` | Self-contained type skills (`SKILL.md`, `reference/`, `artifact-type.json`, built `scripts/`). |
-| `skills/open-artifact/` | Unified `/open-artifact <type>` skill + vendored daemon. |
+| `skills/open-artifacts/` | Unified `/open-artifacts <type>` skill + vendored daemon. |
 | `packages/` | Core platform (`daemon`, `shell`, `protocol`, `runtime`, `type-server`, `server-sdk`, `live-store`, `host*`, `harness-kit`, `library-page`, `model-gateway`), 8 type pairs (`<type>-core` + `<type>-editor`), shared UI/canvas/export kits, and `wasm-*` bindings. |
 | `crates/` | Rust crates compiled to WebAssembly (`packages/wasm-*/generated/` is committed). |
 | `plugins/` | Per-app agent plugins (`claude-code`, `codex`, `cursor`, `copilot`, `antigravity`, `grok`, `zcode`, `devin`, `dsh`, `pi`, `omp`, `hermes`, `chatgpt`) and the Orca app plugin (`orca`). |
 | `examples/` | Runnable agent-app integrations (`harness-node`, `harness-electron`, `harness-stdio`) and host plugins. |
-| `apps/desktop/` | Open Artifact Desktop (Electron, strict TypeScript): sidebar, tabs of artifacts, the library page as home, bundled runtime, no agent. Own `package.json`; not a workspace, not in `npm test`. |
+| `apps/desktop/` | Open Artifacts Desktop (Electron, strict TypeScript): sidebar, tabs of artifacts, the library page as home, bundled runtime, no agent. Own `package.json`; not a workspace, not in `npm test`. |
 | `docs/` | Bilingual user & agent guides (`*.md` and `*.zh-CN.md`), `docs/types/`, the integrator guide (`docs/integrating*`, `docs/spec/`), and contributor `docs/references/`. |
 | `scripts/` | Build, plugin packaging, WASM, npm staging/publishing, and changelog scripts. |
 | `e2e/` | End-to-end tests driving built artifact types via CLI and Chrome DevTools Protocol. |
@@ -33,7 +33,7 @@ npm test                       # Unit tests (node --test)
 npm run check                  # typecheck + unit tests
 npm run e2e                    # Full E2E suite (supports: --only <suite>, --no-browser, --concurrency <n>)
 npm run test:sea               # Build and test the single executable (official Node 25.5+; not in npm test)
-open-artifact doctor --harness <name> [--session <id>]   # Check a setup; with --session, an app's conformance run
+open-artifacts doctor --harness <name> [--session <id>]   # Check a setup; with --session, an app's conformance run
 node scripts/build-wasm.mjs    # Only needed when modifying Rust crates in crates/
 cd apps/desktop && npm run setup && npm run check   # Desktop app: needs npm run build && node scripts/build-skill.mjs first
 cd apps/desktop && npm run package && npm run test:packaged   # Desktop: local ad hoc macOS .app and its checks
@@ -56,11 +56,11 @@ documentation in the same change—both English (`*.md`) and Simplified Chinese 
 | If you change… | Update these docs |
 | --- | --- |
 | An artifact type's features, commands, format, imports, or exports | `artifact-types/<type>/SKILL.md` (+ `reference/`), `artifact-types/<type>/artifact-type.json`, `docs/types/<type>.md` & `.zh-CN.md`, and `docs/artifact-types.md` & `.zh-CN.md` (plus `README.md` & `README.zh-CN.md` if summary/exports change). |
-| Add or remove an artifact type | All of the above, plus `skills/open-artifact/SKILL.md`, `docs/README.md` & `.zh-CN.md`, `README.md` & `README.zh-CN.md`, `plugins/README.md`, `docs/references/artifact-types.md`, and the type lists in `.github/ISSUE_TEMPLATE/bug.yml` & `feature.yml`. |
-| MCP tools, CLI commands, hooks, or comment/wake behavior | `skills/open-artifact/SKILL.md`, `docs/agent-guide.md` & `.zh-CN.md`, `plugins/README.md`, and `docs/references/architecture.md`. |
+| Add or remove an artifact type | All of the above, plus `skills/open-artifacts/SKILL.md`, `docs/README.md` & `.zh-CN.md`, `README.md` & `README.zh-CN.md`, `plugins/README.md`, `docs/references/artifact-types.md`, and the type lists in `.github/ISSUE_TEMPLATE/bug.yml` & `feature.yml`. |
+| MCP tools, CLI commands, hooks, or comment/wake behavior | `skills/open-artifacts/SKILL.md`, `docs/agent-guide.md` & `.zh-CN.md`, `plugins/README.md`, and `docs/references/architecture.md`. |
 | The Harness API, `harness-kit`, the Shell embed protocol, harness profiles, or `examples/harness-*` | `docs/integrating*.md` and `docs/integrating/` (EN & zh-CN), `docs/spec/` (EN & zh-CN), `packages/harness-kit/README.md`, the example's README. |
 | Agent app plugins or install steps | `plugins/<app>/README.md`, `plugins/README.md`, `README.md` & `README.zh-CN.md`. |
-| Where new artifacts go, a settings key, `open-artifact config`, or a shipped profile's `policy.artifacts` | `docs/settings.md` & `.zh-CN.md`, `plugins/README.md` and the app's `plugins/<app>/README.md`, `docs/spec/profile.md` & `.zh-CN.md`, `docs/references/architecture.md`. |
+| Where new artifacts go, a settings key, `open-artifacts config`, or a shipped profile's `policy.artifacts` | `docs/settings.md` & `.zh-CN.md`, `plugins/README.md` and the app's `plugins/<app>/README.md`, `docs/spec/profile.md` & `.zh-CN.md`, `docs/references/architecture.md`. |
 | Self-hosting, remotes, or host plugins | `docs/hosting*.md`, `docs/connecting-agents*.md`, `docs/plugins*.md` (both EN & zh-CN), `packages/host/README.md`. |
 | Build scripts, workspace packages, or release workflow | `AGENTS.md`, `docs/references/build-test-release.md`, `docs/references/architecture.md` (and `CONTRIBUTING.md` when local setup or issue guidelines change). |
 
@@ -70,9 +70,9 @@ See [docs/references/docs-maintenance.md](docs/references/docs-maintenance.md) f
 
 Every release gets a `CHANGELOG.md` entry written from commit history; the Publish to npm workflow refuses a tag
 without one and uses the entry as the GitHub release notes. A release is done when that workflow has passed. The
-website (openartifact.net) is maintained outside this repository and is deployed separately after a release.
+website (open-artifacts.ai) is maintained outside this repository and is deployed separately after a release.
 
-1. Raise the version everywhere it is kept (`@open-artifact/*` packages, `plugins/dsh`, `plugins/pi`, `plugins/omp`, `plugins/hermes`, every plugin
+1. Raise the version everywhere it is kept (`@openartifactsai/*` packages, `plugins/dsh`, `plugins/pi`, `plugins/omp`, `plugins/hermes`, every plugin
    manifest including `plugins/orca/orca-plugin.json`, and the marketplaces share one version).
 2. Run `node scripts/changelog.mjs` to list commits since the last `v*` tag (`node scripts/changelog.mjs <from> <to>`
    for another range).

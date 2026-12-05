@@ -36,7 +36,7 @@ daemon 绝不会发给远程类型的东西：
 | --- | --- |
 | 绝不跟随重定向（请求会连同请求体一起发到别处） | `server_failed`，写明地址 |
 | JSON 回答最多读 32 MiB | `server_failed` |
-| 归档（`/__open-artifact/archive`，发布到站点时用）最多读 128 MiB；错误体最多 64 KiB | `server_failed` |
+| 归档（`/__open-artifacts/archive`，发布到站点时用）最多读 128 MiB；错误体最多 64 KiB | `server_failed` |
 | 创建作品之前，地址必须有回应（任何 HTTP 状态都行） | 一个错误，修复提示建议改用本机类型 |
 
 ## 调用之前：告诉人
@@ -64,11 +64,11 @@ const oa = await createHarness({
 
 没有显示时，daemon 和其他页面一样退而求其次：profile 写了 `"open": "browser"` 就用浏览器，否则由 Agent 把链接给人。
 
-选哪种策略由你决定。自己维护导航白名单的宿主用 `ask`（默认）或 `deny`，只在人同意之后、只对那个视图放行远程源。`allow` 给面板本来就是通用浏览器、没有白名单的宿主用，比如 DeepSeek Harness 的 Browser 标签页（[plugins/dsh](../../plugins/dsh/README.md#remote-type-pages)）；`open-artifact doctor --harness <name>` 会显示每个宿主对每个远程类型的策略。`embedOrigins()` 以 `kind: "url"` 和 `remote: true` 列出它们；[`examples/harness-node/allowlist.mjs`](../../examples/harness-node/allowlist.mjs) 在 `trust(origin)` 之前不放行它们。
+选哪种策略由你决定。自己维护导航白名单的宿主用 `ask`（默认）或 `deny`，只在人同意之后、只对那个视图放行远程源。`allow` 给面板本来就是通用浏览器、没有白名单的宿主用，比如 DeepSeek Harness 的 Browser 标签页（[plugins/dsh](../../plugins/dsh/README.md#remote-type-pages)）；`open-artifacts doctor --harness <name>` 会显示每个宿主对每个远程类型的策略。`embedOrigins()` 以 `kind: "url"` 和 `remote: true` 列出它们；[`examples/harness-node/allowlist.mjs`](../../examples/harness-node/allowlist.mjs) 在 `trust(origin)` 之前不放行它们。
 
 ## 检查
 
-`open-artifact doctor` 用一个普通 GET 探测每个启用的远程类型（不带请求体、令牌、密钥、路径，不跟随重定向）：声明了 `open`、`actions` 或 `share` 时探测 `/__open-artifact/health`，否则探测它的基础地址；声明了 actions 时还探测 `/__open-artifact/actions`。带 `--harness <name>` 时，如果该 harness 的 `embed.remote` 是 `deny`，会给出警告。
+`open-artifacts doctor` 用一个普通 GET 探测每个启用的远程类型（不带请求体、令牌、密钥、路径，不跟随重定向）：声明了 `open`、`actions` 或 `share` 时探测 `/__open-artifacts/health`，否则探测它的基础地址；声明了 actions 时还探测 `/__open-artifacts/actions`。带 `--harness <name>` 时，如果该 harness 的 `embed.remote` 是 `deny`，会给出警告。
 
 ## 另见
 

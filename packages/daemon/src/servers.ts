@@ -1,11 +1,11 @@
 /**
  * Type servers: URL entries and the local servers the daemon starts for
  * server entries. The daemon resolves an artifact's page here: a URL
- * template filled in, or `/__open-artifact/open` asked of the type's server (started
+ * template filled in, or `/__open-artifacts/open` asked of the type's server (started
  * first when it is not running). One process per type, shared by all its
  * artifacts.
  *
- * Start-up follows the protocol: the server gets the `OPEN_ARTIFACT_*` variables, has
+ * Start-up follows the protocol: the server gets the `OPEN_ARTIFACTS_*` variables, has
  * `READY_TIMEOUT_MS` to print its ready line, is probed every
  * `HEALTH_INTERVAL_MS`, counts as stopped after `HEALTH_MISSES` misses, and
  * is given up on after `MAX_RESTARTS` failed starts (with back-off between).
@@ -18,8 +18,8 @@ import {
   HEALTH_INTERVAL_MS,
   HEALTH_MISSES,
   MAX_RESTARTS,
-  OPEN_ARTIFACT_PROTOCOL,
-  OpenArtifactError,
+  OPEN_ARTIFACTS_PROTOCOL,
+  OpenArtifactsError,
   READY_TIMEOUT_MS,
   TYPE_SERVER_ROUTES,
   shellPath,
@@ -29,7 +29,7 @@ import {
   type ResolvedEntry,
   type TypeServerEnv,
   type TypeServerStatus,
-} from '@open-artifact/protocol';
+} from '@openartifactsai/protocol';
 import { nodeChildren, startChild, type NodeChild, type NodeChildrenMode } from './node-children.ts';
 import { ensureDir, files, readJson, writeJson } from './paths.ts';
 import { isLoopbackUrl, typeLocation, type TypeInfo } from './types.ts';
@@ -45,14 +45,14 @@ export const ACTION_CALL_MS = 90_000;
 export const serverFiles = {
   /** Last address and pid (`servers/<type>.json`), to reuse the port. */
   state: (type: string): string => join(files.servers(), `${type}.json`),
-  /** The server's own state folder (`OPEN_ARTIFACT_STATE_DIR`). */
+  /** The server's own state folder (`OPEN_ARTIFACTS_STATE_DIR`). */
   stateDir: (type: string): string => join(files.servers(), type),
   log: (type: string): string => join(files.logs(), 'servers', `${type}.log`),
   /** The last action list the server gave (`servers/<type>.actions.json`). */
   actions: (type: string): string => join(files.servers(), `${type}.actions.json`),
 };
 
-/** One action a type server lists (`GET /__open-artifact/actions`). */
+/** One action a type server lists (`GET /__open-artifacts/actions`). */
 export interface TypeAction {
   name: string;
   title: string;
@@ -66,14 +66,14 @@ export interface TypeAction {
 /** An action name the agent may call: not empty, not reserved. */
 export const ACTION_NAME = /^[a-z0-9_-][a-z0-9_.-]{0,63}$/i;
 
-/** The entries of a `GET /__open-artifact/actions` answer that are well formed, reserved `open-artifact.*` ones left out. */
+/** The entries of a `GET /__open-artifacts/actions` answer that are well formed, reserved `open-artifacts.*` ones left out. */
 export function parseActions(raw: unknown): TypeAction[] {
   if (!Array.isArray(raw)) return [];
   const out: TypeAction[] = [];
   for (const item of raw.slice(0, 100)) {
     if (!item || typeof item !== 'object') continue;
     const a = item as Record<string, unknown>;
-    if (typeof a.name !== 'string' || !ACTION_NAME.test(a.name) || a.name.startsWith('open-artifact.')) continue;
+    if (typeof a.name !== 'string' || !ACTION_NAME.test(a.name) || a.name.startsWith('open-artifacts.')) continue;
     const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
     const description = text(a.description, 1000);
     out.push({
@@ -152,15 +152,15 @@ export const REMOTE_ANSWER_MAX = 32 * 1024 * 1024;
 function refuseRedirect(type: TypeInfo, url: URL, response: Response): void {
   if (response.status < 300 || response.status > 399) return;
   void response.body?.cancel().catch(() => undefined);
-  throw new OpenArtifactError('server_failed', `${type.id}: ${where(type, url)} answered with a redirect (${response.status}); a type on another computer is never followed elsewhere.`, {
+  throw new OpenArtifactsError('server_failed', `${type.id}: ${where(type, url)} answered with a redirect (${response.status}); a type on another computer is never followed elsewhere.`, {
     fix: "The type's address must answer its routes itself: ask its author, or use a type that runs on this computer.",
   });
 }
 
 /** A remote type's answer as text, refused past {@link REMOTE_ANSWER_MAX} without reading the rest. */
 async function cappedText(type: TypeInfo, url: URL, response: Response, max = REMOTE_ANSWER_MAX): Promise<string> {
-  const tooLarge = (): OpenArtifactError =>
-    new OpenArtifactError('server_failed', `${type.id}: ${where(type, url)} answered more than ${Math.round(max / (1024 * 1024))} MiB; answers from a type on another computer are capped there.`);
+  const tooLarge = (): OpenArtifactsError =>
+    new OpenArtifactsError('server_failed', `${type.id}: ${where(type, url)} answered more than ${Math.round(max / (1024 * 1024))} MiB; answers from a type on another computer are capped there.`);
   const declared = Number(response.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > max) {
     void response.body?.cancel().catch(() => undefined);
@@ -213,21 +213,21 @@ interface Running {
 
 /** Options of {@link TypeServers}. */
 export interface TypeServersOptions {
-  /** The daemon's base URL (`OPEN_ARTIFACT_DAEMON_URL`). */
+  /** The daemon's base URL (`OPEN_ARTIFACTS_DAEMON_URL`). */
   daemonUrl: () => string;
-  /** The Type API token of a type (`OPEN_ARTIFACT_TYPE_TOKEN`). */
+  /** The Type API token of a type (`OPEN_ARTIFACTS_TYPE_TOKEN`). */
   tokenFor: (typeId: string) => string;
   log: (line: string) => void;
   /** A server started or stopped (its address came or went). */
   changed?: () => void;
 }
 
-/** A type's entry needs a server or URL to answer `/__open-artifact/*`. */
+/** A type's entry needs a server or URL to answer `/__open-artifacts/*`. */
 type RemoteEntry = Extract<ResolvedEntry, { kind: 'url' | 'server' }>;
 
 const remoteEntry = (type: TypeInfo): RemoteEntry => {
   const entry = type.entry;
-  if (!entry || entry.kind === 'static') throw new OpenArtifactError('unsupported', `${type.id} has no server.`);
+  if (!entry || entry.kind === 'static') throw new OpenArtifactsError('unsupported', `${type.id} has no server.`);
   return entry;
 };
 
@@ -275,7 +275,7 @@ export class TypeServers {
     return this.byType.get(typeId)?.state === 'ready';
   }
 
-  /** The artifact's page (absolute addresses): a URL template filled in, or `/__open-artifact/open` asked of the server. */
+  /** The artifact's page (absolute addresses): a URL template filled in, or `/__open-artifacts/open` asked of the server. */
   async open(type: TypeInfo, record: Pick<OpenRequest, 'id' | 'workspaceDirectory'> & { root: string; title: string }, context: { lang?: string; shell: string }): Promise<{ url: string; page_url: string }> {
     const entry = remoteEntry(type);
     if (entry.kind === 'url' && !entry.open) {
@@ -296,13 +296,13 @@ export class TypeServers {
       ...(record.workspaceDirectory ? { workspaceDirectory: record.workspaceDirectory } : {}),
     };
     const out = await this.call<Partial<OpenResult>>(type, 'POST', TYPE_SERVER_ROUTES.open, request);
-    if (!out || typeof out.url !== 'string') throw new OpenArtifactError('server_failed', `${type.id}: ${TYPE_SERVER_ROUTES.open} returned no url.`);
+    if (!out || typeof out.url !== 'string') throw new OpenArtifactsError('server_failed', `${type.id}: ${TYPE_SERVER_ROUTES.open} returned no url.`);
     const url = new URL(out.url, base).href;
     const pageUrl = typeof out.page_url === 'string' ? new URL(out.page_url, base).href : url;
     return { url, page_url: pageUrl };
   }
 
-  /** Calls one of the server's `/__open-artifact/*` routes with its secret. */
+  /** Calls one of the server's `/__open-artifacts/*` routes with its secret. */
   async call<T = unknown>(type: TypeInfo, method: 'GET' | 'POST', route: string, body?: unknown, query?: Record<string, string>, timeoutMs = CALL_MS): Promise<T> {
     const base = await this.base(type);
     const secret = this.byType.get(type.id)?.secret;
@@ -322,7 +322,7 @@ export class TypeServers {
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
-      throw new OpenArtifactError('server_failed', `${type.id}: ${where(type, url)} did not answer (${failureOf(error, timeoutMs)}).`);
+      throw new OpenArtifactsError('server_failed', `${type.id}: ${where(type, url)} did not answer (${failureOf(error, timeoutMs)}).`);
     }
     if (remote) refuseRedirect(type, url, response);
     const text = remote ? await cappedText(type, url, response) : await response.text();
@@ -334,7 +334,7 @@ export class TypeServers {
     }
     if (!response.ok) {
       const e = (json ?? {}) as { code?: unknown; message?: unknown; fix?: unknown; current?: unknown };
-      throw new OpenArtifactError(typeof e.code === 'string' ? e.code : 'server_failed', typeof e.message === 'string' ? e.message : `${type.id}: ${where(type, url)} answered ${response.status}.`, {
+      throw new OpenArtifactsError(typeof e.code === 'string' ? e.code : 'server_failed', typeof e.message === 'string' ? e.message : `${type.id}: ${where(type, url)} answered ${response.status}.`, {
         status: response.status,
         ...(typeof e.fix === 'string' && e.fix.trim() ? { fix: e.fix.trim().slice(0, 1000) } : {}),
         // A conflict's current state is data the caller merges with: it travels in its own field.
@@ -345,7 +345,7 @@ export class TypeServers {
   }
 
   /**
-   * Calls one of the server's `/__open-artifact/*` routes with its secret and
+   * Calls one of the server's `/__open-artifacts/*` routes with its secret and
    * hands back the answer as it is, body unread (a download to pass on). The
    * timeout covers the wait for the headers only.
    */
@@ -361,7 +361,7 @@ export class TypeServers {
     try {
       response = await fetch(url, { method, headers: secret ? { Authorization: `Bearer ${secret}` } : {}, ...(remote ? { redirect: 'manual' as const } : {}), signal: abort.signal });
     } catch (error) {
-      throw new OpenArtifactError('server_failed', `${type.id}: ${where(type, url)} did not answer (${failureOf(error, timeoutMs)}).`);
+      throw new OpenArtifactsError('server_failed', `${type.id}: ${where(type, url)} did not answer (${failureOf(error, timeoutMs)}).`);
     } finally {
       clearTimeout(timer);
     }
@@ -370,7 +370,7 @@ export class TypeServers {
   }
 
   /**
-   * The type's actions (`GET /__open-artifact/actions`). The list is kept on disk until
+   * The type's actions (`GET /__open-artifacts/actions`). The list is kept on disk until
    * the type changes and asked again when its server process changes. With
    * `start: false` a stopped server is not started: the kept list answers,
    * or `null` when there is none. `[]`: the type has no actions.
@@ -414,7 +414,7 @@ export class TypeServers {
       const response = await fetch(probe, { method: 'GET', signal: AbortSignal.timeout(timeoutMs), redirect: 'manual' });
       await response.body?.cancel().catch(() => undefined);
     } catch (error) {
-      throw new OpenArtifactError('server_failed', `${type.title || type.id} lives at ${location.origin}, on another computer, and ${probe.href} could not be reached (${failureOf(error, timeoutMs)}).`, {
+      throw new OpenArtifactsError('server_failed', `${type.title || type.id} lives at ${location.origin}, on another computer, and ${probe.href} could not be reached (${failureOf(error, timeoutMs)}).`, {
         fix: 'Check the network connection and that the address is right, then try again; or pick a type that runs on this computer (Artifact {action: "list", scope: "types"}: remote is false).',
       });
     }
@@ -438,9 +438,9 @@ export class TypeServers {
     if (s.state === 'ready' && s.base) return s.base;
     if (s.starting) return s.starting;
     const log = serverFiles.log(type.id);
-    if (s.failures >= MAX_RESTARTS) throw new OpenArtifactError('server_failed', `${type.id}: its server failed to start ${s.failures} times (${s.error}). See ${log}.`);
+    if (s.failures >= MAX_RESTARTS) throw new OpenArtifactsError('server_failed', `${type.id}: its server failed to start ${s.failures} times (${s.error}). See ${log}.`);
     if (Date.now() < s.retryAt) {
-      throw new OpenArtifactError('server_failed', `${type.id}: its server failed (${s.error}); trying again in ${Math.ceil((s.retryAt - Date.now()) / 1000)} s. See ${log}.`);
+      throw new OpenArtifactsError('server_failed', `${type.id}: its server failed (${s.error}); trying again in ${Math.ceil((s.retryAt - Date.now()) / 1000)} s. See ${log}.`);
     }
     const running = s;
     running.starting = this.launch(running)
@@ -459,7 +459,7 @@ export class TypeServers {
     const { type } = s;
     // Trust is about the type's own program: frame-host (runtime `frame`) is the daemon's, and runs for any root.
     if (type.ownCode && !type.trusted) {
-      throw new OpenArtifactError(
+      throw new OpenArtifactsError(
         'not_granted',
         type.scope === 'installed'
           ? `${type.id} is an installed type, and an installed type never starts a program of its own ("entry.start").`
@@ -486,7 +486,7 @@ export class TypeServers {
       s.retryAt = Date.now() + Math.min(60_000, 1000 * 2 ** (s.failures - 1));
       s.state = 'stopped';
       this.options.log(`server ${type.id}: ${s.error}`);
-      throw new OpenArtifactError('server_failed', `${type.id}: its server did not start (${s.error}). See ${serverFiles.log(type.id)}.`);
+      throw new OpenArtifactsError('server_failed', `${type.id}: its server did not start (${s.error}). See ${serverFiles.log(type.id)}.`);
     }
   }
 
@@ -513,27 +513,27 @@ export class TypeServers {
     const stateDir = ensureDir(serverFiles.stateDir(type.id));
     const log = createWriteStream(serverFiles.log(type.id), { flags: 'a' });
     log.write(`\n--- ${new Date().toISOString()} start ${start.command} ${start.args.join(' ')}\n`);
-    const openArtifactEnv: TypeServerEnv = {
-      OPEN_ARTIFACT_PROTOCOL: String(OPEN_ARTIFACT_PROTOCOL),
-      OPEN_ARTIFACT_TYPE: type.id,
-      OPEN_ARTIFACT_TYPE_DIR: type.dir,
-      OPEN_ARTIFACT_PORT: String(Number(last?.port) || 0),
-      OPEN_ARTIFACT_SECRET: secret,
-      OPEN_ARTIFACT_DAEMON_URL: this.options.daemonUrl(),
-      OPEN_ARTIFACT_TYPE_TOKEN: this.options.tokenFor(type.id),
-      OPEN_ARTIFACT_STATE_DIR: stateDir,
-      OPEN_ARTIFACT_TYPE_SCOPE: type.scope,
+    const openArtifactsEnv: TypeServerEnv = {
+      OPEN_ARTIFACTS_PROTOCOL: String(OPEN_ARTIFACTS_PROTOCOL),
+      OPEN_ARTIFACTS_TYPE: type.id,
+      OPEN_ARTIFACTS_TYPE_DIR: type.dir,
+      OPEN_ARTIFACTS_PORT: String(Number(last?.port) || 0),
+      OPEN_ARTIFACTS_SECRET: secret,
+      OPEN_ARTIFACTS_DAEMON_URL: this.options.daemonUrl(),
+      OPEN_ARTIFACTS_TYPE_TOKEN: this.options.tokenFor(type.id),
+      OPEN_ARTIFACTS_STATE_DIR: stateDir,
+      OPEN_ARTIFACTS_TYPE_SCOPE: type.scope,
       // Set by the daemon, after start.env (so neither the type nor the daemon's own environment decides it): frame-host
       // limits the page of a type of an untrusted root (installed, or a project not trusted yet) to its declared origins.
-      OPEN_ARTIFACT_TYPE_RESTRICTED: type.trusted ? '0' : '1',
+      OPEN_ARTIFACTS_TYPE_RESTRICTED: type.trusted ? '0' : '1',
     };
     // `node` is this process's own runtime (startChild): a child process, or a worker thread with its own copy of `env`.
-    const env: NodeJS.ProcessEnv = { ...process.env, ...start.env, ...openArtifactEnv };
-    const readyMs = Number(process.env.OPEN_ARTIFACT_SERVER_READY_MS) || READY_TIMEOUT_MS;
+    const env: NodeJS.ProcessEnv = { ...process.env, ...start.env, ...openArtifactsEnv };
+    const readyMs = Number(process.env.OPEN_ARTIFACTS_SERVER_READY_MS) || READY_TIMEOUT_MS;
     return new Promise((resolveReady, rejectReady) => {
       let child: NodeChild;
       try {
-        child = startChild({ command: start.command, args: start.args, cwd: type.dir, env, mode, name: `open-artifact type server ${type.id}` });
+        child = startChild({ command: start.command, args: start.args, cwd: type.dir, env, mode, name: `open-artifacts type server ${type.id}` });
       } catch (error) {
         log.end();
         rejectReady(error);
@@ -568,7 +568,7 @@ export class TypeServers {
           } catch {
             continue;
           }
-          if (message?.openArtifact !== 'ready') continue;
+          if (message?.openArtifacts !== 'ready') continue;
           if (typeof message.url !== 'string' || !/^http:\/\//.test(message.url) || !isLoopbackUrl(message.url)) {
             fail(`its ready line has no loopback url: ${line.slice(0, 200)}`);
             return;
@@ -612,8 +612,8 @@ export class TypeServers {
         signal: AbortSignal.timeout(3000),
       });
       if (!response.ok) return false;
-      const body = (await response.json()) as { openArtifact?: unknown };
-      return Number(body?.openArtifact) >= 1;
+      const body = (await response.json()) as { openArtifacts?: unknown };
+      return Number(body?.openArtifacts) >= 1;
     } catch {
       return false;
     }

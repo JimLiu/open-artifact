@@ -1,6 +1,6 @@
 import { Code2, FolderUp, Layers, PenLine, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Button, IconButton, cn, toast } from '@open-artifact/ui';
+import { Button, IconButton, cn, toast } from '@openartifactsai/ui';
 import { isDirty, useFiles } from '../state/files.ts';
 import { useModel } from '../state/model.ts';
 import { useView } from '../state/view.ts';

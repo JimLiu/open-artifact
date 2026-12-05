@@ -4,8 +4,8 @@
  * model the list lacks can be typed. Each field left as it is keeps the app's own default.
  */
 
-import type { HarnessSourceView, ModelCatalogEntry, ModelEffort, ModelTier } from '@open-artifact/protocol';
-import { Button, SelectInput } from '@open-artifact/ui';
+import type { HarnessSourceView, ModelCatalogEntry, ModelEffort, ModelTier } from '@openartifactsai/protocol';
+import { Button, SelectInput } from '@openartifactsai/ui';
 import { Info } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ModelPicker } from '../../components/ModelPicker.tsx';

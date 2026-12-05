@@ -1,6 +1,6 @@
 // End-to-end test of a page's `sample` on the Node site (`packages/host`) with the viewer's own key, in Chrome: the
 // real host on a free port (its app on `localhost`, each artifact on its own `*.content.localhost` origins), page and
-// Sheets artifacts imported into it (`open-artifact-host import`), and the fake model server, which the browser calls
+// Sheets artifacts imported into it (`open-artifacts-host import`), and the fake model server, which the browser calls
 // straight from the outer Shell.
 //
 // - The owner opens the page and clicks Summarize: the Shell's consent dialog has no source; one added from it (the
@@ -40,7 +40,7 @@ const SHEETS = path.join(repoRoot, 'test-artifacts', 'sheets', 'sales');
 /** In the page's own frame (a page host: `<idlabel>--<24 base32>`). */
 const IN_PAGE = "/^art-[0-9a-z]+--[a-z2-7]{24}\\.content\\.localhost$/.test(location.hostname) && !!window.runs";
 const KEY = 'sk-e2e-site-viewer-key-7d3a9c1f';
-const SUMMARY = 'Open Artifact keeps each artifact as a folder, and a page can ask a model once allowed.';
+const SUMMARY = 'Open Artifacts keeps each artifact as a folder, and a page can ask a model once allowed.';
 const shots = screenshots();
 
 function skip() {
@@ -382,7 +382,7 @@ describe('sample on the site with the viewer’s own key', { skip: skip() }, () 
       page,
       `(async () => {
         const code = p => p.then(() => 'answered', e => (e && e.code) || String(e));
-        const m = await window.openArtifact.use('mcp');
+        const m = await window.openArtifacts.use('mcp');
         const watched = await new Promise(resolve => {
           const stop = m.watchTool('notes', 'list_notes', {}, event => { stop(); resolve(event.type + ':' + (event.error && event.error.code)); });
           setTimeout(() => resolve('no event'), 8000);
@@ -394,9 +394,9 @@ describe('sample on the site with the viewer’s own key', { skip: skip() }, () 
           viaServer: await code(m.server('notes').list_notes({})),
           listTools: await code(m.listTools()),
           describeTool: await code(m.describeTool('notes', 'list_notes')),
-          global: await code(window.openArtifact.mcp.callTool('notes', 'add_note', { text: 'x' })),
+          global: await code(window.openArtifacts.mcp.callTool('notes', 'add_note', { text: 'x' })),
           watched,
-          state: await window.openArtifact.permissions.state('mcp:notes'),
+          state: await window.openArtifacts.permissions.state('mcp:notes'),
         };
       })()`,
     );
@@ -414,12 +414,12 @@ describe('sample on the site with the viewer’s own key', { skip: skip() }, () 
     assert.equal(await page.evaluate("!!document.querySelector('[data-mcp-ask]')"), false, 'no connector dialog');
     const asked = await page.evaluate("performance.getEntriesByType('resource').map(e => e.name).filter(n => /grants|mcp|usage/i.test(n))");
     assert.deepEqual(asked, [], 'the Shell asked the site nothing about connectors');
-    assert.equal(page.problems.filter(p => /\b404\b|open-artifact-mcp|mcp-shell/.test(p)).length, 0, page.problems.join('\n'));
+    assert.equal(page.problems.filter(p => /\b404\b|open-artifacts-mcp|mcp-shell/.test(p)).length, 0, page.problems.join('\n'));
     await page.close();
   });
 
   it('another visitor has no key: their dialog lists no source', T, async () => {
-    const made = await ctx.page.evaluate(`fetch('/api/open-artifact.artifact.share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: ${JSON.stringify(ctx.site.ids.page)}, access: 'public' }) }).then(r => r.status)`);
+    const made = await ctx.page.evaluate(`fetch('/api/open-artifacts.artifact.share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: ${JSON.stringify(ctx.site.ids.page)}, access: 'public' }) }).then(r => r.status)`);
     assert.equal(made, 200, 'made public');
     const page = await openPage(ctx.visitor, ctx.site, ctx.site.ids.page);
     assert.deepEqual(await stored(page, 'oa.models.v1:'), []);
@@ -488,7 +488,7 @@ describe('sample on the site with the viewer’s own key', { skip: skip() }, () 
     const page = await openPage(ctx.other, ctx.off, ctx.off.ids.page);
     const done = await ended(page, await run(page));
     assert.equal(done?.error?.code, 'tools_unavailable', JSON.stringify(done));
-    assert.equal(await inPage(page, "window.openArtifact.use('sample').then(s => s.limits()).then(() => 'answered', e => e && e.code)"), 'tools_unavailable', 'limits too');
+    assert.equal(await inPage(page, "window.openArtifacts.use('sample').then(s => s.limits()).then(() => 'answered', e => e && e.code)"), 'tools_unavailable', 'limits too');
     assert.equal(await dialogShown(page), false, 'no dialog');
     assert.equal(ctx.fake.requests.filter(r => r.headers.origin === ctx.off.app).length, 0, 'no call left the browser');
     assert.equal(await page.evaluate("!!document.querySelector('[data-shell-ai-badge]')"), false, 'no AI mark');

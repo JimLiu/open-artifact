@@ -4,8 +4,8 @@
  * the elements' own source so other apps get usable HTML.
  */
 
-import { applySplices, escapeAttribute, getAttribute, parseDcDocument, parseTemplate, type Splice } from '@open-artifact/dc';
-import type { BoardEntry, CanvasNote } from '@open-artifact/design-core';
+import { applySplices, escapeAttribute, getAttribute, parseDcDocument, parseTemplate, type Splice } from '@openartifactsai/dc';
+import type { BoardEntry, CanvasNote } from '@openartifactsai/design-core';
 
 /** Copied elements of one artboard. */
 export interface ElementsPayload {
@@ -79,7 +79,7 @@ export interface CopiedBox {
   computed: Record<string, string>;
 }
 
-export const MARKER = 'data-open-artifact-design';
+export const MARKER = 'data-open-artifacts-design';
 
 
 /* -------------------------------- encoding ------------------------------- */

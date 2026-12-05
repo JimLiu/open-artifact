@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { ShellBoot, ShellCloud } from '@open-artifact/protocol';
+import type { ShellBoot, ShellCloud } from '@openartifactsai/protocol';
 import { barSlots, type BarSlots } from '../src/shell/bar.ts';
 import {
   SNAPSHOT_IDLE,
@@ -28,7 +28,7 @@ import { translate } from '../src/lib/i18n.ts';
 
 const base: ShellBoot = {
   id: 'art_1',
-  url: 'open-artifact://artifact/art_1',
+  url: 'open-artifacts://artifact/art_1',
   title: 'Deck',
   type: 'slides',
   typeTitle: 'Slides',
@@ -101,7 +101,7 @@ describe('what the bar shows, by role and host', () => {
       peers: false, history: false, share: false, comments: null, ask: false, account: false, close: false,
       snapshot: true, usageNotice: false, short: false,
     });
-    const full = barSlots({ ...base, snapshot: { brand: { label: 'Open Artifact', href: '/' }, updatedAt: '2026-01-01T00:00:00Z' } }, { hostToolbar: true });
+    const full = barSlots({ ...base, snapshot: { brand: { label: 'Open Artifacts', href: '/' }, updatedAt: '2026-01-01T00:00:00Z' } }, { hostToolbar: true });
     assert.deepEqual(differs(full, snapshot), { brand: 'snapshot', title: 'snapshot-menu' }, 'when it was updated opens from the title');
     assert.equal(barSlots({ ...base, snapshot: {} }, { hostToolbar: false, snapshotRows: true }).title, 'snapshot-menu', 'so do the page’s rows');
     assert.equal(barSlots({ ...base, snapshot: {} }, { hostToolbar: false, snapshotRows: false }).title, 'text');

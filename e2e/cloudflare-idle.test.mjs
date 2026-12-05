@@ -1,6 +1,6 @@
 // End-to-end test that an artifact's Durable Object goes quiet (decision 30), on the product Worker under
 // `wrangler dev` with `OA_DEBUG_STATS=1`: the room's SQLite counters and the isolate's live timers are read from
-// `/__open-artifact/stats?id=`.
+// `/__open-artifacts/stats?id=`.
 //
 // (a) With one page connected (an event stream, then a WebSocket) and nothing happening for 60 s, the only live timers
 //     are the connections' keep-alives, and the room reads and writes no rows. (Before the type server's events mode,
@@ -66,22 +66,22 @@ async function site(label, vars = {}) {
       OA_ROOM_IDLE_CLOSE_MS: String(IDLE_CLOSE_MS),
       ...vars,
     },
-    ready: async origin => (await fetch(`${origin}/__open-artifact/health`)).status === 200,
+    ready: async origin => (await fetch(`${origin}/__open-artifacts/health`)).status === 200,
   });
   const user = { id: `usr_e2e${randomBytes(6).toString('hex')}`, token: randomBytes(32).toString('base64url') };
   const now = new Date().toISOString();
   const later = new Date(Date.now() + 86400_000).toISOString();
   d1(s.state, `INSERT INTO users (id, name, email, email_verified, site_role, created_at) VALUES (${[user.id, 'Ida Idle', 'ida@example.com', 1, 'member', now].map(sqlValue).join(', ')}); INSERT INTO sessions (id_hash, user_id, created_at, seen_at, expires_at) VALUES (${[tokenHash(user.token), user.id, now, now, later].map(sqlValue).join(', ')});`);
   s.as = (route, init = {}) => fetch(`${s.app}${route}`, { ...init, headers: { cookie: `oa_session=${user.token}`, ...(init.headers ?? {}) } });
-  const imported = await s.as('/api/open-artifact.artifacts.import', { method: 'POST', headers: { 'content-type': 'application/zip' }, body: await zipFolder(SAMPLE) });
+  const imported = await s.as('/api/open-artifacts.artifacts.import', { method: 'POST', headers: { 'content-type': 'application/zip' }, body: await zipFolder(SAMPLE) });
   assert.equal(imported.status, 201, await imported.clone().text());
   s.id = (await imported.json()).id;
-  const boot = await (await s.as(`/api/open-artifact.artifacts.boot?id=${s.id}`)).json();
+  const boot = await (await s.as(`/api/open-artifacts.artifacts.boot?id=${s.id}`)).json();
   s.page = boot.pageUrl;
   assert.match(s.page, /^http:\/\/.*\.content\.localhost:\d+\/whiteboard\/[^/]+\/$/);
   s.origin = new URL(s.page).origin;
   s.stats = async () => {
-    const res = await fetch(`${s.app}/__open-artifact/stats?id=${s.id}`);
+    const res = await fetch(`${s.app}/__open-artifacts/stats?id=${s.id}`);
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.ok(body.room && !body.room.error, JSON.stringify(body.room));

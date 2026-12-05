@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { DocProject } from '@open-artifact/runtime/doc-api';
+import type { DocProject } from '@openartifactsai/runtime/doc-api';
 import { getDocs, useDocs } from '../src/app/store.ts';
 import { LEFT_UNSAVED_MAX_AGE_MS, type MarkStore, clearLeft, markKey, markLeft, wasLeft } from '../src/saving/left-unsaved.ts';
 import { dismissReloadNotice, useReloadNotice, watchLeftUnsaved } from '../src/saving/reload-notice.ts';

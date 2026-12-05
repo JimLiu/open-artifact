@@ -1,4 +1,4 @@
-import type { DaemonState } from '@open-artifact/protocol';
+import type { DaemonState } from '@openartifactsai/protocol';
 import { errorInfo } from '../../src/errors.ts';
 import type { MaybePromise } from '../../src/types.ts';
 export type TestProfile = ReturnType<typeof makeProfile>;
@@ -12,12 +12,12 @@ export interface ProcessInfo {
   command: string;
 }
 /**
- * What every desktop test shares: a throwaway profile (its own HOME and Open Artifact home), a clean environment with
+ * What every desktop test shares: a throwaway profile (its own HOME and Open Artifacts home), a clean environment with
  * no `node` on PATH, a free port that is not 4800, and stopping a daemon only by the pid its own `daemon.json` names.
  *
- * Nothing here reads or touches the person's own Open Artifact home or port: the environment of every process a test
+ * Nothing here reads or touches the person's own Open Artifacts home or port: the environment of every process a test
  * starts is built from a short allowlist, never from `process.env`, so variables of the shell the tests run in
- * (`OPEN_ARTIFACT_*`, an agent's session markers) never reach the daemon.
+ * (`OPEN_ARTIFACTS_*`, an agent's session markers) never reach the daemon.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 export const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const RUNTIME = join(APP, 'resources', 'runtime');
 /** The person's own home; a test refuses to run against it. */
-export const DEFAULT_HOME = join(homedir(), '.agents', 'open-artifact');
+export const DEFAULT_HOME = join(homedir(), '.agents', 'open-artifacts');
 /** The port the person's own daemon uses by default. */
 export const DEFAULT_PORT = 4800;
 /** A PATH with the system's tools (`ps`, `env`) and no `node`. */
@@ -101,19 +101,19 @@ export function cleanEnv(profile: TestProfile, port: number, extra: NodeJS.Proce
     PATH: NO_NODE_PATH,
     HOME: profile.home,
     TMPDIR: profile.tmp,
-    OPEN_ARTIFACT_HOME: profile.oaHome,
-    OPEN_ARTIFACT_PORT: String(port),
+    OPEN_ARTIFACTS_HOME: profile.oaHome,
+    OPEN_ARTIFACTS_PORT: String(port),
     // No update checks against the registry from a test.
-    OPEN_ARTIFACT_RUNTIME_UPDATE: 'off',
+    OPEN_ARTIFACTS_RUNTIME_UPDATE: 'off',
     // Never the real registry: a test that checks passes its own fake registry; anything else reaches nothing.
-    OPEN_ARTIFACT_REGISTRY: 'http://127.0.0.1:9',
+    OPEN_ARTIFACTS_REGISTRY: 'http://127.0.0.1:9',
     // Never the web for the library page's release notes: the copy the app carries only.
-    OPEN_ARTIFACT_RELEASE_NOTES: 'off',
+    OPEN_ARTIFACTS_RELEASE_NOTES: 'off',
     // Never the computer's policy file.
-    OPEN_ARTIFACT_MACHINE_POLICY: join(profile.tmp, 'no-machine-policy.json'),
-    // Never this computer's browser, and never Open Artifact Desktop started by its link, from a test's daemon.
-    OPEN_ARTIFACT_BROWSER: 'none',
-    OPEN_ARTIFACT_DESKTOP_LAUNCH: 'off',
+    OPEN_ARTIFACTS_MACHINE_POLICY: join(profile.tmp, 'no-machine-policy.json'),
+    // Never this computer's browser, and never Open Artifacts Desktop started by its link, from a test's daemon.
+    OPEN_ARTIFACTS_BROWSER: 'none',
+    OPEN_ARTIFACTS_DESKTOP_LAUNCH: 'off',
     ...extra,
   };
 }
@@ -180,7 +180,7 @@ export function treeOf(pid: number, all = processes()) {
 
 /**
  * Processes whose command line or environment names the profile (what a test left running: a daemon names it only in
- * its environment, `HOME` and `OPEN_ARTIFACT_HOME`; `ps -E` shows the environment of this user's processes).
+ * its environment, `HOME` and `OPEN_ARTIFACTS_HOME`; `ps -E` shows the environment of this user's processes).
  */
 export function leftovers(profile: TestProfile) {
   return processes({ withEnv: true })

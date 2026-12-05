@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { type DocState, applyOps } from '@open-artifact/docs-core';
-import { AGENT_COLOR, type PeerView } from '@open-artifact/editor-kit';
+import { type DocState, applyOps } from '@openartifactsai/docs-core';
+import { AGENT_COLOR, type PeerView } from '@openartifactsai/editor-kit';
 import { NodeSelection, TextSelection } from 'prosemirror-state';
 import { pmDocOf } from '../src/editor/binding.ts';
 import type { AgentPresenceState } from '../src/presence/agent-presence.ts';

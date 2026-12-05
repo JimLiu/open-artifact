@@ -3,7 +3,7 @@
  * switch records when it is turned on, and the limits form. No DOM, no store, so it runs under `node --test`.
  */
 
-import type { GrantsFile, GrantsRevokeRequest, ModelsListResponse, ModelsSetRequest, ProviderRef } from '@open-artifact/protocol';
+import type { GrantsFile, GrantsRevokeRequest, ModelsListResponse, ModelsSetRequest, ProviderRef } from '@openartifactsai/protocol';
 
 /** "Always allow": on with its source, or off. */
 export type AlwaysAllow = { on: true; provider: ProviderRef } | { on: false };

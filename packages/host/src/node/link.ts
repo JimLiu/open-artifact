@@ -16,8 +16,8 @@
 
 import { lstat, rm, unlink } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
-import { siteTypePagePath } from '@open-artifact/protocol';
-import { isTypeName, readArtifactTitle } from '@open-artifact/type-server';
+import { siteTypePagePath } from '@openartifactsai/protocol';
+import { isTypeName, readArtifactTitle } from '@openartifactsai/type-server';
 
 import type { Catalog } from '../core/catalog/catalog.ts';
 import type { HostEvents } from '../core/events.ts';

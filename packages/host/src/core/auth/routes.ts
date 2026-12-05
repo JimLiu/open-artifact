@@ -8,9 +8,9 @@
  * | `GET /auth/:provider/start?return_to=` | starts a redirect sign-in |
  * | `GET /auth/:provider/callback` | the provider's callback |
  * | `POST /auth/sign-out` | ends the session (same origin only) |
- * | `GET /api/open-artifact.auth.me` | who is asking, the providers, the sign-in and sign-out addresses |
- * | `GET /api/open-artifact.auth.sessions` | the signed-in user's sessions |
- * | `POST /api/open-artifact.auth.sessions.revoke` | `{id}` ends one of them, `{all: true}` every one |
+ * | `GET /api/open-artifacts.auth.me` | who is asking, the providers, the sign-in and sign-out addresses |
+ * | `GET /api/open-artifacts.auth.sessions` | the signed-in user's sessions |
+ * | `POST /api/open-artifacts.auth.sessions.revoke` | `{id}` ends one of them, `{all: true}` every one |
  *
  * A successful sign-in answers 303 to `return_to` (a same-origin path,
  * default `/`) with the session cookie. A refused one shows the sign-in page
@@ -29,7 +29,7 @@ import { escapeHtml, htmlPage, pageLanguage, type PageLanguage } from './pages.t
 import { providerById, providersOf, type ExternalIdentity, type ProviderDeps } from './provider.ts';
 import { authenticate, clearSessionCookie, invalidBearer, startSession } from './session.ts';
 import { siteUi } from '../plugins/hooks.ts';
-import type { CloudSiteUi } from '@open-artifact/protocol';
+import type { CloudSiteUi } from '@openartifactsai/protocol';
 
 export const SIGN_IN_PATH = '/auth/sign-in';
 export const SIGN_OUT_PATH = '/auth/sign-out';
@@ -401,7 +401,7 @@ export function authRoutes<C extends BaseCtx>(router: Router<C>, deps: ProviderD
     return json({ signedOut: true }, { headers });
   });
 
-  router.get('/api/open-artifact.auth.me', async (request, ctx) => {
+  router.get('/api/open-artifacts.auth.me', async (request, ctx) => {
     const auth = await authenticate(request, ctx);
     if (auth.invalid.includes('bearer')) return bearerRefused();
     const me: AuthMe = {
@@ -434,7 +434,7 @@ export function authRoutes<C extends BaseCtx>(router: Router<C>, deps: ProviderD
     return { userId: auth.principal.id, sessionId: auth.sessionId };
   }
 
-  router.get('/api/open-artifact.auth.sessions', async (request, ctx) => {
+  router.get('/api/open-artifacts.auth.sessions', async (request, ctx) => {
     const { userId, sessionId } = await sessionUser(request, ctx);
     const sessions: AuthSessionView[] = (await ctx.catalog.listSessions(userId)).map((s) => ({
       id: s.idHash,
@@ -447,7 +447,7 @@ export function authRoutes<C extends BaseCtx>(router: Router<C>, deps: ProviderD
     return json({ sessions });
   });
 
-  router.post('/api/open-artifact.auth.sessions.revoke', async (request, ctx) => {
+  router.post('/api/open-artifacts.auth.sessions.revoke', async (request, ctx) => {
     assertSameOrigin(request, ctx.config);
     const { userId, sessionId } = await sessionUser(request, ctx);
     const body = await readJson<{ id?: unknown; all?: unknown }>(request);

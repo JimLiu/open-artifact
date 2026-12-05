@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { CrashBoundary, Toaster, TooltipProvider } from '@open-artifact/ui';
+import { CrashBoundary, Toaster, TooltipProvider } from '@openartifactsai/ui';
 import { App } from './App.tsx';
 import { bootVideoApp } from './app/start.ts';
 import { CRASH_ADVICE, CRASH_TITLE } from './app/words.ts';

@@ -120,7 +120,7 @@ export async function hmacVerify(data: string | Uint8Array, signature: string, k
 // AES-GCM
 
 const SEALED_PREFIX = 'v1.';
-const HKDF_SALT = encoder.encode('open-artifact-host');
+const HKDF_SALT = encoder.encode('open-artifacts-host');
 
 async function aesKey(secret: string, purpose: string): Promise<CryptoKey> {
   const base = await crypto.subtle.importKey('raw', encoder.encode(secret), 'HKDF', false, ['deriveKey']);

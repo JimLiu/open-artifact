@@ -14,7 +14,7 @@ export interface MarkStore {
   removeItem(key: string): void;
 }
 
-const PREFIX = 'open-artifact.docs.left-unsaved.';
+const PREFIX = 'open-artifacts.docs.left-unsaved.';
 
 /** A mark older than this is let go unread. */
 export const LEFT_UNSAVED_MAX_AGE_MS = 60 * 60 * 1000;

@@ -1,4 +1,4 @@
-import type { DaemonState } from '@open-artifact/protocol';
+import type { DaemonState } from '@openartifactsai/protocol';
 import type { Protocol } from 'devtools-protocol';
 import type { DesktopBridge, DesktopState } from '../../src/contracts.ts';
 import type { LibraryResponses } from '../../src/library.ts';
@@ -47,7 +47,7 @@ export const isShellOf = (id: string) => (info: Protocol.Target.TargetInfo) =>
 
 /**
  * `defaultLocale: false` leaves out the `--locale en` every other launch gets, for a test of the language setting
- * (test mode's `--locale` comes before it). `binary`: the packaged app's executable (`Contents/MacOS/Open Artifact`),
+ * (test mode's `--locale` comes before it). `binary`: the packaged app's executable (`Contents/MacOS/Open Artifacts`),
  * started with no app folder; else Electron with this folder. Either way it gets `--home`, `--port`, `--test-mode` and
  * the throwaway profile's environment: the packaged app is never started without them.
  */
@@ -169,7 +169,7 @@ export async function launchApp(profile: TestProfile, port: number, { args = [],
 /** The Library API of the profile's daemon, with its token (as the home page's calls go through the app). */
 export async function library<N extends string>(state: DaemonState | null, name: N, body?: unknown): Promise<RouteResponse<N>> {
   if (!state) throw new Error('no daemon');
-  const response = await fetch(`${state.url}/api/open-artifact.${name}`, {
+  const response = await fetch(`${state.url}/api/open-artifacts.${name}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: { Authorization: `Bearer ${state.token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -218,7 +218,7 @@ export function forgetLaunchedDefaults() {
 process.on('exit', () => forgetLaunchedDefaults());
 
 /**
- * Starts an app made by "install as app" (`binary`: its `Contents/MacOS/Open Artifact`), the way a test may: its
+ * Starts an app made by "install as app" (`binary`: its `Contents/MacOS/Open Artifacts`), the way a test may: its
  * executable directly, with `--port` (not 4800), `--test-mode`, `--devtools-port` and the throwaway profile's
  * environment (and `--locale en` unless `defaultLocale: false`). Its home is the one its `artifact-app.json` names (the test made that the throwaway one); `--home` is
  * not passed. Drives it over DevTools through `window.artifactApp.test`.

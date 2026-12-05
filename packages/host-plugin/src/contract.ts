@@ -1,5 +1,5 @@
 /**
- * `@open-artifact/host-plugin/contract`: the rules of the plugin API that the host and the test kit share, so a plugin
+ * `@openartifactsai/host-plugin/contract`: the rules of the plugin API that the host and the test kit share, so a plugin
  * that passes its tests under the kit loads and behaves the same on the host.
  *
  * - {@link checkPlugin}: what a plugin object must look like (its `id`, `apiVersion`, hooks), what is reported and
@@ -209,13 +209,13 @@ function shown(value: unknown): string {
  * update the host for a newer version, update the plugin for one this host no longer runs.
  */
 export function apiVersionProblem(label: string, version: unknown, hostVersion?: string): string | null {
-  const host = hostVersion ? `this host (Open Artifact ${hostVersion})` : 'this host';
+  const host = hostVersion ? `this host (Open Artifacts ${hostVersion})` : 'this host';
   const current = SUPPORTED_API_VERSIONS[0]!;
   if (version === undefined) return `${label} does not say which plugin API it was written for: add apiVersion: ${current} to the plugin object.`;
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) return `${label} has apiVersion ${shown(version)}, which is not a plugin API version: it should be ${current}.`;
   if (SUPPORTED_API_VERSIONS.includes(version)) return null;
   if (version > current) {
-    return `${label} needs plugin API version ${version}, but ${host} runs version ${current}. Update Open Artifact to a release that runs plugin API ${version}, or use a release of the plugin written for API ${current}.`;
+    return `${label} needs plugin API version ${version}, but ${host} runs version ${current}. Update Open Artifacts to a release that runs plugin API ${version}, or use a release of the plugin written for API ${current}.`;
   }
   return `${label} was written for plugin API version ${version}, which ${host} no longer runs (it runs ${SUPPORTED_API_VERSIONS.join(', ')}). Update the plugin to a release written for API ${current}.`;
 }

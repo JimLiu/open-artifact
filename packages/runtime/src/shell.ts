@@ -1,14 +1,14 @@
 /**
- * Page side of the Open Artifact Shell ("chrome") protocol.
+ * Page side of the Open Artifacts Shell ("chrome") protocol.
  *
- * When a page runs inside the Shell (an iframe named `open-artifact-shell` whose URL
- * carries `open_artifact_shell=<shell origin>`), the Shell draws the shared top bar
+ * When a page runs inside the Shell (an iframe named `open-artifacts-shell` whose URL
+ * carries `open_artifacts_shell=<shell origin>`), the Shell draws the shared top bar
  * (title, comments, share, export…). The page reports what it can do with
  * `chrome_report` and answers the Shell's commands. Outside the Shell the
  * page draws its own controls; {@link connectShell} then returns `null`.
  *
  * Messages only go to, and are only accepted from, the origin named by
- * `open_artifact_shell`.
+ * `open_artifacts_shell`.
  */
 
 import {
@@ -23,7 +23,7 @@ import {
   type ChromeExportState,
   type ChromePeer,
   type ChromeReport,
-} from '@open-artifact/protocol';
+} from '@openartifactsai/protocol';
 
 export type { ChromeCommand, ChromeDraw, ChromeExportItem, ChromeExportState, ChromePeer, ChromeReport };
 export { CHROME_PEER_KEY, MAX_CHROME_PEERS };
@@ -86,7 +86,7 @@ export const SHELL_PROTOCOL = CHROME_PROTOCOL;
 /** Reads the Shell origin from the page URL, or `null` when not inside a Shell. */
 export function shellOrigin(href: string = location.href): string | null {
   if (typeof window === 'undefined' || window.parent === window) return null;
-  const value = new URL(href).searchParams.get('open_artifact_shell');
+  const value = new URL(href).searchParams.get('open_artifacts_shell');
   if (!value) return null;
   try {
     return new URL(value).origin;
@@ -96,7 +96,7 @@ export function shellOrigin(href: string = location.href): string | null {
 }
 
 /**
- * The artifact id the Shell put on the page URL (`open_artifact_id`), or `null` when not inside a Shell or it gave none.
+ * The artifact id the Shell put on the page URL (`open_artifacts_id`), or `null` when not inside a Shell or it gave none.
  * Unlike the page's path, it stays the same across reloads on a cloud host, whose path carries a new token each time.
  */
 export function shellArtifactId(href: string = location.href): string | null {
@@ -121,16 +121,16 @@ export function connectShell(): ShellConnection | null {
   const filesHandlers = new Set<(paths: string[]) => boolean>();
 
   const post = (message: Record<string, unknown>): void => {
-    window.parent.postMessage({ openArtifact: message.openArtifact, ...message }, origin);
+    window.parent.postMessage({ openArtifacts: message.openArtifacts, ...message }, origin);
   };
-  const sendReport = () => post({ openArtifact: 'chrome_report', protocol: SHELL_PROTOCOL, report: lastReport });
+  const sendReport = () => post({ openArtifacts: 'chrome_report', protocol: SHELL_PROTOCOL, report: lastReport });
 
   const onMessage = (event: MessageEvent): void => {
     if (event.origin !== origin || event.source !== window.parent) return;
-    const data = event.data as { openArtifact?: unknown } | null;
-    if (!data || typeof data !== 'object' || typeof data.openArtifact !== 'string') return;
+    const data = event.data as { openArtifacts?: unknown } | null;
+    if (!data || typeof data !== 'object' || typeof data.openArtifacts !== 'string') return;
 
-    switch (data.openArtifact) {
+    switch (data.openArtifacts) {
       case 'chrome_hello': {
         const said = (data as { draws?: unknown }).draws;
         draws = new Set(Array.isArray(said) ? (said.filter((d) => typeof d === 'string') as ChromeDraw[]) : []);
@@ -143,11 +143,11 @@ export function connectShell(): ShellConnection | null {
         break;
       }
       case 'chrome_cmd': {
-        const command = data as unknown as ChromeCommand & { openArtifact: string };
+        const command = data as unknown as ChromeCommand & { openArtifacts: string };
         for (const handler of commandHandlers) {
           const items = handler(command);
           if (command.cmd === 'exports' && items) {
-            post({ openArtifact: 'chrome_exports', id: command.id, items });
+            post({ openArtifacts: 'chrome_exports', id: command.id, items });
           }
         }
         break;
@@ -165,7 +165,7 @@ export function connectShell(): ShellConnection | null {
         const paths = Array.isArray((data as { paths?: unknown }).paths) ? ((data as { paths: string[] }).paths) : [];
         let handled = false;
         for (const handler of filesHandlers) handled = handler(paths) || handled;
-        if (handled) post({ openArtifact: 'files_changed_ok' });
+        if (handled) post({ openArtifacts: 'files_changed_ok' });
         break;
       }
       default:
@@ -192,7 +192,7 @@ export function connectShell(): ShellConnection | null {
       const id = `c${++clipboardSeq}`;
       const types = Object.keys(items);
       // Sent before anything is awaited: the Shell starts its write while the press still counts.
-      post({ openArtifact: 'clipboard_write', id, types });
+      post({ openArtifacts: 'clipboard_write', id, types });
       const done = new Promise<void>((resolve, reject) => {
         // A Shell that went away never answers.
         const timer = setTimeout(() => {
@@ -204,31 +204,31 @@ export function connectShell(): ShellConnection | null {
         });
       });
       void Promise.all(types.map((type) => Promise.resolve(items[type]!))).then(
-        (blobs) => post({ openArtifact: 'clipboard_data', id, items: Object.fromEntries(types.map((type, i) => [type, blobs[i]!])) }),
-        (error: unknown) => post({ openArtifact: 'clipboard_data', id, error: error instanceof Error ? error.message : String(error) }),
+        (blobs) => post({ openArtifacts: 'clipboard_data', id, items: Object.fromEntries(types.map((type, i) => [type, blobs[i]!])) }),
+        (error: unknown) => post({ openArtifacts: 'clipboard_data', id, error: error instanceof Error ? error.message : String(error) }),
       );
       return done;
     },
     exportState(request, state, reason) {
-      post({ openArtifact: 'chrome_export', request, state, ...(reason ? { reason } : {}) });
+      post({ openArtifacts: 'chrome_export', request, state, ...(reason ? { reason } : {}) });
     },
     requestCommentMode(on, anchor) {
-      post({ openArtifact: 'request_comment_mode', on, ...(anchor ? { anchor } : {}) });
+      post({ openArtifacts: 'request_comment_mode', on, ...(anchor ? { anchor } : {}) });
     },
     copySlideLink(hash) {
-      post({ openArtifact: 'copy_slide_link', hash });
+      post({ openArtifacts: 'copy_slide_link', hash });
     },
     copyElementLink(id) {
-      post({ openArtifact: 'copy_element_link', id });
+      post({ openArtifacts: 'copy_element_link', id });
     },
-    currentSheetPage(page) { post({ openArtifact: 'sheet_page', page }); },
-    copySheetLink(page) { post({ openArtifact: 'copy_sheet_link', page }); },
+    currentSheetPage(page) { post({ openArtifacts: 'sheet_page', page }); },
+    copySheetLink(page) { post({ openArtifacts: 'copy_sheet_link', page }); },
     currentDesignPage(page) {
-      post({ openArtifact: 'design_page', page });
+      post({ openArtifacts: 'design_page', page });
     },
-    currentDocPlace(hash) { post({ openArtifact: 'doc_place', hash }); },
+    currentDocPlace(hash) { post({ openArtifacts: 'doc_place', hash }); },
     currentSlide(hash) {
-      post({ openArtifact: 'current_slide', hash });
+      post({ openArtifacts: 'current_slide', hash });
     },
     report(report) {
       lastReport = report;

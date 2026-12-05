@@ -1,6 +1,6 @@
 /**
- * Remote configuration against the real host: an install-time preset (`OPEN_ARTIFACT_REMOTE`, a Link refresh token,
- * `OPEN_ARTIFACT_PUBLISH=auto`) links the daemon and makes the remote the default; artifacts created from then on are
+ * Remote configuration against the real host: an install-time preset (`OPEN_ARTIFACTS_REMOTE`, a Link refresh token,
+ * `OPEN_ARTIFACTS_PUBLISH=auto`) links the daemon and makes the remote the default; artifacts created from then on are
  * published by themselves in the background (the tool's answer does not wait and says so); one the person unpublished
  * is never published again by itself; a preset token is used once, even across restarts; a preset remote the person
  * removed is not added again.
@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { artifactIdOf, type ArtifactRecord, type ToolCallResult } from '@open-artifact/protocol';
+import { artifactIdOf, type ArtifactRecord, type ToolCallResult } from '@openartifactsai/protocol';
 import type { UserRecord } from '../../host/src/core/types.ts';
 import { LINK_ACCESS_TTL_MS, LINK_REFRESH_TTL_MS, LINK_SCOPE } from '../../host/src/core/link/services.ts';
 import { startDaemon, type Daemon } from '../src/daemon.ts';
@@ -20,9 +20,9 @@ import type { CloudStatus, RemoteStatus } from '../src/link.ts';
 import { RemotesFile } from '../src/remote.ts';
 import { startRealHost, type RealHost } from './real-host.ts';
 
-process.env.OPEN_ARTIFACT_LINK_RETRY_MS = '100';
+process.env.OPEN_ARTIFACTS_LINK_RETRY_MS = '100';
 
-const caller = { harness: 'dsh', session: 'cfg-1', workspace: tempDir('open-artifact-ws-') };
+const caller = { harness: 'dsh', session: 'cfg-1', workspace: tempDir('open-artifacts-ws-') };
 
 let real: RealHost;
 let ada: UserRecord;
@@ -31,13 +31,13 @@ let tokenId: string;
 let daemon: Daemon;
 
 async function start(): Promise<Daemon> {
-  return startDaemon({ port: 0, quiet: true, shellDir: tempDir('open-artifact-shell-'), homeDir: tempDir('open-artifact-no-home-') });
+  return startDaemon({ port: 0, quiet: true, shellDir: tempDir('open-artifacts-shell-'), homeDir: tempDir('open-artifacts-no-home-') });
 }
 
 const tool = (name: string, args: Record<string, unknown>): Promise<ToolCallResult> => daemon.tools.call(name, args, caller);
 
 async function create(title: string): Promise<{ result: ToolCallResult; id: string }> {
-  const result = await tool('Artifact', { action: 'publish', type_url: 'open-artifact://type/whiteboard', title });
+  const result = await tool('Artifact', { action: 'publish', type_url: 'open-artifacts://type/whiteboard', title });
   assert.equal(result.error, undefined, JSON.stringify(result.error));
   return { result, id: artifactIdOf(String(result.url))! };
 }
@@ -48,10 +48,10 @@ before(async () => {
   real = await startRealHost();
   ({ user: ada } = await real.person('Ada', 'ada@example.com'));
   ({ refreshToken: token, token: { id: tokenId } } = await real.host.catalog.issueAgentToken({ userId: ada.id, label: 'preset', scopes: [LINK_SCOPE], accessTtlMs: LINK_ACCESS_TTL_MS, refreshTtlMs: LINK_REFRESH_TTL_MS }));
-  process.env.OPEN_ARTIFACT_REMOTE = real.app;
-  process.env.OPEN_ARTIFACT_REMOTE_NAME = 'work';
-  process.env.OPEN_ARTIFACT_REMOTE_TOKEN = token;
-  process.env.OPEN_ARTIFACT_PUBLISH = 'auto';
+  process.env.OPEN_ARTIFACTS_REMOTE = real.app;
+  process.env.OPEN_ARTIFACTS_REMOTE_NAME = 'work';
+  process.env.OPEN_ARTIFACTS_REMOTE_TOKEN = token;
+  process.env.OPEN_ARTIFACTS_PUBLISH = 'auto';
 });
 
 after(async () => {
@@ -89,7 +89,7 @@ test('auto: a new artifact is published in the background; the result says so an
   assert.equal(record(id).autoPublish, null);
   assert.ok(await real.host.catalog.getArtifact(id));
   // Now the cloud address.
-  const read = await tool('Artifact', { action: 'read', url: `open-artifact://artifact/${id}` });
+  const read = await tool('Artifact', { action: 'read', url: `open-artifacts://artifact/${id}` });
   assert.equal(read.view_url, `${real.app}/a/${id}`);
 });
 
@@ -98,7 +98,7 @@ test('an artifact the person unpublished is never published by itself again', as
   await until(() => record(id).remote, 10_000);
   await daemon.link.unpublish(record(id));
   assert.equal(record(id).autoPublish, 'off');
-  const wrote = await tool('Artifact', { action: 'publish', url: `open-artifact://artifact/${id}`, files: [{ path: 'notes.txt', content: 'still here' }] });
+  const wrote = await tool('Artifact', { action: 'publish', url: `open-artifacts://artifact/${id}`, files: [{ path: 'notes.txt', content: 'still here' }] });
   assert.equal(wrote.error, undefined, JSON.stringify(wrote.error));
   await new Promise((done) => setTimeout(done, 400));
   assert.equal(record(id).remote ?? null, null);
@@ -161,9 +161,9 @@ test('without a token: an approval link in status and once in tool messages; fai
   // name, so another name for the first one would not do).
   const lanHost = await startRealHost();
   after(() => lanHost.stop());
-  process.env.OPEN_ARTIFACT_REMOTE = lanHost.app;
-  process.env.OPEN_ARTIFACT_REMOTE_NAME = 'lan';
-  delete process.env.OPEN_ARTIFACT_REMOTE_TOKEN;
+  process.env.OPEN_ARTIFACTS_REMOTE = lanHost.app;
+  process.env.OPEN_ARTIFACTS_REMOTE_NAME = 'lan';
+  delete process.env.OPEN_ARTIFACTS_REMOTE_TOKEN;
   daemon = await start();
   // Removing the last site turned automatic publishing off (the test before); the person turns it on again.
   assert.equal(daemon.link.cloudStatus().publish, 'manual');
@@ -177,11 +177,11 @@ test('without a token: an approval link in status and once in tool messages; fai
   assert.ok(told.some((m) => m.includes(approval.verification_uri_complete)), JSON.stringify(told));
   // The publish fails (not signed in): kept, retried, and told to the agent once.
   await until(() => daemon.link.cloudStatus().pending.find((p) => p.id === id)?.lastError, 10_000);
-  const next = await tool('Artifact', { action: 'read', url: `open-artifact://artifact/${id}` });
+  const next = await tool('Artifact', { action: 'read', url: `open-artifacts://artifact/${id}` });
   const messages = (next.messages as string[] | undefined) ?? [];
   assert.ok(messages.some((m) => m.includes('could not be published')), JSON.stringify(messages));
   assert.ok(!messages.some((m) => m.includes(approval.verification_uri_complete)), 'the approval link is said once');
-  const again = await tool('Artifact', { action: 'read', url: `open-artifact://artifact/${id}` });
+  const again = await tool('Artifact', { action: 'read', url: `open-artifacts://artifact/${id}` });
   assert.ok(!((again.messages as string[] | undefined) ?? []).some((m) => m.includes('could not be published')), 'a failure is said once');
 
   const cookie = (await lanHost.person('Ada again', 'ada2@example.com')).cookie;

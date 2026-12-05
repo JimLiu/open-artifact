@@ -18,7 +18,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { WorkspaceDirectory } from '@open-artifact/protocol/workspace-files';
+import { WorkspaceDirectory } from '@openartifactsai/protocol/workspace-files';
 import {
   type Block,
   type DiskDoc,
@@ -36,14 +36,14 @@ import {
   isText,
   newBlock,
   recordWrite,
-} from '@open-artifact/docs-core';
+} from '@openartifactsai/docs-core';
 
 export const MANIFEST_FILE = 'doc.json';
 export const TABS_DIR = 'tabs';
 export const SESSIONS_FILE = '.sessions.json';
 const PEOPLE_FILE = '.people.json';
 export const DOC_DIR = 'doc';
-export const DOC_FORMAT = 'open-artifact-docs';
+export const DOC_FORMAT = 'open-artifacts-docs';
 
 export interface Tab {
   name: string;

@@ -4,14 +4,14 @@
  * may use and reach (the words `types install` and the Install dialog use), its SKILL.md as plain text, how to install
  * it on a computer, its package, and for its publisher or a site admin who sees it and Unpublish.
  *
- * Read-only otherwise: a type is published from a computer (`open-artifact types publish`), and artifacts of it are
+ * Read-only otherwise: a type is published from a computer (`open-artifacts types publish`), and artifacts of it are
  * made by an agent. Everything the publisher wrote is drawn as text.
  */
 
-import type { LinkSiteType, SiteTypeDetail, SiteTypesResult, SiteTypeVisibility } from '@open-artifact/protocol';
+import type { LinkSiteType, SiteTypeDetail, SiteTypesResult, SiteTypeVisibility } from '@openartifactsai/protocol';
 import { ArrowLeft, Download } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Button, Dialog, EmptyState, Segmented, toast } from '@open-artifact/ui';
+import { Button, Dialog, EmptyState, Segmented, toast } from '@openartifactsai/ui';
 import { ago } from '../../lib/format.ts';
 import { t, type MessageKey } from '../../lib/i18n.ts';
 import { createSiteTypesApi, typePageHref } from '../../lib/site-types.ts';

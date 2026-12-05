@@ -3,7 +3,7 @@ export interface IconLook {
   glyph: 'sheet' | 'slide' | 'grid' | 'diamond' | 'swatches' | 'bars' | 'ring' | 'play' | 'window';
 }
 /**
- * The app's icon: a rounded square in the brand blue with the Open Artifact mark (two rounded squares in line, the
+ * The app's icon: a rounded square in the brand blue with the Open Artifacts mark (two rounded squares in line, the
  * front one overlapping half of the one behind, a dot in the front one: `plugins/codex/assets/icon.svg`) in colour —
  * the back square light blue, the front one white, the dot amber ({@link APP_LOOK}) — drawn
  * here pixel by pixel at every size an `.icns` holds, written as PNGs (Node's zlib, no image library) and put together
@@ -152,7 +152,7 @@ function glyphAt(glyph: IconLook['glyph'], x: number, y: number, ink: number[], 
 export const BRAND = '#2f5bb7';
 
 /**
- * Whether (u, v), in the units of the mark's 24-unit grid, is on the Open Artifact mark: the lines (`stroke` wide) of a
+ * Whether (u, v), in the units of the mark's 24-unit grid, is on the Open Artifacts mark: the lines (`stroke` wide) of a
  * rounded square from 9 to 21, of the one behind it from 3 to 15 where the front one does not cover it, and a dot of
  * radius 2 in the front one, as in `plugins/codex/assets/icon.svg`.
  */

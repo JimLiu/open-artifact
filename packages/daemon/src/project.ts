@@ -1,8 +1,8 @@
 /**
- * The project a session works in, and where that project's artifacts go under the person's Open Artifact folder.
+ * The project a session works in, and where that project's artifacts go under the person's Open Artifacts folder.
  *
  * A session's workspace is just its working folder: a session started in `repo/packages/app`, or in a worktree of
- * `repo`, still works on `repo`. The project is what settings, the folder name under the Open Artifact folder and
+ * `repo`, still works on `repo`. The project is what settings, the folder name under the Open Artifacts folder and
  * "this project's artifacts" go by.
  */
 
@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { PROJECT_SETTINGS_FILE } from '@open-artifact/protocol';
+import { PROJECT_SETTINGS_FILE } from '@openartifactsai/protocol';
 import { files, readJson, samePath, writeJson } from './paths.ts';
 import { slugify } from './store.ts';
 
@@ -29,8 +29,8 @@ export interface ProjectInfo {
   gitRoot: string | null;
 }
 
-/** The marker of a project's folder under the Open Artifact folder: which project it holds. */
-export const HOME_PROJECT_MARKER = '.open-artifact-project.json';
+/** The marker of a project's folder under the Open Artifacts folder: which project it holds. */
+export const HOME_PROJECT_MARKER = '.open-artifacts-project.json';
 
 /** Most folders walked up from a workspace. */
 const MAX_DEPTH = 64;
@@ -67,7 +67,7 @@ function mainWorkingTree(top: string): string | null {
 /**
  * The project of `workspace`. Walks up from it: the nearest folder with a project settings file is the project's,
  * else the top of the Git checkout, else the workspace itself. The walk ends at the checkout's top and never reaches
- * the person's home folder (whose `.agents/open-artifact/settings.json` is their own settings, not a project's); a
+ * the person's home folder (whose `.agents/open-artifacts/settings.json` is their own settings, not a project's); a
  * workspace in no Git checkout is looked at alone.
  */
 export function projectOf(workspace: string): ProjectInfo {
@@ -132,7 +132,7 @@ const empty = (dir: string): boolean => {
 };
 
 /**
- * The folder of `project`'s artifacts under the Open Artifact folder `homeWorkspace`, made when it is not there:
+ * The folder of `project`'s artifacts under the Open Artifacts folder `homeWorkspace`, made when it is not there:
  * `<homeWorkspace>/<name>`, where `name` is the project folder's own name as a slug. A folder says which project it
  * holds in {@link HOME_PROJECT_MARKER}; when the name is taken by another project (or is one of `reserved`, or a
  * folder that is not empty and says nothing), a few digits of the path's hash are added: the same project always

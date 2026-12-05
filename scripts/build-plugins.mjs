@@ -4,7 +4,7 @@
  *
  *   plugins/<name>/            the plugin's own files (manifest, hooks, MCP config, README), copied as they are
  *   LICENSE, NOTICE            the repository's license files, copied into every plugin
- *   skills/open-artifact/      the skill with its vendored daemon, copied into every plugin as skills/open-artifact/
+ *   skills/open-artifacts/      the skill with its vendored daemon, copied into every plugin as skills/open-artifacts/
  *
  * and the marketplace files that list them (`dist/plugins/.claude-plugin/marketplace.json` and the like, from
  * `plugins/_marketplace/`). The skill is built first (scripts/build-skill.mjs), which needs `node scripts/build.mjs`.
@@ -15,7 +15,7 @@
  *
  * A plugin's `test/` folder stays behind. A plugin with code that imports workspace packages lists it in `BUNDLED`:
  * that file is bundled with esbuild into one dependency-free ES module in its place (plugins/zcode's extension, which
- * imports @open-artifact/harness-kit and which ZCode loads as it is), or at another path when the entry is
+ * imports @openartifactsai/harness-kit and which ZCode loads as it is), or at another path when the entry is
  * `[from, to]`. A plugin in `NO_SKILL` gets no copy of the skill, and its `LEFT_OUT` folders stay behind: plugins/orca
  * is an Orca app plugin (a worker and a panel, not an agent plugin), whose `src/` is bundled into `dist/main.mjs`.
  */
@@ -29,7 +29,7 @@ import { assertSkillVendorComplete } from './vendor-types.mjs';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const source = join(repo, 'plugins');
 const out = join(repo, 'dist', 'plugins');
-const skill = join(repo, 'skills', 'open-artifact');
+const skill = join(repo, 'skills', 'open-artifacts');
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -45,7 +45,7 @@ const NO_SKILL = new Set(['orca']);
 const LEFT_OUT = { orca: ['src'] };
 const log = (message) => console.log(`plugins build: ${message}`);
 
-if (!process.argv.includes('--no-skill') || !existsSync(join(skill, 'vendor', 'open-artifact.mjs'))) {
+if (!process.argv.includes('--no-skill') || !existsSync(join(skill, 'vendor', 'open-artifacts.mjs'))) {
   const run = spawnSync(process.execPath, [join(repo, 'scripts', 'build-skill.mjs')], { stdio: 'inherit' });
   if (run.status !== 0) throw new Error('the skill build failed');
 }
@@ -77,7 +77,7 @@ for (const name of plugins) {
       logLevel: 'warning',
     });
   }
-  if (!NO_SKILL.has(name)) cpSync(skill, join(target, 'skills', 'open-artifact'), { recursive: true });
+  if (!NO_SKILL.has(name)) cpSync(skill, join(target, 'skills', 'open-artifacts'), { recursive: true });
   for (const file of ['LICENSE', 'NOTICE']) cpSync(join(repo, file), join(target, file));
   log(`dist/plugins/${name}`);
 }

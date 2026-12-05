@@ -10,7 +10,7 @@
  */
 
 import type { ReactNode } from 'react';
-import type { ShellBoot, ShellSnapshot } from '@open-artifact/protocol';
+import type { ShellBoot, ShellSnapshot } from '@openartifactsai/protocol';
 import { create } from 'zustand';
 import { ago } from '../lib/format.ts';
 import { locale, translate, localeOf, type MessageKey } from '../lib/i18n.ts';

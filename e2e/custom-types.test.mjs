@@ -1,5 +1,5 @@
 // End-to-end test of the types people make, in Chrome: a real daemon (in this process, from source, in a temporary
-// home and user types folder). `open-artifact types new` (the command line, from source) scaffolds a `page` and a
+// home and user types folder). `open-artifacts types new` (the command line, from source) scaffolds a `page` and a
 // `data` type; an artifact of each opens in the Shell, renders, and uses the capability it declares (the page
 // template saves content.json through `artifact`, the data template adds a record through `db`). Then the home page's
 // Types tab makes a type from its "New type" dialog and turns a type off and on with its switch.
@@ -15,7 +15,7 @@ import { findChrome, launch } from './lib/browser.mjs';
 import { browserOff, fixtures, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
 
 const T = { timeout: 60000 };
-const BIN = path.join(repoRoot, 'packages', 'daemon', 'src', 'bin', 'open-artifact.ts');
+const BIN = path.join(repoRoot, 'packages', 'daemon', 'src', 'bin', 'open-artifacts.ts');
 const CONTENT = path.join(fixtures, 'custom-types', 'content.json');
 /** In the page's own frame. */
 const IN_PAGE = "location.hostname.endsWith('.frame.localhost')";
@@ -47,7 +47,7 @@ describe('types people make', { skip: skip() }, () => {
     assert.equal(out.error, undefined, JSON.stringify(out.error));
     return out;
   };
-  /** `open-artifact …` from source, as the person's terminal, against this daemon. JSON out, or the failure. */
+  /** `open-artifacts …` from source, as the person's terminal, against this daemon. JSON out, or the failure. */
   const cli = async (...args) => {
     try {
       const { stdout } = await promisify(execFile)(process.execPath, [BIN, ...args], { cwd: ctx.workspace, env: ctx.env, timeout: 30000 });
@@ -98,17 +98,17 @@ describe('types people make', { skip: skip() }, () => {
     ctx.home = path.join(tmp, 'home');
     ctx.types = path.join(tmp, 'types');
     fs.mkdirSync(ctx.workspace, { recursive: true });
-    // The home page creates in the home workspace: here, not ~/OpenArtifact.
+    // The home page creates in the home workspace: here, not ~/OpenArtifacts.
     fs.mkdirSync(ctx.home, { recursive: true });
     fs.writeFileSync(path.join(ctx.home, 'settings.json'), JSON.stringify({ homeWorkspace: path.join(tmp, 'home-workspace') }));
-    for (const name of ['OPEN_ARTIFACT_EXTRA_TYPES', 'OPEN_ARTIFACT_SHELL_DIR', 'OPEN_ARTIFACT_HOME_DIR', 'OPEN_ARTIFACT_REMOTE', 'OPEN_ARTIFACT_REMOTE_TOKEN', 'OPEN_ARTIFACT_HARNESS', 'OPEN_ARTIFACT_SESSION', 'OPEN_ARTIFACT_TRUST_PROJECTS']) delete process.env[name];
+    for (const name of ['OPEN_ARTIFACTS_EXTRA_TYPES', 'OPEN_ARTIFACTS_SHELL_DIR', 'OPEN_ARTIFACTS_HOME_DIR', 'OPEN_ARTIFACTS_REMOTE', 'OPEN_ARTIFACTS_REMOTE_TOKEN', 'OPEN_ARTIFACTS_HARNESS', 'OPEN_ARTIFACTS_SESSION', 'OPEN_ARTIFACTS_TRUST_PROJECTS']) delete process.env[name];
     const port = await freePort();
     Object.assign(process.env, {
-      OPEN_ARTIFACT_HOME: ctx.home,
-      OPEN_ARTIFACT_USER_TYPES: ctx.types,
-      OPEN_ARTIFACT_INSTALLED_TYPES: path.join(tmp, 'installed-types'),
-      OPEN_ARTIFACT_TYPE_SERVER_HOME: path.join(tmp, 'servers'),
-      OPEN_ARTIFACT_PORT: String(port),
+      OPEN_ARTIFACTS_HOME: ctx.home,
+      OPEN_ARTIFACTS_USER_TYPES: ctx.types,
+      OPEN_ARTIFACTS_INSTALLED_TYPES: path.join(tmp, 'installed-types'),
+      OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmp, 'servers'),
+      OPEN_ARTIFACTS_PORT: String(port),
     });
     ctx.env = { ...process.env };
     delete ctx.env.NODE_TEST_CONTEXT;
@@ -134,7 +134,7 @@ describe('types people make', { skip: skip() }, () => {
     assert.deepEqual(notes.json.check.warnings, []);
     const todo = await cli('types', 'new', 'chores', '--template', 'data');
     assert.equal(todo.code, 0, todo.stderr);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(todo.json.dir, 'artifact-type.json'), 'utf8')).openArtifact.store, 'db');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(todo.json.dir, 'artifact-type.json'), 'utf8')).openArtifacts.store, 'db');
     const checked = await cli('types', 'check', 'chores');
     assert.equal(checked.code, 0, checked.stderr);
     assert.equal(checked.json.ok, true);
@@ -151,7 +151,7 @@ describe('types people make', { skip: skip() }, () => {
   });
 
   it('a page-template artifact renders its content.json and saves the person\'s edit through artifact', T, async () => {
-    const made = await tool({ action: 'publish', type_url: 'open-artifact://type/trip-notes', title: 'Lisbon', open: 'never' });
+    const made = await tool({ action: 'publish', type_url: 'open-artifacts://type/trip-notes', title: 'Lisbon', open: 'never' });
     await tool({ action: 'publish', url: made.url, files: { 'content.json': fs.readFileSync(CONTENT, 'utf8') } });
     const id = ctx.daemon.store.require(made.url).id;
     const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}`, {
@@ -175,7 +175,7 @@ describe('types people make', { skip: skip() }, () => {
   });
 
   it('a data-template artifact adds a record through db', T, async () => {
-    const made = await tool({ action: 'publish', type_url: 'open-artifact://type/chores', title: 'Chores', open: 'never' });
+    const made = await tool({ action: 'publish', type_url: 'open-artifacts://type/chores', title: 'Chores', open: 'never' });
     const id = ctx.daemon.store.require(made.url).id;
     const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}`, {
       ready: `${IN_PAGE} && !document.getElementById('empty').hidden`,
@@ -219,7 +219,7 @@ describe('types people make', { skip: skip() }, () => {
       const dir = path.join(ctx.types, 'reading-log');
       assert.equal(await page.evaluate("document.querySelector('[data-testid=type-made-dir]').textContent"), dir);
       assert.match(await page.evaluate("document.querySelector('[data-testid=type-made-prompt]').textContent"), /types check reading-log/);
-      assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'artifact-type.json'), 'utf8')).openArtifact.store, 'db', 'the Data template');
+      assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'artifact-type.json'), 'utf8')).openArtifacts.store, 'db', 'the Data template');
       await clickOn(page, '[data-testid=type-made-done]');
       assert.ok(await page.waitFor("!document.querySelector('[data-testid=type-made]') && !!document.querySelector('[data-type-id=\"reading-log\"]')", 10000), 'the new type is listed');
 
@@ -228,7 +228,7 @@ describe('types people make', { skip: skip() }, () => {
       await clickOn(page, toggle);
       assert.ok(await page.waitFor(`document.querySelector(${JSON.stringify(toggle)})?.getAttribute('aria-checked') === 'false'`, 10000), 'switched off');
       assert.deepEqual(settings().disabledTypes, ['reading-log']);
-      const refused = await ctx.daemon.tools.call('Artifact', { action: 'publish', type_url: 'open-artifact://type/reading-log', title: 'x', open: 'never' }, ctx.caller);
+      const refused = await ctx.daemon.tools.call('Artifact', { action: 'publish', type_url: 'open-artifacts://type/reading-log', title: 'x', open: 'never' }, ctx.caller);
       assert.equal(refused.error?.code, 'unsupported');
       assert.equal(await page.evaluate("[...document.querySelectorAll('[data-type-id=\"reading-log\"] button')].some(b => b.textContent.startsWith('New '))"), false, 'no "New" while off');
       // On again.
@@ -236,7 +236,7 @@ describe('types people make', { skip: skip() }, () => {
       assert.ok(await page.waitFor(`document.querySelector(${JSON.stringify(toggle)})?.getAttribute('aria-checked') === 'true'`, 10000), 'switched on');
       assert.deepEqual(settings().disabledTypes, []);
       // "New Reading log" on the home page: `artifacts.create`, from the home page's own origin, makes one.
-      const created = await page.evaluate(`fetch('/api/open-artifact.artifacts.create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'reading-log', title: 'Books' }) }).then(async r => ({ status: r.status, body: await r.json() }))`);
+      const created = await page.evaluate(`fetch('/api/open-artifacts.artifacts.create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'reading-log', title: 'Books' }) }).then(async r => ({ status: r.status, body: await r.json() }))`);
       assert.equal(created.status, 201, JSON.stringify(created.body));
       assert.equal(created.body.type, 'reading-log');
       assert.equal(ctx.daemon.store.require(created.body.id).type, 'reading-log');

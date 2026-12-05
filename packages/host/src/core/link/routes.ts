@@ -1,5 +1,5 @@
 /**
- * The Link API on the app origin (`/api/open-artifact.link.*`, `protocol/src/link.ts`): how a local daemon publishes
+ * The Link API on the app origin (`/api/open-artifacts.link.*`, `protocol/src/link.ts`): how a local daemon publishes
  * artifacts to the host, keeps their files in step, hears wakes and people's edits, and runs actions on them.
  *
  * Every route but `device` and `token` (see `device.ts`) takes `Authorization: Bearer <access token>` only (a
@@ -17,7 +17,7 @@
  * replaced, its folder, sharing, links, guests and pins gone. Any other id in use is a `conflict`.
  */
 
-import { ARCHIVE_CONTENT_TYPE, ARTIFACT_ID, LINK_API_PREFIX, LINK_ROUTES, REQUEST_STATES, shellPath, type ArtifactRequest, type LinkArtifact, type RequestState, type LinkArtifactSummary, type LinkArtifactsResult, type LinkFile, type LinkHello, type LinkFilesResult, type LinkManifest, type LinkWrite } from '@open-artifact/protocol';
+import { ARCHIVE_CONTENT_TYPE, ARTIFACT_ID, LINK_API_PREFIX, LINK_ROUTES, REQUEST_STATES, shellPath, type ArtifactRequest, type LinkArtifact, type RequestState, type LinkArtifactSummary, type LinkArtifactsResult, type LinkFile, type LinkHello, type LinkFilesResult, type LinkManifest, type LinkWrite } from '@openartifactsai/protocol';
 import { invalidBearer, authenticate } from '../auth/session.ts';
 import { httpError, json, readBody, readJson, type BaseCtx, type Router } from '../http.ts';
 import type { AgentPrincipal, ArtifactRow, OutboxRecord } from '../types.ts';
@@ -61,7 +61,7 @@ function withAgent<C extends BaseCtx>(handler: AgentHandler<C>): (request: Reque
     const auth = await authenticate(request, ctx, { agents: true });
     if (auth.principal.kind !== 'agent') return bearerRefused();
     if (!auth.principal.scopes.includes(LINK_SCOPE)) {
-      throw httpError('not_granted', 'This token is not a Link token (it lacks the "link" scope).', { status: 403, fix: 'Sign in with open-artifact link.' });
+      throw httpError('not_granted', 'This token is not a Link token (it lacks the "link" scope).', { status: 403, fix: 'Sign in with open-artifacts link.' });
     }
     return handler(request, ctx, auth.principal);
   };
@@ -116,7 +116,7 @@ export function linkApiRoutes<C extends BaseCtx>(router: Router<C>, services: Li
         ...(services.siteTypes ? { types: 1 as const } : {}),
       };
       const hello: LinkHello = {
-        openArtifact: 1,
+        openArtifacts: 1,
         version: services.version,
         user: linkUserOf(agent.user),
         limits: { maxBodyBytes: LINK_MAX_BODY_BYTES, maxFileBytes: LINK_MAX_FILE_BYTES },

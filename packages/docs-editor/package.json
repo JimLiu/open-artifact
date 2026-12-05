@@ -1,5 +1,5 @@
 {
-  "name": "@open-artifact/docs-editor",
+  "name": "@openartifactsai/docs-editor",
   "version": "0.22.0",
   "private": true,
   "type": "module",
@@ -9,10 +9,10 @@
     "dev": "vite"
   },
   "dependencies": {
-    "@open-artifact/docs-core": "0.22.0",
-    "@open-artifact/editor-kit": "0.22.0",
-    "@open-artifact/runtime": "0.22.0",
-    "@open-artifact/ui": "0.22.0",
+    "@openartifactsai/docs-core": "0.22.0",
+    "@openartifactsai/editor-kit": "0.22.0",
+    "@openartifactsai/runtime": "0.22.0",
+    "@openartifactsai/ui": "0.22.0",
     "gemoji": "8.1.0",
     "highlight.js": "11.11.1",
     "katex": "0.16.27",
@@ -32,7 +32,7 @@
   },
   "license": "Apache-2.0",
   "devDependencies": {
-    "@open-artifact/type-server": "0.22.0",
+    "@openartifactsai/type-server": "0.22.0",
     "@types/katex": "0.16.7"
   }
 }

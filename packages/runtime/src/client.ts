@@ -1,5 +1,5 @@
 /**
- * Installs `window.openartifact` on top of a capability provider.
+ * Installs `window.openartifacts` on top of a capability provider.
  *
  * The provider is whatever actually implements the capabilities: the local
  * type server ({@link createLocalProvider}), a test double, or a bridge to a
@@ -12,7 +12,7 @@ import {
   CONTRACT_VERSION,
   type CapabilityMap,
   type CapabilityName,
-  type OpenArtifactRuntime,
+  type OpenArtifactsRuntime,
 } from './capabilities.ts';
 
 /** Something that can produce capability namespaces. */
@@ -28,7 +28,7 @@ export interface RuntimeOptions {
 }
 
 /** Builds a runtime object without installing it globally. */
-export function createRuntime(provider: CapabilityProvider, options: RuntimeOptions = {}): OpenArtifactRuntime {
+export function createRuntime(provider: CapabilityProvider, options: RuntimeOptions = {}): OpenArtifactsRuntime {
   const timeoutMs = options.timeoutMs ?? 10_000;
   const cache = new Map<CapabilityName, Promise<unknown>>();
 
@@ -59,14 +59,14 @@ export function createRuntime(provider: CapabilityProvider, options: RuntimeOpti
 }
 
 /**
- * Installs the runtime at `window.openartifact` (once) and returns it.
+ * Installs the runtime at `window.openartifacts` (once) and returns it.
  * A runtime already installed by the host wins: pages call this defensively.
  */
-export function installRuntime(provider: CapabilityProvider, options?: RuntimeOptions): OpenArtifactRuntime {
-  const existing = globalThis.window?.openartifact;
+export function installRuntime(provider: CapabilityProvider, options?: RuntimeOptions): OpenArtifactsRuntime {
+  const existing = globalThis.window?.openartifacts;
   if (existing) return existing;
   const runtime = createRuntime(provider, options);
-  Object.defineProperty(window, 'openartifact', {
+  Object.defineProperty(window, 'openartifacts', {
     value: runtime,
     configurable: false,
     enumerable: true,
@@ -75,9 +75,9 @@ export function installRuntime(provider: CapabilityProvider, options?: RuntimeOp
   return runtime;
 }
 
-/** Shortcut for `window.openartifact?.use(name)` that never throws. */
+/** Shortcut for `window.openartifacts?.use(name)` that never throws. */
 export async function useCapability<K extends CapabilityName>(name: K): Promise<CapabilityMap[K] | null> {
-  const runtime = globalThis.window?.openartifact;
+  const runtime = globalThis.window?.openartifacts;
   if (!runtime) return null;
   try {
     return await runtime.use(name);

@@ -5,7 +5,7 @@ import type { TestProfile } from './lib/env.ts';
  * starts the daemon detached, the daemon runs each type server with the same executable, and a blank Docs, Sheets,
  * Slides and Whiteboard each open to their editor. Needs `npm run build` in apps/desktop (the probe and the runtime).
  *
- * Every process here runs in a throwaway profile (HOME, OPEN_ARTIFACT_HOME, TMPDIR) on a free port that is not 4800;
+ * Every process here runs in a throwaway profile (HOME, OPEN_ARTIFACTS_HOME, TMPDIR) on a free port that is not 4800;
  * the daemon is stopped by the pid its own daemon.json names.
  */
 import assert from 'node:assert/strict';
@@ -41,7 +41,7 @@ describe('no Node on PATH: Electron as Node runs the daemon and the type servers
 
   before(async () => {
     assert.ok(existsSync(PROBE), 'out/test/chain-probe.mjs is missing: run npm run build in apps/desktop');
-    assert.ok(existsSync(join(RUNTIME, 'scripts', 'open-artifact.mjs')), 'resources/runtime is missing: run npm run build in apps/desktop');
+    assert.ok(existsSync(join(RUNTIME, 'scripts', 'open-artifacts.mjs')), 'resources/runtime is missing: run npm run build in apps/desktop');
     electron = electronBinary();
     profile = makeProfile('oa-desktop-no-node-');
     port = await freePort();

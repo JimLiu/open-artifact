@@ -1,5 +1,5 @@
 /**
- * Where Open Artifact keeps its things. Every path can be moved with an
+ * Where Open Artifacts keeps its things. Every path can be moved with an
  * environment variable, so tests and dev checkouts never touch the real
  * home folder.
  */
@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { OpenArtifactError } from '@open-artifact/protocol';
+import { OpenArtifactsError } from '@openartifactsai/protocol';
 
 /**
  * One word of a command line an agent types: as it is, or in double quotes when it has spaces or shell characters
@@ -52,9 +52,9 @@ export function expandHome(path: string): string {
   return path;
 }
 
-/** `~/.agents/open-artifact`, or `$OPEN_ARTIFACT_HOME`. */
-export function openArtifactHome(): string {
-  return resolve(expandHome(process.env.OPEN_ARTIFACT_HOME || '~/.agents/open-artifact'));
+/** `~/.agents/open-artifacts`, or `$OPEN_ARTIFACTS_HOME`. */
+export function openArtifactsHome(): string {
+  return resolve(expandHome(process.env.OPEN_ARTIFACTS_HOME || '~/.agents/open-artifacts'));
 }
 
 /** A path with its links resolved as far as it exists (the rest as written). */
@@ -74,52 +74,52 @@ function realOrResolved(path: string): string {
 }
 
 /**
- * Why `root` cannot be an artifact's folder, or null: the Open Artifact home itself, a folder inside it (its records,
+ * Why `root` cannot be an artifact's folder, or null: the Open Artifacts home itself, a folder inside it (its records,
  * permissions, keys and logs: a page must never be served from there or write there), or a folder that holds it (a
  * page's files would include them).
  */
-export function homeRootProblem(root: string, home: string = openArtifactHome()): string | null {
+export function homeRootProblem(root: string, home: string = openArtifactsHome()): string | null {
   const r = realOrResolved(root);
   const h = realOrResolved(home);
   const within = (a: string, b: string): boolean => a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);
-  if (within(r, h)) return `${root} is inside the Open Artifact folder (${home}), which holds its settings and keys: choose a folder outside it.`;
-  if (within(h, r)) return `${root} holds the Open Artifact folder (${home}), which holds its settings and keys: choose a folder that does not.`;
+  if (within(r, h)) return `${root} is inside the Open Artifacts folder (${home}), which holds its settings and keys: choose a folder outside it.`;
+  if (within(h, r)) return `${root} holds the Open Artifacts folder (${home}), which holds its settings and keys: choose a folder that does not.`;
   return null;
 }
 
-/** Well-known files and folders under {@link openArtifactHome}. */
+/** Well-known files and folders under {@link openArtifactsHome}. */
 export const files = {
-  daemon: (): string => join(openArtifactHome(), 'daemon.json'),
-  lock: (): string => join(openArtifactHome(), 'daemon.lock'),
-  settings: (): string => join(openArtifactHome(), 'settings.json'),
-  artifacts: (): string => join(openArtifactHome(), 'artifacts'),
-  inbox: (): string => join(openArtifactHome(), 'inbox'),
+  daemon: (): string => join(openArtifactsHome(), 'daemon.json'),
+  lock: (): string => join(openArtifactsHome(), 'daemon.lock'),
+  settings: (): string => join(openArtifactsHome(), 'settings.json'),
+  artifacts: (): string => join(openArtifactsHome(), 'artifacts'),
+  inbox: (): string => join(openArtifactsHome(), 'inbox'),
   /** The request ledger: where what pages sent to the agent stands, a file per artifact (`requests.ts`). */
-  requests: (): string => join(openArtifactHome(), 'requests'),
-  harnesses: (): string => join(openArtifactHome(), 'harnesses'),
-  sessions: (): string => join(openArtifactHome(), 'sessions.json'),
-  logs: (): string => join(openArtifactHome(), 'logs'),
+  requests: (): string => join(openArtifactsHome(), 'requests'),
+  harnesses: (): string => join(openArtifactsHome(), 'harnesses'),
+  sessions: (): string => join(openArtifactsHome(), 'sessions.json'),
+  logs: (): string => join(openArtifactsHome(), 'logs'),
   /** The daemon's log (runtime installs and switches are written there too). */
-  daemonLog: (): string => join(openArtifactHome(), 'logs', 'daemon.log'),
-  trash: (): string => join(openArtifactHome(), 'trash'),
-  thumbnails: (): string => join(openArtifactHome(), 'thumbnails'),
-  servers: (): string => join(openArtifactHome(), 'servers'),
+  daemonLog: (): string => join(openArtifactsHome(), 'logs', 'daemon.log'),
+  trash: (): string => join(openArtifactsHome(), 'trash'),
+  thumbnails: (): string => join(openArtifactsHome(), 'thumbnails'),
+  servers: (): string => join(openArtifactsHome(), 'servers'),
   /** Cloud remotes and their tokens (`remotes.json`, mode 0600). */
-  remotes: (): string => join(openArtifactHome(), 'remotes.json'),
+  remotes: (): string => join(openArtifactsHome(), 'remotes.json'),
   /** The share service's device tokens, by endpoint (mode 0600; `web-share.ts`). */
-  shareAccounts: (): string => join(openArtifactHome(), 'share-accounts.json'),
+  shareAccounts: (): string => join(openArtifactsHome(), 'share-accounts.json'),
   /** First shares created at the share service and not committed yet: deleted at the next start (`web-share.ts`). */
-  sharePending: (): string => join(openArtifactHome(), 'share-pending.json'),
+  sharePending: (): string => join(openArtifactsHome(), 'share-pending.json'),
   /** Shares that ended without this computer stopping them (taken down, stopped elsewhere), by artifact (`web-share.ts`). */
-  shareEnded: (): string => join(openArtifactHome(), 'share-ended.json'),
+  shareEnded: (): string => join(openArtifactsHome(), 'share-ended.json'),
   /** Install-time cloud presets for machines that cannot set environment variables (`preset.json`, read at start). */
-  preset: (): string => join(openArtifactHome(), 'preset.json'),
-  /** The installed types (`types install`): `$OPEN_ARTIFACT_INSTALLED_TYPES`, else `<home>/types`. */
-  installedTypes: (): string => resolve(expandHome(process.env.OPEN_ARTIFACT_INSTALLED_TYPES || join(openArtifactHome(), 'types'))),
+  preset: (): string => join(openArtifactsHome(), 'preset.json'),
+  /** The installed types (`types install`): `$OPEN_ARTIFACTS_INSTALLED_TYPES`, else `<home>/types`. */
+  installedTypes: (): string => resolve(expandHome(process.env.OPEN_ARTIFACTS_INSTALLED_TYPES || join(openArtifactsHome(), 'types'))),
   /** Where each installed type came from (`types.json`, {@link InstalledTypesIndex}). */
-  typesIndex: (): string => join(openArtifactHome(), 'types.json'),
+  typesIndex: (): string => join(openArtifactsHome(), 'types.json'),
   /** Packages read for an install the person has not confirmed yet (the home page's preview), by sha256. */
-  typesStaging: (): string => join(openArtifactHome(), 'types-staging'),
+  typesStaging: (): string => join(openArtifactsHome(), 'types-staging'),
 };
 
 /** Creates a folder (and its parents) and returns it. */
@@ -177,9 +177,9 @@ export function realInside(root: string, full: string): boolean {
 
 /** A path under `root` that does not leave it. Throws `bad_path` on `..` and absolute paths. */
 export function inside(root: string, rel: unknown): string {
-  if (typeof rel !== 'string' || !rel || rel.includes('\0')) throw new OpenArtifactError('bad_path', `Not a usable path: ${JSON.stringify(rel)}`);
+  if (typeof rel !== 'string' || !rel || rel.includes('\0')) throw new OpenArtifactsError('bad_path', `Not a usable path: ${JSON.stringify(rel)}`);
   const clean = rel.replace(/\\/g, '/').replace(/^\/+/, '');
   const full = resolve(root, clean);
-  if (full !== root && !full.startsWith(root + sep)) throw new OpenArtifactError('bad_path', `${rel} leaves the artifact folder.`);
+  if (full !== root && !full.startsWith(root + sep)) throw new OpenArtifactsError('bad_path', `${rel} leaves the artifact folder.`);
   return full;
 }

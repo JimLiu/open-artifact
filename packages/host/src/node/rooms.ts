@@ -22,7 +22,7 @@
  *   here" or the Share panel's online list (its viewer carries no principal); the type server keeps its page
  *   read-only and standalone.
  *
- * The type server's `/__open-artifact/*` routes stay on its own loopback listener behind a random secret
+ * The type server's `/__open-artifacts/*` routes stay on its own loopback listener behind a random secret
  * (`action`, `internal`).
  */
 
@@ -31,9 +31,9 @@ import { stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
-import { ARTIFACT_ID, SHELL_PARAMS, shellPath, type OpenArtifactErrorCode, type TypeApiPresence, type TypeApiWakeResult } from '@open-artifact/protocol';
-import type { Viewer } from '@open-artifact/runtime/capabilities';
-import { createTypeServer, isTypeName, readArtifactTitle, type TypeApiLike, type TypeServer, type TypeServerHosting } from '@open-artifact/type-server';
+import { ARTIFACT_ID, SHELL_PARAMS, shellPath, type OpenArtifactsErrorCode, type TypeApiPresence, type TypeApiWakeResult } from '@openartifactsai/protocol';
+import type { Viewer } from '@openartifactsai/runtime/capabilities';
+import { createTypeServer, isTypeName, readArtifactTitle, type TypeApiLike, type TypeServer, type TypeServerHosting } from '@openartifactsai/type-server';
 import { AccessCache, refKey, type AccessCacheOptions, type PrincipalRef } from '../core/authz/access.ts';
 import type { Catalog } from '../core/catalog/catalog.ts';
 import { MCP_HARNESS, MCP_PRESENT_MS } from '../core/mcp/oauth.ts';
@@ -44,7 +44,7 @@ import { artifactOfContentHost, checkPageToken, contentOriginOf, pageTokenClaims
 import type { ArtifactRole, ArtifactRow, HostConfig, Principal } from '../core/types.ts';
 import { emitEvent, offerWake, type Plugins } from '../core/plugins/index.ts';
 import { artifactRef } from '../core/plugins/registry.ts';
-import { titleInHtml } from '@open-artifact/protocol';
+import { titleInHtml } from '@openartifactsai/protocol';
 import { readFile } from 'node:fs/promises';
 import { createFrameEngine, PAGE_TYPE, type FrameEngine, type PageNetwork, type SiteFrameTypes } from './frames.ts';
 import type { NodeSiteTypes } from './site-types.ts';
@@ -89,7 +89,7 @@ export interface HostRooms {
   /** The folder of an artifact: `<dataDir>/artifacts/<id>`. */
   rootOf(id: string): string;
   /**
-   * The page address the Shell frames for this principal, `<content origin>/<type>/<page token>/?open_artifact_shell=<app
+   * The page address the Shell frames for this principal, `<content origin>/<type>/<page token>/?open_artifacts_shell=<app
    * origin>` (as a daemon's `OpenResult.url`), the same without the parameter (`pageUrl`), and the token. Mints the token.
    */
   pageFor(artifact: ArtifactRow, principal: Principal, role: ArtifactRole): Promise<{ url: string; pageUrl: string; token: string }>;
@@ -104,9 +104,9 @@ export interface HostRooms {
   refreshAll(): Promise<void>;
   /** The principals that have a page of the artifact open now (each once). */
   connected(id: string): PrincipalRef[];
-  /** Calls an action of the embedded type server on behalf of the host (`/__open-artifact/actions/<name>`); the answer's JSON. */
+  /** Calls an action of the embedded type server on behalf of the host (`/__open-artifacts/actions/<name>`); the answer's JSON. */
   action(id: string, name: string, args: Record<string, unknown>): Promise<unknown>;
-  /** Another `/__open-artifact/<route>` of the type server (archive, close, list, health), as its raw answer. */
+  /** Another `/__open-artifacts/<route>` of the type server (archive, close, list, health), as its raw answer. */
   internal(route: string, init?: { method?: string; query?: Record<string, string>; body?: unknown }): Promise<Response>;
   /** What the type server calls back as its daemon (for tests and the Link layer). */
   readonly typeApi: TypeApiLike;
@@ -120,7 +120,7 @@ export interface HostRooms {
 }
 
 /** Host-side state on a page's viewer: who the page token named (not sent to the page: JSON leaves symbols out). */
-const PRINCIPAL = Symbol('open-artifact.host.principal');
+const PRINCIPAL = Symbol('open-artifacts.host.principal');
 type TaggedViewer = Viewer & { [PRINCIPAL]?: PrincipalRef };
 
 /** The principal a page connection's viewer stands for: the host's tag, else its kind and id (never `owner`). */
@@ -389,7 +389,7 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
   };
 
   const internal = async (route: string, init: { method?: string; query?: Record<string, string>; body?: unknown } = {}): Promise<Response> => {
-    const url = new URL(`__open-artifact/${route}`, internalUrl);
+    const url = new URL(`__open-artifacts/${route}`, internalUrl);
     for (const [key, value] of Object.entries(init.query ?? {})) url.searchParams.set(key, value);
     const post = init.body !== undefined;
     return fetch(url, {
@@ -498,7 +498,7 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
       if (!answer.ok) {
         const code = typeof body?.code === 'string' ? body.code : 'server_failed';
         const message = typeof body?.message === 'string' ? body.message : `The action ${name} failed (HTTP ${answer.status}).`;
-        throw httpError(code as OpenArtifactErrorCode, message, { status: answer.status });
+        throw httpError(code as OpenArtifactsErrorCode, message, { status: answer.status });
       }
       return body;
     },

@@ -1,6 +1,6 @@
 /**
  * The Link API: how a local daemon keeps artifacts in step with a cloud host
- * (`/api/open-artifact.link.*` on the host's app origin).
+ * (`/api/open-artifacts.link.*` on the host's app origin).
  *
  * Signing in (a device flow, as in RFC 8628):
  *
@@ -76,7 +76,7 @@ import type { ArtifactRole } from './type-server.ts';
 import type { ArtifactRequest, RequestState, WakeRequestItem, WakeThread } from './wake.ts';
 
 /** What every Link route's path starts with. */
-export const LINK_API_PREFIX = '/api/open-artifact.link.';
+export const LINK_API_PREFIX = '/api/open-artifacts.link.';
 
 /** Link API route names, after {@link LINK_API_PREFIX}. */
 export const LINK_ROUTES = {
@@ -187,7 +187,7 @@ export interface LinkSiteType {
  * On a type package's download (`link.types.archive`, the app origin's `types.package`): the publisher's account name,
  * percent-encoded, which `types install` names in the consent it shows. Their own words: shown as text, never trusted.
  */
-export const TYPE_PUBLISHER_HEADER = 'x-open-artifact-type-publisher';
+export const TYPE_PUBLISHER_HEADER = 'x-open-artifacts-type-publisher';
 
 /** `GET link.types.list`. */
 export interface LinkTypesResult {
@@ -195,7 +195,7 @@ export interface LinkTypesResult {
 }
 
 /**
- * The site's own type routes on its app origin (`/api/open-artifact.<route>`, a signed-in browser, never a Bearer
+ * The site's own type routes on its app origin (`/api/open-artifacts.<route>`, a signed-in browser, never a Bearer
  * token; writes from the app origin only), beside the type page {@link siteTypePagePath}:
  *
  * - `types` (`GET`) → {@link SiteTypesResult}: the types the person may list (`site` ones and their own; a site admin
@@ -342,7 +342,7 @@ export interface LinkTokenError {
 
 /** `GET link.hello` answer. */
 export interface LinkHello {
-  openArtifact: 1;
+  openArtifacts: 1;
   /** The host's version. */
   version: string;
   user: LinkUser;
@@ -481,9 +481,9 @@ export const DATA_REFRESH_EVENT = 'data-refresh';
 
 /**
  * The type server's reserved action a daemon calls to take a dashboard's live-data snapshot on this computer (never
- * offered to an agent, which cannot call `open-artifact.*` names): `{owner, queries?, clear?}` → {@link DataRefreshResult}.
+ * offered to an agent, which cannot call `open-artifacts.*` names): `{owner, queries?, clear?}` → {@link DataRefreshResult}.
  */
-export const DATA_REFRESH_ACTION = 'open-artifact.data.refresh';
+export const DATA_REFRESH_ACTION = 'open-artifacts.data.refresh';
 
 /** {@link DATA_REFRESH_ACTION}'s answer. */
 export interface DataRefreshResult {

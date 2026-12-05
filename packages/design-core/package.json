@@ -1,5 +1,5 @@
 {
-  "name": "@open-artifact/design-core",
+  "name": "@openartifactsai/design-core",
   "version": "0.22.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@open-artifact/dc": "0.22.0"
+    "@openartifactsai/dc": "0.22.0"
   },
   "license": "Apache-2.0"
 }

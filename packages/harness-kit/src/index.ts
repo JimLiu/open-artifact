@@ -1,5 +1,5 @@
 /**
- * `@open-artifact/harness-kit`: how an agent app connects to Open Artifact.
+ * `@openartifactsai/harness-kit`: how an agent app connects to Open Artifacts.
  *
  * `createHarness` is the whole adapter for most apps: it finds or starts the daemon, keeps the Harness API
  * connection, hands messages to sessions and pages to the app's UI. `HarnessClient` is the connection under it, for an
@@ -9,7 +9,7 @@
  * puts a Shell page or the home page into the app's own UI: `embedArtifact`, `embedLibrary`).
  */
 
-export { api, daemonStartPlan, defaultDaemonBin, ensureDaemon, isOlderVersion, openArtifactHome, readDaemon, restartDaemon, startDaemonProcess, stopDaemon, type ApiOptions, type DaemonExitSource, type DaemonSpawn, type DaemonStart, type DaemonStartPlan, type EnsureDaemonOptions, type RestartDaemonOptions, type RestartDaemonResult, type StopDaemonOptions } from './daemon.ts';
+export { api, daemonStartPlan, defaultDaemonBin, ensureDaemon, isOlderVersion, openArtifactsHome, readDaemon, restartDaemon, startDaemonProcess, stopDaemon, type ApiOptions, type DaemonExitSource, type DaemonSpawn, type DaemonStart, type DaemonStartPlan, type EnsureDaemonOptions, type RestartDaemonOptions, type RestartDaemonResult, type StopDaemonOptions } from './daemon.ts';
 export {
   LEGACY_PROTOCOLS,
   RUNTIME_ENTRY,
@@ -59,14 +59,14 @@ export {
   type WakeAnswer,
 } from './harness.ts';
 /** The shapes of `sample.create` (a page's model round answered by the app's own model). */
-export type { AdapterSampleCaps, HarnessSampleCancel, HarnessSampleCreateParams, HarnessSampleCreateResult, HarnessSampleDelta, SampleRoundStop, SampleTokenUsage, SampleToolCall, SampleToolSpec, SampleTurn } from '@open-artifact/protocol';
-export type { RuntimeStatus, RuntimeUpdateResult } from '@open-artifact/protocol';
+export type { AdapterSampleCaps, HarnessSampleCancel, HarnessSampleCreateParams, HarnessSampleCreateResult, HarnessSampleDelta, SampleRoundStop, SampleTokenUsage, SampleToolCall, SampleToolSpec, SampleTurn } from '@openartifactsai/protocol';
+export type { RuntimeStatus, RuntimeUpdateResult } from '@openartifactsai/protocol';
 export { MCP_REFUSAL_CODES, type McpCallContext, type McpOptions } from './mcp.ts';
-export type { HarnessMcpCallToolParams, HarnessMcpListToolsParams, HarnessMcpListToolsResult, HarnessMcpServer, PageMcpToolResult } from '@open-artifact/protocol';
+export type { HarnessMcpCallToolParams, HarnessMcpListToolsParams, HarnessMcpListToolsResult, HarnessMcpServer, PageMcpToolResult } from '@openartifactsai/protocol';
 /** The shapes of `session.start` and `session.models` (a new session of the app, and the models it can run on). */
-export type { SessionModelChoice, SessionModelEffort, SessionModelsResult, SessionStartParams, SessionStartResult } from '@open-artifact/protocol';
+export type { SessionModelChoice, SessionModelEffort, SessionModelsResult, SessionStartParams, SessionStartResult } from '@openartifactsai/protocol';
 /** A wake's structured copy: `source.requests[]` carry `userText` and `selectionSnapshot` (`wake.request.parts`). */
-export type { SelectionSnapshot, SelectionSnapshotItem, WakeSource, WakeSourceRequest } from '@open-artifact/protocol';
+export type { SelectionSnapshot, SelectionSnapshotItem, WakeSource, WakeSourceRequest } from '@openartifactsai/protocol';
 export { remoteGate, remotePolicyOf, type AllowRemote, type RemotePage, type RemotePagePolicy, type RemotePageRequest } from './embed/remote.ts';
 export { CONTEXT_HEADER, MAX_CONTEXT_CHARS, contextBlock, readContext, type ArtifactContext } from './context.ts';
 export { commands, installSkill, keepSkillInstalled, localSkill, renderSkill, type InstallSkillOptions, type InstallSkillResult } from './skill.ts';

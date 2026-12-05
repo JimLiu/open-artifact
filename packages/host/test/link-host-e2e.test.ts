@@ -20,8 +20,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
-import { LINK_API_PREFIX, type LinkArtifact, type LinkArtifactsResult, type LinkDeviceStart, type LinkFilesResult, type LinkHello, type LinkManifest, type LinkToken } from '@open-artifact/protocol';
-import { archiveEntries, writeZip } from '@open-artifact/type-server';
+import { LINK_API_PREFIX, type LinkArtifact, type LinkArtifactsResult, type LinkDeviceStart, type LinkFilesResult, type LinkHello, type LinkManifest, type LinkToken } from '@openartifactsai/protocol';
+import { archiveEntries, writeZip } from '@openartifactsai/type-server';
 import { APP_MAX_BODY_BYTES, appRouter, createAppHandler, type AppCtx } from '../src/core/app/index.ts';
 import type { Catalog } from '../src/core/catalog/catalog.ts';
 import { parseConfig } from '../src/core/config.ts';
@@ -99,13 +99,13 @@ describe('Link on a Node host, end to end', () => {
     fetch(link(name), { method: 'POST', headers: bearer(token, { 'content-type': 'application/json' }), body: JSON.stringify(body) });
 
   before(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'open-artifact-host-link-e2e-'));
+    dir = await mkdtemp(join(tmpdir(), 'open-artifacts-host-link-e2e-'));
     const assets = join(dir, 'assets');
     await mkdir(join(assets, 'editors', 'whiteboard', 'assets'), { recursive: true });
     await writeFile(join(assets, 'editors', 'whiteboard', 'index.html'), '<!doctype html><html><head><script src="./assets/index-Ab12Cd34.js"></script></head><body></body></html>');
     await writeFile(join(assets, 'editors', 'whiteboard', 'assets', 'index-Ab12Cd34.js'), '/* editor */');
     await mkdir(join(assets, 'shell'), { recursive: true });
-    await writeFile(join(assets, 'shell', 'index.html'), '<!doctype html><script>window.boot=/*__OPEN_ARTIFACT_BOOT__*/null;</script>');
+    await writeFile(join(assets, 'shell', 'index.html'), '<!doctype html><script>window.boot=/*__OPEN_ARTIFACTS_BOOT__*/null;</script>');
     await writeFile(join(assets, 'support.js'), '/* runtime */');
     const uiDir = join(dir, 'ui');
     await mkdir(join(uiDir, 'shell'), { recursive: true });
@@ -210,7 +210,7 @@ describe('Link on a Node host, end to end', () => {
     assert.equal((await rooms.typeApi.presence(id)).presence, 'online');
     // The Shell hears it too (its Library stream gets `artifacts/changed`) and reads the agent from the artifact.
     assert.deepEqual(agentChanges, [ada.id]);
-    const detail = (await (await fetch(`${app}/api/open-artifact.artifact?id=${id}`, { headers: { cookie } })).json()) as { agent?: { state: string } };
+    const detail = (await (await fetch(`${app}/api/open-artifacts.artifact?id=${id}`, { headers: { cookie } })).json()) as { agent?: { state: string } };
     assert.equal(detail.agent?.state, 'online');
 
     // A page is open (its socket starts the room's watcher).
@@ -248,11 +248,11 @@ describe('Link on a Node host, end to end', () => {
     // 8. Actions through call: a comment and its reply, a db write; a host-unsupported action is refused.
     const created = await call(port, 'POST', `${page.pageUrl}_api/comments/create`, { input: { anchor: '{"element":"linkpushed"}', label: 'Note', text: 'Looks good' } });
     assert.equal(created.status, 200, created.body);
-    const threads = (await (await post('call', access, { id, action: 'open-artifact.comments.read', args: {} })).json()) as { threads: Array<{ id: string }> };
+    const threads = (await (await post('call', access, { id, action: 'open-artifacts.comments.read', args: {} })).json()) as { threads: Array<{ id: string }> };
     assert.ok(threads.threads.length >= 1);
-    response = await post('call', access, { id, action: 'open-artifact.comments.reply', args: { thread_id: threads.threads[0]!.id, text: 'Done' } });
+    response = await post('call', access, { id, action: 'open-artifacts.comments.reply', args: { thread_id: threads.threads[0]!.id, text: 'Done' } });
     assert.equal(response.status, 200, await response.clone().text());
-    response = await post('call', access, { id, action: 'open-artifact.db.write', args: { writes: [{ op: 'set', path: 'elements/bycall', data: { type: 'note', x: 5, y: 5, text: 'By call', color: 'green' } }] } });
+    response = await post('call', access, { id, action: 'open-artifacts.db.write', args: { writes: [{ op: 'set', path: 'elements/bycall', data: { type: 'note', x: 5, y: 5, text: 'By call', color: 'green' } }] } });
     assert.equal(response.status, 200, await response.clone().text());
     assert.match(await readFile(join(rooms.rootOf(id), 'db', 'elements', 'bycall.json'), 'utf8'), /By call/);
     response = await post('call', access, { id, action: 'upload', args: { file: '/etc/hosts' } });

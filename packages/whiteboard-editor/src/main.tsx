@@ -2,7 +2,7 @@
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Toaster, TooltipProvider } from '@open-artifact/ui';
+import { Toaster, TooltipProvider } from '@openartifactsai/ui';
 import { App } from './App.tsx';
 import { guardComposingKeys } from './lib/composing-keys.ts';
 import { holdShellCover } from './services/boot.ts';

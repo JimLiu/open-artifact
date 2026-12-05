@@ -1,6 +1,6 @@
 /** The top bar's comments button: how many threads are open, and the list of every thread. */
-import { openCount } from '@open-artifact/editor-kit';
-import { ChromeButton, Tip } from '@open-artifact/editor-kit/react';
+import { openCount } from '@openartifactsai/editor-kit';
+import { ChromeButton, Tip } from '@openartifactsai/editor-kit/react';
 import { MessageSquare } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { setDocs, useDocs } from '../app/store.ts';

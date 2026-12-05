@@ -93,7 +93,7 @@ def tree_kill():
             fail("tree-kill: cannot open the stand-ins %s" % pids)
         (home / "daemon.json").write_text(json.dumps({"pid": pids[1]}))
         bridge.Bridge("x", {}, {}, lambda method, params: None,
-                      env={**os.environ, "OPEN_ARTIFACT_HOME": str(home)})._kill(shell)
+                      env={**os.environ, "OPEN_ARTIFACTS_HOME": str(home)})._kill(shell)
         if kernel.WaitForSingleObject(handles[0], 5000) != 0:
             fail("tree-kill: the bridge below the shell is still running")
         if kernel.WaitForSingleObject(handles[1], 0) == 0:

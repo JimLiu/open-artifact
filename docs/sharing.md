@@ -3,7 +3,7 @@
 [中文](sharing.zh-CN.md)
 
 Sharing gives one artifact a link that **anyone with the link** can open in a browser: they see it read-only, with no
-Open Artifact of their own and no account. The artifact stays on your computer; the share service keeps a copy of its
+Open Artifacts of their own and no account. The artifact stays on your computer; the share service keeps a copy of its
 files and serves them at the link until you stop sharing.
 
 This is not the same as [putting artifacts on a site](hosting.md): a site is a server you run, where people sign in,
@@ -32,20 +32,20 @@ and the library page mark an artifact that is shared to the web.
 ## Before the first share: sign in
 
 ```bash
-open-artifact account login            # opens the share service in your browser; approve this computer there
-open-artifact account login --no-browser   # prints the address and the code instead
-open-artifact account status           # who this computer is signed in as (--json for the details)
-open-artifact account logout           # forget the sign-in here and revoke it at the service
+open-artifacts account login            # opens the share service in your browser; approve this computer there
+open-artifacts account login --no-browser   # prints the address and the code instead
+open-artifacts account status           # who this computer is signed in as (--json for the details)
+open-artifacts account logout           # forget the sign-in here and revoke it at the service
 ```
 
-Signing in is per computer. The token the service gives is kept in `~/.agents/open-artifact/share-accounts.json`
+Signing in is per computer. The token the service gives is kept in `~/.agents/open-artifacts/share-accounts.json`
 (mode `0600`); it is never printed, logged or answered by any route. When the service says it is no longer valid
 (you revoked the computer in your account), it is forgotten and `account login` asks again.
 
 ## Share
 
 ```bash
-open-artifact share <id|url>
+open-artifacts share <id|url>
 ```
 
 The first time, the command says what will be sent and what is left out, then asks `Share it? [y/N]`:
@@ -64,7 +64,7 @@ and the command ends with the link.
 
 | Option | Means |
 | --- | --- |
-| `--no-copy` / `--copy` | Whether viewers may copy it into their own Open Artifact. |
+| `--no-copy` / `--copy` | Whether viewers may copy it into their own Open Artifacts. |
 | `--auto on` / `--auto off` | Update the share by itself 30 seconds after you stop changing the artifact, at most once a minute. Off by default. |
 | `--update` | Send a new revision now. Only files that changed are uploaded; the service keeps the rest. |
 | `--status` | Show the link, when it was last updated, and its settings. For a share the service took down, it asks the service again and says why, and whether it was restored. |
@@ -87,7 +87,7 @@ once). When the daemon starts again, a share whose files changed while it was of
 
 The share service can take a link down (for example after a report). The Share panel and `share <id> --status` say
 so, with the reason the service gives, and this computer remembers it across restarts until you share the artifact
-again. If the service later restores the share, sharing the artifact again (`open-artifact share <id>`, or Share in
+again. If the service later restores the share, sharing the artifact again (`open-artifacts share <id>`, or Share in
 the panel) sends its files to the same share, and the same link works again. Otherwise sharing it again makes a new
 link. A share stopped elsewhere (at the service's site or from another computer) always gets a new link.
 
@@ -95,12 +95,12 @@ link. A share stopped elsewhere (at the service's site or from another computer)
 
 | Key | Default | Means |
 | --- | --- | --- |
-| `share.endpoint` | `https://openartifact.net` | The share service. An `https` address; plain `http` only for this computer (`localhost`, `127.0.0.1`). |
+| `share.endpoint` | `https://open-artifacts.ai` | The share service. An `https` address; plain `http` only for this computer (`localhost`, `127.0.0.1`). |
 | `share.enabled` | `true` | `false` turns sharing to the web off on this computer: nothing new is shared or updated, the Share panel no longer offers it, and links already shared keep working. You can still stop them (`share <id> --stop`, or Stop in the panel), see them (`share list`) and read them again (`--refresh`). |
 
 ```bash
-open-artifact config set share.enabled false
-open-artifact config set share.endpoint https://share.example.com
+open-artifacts config set share.enabled false
+open-artifacts config set share.endpoint https://share.example.com
 ```
 
 ## Deleting a shared artifact
@@ -120,7 +120,7 @@ page, and writes each share, update, stop, settings change, sign-in and sign-out
 
 - You cannot share an artifact to the web, and must not try (no tool does it; the CLI refuses in your session).
 - When the person wants a web link, tell them to use **Share → Anyone with the link** on the artifact's page, or to run
-  `open-artifact share <id>` in their own terminal (`open-artifact account login` first if they have not signed in).
+  `open-artifacts share <id>` in their own terminal (`open-artifacts account login` first if they have not signed in).
 - Deleting a shared artifact does not take its link down: the delete answer says so (`web_share`). Tell the person; only
   they can stop it.
-- You may read the state: `open-artifact share <id> --status --json`.
+- You may read the state: `open-artifacts share <id> --status --json`.

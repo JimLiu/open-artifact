@@ -1,6 +1,6 @@
 /** The top bar's controls: Export and More, the keyboard shortcuts sheet, and ⌘/ or ? to open it. */
-import { isTextField } from '@open-artifact/editor-kit';
-import { isComposingKey } from '@open-artifact/ui/keys';
+import { isTextField } from '@openartifactsai/editor-kit';
+import { isComposingKey } from '@openartifactsai/ui/keys';
 import { provideAction } from '../app/actions.ts';
 import { fillSlot } from '../app/slots.ts';
 import { getDocs, setDocs } from '../app/store.ts';

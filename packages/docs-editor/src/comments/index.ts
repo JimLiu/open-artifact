@@ -2,8 +2,8 @@
  * Comments on the doc: threads on words, cells and paragraphs, drawn beside the text or listed all together; replies,
  * reactions, @mentions (the agent's takes the thread to it), links to a thread, and their keys and toolbar buttons.
  */
-import { watchAgentStatus } from '@open-artifact/editor-kit';
-import type { Peer } from '@open-artifact/runtime';
+import { watchAgentStatus } from '@openartifactsai/editor-kit';
+import type { Peer } from '@openartifactsai/runtime';
 import { MessageSquarePlus, SmilePlus } from 'lucide-react';
 import { provideAction } from '../app/actions.ts';
 import { provideSelectionAction } from '../app/selection-actions.ts';

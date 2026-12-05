@@ -1,5 +1,5 @@
 {
-  "name": "@open-artifact/motion-audio",
+  "name": "@openartifactsai/motion-audio",
   "version": "0.22.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@open-artifact/motion-core": "0.22.0"
+    "@openartifactsai/motion-core": "0.22.0"
   },
   "license": "Apache-2.0"
 }

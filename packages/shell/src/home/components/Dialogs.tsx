@@ -1,8 +1,8 @@
 /** The home page's dialogs (create, rename) and the undo bar after a delete. */
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import type { TypeView } from '@open-artifact/protocol';
-import { Button, Dialog, TextInput, cn } from '@open-artifact/ui';
+import type { TypeView } from '@openartifactsai/protocol';
+import { Button, Dialog, TextInput, cn } from '@openartifactsai/ui';
 import { t } from '../../lib/i18n.ts';
 import { createArtifact, renameArtifact, undoDelete } from '../actions.ts';
 import { createGroupOf, createGroups, type CreateGroup } from '../model.ts';

@@ -29,8 +29,8 @@
  *   guards on the Node host.
  */
 
-import { LINK_API_PREFIX, LINK_ROUTES, type LinkHello } from '@open-artifact/protocol';
-import { actionsOfType, isTypeName, TYPES } from '@open-artifact/type-server';
+import { LINK_API_PREFIX, LINK_ROUTES, type LinkHello } from '@openartifactsai/protocol';
+import { actionsOfType, isTypeName, TYPES } from '@openartifactsai/type-server';
 import {
   httpError,
   json,
@@ -51,7 +51,7 @@ import {
   type McpTypeService,
   type PageServices,
   type SiteTypeServices,
-} from '@open-artifact/host';
+} from '@openartifactsai/host';
 import { CLOUDFLARE_TYPE_MAX_BYTES, tooLargePackage } from './site-types.ts';
 import { PAGE_TITLE, PAGE_TYPE, type FrameBuild } from './frames.ts';
 import { LINK_EVENTS_PATH } from './hub.ts';
@@ -244,7 +244,7 @@ export function mcpTypesOf(entries: readonly TypeEntry[], frames?: FrameBuild | 
     const id = entry.id;
     if (!isTypeName(id)) continue;
     const manifest = isRecord(entry.manifest) ? entry.manifest : {};
-    const oa = isRecord(manifest.openArtifact) ? manifest.openArtifact : {};
+    const oa = isRecord(manifest.openArtifacts) ? manifest.openArtifacts : {};
     types.set(id, {
       skill: entry.skill ?? null,
       info: {

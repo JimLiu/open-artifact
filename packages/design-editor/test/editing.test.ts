@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { parseDcDocument } from '@open-artifact/dc';
+import { parseDcDocument } from '@openartifactsai/dc';
 import { applyOp } from '../src/lib/ops.ts';
 import { clipboardData, joinedPayload, payloadFromHtml, type ClipboardPayload, type ElementsPayload } from '../src/lib/clipboard-data.ts';
 import { combineSelection, flowDrop, marqueeHits, type MarqueeCandidate } from '../src/lib/gestures.ts';
@@ -86,7 +86,7 @@ describe('clipboard', () => {
 
   it('ignores foreign HTML', () => {
     assert.equal(payloadFromHtml('<p>from another app</p>'), null);
-    assert.equal(payloadFromHtml('<meta data-open-artifact-design="not base64!">'), null);
+    assert.equal(payloadFromHtml('<meta data-open-artifacts-design="not base64!">'), null);
   });
 });
 

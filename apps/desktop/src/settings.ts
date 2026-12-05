@@ -1,7 +1,7 @@
 import { errorInfo } from './errors.ts';
 import type { Log } from './types.ts';
 /**
- * The app's own settings: one JSON file in Electron's `userData` folder (`settings.json`), not in the Open Artifact
+ * The app's own settings: one JSON file in Electron's `userData` folder (`settings.json`), not in the Open Artifacts
  * home (they are this app's, not the library's). What the window remembers between runs: whether the sidebar is
  * collapsed, the look (`theme`: `system`, `light` or `dark`), the language (`locale`: `system`, `en` or `zh-CN`) and
  * where new artifacts go (`artifactsFolder`: an absolute folder, or empty for the library's own default), and desktop
