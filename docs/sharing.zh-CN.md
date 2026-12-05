@@ -45,7 +45,7 @@ open-artifacts share <id|url>
 
 | 选项 | 含义 |
 | --- | --- |
-| `--no-copy` / `--copy` | 是否允许看的人把它复制到自己的 Open Artifacts（页面上的[制作副本](#复制分享出来的作品)）。 |
+| `--no-copy` / `--copy` | 是否允许看的人把它复制到自己的 Open Artifacts（页面上的[复制一份](#复制分享出来的作品)）。 |
 | `--auto on` / `--auto off` | 你停止修改作品 30 秒后自动更新分享，最多每分钟一次。默认关闭。 |
 | `--update` | 现在发送一个新版本。只上传改过的文件，其余的服务会保留。 |
 | `--status` | 显示链接、上次更新时间和设置。分享被服务下架时，会重新询问服务，说明原因以及是否已经恢复。 |
@@ -63,7 +63,7 @@ open-artifacts share <id|url>
 
 ## 复制分享出来的作品
 
-分享允许复制时，它的页面上有**制作副本**（Make a copy）。它给出一段简短的提示，让人粘贴到装有 Open Artifacts 的 agent 应用里；提示里带着这个分享的复制链接 `https://openartifacts.net/a/<id>/copy`。agent 用它做出副本（`Artifact {action: "import", source: "<复制链接>"}`），副本会为用户打开。没有这类应用的人，仍然可以在“制作副本”里把文件下载为 `.zip`。
+分享允许复制时，它的页面上有**复制一份**（英文界面是 Make a copy）。它给出一段简短的提示，让人粘贴到装有 Open Artifacts 的 agent 应用里；提示里带着这个分享的复制链接 `https://openartifacts.net/a/<id>/copy`。agent 用它做出副本（`Artifact {action: "import", source: "<复制链接>"}`），副本会为用户打开。没有这类应用的人，仍然可以在“复制一份”里把文件下载为 `.zip`。
 
 在命令行里：
 

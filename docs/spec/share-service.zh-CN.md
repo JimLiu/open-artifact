@@ -74,7 +74,7 @@
 
 ## 复制链接
 
-所有者允许复制的分享有一个复制链接 `<分享页面>/copy`（`https://openartifacts.net/a/<id>/copy`，`<id>` 是 20 个 `[a-z0-9]` 字符）。分享页面上的**制作副本**（Make a copy）把它放在一段提示里，让人粘贴到装有 Open Artifacts 的 agent 应用里。没有 Open Artifacts 的人打开这个链接，会得到一段纯文本，说明它是什么、怎样做副本；Open Artifacts 读的是 `<分享页面>/copy.json`：
+所有者允许复制的分享有一个复制链接 `<分享页面>/copy`（`https://openartifacts.net/a/<id>/copy`，`<id>` 是 20 个 `[a-z0-9]` 字符）。分享页面上的**复制一份**（英文界面是 Make a copy）把它放在一段提示里，让人粘贴到装有 Open Artifacts 的 agent 应用里。没有 Open Artifacts 的人打开这个链接，会得到一段纯文本，说明它是什么、怎样做副本；Open Artifacts 读的是 `<分享页面>/copy.json`：
 
 ```json
 { "share": "<id>", "url": "<分享页面>", "title": "…", "type": "slides", "updated_at": "…",
