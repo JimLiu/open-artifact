@@ -144,6 +144,8 @@ describe("the frame, for the person viewing a page", { skip: skip() }, () => {
     await ctx.page.evaluate(`(window.Translator = ${translator('[shell] ')}, true)`);
     assert.ok(await ctx.page.waitFor(`${label} === 'Translate'`, 20000), `no Translate in the bar: ${await ctx.page.evaluate(label)}`);
     assert.match(String(await ctx.page.evaluate(`${button}.getAttribute('aria-label')`)), /^Translate to /);
+    const order = "[...document.querySelectorAll('header button')].map((b) => b.hasAttribute('data-translate-button') ? 'translate' : [b.textContent.trim(), b.getAttribute('aria-label')].includes('Share') ? 'share' : '').filter(Boolean).join(' ')";
+    assert.equal(await ctx.page.evaluate(order), 'translate share', 'Translate comes before Share in the bar');
     await clickOn(ctx.page, button, 'Translate');
     assert.ok(await ctx.page.waitFor(`${label} === 'Show original'`, 20000), `not translated: ${await ctx.page.evaluate(label)}`);
     assert.equal(await inPage("document.getElementById('first').textContent"), '[shell] Une soupe de légumes avec du pain frais et un peu de fromage.');

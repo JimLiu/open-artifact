@@ -165,10 +165,10 @@ export function TopBar() {
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {bar.peers ? <Peers /> : null}
+        <TranslateButton />
         {bar.history && !docs ? <HistoryButton /> : null}
         {bar.share ? <SharePanel /> : null}
         {bar.history && docs ? <HistoryButton /> : null}
-        <TranslateButton />
         {bar.comments ? <CommentsButton comments={comments} command={command} disabled={!commentsReady} readOnly={bar.comments === 'read'} /> : null}
         {bar.ask ? <AskButton /> : null}
         {bar.account && cloud ? <Account cloud={cloud} /> : null}
