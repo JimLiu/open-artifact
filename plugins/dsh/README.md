@@ -59,6 +59,12 @@ Up to 0.22 the plugin was `dsh-open-artifact`. It keeps working until you switch
 one last update, 0.23.0, after which it offers none (see [Switching from the `open-artifact` plugin](../README.md#switching-from-the-open-artifact-plugin)). To
 switch, remove `dsh-open-artifact` in Plugins, then add `dsh-open-artifacts` as above. Keep only one of the two.
 
+A plugin added from a folder of this repository (a `link:` to `plugins/dsh`, as in development) is not updated by DSH
+and has no bridge: once the checkout has the rename, its `cordis.patch.yml` names `dsh-open-artifacts`, and DSH, which
+still knows it as `dsh-open-artifact`, does not load it (no Open Artifacts page in the sidebar). Build the checkout
+(`npm install && npm run build`), remove `dsh-open-artifact` in Plugins and add the folder again: it comes back as
+`dsh-open-artifacts`.
+
 ## Settings
 
 | Setting | Default | |
