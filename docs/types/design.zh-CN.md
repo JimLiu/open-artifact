@@ -61,6 +61,8 @@ open-artifacts import https://claude.ai/artifact/<id>                      # 放
 open-artifacts import https://claude.ai/artifact/<id> --folder ./landing   # 放进你指定的文件夹
 ```
 
+不用 agent 的话，把链接粘贴到首页的**从链接导入**（`open-artifacts open`；Open Artifacts Desktop 里还有**文件 > 从链接导入…**），再点**复制一份**：副本放进你的 Open Artifacts 文件夹并打开。有素材没带过来时，对话框会在打开副本之前先说明是哪个，点**打开**再打开它。
+
 - 副本是这台电脑上的一个新 design 作品，按画布标题命名；交给 agent 做的话，它会为你打开。改它不会改动 claude.ai 上的任何东西。
 - 画布必须公开分享，也就是分享给任何拿到链接的人；否则副本会被拒绝（`not_found`）。请它的所有者这样分享一下。
 - 搬过来的：画布项目里的全部文件（画板、`canvas.json`、装在 `project/ds/` 下的设计系统），以及这些文件用到的上传素材（图片、字体、视频），它们会变成副本自己的上传。claude.ai 上已经没有的素材会被略过，答复里会写明是哪个。

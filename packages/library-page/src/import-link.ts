@@ -1,21 +1,26 @@
 /**
- * Importing an artifact shared to the web from its link: which pasted or dropped text is such a link (the share page's
- * Make a copy link, or the page's own address), and what the page says when a copy fails, by the daemon's error code.
- * No DOM or React here, so the tests run it in Node.
+ * Importing an artifact from its link: which pasted or dropped text is such a link (the link of an artifact shared to
+ * the web, from its page's Make a copy or the page's own address, or the link of a design canvas shared on claude.ai),
+ * and what the page says when a copy fails, by the daemon's error code. No DOM or React here, so the tests run it in
+ * Node.
  */
-import { parseWebShareCopyLink } from '@openartifactsai/protocol';
+import { importLinkKind } from '@openartifactsai/protocol';
 import type { Key, Translate } from './i18n.ts';
 import { errorCode } from './library/routes.ts';
 
 /** The longest text read as a link: a paste of a page of text is not one. */
 const MAX_LINK = 2048;
 
-/** The link in pasted or dropped text, trimmed, when it is the link of an artifact shared to the web; null otherwise. */
+/**
+ * The link in pasted or dropped text, trimmed, when the daemon copies from such a link (`importLinkKind`): an artifact's
+ * shared to the web, or a claude.ai artifact's (only a design canvas is copied; the daemon says so for another kind).
+ * Null otherwise.
+ */
 export function sharedLinkIn(text: string | null | undefined): string | null {
   const link = typeof text === 'string' ? text.trim() : '';
   // A URL parser drops tabs and line breaks inside an address; text with any space in it is not one link.
   if (!link || link.length > MAX_LINK || /\s/.test(link)) return null;
-  return parseWebShareCopyLink(link) ? link : null;
+  return importLinkKind(link) !== null ? link : null;
 }
 
 /** Whether a drag may carry such a link: it offers text (`text/uri-list` or `text/plain`) and no files, which stay the host's. */
@@ -54,9 +59,19 @@ const FAILURES: Record<string, Key> = {
   type_missing: 'importLink.typeMissing',
 };
 
-/** What the page says when a copy fails: the words for the daemon's code, else the failure's own words. */
-export function importFailure(error: unknown, t: Translate): string {
+/** The words for a code that means something else for a claude.ai link: its sharing, and the kinds a copy takes. */
+const CLAUDE_FAILURES: Record<string, Key> = {
+  not_found: 'importLink.claudeNotFound',
+  unsupported: 'importLink.unsupported',
+};
+
+/**
+ * What the page says when a copy from `link` fails: the words for the daemon's code (a claude.ai link's own for the
+ * codes it means something else by), else the failure's own words.
+ */
+export function importFailure(error: unknown, t: Translate, link?: string): string {
   const code = errorCode(error);
+  if (link !== undefined && Object.hasOwn(CLAUDE_FAILURES, code) && importLinkKind(link) === 'claude') return t(CLAUDE_FAILURES[code]!);
   if (Object.hasOwn(FAILURES, code)) return t(FAILURES[code]!);
   const message = error instanceof Error ? error.message : String(error);
   return t('importLink.failed', { message });

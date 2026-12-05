@@ -60,7 +60,8 @@ design canvas shared there (on `127.0.0.1`). `add` serves an artifact: its page 
 origin of its own on `127.0.0.1`, whose `/_f/current/` redirects to the live version (or answers `current`'s status:
 403 for one not shared publicly), whose `/_f/<ver>/_files.json` lists Claude's editor files beside the `project/` ones,
 and which serves each file and each upload (`/_blob/<id>`, 404 for one it does not have). It lists every request, and
-whether it carried a token or a cookie (`requests`). `claude-import.test.mjs` uses it. Nothing calls claude.ai.
+whether it carried a token or a cookie (`requests`). `claude-import.test.mjs` and `library-import-link.test.mjs` use
+it. Nothing calls claude.ai.
 
 ## What is covered
 
@@ -604,10 +605,13 @@ whether it carried a token or a cookie (`requests`). `claude-import.test.mjs` us
 
 **Importing from a link on the home page** (`library-import-link.test.mjs`, Chrome only)
 
-- A real daemon from source in a temporary `OPEN_ARTIFACTS_HOME` and `HOME` on a free port, its `share.endpoint` the fake share service; a host connects with `createHarness` and makes a page, and the person shares it (`open-artifacts account login`, `open-artifacts share <id> --yes`). No agent makes the copies: the person does, on the daemon's `/`.
-- The library's **Import from link** opens a dialog whose input has the keyboard. **Make a copy** is off with no link; `hello` shows the hint ("This is not the link of an artifact shared to the web.") and keeps it off; the copy link turns it on, and Enter makes the copy: a new artifact with the page's file, byte for byte, and a marker with a new id, which opens in the page's place (`/a/<id>`). The daemon log has the audit line naming the link.
+- A real daemon from source in a temporary `OPEN_ARTIFACTS_HOME` and `HOME` on a free port, its `share.endpoint` the fake share service, beside the fake claude.ai (`lib/fake-claude-server.mjs`); a host connects with `createHarness` and makes a page, and the person shares it (`open-artifacts account login`, `open-artifacts share <id> --yes`). No agent makes the copies: the person does, on the daemon's `/`.
+- The library's **Import from link** opens a dialog whose input has the keyboard. **Make a copy** is off with no link; `hello` shows the hint ("This is not the link of an artifact shared to the web, or of a design canvas on claude.ai.") and keeps it off; the copy link turns it on, and Enter makes the copy: a new artifact with the page's file, byte for byte, and a marker with a new id, which opens in the page's place (`/a/<id>`). The daemon log has the audit line naming the link.
 - Copies turned off (`share <id> --no-copy`): the dialog says "Its owner does not allow copies of it." as an alert, the input has the keyboard again with the link in it, no file is read, nothing is added and the page stays on `/`. Escape closes the dialog.
 - A paste on the page with nothing focused: other text does nothing; the share page link (with spaces around it) opens the dialog with the link in it, Make a copy on. A click on the scrim closes it. The copy link dropped as `text/uri-list` (past a `#` comment line) opens it too, the page taking the drag and the drop; Cancel closes it.
+- With the built Design type (skipped without it), a canvas on claude.ai whose artboard names an upload the fake does not have: its link (with the `#page-…` fragment) turns Make a copy on with no hint, and the copy is made, but the dialog stays: a `role=status` paragraph says "Made a copy of “Spring Menu Poster”, but not everything came over:" and the daemon's note naming `/_blob/gone_1`, the input is off with the link in it, Open has the keyboard in Make a copy's place and Close in Cancel's, and the page is still on `/`. The import's answer (`copied_from` the page without its fragment, the note), the list (one new design, owned by nobody, in the person's Open Artifacts folder, with `project/canvas.json`; its card on the page) and the daemon log's audit line say what was copied. Enter on Open opens the copy (`/a/<id>`).
+- A slide deck on claude.ai: the dialog says "Only design canvases can be copied from claude.ai, and this is another kind of artifact." as an alert and gives the input back; a canvas whose content origin answers 403: "Nothing is shared publicly at this claude.ai link: its owner shares it only with people they chose, it is gone, or the link is wrong." Nothing is added to the list or to the Open Artifacts folder.
+- A claude.ai link pasted on the page opens the dialog with it, Make a copy on; Escape closes it and nothing was read from the fake claude.ai.
 
 **Copying a design canvas shared on claude.ai** (`claude-import.test.mjs`; the third case in Chrome)
 

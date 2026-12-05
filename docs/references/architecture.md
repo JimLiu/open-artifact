@@ -23,7 +23,7 @@ packages/daemon (local open-artifacts daemon, one per machine)
 
 | Package | Responsibility |
 | --- | --- |
-| `packages/protocol` | Shared TypeScript types, tool schemas (`Artifact`, `ArtifactData`, `ArtifactComments`), error codes, and Shell/page/daemon contracts. |
+| `packages/protocol` | Shared TypeScript types, tool schemas (`Artifact`, `ArtifactData`, `ArtifactComments`), error codes, and Shell/page/daemon contracts; `claude-link.ts` reads the links an artifact is copied from (`parseClaudeArtifactLink`, and `importLinkKind`: a share's copy link or a claude.ai link), for the daemon and the home page alike. |
 | `packages/daemon` | Local daemon: type registry, artifact library, tool handlers (`src/tools.ts`), MCP server (`src/mcp.ts`), MCP Apps (`src/mcp-app.ts`), Harness API, wake/nudge routing, remote link client. |
 | `packages/shell` | Global frame around every artifact (title bar, Share/Export panels, comments/history triggers, "Send to agent"), the library page the daemon serves at `/` (`src/home/library/`), and the older home bundle (`src/home/`), which only sites serve now. |
 | `packages/runtime` | `window.openartifacts` capability API exposed to editor pages (files, uploads, user session, agent channel, presence, downloads, history). |
@@ -31,7 +31,7 @@ packages/daemon (local open-artifacts daemon, one per machine)
 | `packages/server-sdk` | Shared server primitives and frame-host support used by `type-server` and hosts; `./zip` (`src/zip.ts`) is the one zip reader and writer (archives, type packages, imports: `checkZip`, `unpackZip`, `zipBytes`, `archiveEntries`), which the daemon uses too; `./chrome` (`src/chrome.ts`) reaches and ends a headless Chrome (the snapshot camera, doc PDFs, Motion stills). |
 | `packages/live-store` | Real-time JSON document sync store shared by `whiteboard`, `data`, and `motion`. |
 | `packages/harness-kit` | The SDK an agent app builds its adapter on: `createHarness` (connect, start the newest compatible runtime, reconnect, sessions, tools, wakes, pages, `runtime.status()`/`runtime.update()`), `./embed` (Shell embedding in a renderer, no Node), `./testing` (a fake daemon that lists the real daemon's features). See `packages/harness-kit/README.md`. |
-| `packages/library-page` | The Open Artifacts library page (list, filters, new, rename/pin/delete, update panel, release notes, and the settings view: Models, Access & limits, Usage, Types, About) as a React component a host mounts. Hosts give it their routes and app through interfaces (`PageApi`, `PageHost`, `PageEnv`; `PageEnv.settings`, a `SettingsApi`, carries the settings view's calls; the optional `PageApi.importLink`, a copy of an artifact shared to the web from its link through `artifacts.import`'s `{ url }`, turns on Import from link, its errors carrying the daemon's code as `RouteError`), map its `--oa-page-*` tokens, and set `theme`/`platform` on its root. `./library` is the DOM-free half (route shapes, changelog parsing, the settings view's route table `SETTINGS_ROUTES` and `settingsRouteOf`); `./settings` is the settings view's DOM-free logic. Private, bundled into the DSH plugin's `lib/client.js`, into Open Artifacts Desktop's window page (its home tab, with `searchButton`/`createButton` off, `tileGroups` for the blank and agent groups, and `settingsSections` adding its own sections), and into the daemon's library page (`packages/shell/src/home/library/`, with `createSession` off, its New menu listing the types only; served at `/` and at `/_open-artifacts/home/library/`, which MCP Apps views such as Antigravity's sidebar frame). See `packages/library-page/README.md`. |
+| `packages/library-page` | The Open Artifacts library page (list, filters, new, rename/pin/delete, update panel, release notes, and the settings view: Models, Access & limits, Usage, Types, About) as a React component a host mounts. Hosts give it their routes and app through interfaces (`PageApi`, `PageHost`, `PageEnv`; `PageEnv.settings`, a `SettingsApi`, carries the settings view's calls; the optional `PageApi.importLink`, a copy of an artifact shared to the web or of a design canvas shared on claude.ai from its link through `artifacts.import`'s `{ url }`, turns on Import from link, its answer carrying the daemon's `notes` on what a copy left out (`ImportedArtifact`, made by `importedView`; the dialog says them before the copy opens) and its errors the daemon's code as `RouteError`), map its `--oa-page-*` tokens, and set `theme`/`platform` on its root. `./library` is the DOM-free half (route shapes, changelog parsing, the settings view's route table `SETTINGS_ROUTES` and `settingsRouteOf`); `./settings` is the settings view's DOM-free logic. Private, bundled into the DSH plugin's `lib/client.js`, into Open Artifacts Desktop's window page (its home tab, with `searchButton`/`createButton` off, `tileGroups` for the blank and agent groups, and `settingsSections` adding its own sections), and into the daemon's library page (`packages/shell/src/home/library/`, with `createSession` off, its New menu listing the types only; served at `/` and at `/_open-artifacts/home/library/`, which MCP Apps views such as Antigravity's sidebar frame). See `packages/library-page/README.md`. |
 | `packages/model-gateway` | The model gateway behind the page capability `sample` and the editor runtime's `sample`: the key-source providers (`models.json`), the command-line sources (`cliSources()`, a profile's `generate`), the round loop with page tools (sent as tools, or described in text), the framing around the page's prompt, the limits and the answer cache. The daemon runs it; on a site the Shell runs its browser-safe pieces with the viewer's key. Private; `./testing` holds fake providers. |
 
 ### Artifact type packages
@@ -921,10 +921,11 @@ folder, a new id; `type_missing` when no type of this computer opens it), then a
 
 **A copy of a design canvas shared on claude.ai** (`packages/daemon/src/claude-artifact.ts`). Claude's design canvases
 keep the files of the `design` type (`project/canvas.json` and `.dc.html` artboards), so the same two ways in take
-their link: `packages/daemon/src/import-link.ts` tells a copy link from a claude.ai link (`importLinkOf`, else
-`invalid_argument`) and hands back either copy in one shape (`fetchLinkedCopy`: the archive, title, audit label,
-`copied_from`, `files`, `bytes`, `notes`), which `Daemon.importArchive` takes as above. `parseClaudeArtifactLink`
-takes `https://claude.ai/artifact/<id>` or `…/code/artifact/<id>` (query and fragment dropped; that page is
+their link, and so does the home page's Import from link: `packages/daemon/src/import-link.ts` tells a copy link from a
+claude.ai link (`importLinkOf`, on the protocol's `importLinkKind`, else `invalid_argument`) and hands back either copy
+in one shape (`fetchLinkedCopy`: the archive, title, audit label, `copied_from`, `files`, `bytes`, `notes`), which
+`Daemon.importArchive` takes as above. `parseClaudeArtifactLink` (`packages/protocol/src/claude-link.ts`, which the
+library page reads links with too) takes `https://claude.ai/artifact/<id>` or `…/code/artifact/<id>` (query and fragment dropped; that page is
 `copied_from`) or the content origin `https://<uuid>.frame.claudeusercontent.com/…`. `fetchClaudeCopy` reads the page
 without cookies; its `<html>` names the content origin (`data-frame-uuid`, `data-frame-uchost`), which must be exactly
 `https://<that uuid>.frame.claudeusercontent.com` (else `download_failed`, nothing read from it). On it, `/_f/current/`
@@ -946,7 +947,8 @@ failure writes nothing. Comments and the artifact's stored data (shown only to s
 audit line reads `audit: imported <claude.ai page> (version <ver>)`. Tests:
 `packages/daemon/test/claude-artifact.test.ts` (claude.ai and its content origins faked on `127.0.0.1`) and
 `e2e/claude-import.test.mjs` (`e2e/lib/fake-claude-server.mjs`: a canvas copied by the CLI and over `/mcp`, opened in
-the Shell with its artboards and uploads; a canvas not shared and a slide deck refused).
+the Shell with its artboards and uploads; a canvas not shared and a slide deck refused); the home page's import of one,
+its notes and its refusals in `e2e/library-import-link.test.mjs`.
 
 ## Harness API & agent-product integration
 

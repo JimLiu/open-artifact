@@ -61,6 +61,10 @@ open-artifacts import https://claude.ai/artifact/<id>                      # int
 open-artifacts import https://claude.ai/artifact/<id> --folder ./landing   # into a folder of your choice
 ```
 
+Without an agent, paste the link into **Import from link** on the home page (`open-artifacts open`; in Open Artifacts
+Desktop also **File > Import from Link…**) and choose **Make a copy**: the copy goes into your Open Artifacts folder and
+opens. When it leaves an upload out, the dialog says which before the copy opens, and **Open** opens it.
+
 - The copy is a new design artifact of this computer, named from the canvas's title; an agent opens it for you. Changing it changes nothing on claude.ai.
 - The canvas must be shared publicly, with anyone who has the link; otherwise the copy is refused (`not_found`). Ask its owner to share it that way.
 - What comes over: every file of the canvas's project (its artboards, `canvas.json`, installed design systems under `project/ds/`) and the uploads those files use (images, fonts, video), which become the copy's own uploads. An upload claude.ai no longer has is left out, and the answer names it.

@@ -4,7 +4,7 @@
  */
 import type { ChangelogReader, PageApi, SettingsApi } from '@openartifactsai/library-page';
 import { RouteError, type ChangelogAnswer } from '@openartifactsai/library-page/library';
-import { PATHS, type ArtifactList, type DeleteAnswer, type OpenAnswer, type PageArtifact } from '../shared/routes.ts';
+import { PATHS, type ArtifactList, type DeleteAnswer, type ImportedArtifact, type OpenAnswer, type PageArtifact } from '../shared/routes.ts';
 
 /** A route path as the page fetches it. */
 export const routeUrl = (path: string, params?: Record<string, string>): string =>
@@ -36,7 +36,8 @@ export const httpApi: PageApi = {
   update: (id, patch) => call<PageArtifact>(PATHS.update, { id }, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) }),
   remove: (id) => call<DeleteAnswer>(PATHS.delete, { id }),
   restore: (trash) => call<PageArtifact>(PATHS.restore, { trash }),
-  importLink: (link) => call<PageArtifact>(PATHS.importLink, {}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: link }) }),
+  // The copy, with the daemon's `notes` when it left something out (the route passes them on).
+  importLink: (link) => call<ImportedArtifact>(PATHS.importLink, {}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: link }) }),
   async saveThumbnail(id, version, jpeg) {
     const out = await call<{ thumbnail?: unknown }>(PATHS.thumbnail, { id, v: version }, {
       method: 'POST',

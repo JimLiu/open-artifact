@@ -13,7 +13,7 @@ import type { PageApi, PendingWindow } from './api.ts';
 import { NO_FILTERS, type Filters } from './filters.ts';
 import type { Translate } from './i18n.ts';
 import { importFailure, sharedLinkIn } from './import-link.ts';
-import type { OpenAnswer, PageArtifact, TypeTile } from './library/routes.ts';
+import type { ImportedArtifact, OpenAnswer, PageArtifact, TypeTile } from './library/routes.ts';
 
 /** Where the list stands. */
 export type LoadStatus = 'loading' | 'ready' | 'error';
@@ -35,11 +35,19 @@ export interface DialogState {
   id: string;
 }
 
-/** The dialog that imports an artifact shared to the web from its link: the link as typed, and why the last try failed. */
+/**
+ * The dialog that imports an artifact from its link: the link as typed, why the last try failed, and once a copy that
+ * left something out is made, the copy and what it left out.
+ */
 export interface ImportDialogState {
   link: string;
   /** The page's words for the last failure, while the dialog stayed open; '' before any. */
   error: string;
+  /**
+   * The copy made, while the dialog says what it left out (the daemon's sentences) before the person opens it: on the
+   * daemon's own page opening goes to the copy's page, where no notice would be seen. Left out until then.
+   */
+  done?: { artifact: PageArtifact; notes: readonly string[] };
 }
 
 /** What the store holds. */
@@ -118,9 +126,14 @@ export interface PageActions {
   closeImport(): void;
   /**
    * Makes a copy from the dialog's link. Done: the dialog closes, the list reloads, the copy opens as a card opens it,
-   * and a notice says so. Failed: the dialog says why, or a notice does when the dialog was closed.
+   * and a notice says so. Done, but the copy left something out: the list reloads and the dialog stays, saying what
+   * (its `done`), until the person opens the copy ({@link PageActions.openImported}) or closes it; when the dialog was
+   * closed meanwhile the copy opens and the notice says what. Failed: the dialog says why, or a notice does when the
+   * dialog was closed.
    */
   importLink(): Promise<void>;
+  /** Opens the copy the dialog says is made (its `done`) as a card opens it, and closes the dialog. */
+  openImported(): Promise<void>;
 }
 
 /** The store's whole shape. */
@@ -390,35 +403,55 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
 
       openImport(link) {
         if (typeof api.importLink !== 'function') return;
-        // While a copy runs the dialog shows that one, its input off: another link waits until it is done.
+        // While a copy runs the dialog shows that one, its input off: another link waits until it is done. A dialog
+        // that said a copy was made starts again.
         set({ importDialog: { link: get().importing ? copying : (link ?? ''), error: '' }, menuFor: null, dialog: null });
       },
       setImportLink(link) {
+        // A new link is a new import: the failure and a copy made before are put away.
         if (get().importDialog !== null) set({ importDialog: { link, error: '' } });
       },
       closeImport: () => set({ importDialog: null }),
 
       async importLink() {
         const link = sharedLinkIn(get().importDialog?.link);
-        if (get().importing || link === null || typeof api.importLink !== 'function') return;
+        if (get().importing || link === null || typeof api.importLink !== 'function' || get().importDialog?.done) return;
         copying = link;
         set({ importing: true, importDialog: { ...get().importDialog!, error: '' } });
-        let made: PageArtifact;
+        let made: ImportedArtifact;
         try {
           made = await api.importLink(link);
         } catch (error) {
-          const words = importFailure(error, t);
+          const words = importFailure(error, t, link);
           const open = get().importDialog;
           set({ importing: false, ...(open !== null ? { importDialog: { ...open, error: words } } : {}) });
           if (open === null) get().showToast(words, 'error');
           return;
         }
+        const { notes: left = [], ...artifact } = made;
+        const open = get().importDialog;
+        if (left.length && open !== null) {
+          // The dialog says what the copy left out before the copy opens: on the daemon's own page opening leaves the
+          // page, and a notice after it would never be seen.
+          set({ importing: false, importDialog: { link: open.link, error: '', done: { artifact, notes: left } } });
+          await get().reload();
+          return;
+        }
         set({ importing: false, importDialog: null });
         await get().reload();
-        const copy = get().artifacts.find((a) => a.id === made.id) ?? made;
+        const copy = get().artifacts.find((a) => a.id === artifact.id) ?? artifact;
         await get().open(copy);
         // Opening clears the notice, and says itself when it could not.
-        if (get().toast === null) get().showToast(t('importLink.done', { title: copy.title }));
+        if (get().toast === null) {
+          get().showToast(left.length ? t('importLink.doneNotesToast', { title: copy.title, notes: left.join(' ') }) : t('importLink.done', { title: copy.title }));
+        }
+      },
+
+      async openImported() {
+        const done = get().importDialog?.done;
+        if (done === undefined) return;
+        set({ importDialog: null });
+        await get().open(get().artifacts.find((a) => a.id === done.artifact.id) ?? done.artifact);
       },
 
       watchThumbnails() {

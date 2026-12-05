@@ -635,13 +635,30 @@ describe('what the home page may ask', () => {
     assert.equal(sent.length, 1);
   });
 
-  it('a link to import from is the link of an artifact shared to the web, trimmed; anything else is invalid_argument', () => {
+  it("a link to import from is the link of an artifact shared to the web or of a claude.ai artifact, trimmed; anything else is invalid_argument", () => {
     const page = 'https://openartifacts.net/a/abcdefghij0123456789';
     assert.equal(linkArg(` ${page}/copy\n`), `${page}/copy`);
     assert.equal(linkArg(page), page);
     assert.equal(linkArg('http://127.0.0.1:8787/a/abcdefghij0123456789/copy'), 'http://127.0.0.1:8787/a/abcdefghij0123456789/copy');
-    for (const bad of ['https://example.com/', 'http://openartifacts.net/a/abcdefghij0123456789', 'file:///a/abcdefghij0123456789', `${page}?${'x'.repeat(2100)}`, '', 7, null]) {
-      assert.throws(() => linkArg(bad), (error: unknown) => error instanceof LibraryError && error.code === 'invalid_argument', String(bad).slice(0, 60));
+    const canvas = 'https://claude.ai/artifact/Dzm1D2F2hB1Eg4wwGtfua2#page-dcb81aee8d83';
+    assert.equal(linkArg(` ${canvas} `), canvas);
+    assert.equal(linkArg('https://claude.ai/code/artifact/693e2d4e-459c-4f63-9946-2860cf8628cb'), 'https://claude.ai/code/artifact/693e2d4e-459c-4f63-9946-2860cf8628cb');
+    for (const bad of [
+      'https://example.com/',
+      'http://openartifacts.net/a/abcdefghij0123456789',
+      'http://claude.ai/artifact/Dzm1D2F2hB1Eg4wwGtfua2',
+      'https://claude.ai/artifact/abc',
+      'file:///a/abcdefghij0123456789',
+      `${page}?${'x'.repeat(2100)}`,
+      '',
+      7,
+      null,
+    ]) {
+      assert.throws(
+        () => linkArg(bad),
+        (error: unknown) => error instanceof LibraryError && error.code === 'invalid_argument' && error.message === 'This is not the link of an artifact shared to the web, or of a design canvas on claude.ai.',
+        String(bad).slice(0, 60),
+      );
     }
   });
 
@@ -683,6 +700,24 @@ describe('what the home page may ask', () => {
     assert.deepEqual(failureReply(failed), { ok: false, error: 'The person who shared it does not allow copies of it.', code: 'copy_not_allowed' });
     assert.deepEqual(failureReply(new LibraryError('not connected to Open Artifacts')), { ok: false, error: 'not connected to Open Artifacts' });
     assert.deepEqual(failureReply('down'), { ok: false, error: 'down' });
+  });
+
+  it("Import from link of a claude.ai canvas answers with the daemon's notes beside the copy; none when it sent none", async () => {
+    const link = 'https://claude.ai/artifact/Dzm1D2F2hB1Eg4wwGtfua2#page-dcb81aee8d83';
+    const note = 'An upload the canvas names is no longer on claude.ai, so the copy shows it missing: /_blob/gone_1.';
+    let notes: string[] | undefined = [note];
+    const fetchImpl: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({ id: 'art_canvas', title: 'Poster', type: 'design', root: '/x/poster', createdAt: '2026-12-01T00:00:00Z', files: 4, bytes: 900, copied_from: 'https://claude.ai/artifact/Dzm1D2F2hB1Eg4wwGtfua2', ...(notes ? { notes } : {}) }),
+        { status: 201, headers: { 'content-type': 'application/json' } },
+      );
+    const client = libraryClient({ state: () => ({ url: 'http://127.0.0.1:4891', token: 'secret' }), fetchImpl });
+    const made = await client.importLink(link);
+    assert.equal(made.id, 'art_canvas');
+    assert.equal(made.type, 'design');
+    assert.deepEqual(made.notes, [note]);
+    notes = undefined;
+    assert.equal('notes' in (await client.importLink(link)), false);
   });
 
   it("the settings view's routes are its table's, by name; never the runtime's update, which this app runs itself", () => {

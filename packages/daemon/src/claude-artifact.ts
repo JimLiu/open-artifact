@@ -24,30 +24,29 @@
  */
 
 import { createHash } from 'node:crypto';
-import { MEDIA_TYPES, OpenArtifactsError, isLoopbackHostName, webSharePathProblem, WEB_SHARE_UPLOADS_AT_ONCE } from '@openartifactsai/protocol';
+import {
+  CLAUDE_FRAME_DOMAIN,
+  CLAUDE_FRAME_UUID,
+  MEDIA_TYPES,
+  OpenArtifactsError,
+  isLoopbackHostName,
+  parseClaudeArtifactLink,
+  webSharePathProblem,
+  WEB_SHARE_UPLOADS_AT_ONCE,
+  type ClaudeArtifactLink,
+} from '@openartifactsai/protocol';
 import { zipBytes, type ArchiveEntry } from '@openartifactsai/server-sdk/zip';
 import { bodyOf, deadline, fetchFailure, plain, SHARE_COPY_ANSWER_MS, SHARE_COPY_FILE_MS, SHARE_COPY_LIMITS, type Deadline, type ShareCopyLimits } from './share-copy.ts';
 import { slugify } from './store.ts';
 
-/** claude.ai's own origin: its artifact pages. */
-export const CLAUDE_SITE = 'https://claude.ai';
-
-/** The domain of claude.ai's content origins: `<uuid>.frame.claudeusercontent.com`. */
-export const CLAUDE_FRAME_DOMAIN = 'frame.claudeusercontent.com';
+// The link's reading is the protocol's (claude-link.ts), which the home page runs too; these names stay for callers here.
+export { CLAUDE_FRAME_DOMAIN, CLAUDE_SITE, parseClaudeArtifactLink, type ClaudeArtifactLink } from '@openartifactsai/protocol';
 
 /** The type a copy of a Claude design canvas is of. */
 export const CLAUDE_DESIGN_TYPE = 'design';
 
 /** What to give instead of a link this is not. */
 export const CLAUDE_LINK_FIX = 'Give the link of a design canvas shared on claude.ai: https://claude.ai/artifact/<id>, as its Share menu copies it.';
-
-/** A link to an artifact of claude.ai. */
-export interface ClaudeArtifactLink {
-  /** The page the copy is of: the link without its query or fragment. */
-  pageUrl: string;
-  /** The content origin when the link is that origin; `null`: the page names it. */
-  frame: string | null;
-}
 
 /** A Claude design canvas downloaded and checked, ready to be imported. */
 export interface ClaudeCopy {
@@ -79,8 +78,6 @@ const PAGE_MAX = 4 * 1024 * 1024;
 /** The largest `_files.json` read. */
 const LISTING_MAX = 8 * 1024 * 1024;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const PAGE_ID = /^[A-Za-z0-9_-]{6,64}$/;
 const VERSION = /^[A-Za-z0-9._-]{1,128}$/;
 const BLOB_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** `/_blob/<id>` where a file names an upload; the id ends where its characters do. */
@@ -106,33 +103,6 @@ const EXTENSION_OF: ReadonlyMap<string, string> = (() => {
 
 /** A loopback address with plain http (tests). */
 const isLoopbackHttp = (url: URL): boolean => url.protocol === 'http:' && isLoopbackHostName(url.hostname);
-
-/**
- * Reads a link to an artifact of claude.ai: `https://claude.ai/artifact/<id>` or `https://claude.ai/code/artifact/<id>`
- * (with or without a trailing slash, any query or fragment ignored), or a page of its content origin
- * `https://<uuid>.frame.claudeusercontent.com`. Plain http only on a loopback host, as a page (tests). `null` for
- * anything else.
- */
-export function parseClaudeArtifactLink(link: string): ClaudeArtifactLink | null {
-  let url: URL;
-  try {
-    url = new URL(String(link).trim());
-  } catch {
-    return null;
-  }
-  if (url.username || url.password) return null;
-  if (url.protocol === 'https:' && url.hostname.endsWith(`.${CLAUDE_FRAME_DOMAIN}`)) {
-    const uuid = url.hostname.slice(0, -(CLAUDE_FRAME_DOMAIN.length + 1));
-    if (!UUID.test(uuid) || url.port) return null;
-    return { pageUrl: `${CLAUDE_SITE}/artifact/${uuid}`, frame: `https://${uuid}.${CLAUDE_FRAME_DOMAIN}` };
-  }
-  const page = url.protocol === 'https:' && url.hostname === 'claude.ai' && !url.port;
-  if (!page && !isLoopbackHttp(url)) return null;
-  const match = /^\/(code\/)?artifact\/([^/]+)\/?$/.exec(url.pathname);
-  const id = match?.[2];
-  if (!id || !PAGE_ID.test(id)) return null;
-  return { pageUrl: `${url.origin}/${match[1] ?? ''}artifact/${id}`, frame: null };
-}
 
 /** Reads a link to an artifact of claude.ai, or refuses it (`invalid_argument`). */
 export function claudeLinkOf(source: string): ClaudeArtifactLink {
@@ -202,7 +172,7 @@ async function frameOf(link: ClaudeArtifactLink, ms: number): Promise<string> {
     if (!origin || !isLoopbackHostName(origin.hostname) || origin.host !== host) throw badAnswer(`${link.pageUrl} names a content origin that is not on this computer (${plain(host)}).`);
     return origin.origin;
   }
-  if (!UUID.test(uuid) || host !== `${uuid}.${CLAUDE_FRAME_DOMAIN}`) {
+  if (!CLAUDE_FRAME_UUID.test(uuid) || host !== `${uuid}.${CLAUDE_FRAME_DOMAIN}`) {
     throw badAnswer(`${link.pageUrl} names a content origin that is not claude.ai's (${plain(host)}).`);
   }
   return `https://${host}`;

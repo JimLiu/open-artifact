@@ -24,10 +24,11 @@
  * settings view (SettingsView.tsx) in the same page; the store's `settings` says which section is on screen.
  *
  * With the host's `PageApi.importLink` the heading has Import from link: a dialog that makes a copy of an artifact
- * shared to the web from its link. A link pasted on the page (not into a field) or dropped on it opens the dialog with
- * the link in it; the person still starts the copy.
+ * shared to the web, or of a design canvas shared on claude.ai, from its link. A link pasted on the page (not into a
+ * field) or dropped on it opens the dialog with the link in it; the person still starts the copy. A copy that left
+ * something out keeps the dialog open, saying what, until the person opens the copy.
  */
-import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PageArtifact, TypeTile } from '../library/routes.ts';
 import { usePageEnv, useSessionTitle } from '../env.tsx';
 import { countByType, DATES, isFiltered, NO_FILTERS, NO_PROJECT, projectChoices, projectName, SHARINGS, SORTS, visibleArtifacts, type Filters, type ProjectChoice } from '../filters.ts';
@@ -470,18 +471,23 @@ function ImportDialog({ t }: { t: Translate }) {
   const setLink = usePage((s) => s.setImportLink);
   const close = usePage((s) => s.closeImport);
   const run = usePage((s) => s.importLink);
+  const openCopy = usePage((s) => s.openImported);
   const form = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const primary = useRef<HTMLButtonElement>(null);
+  const done = state?.done ?? null;
   // The input takes the keyboard, and again once a failed copy gives it back. While a copy runs the input and the
-  // button are disabled, so the form holds it: Escape still closes the dialog.
+  // button are disabled, so the form holds it: Escape still closes the dialog. A copy that left something out is made:
+  // the input is off and Open has it, so Enter opens the copy.
   useEffect(() => {
-    if (busy) form.current?.focus();
+    if (done !== null) primary.current?.focus();
+    else if (busy) form.current?.focus();
     else input.current?.focus();
-  }, [busy]);
+  }, [busy, done]);
   if (state === null) return null;
   const typed = state.link.trim();
   const valid = sharedLinkIn(typed) !== null;
-  const hint = typed !== '' && !valid;
+  const hint = typed !== '' && !valid && done === null;
   return (
     <Dialog label={t('importLink.title')} onClose={close} testId="import-link-dialog">
       <form
@@ -491,7 +497,8 @@ function ImportDialog({ t }: { t: Translate }) {
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (valid && !busy) void run();
+          if (done !== null) void openCopy();
+          else if (valid && !busy) void run();
         }}
       >
         <h2>{t('importLink.title')}</h2>
@@ -504,7 +511,7 @@ function ImportDialog({ t }: { t: Translate }) {
           placeholder={t('importLink.placeholder')}
           autoComplete="off"
           spellCheck={false}
-          disabled={busy}
+          disabled={busy || done !== null}
           {...(hint ? { 'aria-invalid': true, 'aria-describedby': 'oa-import-hint' } : {})}
           onChange={(event) => setLink(event.target.value)}
         />
@@ -518,12 +525,23 @@ function ImportDialog({ t }: { t: Translate }) {
             {state.error}
           </p>
         )}
+        {done !== null && (
+          <p className="oa-import-note" role="status" data-kind="notes">
+            {t('importLink.doneNotes', { title: done.artifact.title })}
+            {done.notes.map((note, index) => (
+              <Fragment key={index}>
+                {' '}
+                <span className="oa-import-left">{note}</span>
+              </Fragment>
+            ))}
+          </p>
+        )}
         <div className="oa-dialog-actions">
           <button type="button" className="oa-btn" onClick={close}>
-            {t('dialog.cancel')}
+            {t(done !== null ? 'dialog.close' : 'dialog.cancel')}
           </button>
-          <button type="submit" className="oa-btn" data-primary="true" disabled={!valid || busy}>
-            {t(busy ? 'importLink.copying' : 'importLink.copy')}
+          <button ref={primary} type="submit" className="oa-btn" data-primary="true" disabled={done === null && (!valid || busy)}>
+            {t(done !== null ? 'importLink.open' : busy ? 'importLink.copying' : 'importLink.copy')}
           </button>
         </div>
       </form>

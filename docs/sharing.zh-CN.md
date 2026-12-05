@@ -65,7 +65,7 @@ open-artifacts share <id|url>
 
 分享允许复制时，它的页面上有**复制一份**（英文界面是 Make a copy）。它给出一段简短的提示，让人粘贴到装有 Open Artifacts 的 agent 应用里；提示里带着这个分享的复制链接 `https://openartifacts.net/a/<id>/copy`。agent 用它做出副本（`Artifact {action: "import", source: "<复制链接>"}`），副本会为用户打开。没装 Open Artifacts 的人，也可以在“复制一份”里把文件下载为 `.zip`。
 
-不用 agent，也可以在首页（`open-artifacts open`，也就是 Open Artifacts Desktop 首页标签里的那个作品库页面）做副本：点**从链接导入**（作品库顶部的链接按钮；Desktop 里还有**文件 > 从链接导入…**），填上复制链接或分享页本身的地址，再点**复制一份**，副本就放进你的 Open Artifacts 文件夹并打开。在页面上（不在任何输入框里）粘贴这样的链接，或者把它拖到页面上，会打开同一个对话框并填好链接；不点“复制一份”就不会复制。副本做不成时，对话框里会说明原因；如果对话框已经关了，就用一条提示说明。
+不用 agent，也可以在首页（`open-artifacts open`，也就是 Open Artifacts Desktop 首页标签里的那个作品库页面）做副本：点**从链接导入**（作品库顶部的链接按钮；Desktop 里还有**文件 > 从链接导入…**），填上复制链接或分享页本身的地址，再点**复制一份**，副本就放进你的 Open Artifacts 文件夹并打开。claude.ai 上分享的设计画布链接也可以填（见[把 claude.ai 上的设计搬过来](types/design.zh-CN.md#把-claudeai-上的设计搬过来)）。在页面上（不在任何输入框里）粘贴这样的链接，或者把它拖到页面上，会打开同一个对话框并填好链接；不点“复制一份”就不会复制。副本做不成时，对话框里会说明原因；如果对话框已经关了，就用一条提示说明。副本有内容没带过来时（比如 claude.ai 上已经没有的素材），对话框会在打开副本之前先说明少了什么，点**打开**再打开它。
 
 在命令行里：
 
@@ -80,7 +80,7 @@ open-artifacts import https://openartifacts.net/a/<id> --folder ./deck    # 分�
 - 所有者关闭了复制（`copy_not_allowed`）、分享已停止（`not_found`）或分享服务下架了它（`removed`）时，会被拒绝。
 - 制作副本不需要账号，也不需要登录。发给服务的只有请求本身：没有令牌，没有 cookie。任何 `https` 的分享服务都可以；只有本机（`localhost`、`127.0.0.1`）可以用 `http`。
 
-`open-artifacts import` 还接受 claude.ai 上分享的设计画布的链接，这不经过分享服务：见[把 claude.ai 上的设计搬过来](types/design.zh-CN.md#把-claudeai-上的设计搬过来)。
+`open-artifacts import` 和首页的“从链接导入”还接受 claude.ai 上分享的设计画布的链接，这不经过分享服务：见[把 claude.ai 上的设计搬过来](types/design.zh-CN.md#把-claudeai-上的设计搬过来)。
 
 ## 设置
 

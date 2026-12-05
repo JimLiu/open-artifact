@@ -1,7 +1,7 @@
 /** The three sandboxed preloads expose data-only APIs, shared with their pages and IPC handlers. */
 import type { EmbedSavedState } from '@openartifactsai/harness-kit/embed';
 import type { AppUpdateAction, AppUpdateView } from './app-update.ts';
-import type { ArtifactList, DeleteAnswer, PageArtifact, SettingsCall } from '@openartifactsai/library-page';
+import type { ArtifactList, DeleteAnswer, ImportedArtifact, PageArtifact, SettingsCall } from '@openartifactsai/library-page';
 import type { ChangelogAnswer } from '@openartifactsai/library-page/library';
 import type { ArtifactWindowSnapshot } from './artifact-window.ts';
 import type { InstallOutcome, InstalledAppState, RebuildOptions } from './installed-app-types.ts';
@@ -229,8 +229,11 @@ export interface DesktopBridge {
     update(id: string, patch: { title?: string; pinned?: boolean }): Promise<Reply<PageArtifact>>;
     remove(id: string): Promise<Reply<DeleteAnswer>>;
     restore(trash: string): Promise<Reply<PageArtifact>>;
-    /** A copy of an artifact shared to the web, from its link; a failure carries the daemon's code. */
-    importLink(url: string): Promise<Reply<PageArtifact>>;
+    /**
+     * A copy of an artifact shared to the web or of a design canvas shared on claude.ai, from its link, with the
+     * daemon's `notes` when it left something out; a failure carries the daemon's code.
+     */
+    importLink(url: string): Promise<Reply<ImportedArtifact>>;
     create(type: string, title?: string): Promise<Reply<{ id: string; title: string }>>;
     capture(id: string, type: string): Promise<Reply<Uint8Array<ArrayBuffer>>>;
     saveThumbnail(id: string, version: string, jpeg: Uint8Array<ArrayBuffer>): Promise<Reply<string | null>>;

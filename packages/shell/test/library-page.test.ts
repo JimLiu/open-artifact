@@ -136,6 +136,20 @@ describe('library page: daemon API', () => {
       [['/api/open-artifacts.artifacts.import', 'POST']],
     );
     assert.deepEqual(bodyOf(calls[0]!), { url: 'https://openartifacts.net/a/abcdefghij0123456789/copy' });
+    assert.equal('notes' in made, false, 'a copy that left nothing out has no notes');
+  });
+
+  it("imports a claude.ai canvas: the daemon's notes come with the copy", async () => {
+    const link = 'https://claude.ai/artifact/Dzm1D2F2hB1Eg4wwGtfua2#page-dcb81aee8d83';
+    const note = 'An upload the canvas names is no longer on claude.ai, so the copy shows it missing: /_blob/gone_1.';
+    const { fetcher, calls } = fakeFetch({
+      'artifacts.import': { ...(artifact('canvas_1') as object), type: 'design', files: 4, bytes: 900, copied_from: 'https://claude.ai/artifact/Dzm1D2F2hB1Eg4wwGtfua2', notes: [note] },
+    });
+    const made = await daemonApi(fetcher).importLink!(link);
+    assert.equal(made.id, 'canvas_1');
+    assert.equal(made.type, 'design');
+    assert.deepEqual(made.notes, [note]);
+    assert.deepEqual(bodyOf(calls[0]!), { url: link });
   });
 
   it("throws the daemon's error code beside its words", async () => {

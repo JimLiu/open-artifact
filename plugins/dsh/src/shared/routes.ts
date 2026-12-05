@@ -4,7 +4,7 @@
  * Library API with its token and answer in the page's shapes, which are `@openartifactsai/library-page/library`'s
  * (re-exported here). No Node or DOM code here, so both bundles can import it.
  */
-export { isNewer, type ArtifactList, type DeleteAnswer, type OpenAnswer, type PageArtifact, type TypeTile } from '@openartifactsai/library-page/library';
+export { isNewer, type ArtifactList, type DeleteAnswer, type ImportedArtifact, type OpenAnswer, type PageArtifact, type TypeTile } from '@openartifactsai/library-page/library';
 
 /** The prefix of every route the page calls. */
 export const ROUTE_BASE = '/api/open-artifacts.artifacts';
@@ -46,8 +46,9 @@ export const PATHS = Object.freeze({
    */
   settings: `${ROUTE_BASE}.settings`,
   /**
-   * POST with `{ url }`: a copy of an artifact shared to the web, from its link, made where the daemon puts new ones
-   * (`artifacts.import`); the copy in the page shape ({@link PageArtifact}). A failure has the daemon's `code`.
+   * POST with `{ url }`: a copy of an artifact shared to the web or of a design canvas shared on claude.ai, from its
+   * link, made where the daemon puts new ones (`artifacts.import`); the copy in the page shape, with the daemon's
+   * `notes` when it left something out ({@link ImportedArtifact}). A failure has the daemon's `code`.
    */
   importLink: `${ROUTE_BASE}.import-link`,
 });

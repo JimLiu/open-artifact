@@ -68,6 +68,15 @@ export interface PageArtifact {
   viewUrl: string;
 }
 
+/**
+ * A copy made from a link (`PageApi.importLink`): the new artifact, and what the copy leaves out, in the daemon's
+ * sentences (its `artifacts.import` answer's `notes`: an upload a claude.ai canvas no longer has). Left out when the
+ * copy left nothing out.
+ */
+export interface ImportedArtifact extends PageArtifact {
+  notes?: readonly string[];
+}
+
 /** A type a new session can make one of: every installed, runnable type. */
 export interface TypeTile {
   id: string;

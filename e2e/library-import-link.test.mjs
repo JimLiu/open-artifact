@@ -1,6 +1,7 @@
-// Importing an artifact shared to the web from its link on the daemon's home page, in Chrome, with no agent: a real
-// daemon (`open-artifacts daemon run`, from source, a temporary OPEN_ARTIFACTS_HOME and HOME on a free port) against the
-// fake share service (`lib/fake-share-server.mjs`): nothing reaches the real one.
+// Importing an artifact from its link on the daemon's home page, in Chrome, with no agent: a real daemon
+// (`open-artifacts daemon run`, from source, a temporary OPEN_ARTIFACTS_HOME and HOME on a free port) against the fake
+// share service (`lib/fake-share-server.mjs`) and a fake claude.ai (`lib/fake-claude-server.mjs`): nothing reaches the
+// real ones.
 //
 // A page is shared the way a person shares it (`open-artifacts account login`, `open-artifacts share <id> --yes`).
 //
@@ -12,6 +13,18 @@
 //  (c) A share page link pasted on the page (nothing focused) opens the dialog with the link in it; text that is not
 //      such a link does nothing. The same link dropped on the page opens it too.
 //
+// With the built Design type (skipped without it), a design canvas shared on claude.ai:
+//
+//  (d) Its link (with the `#page-…` fragment the Share menu copies) turns Make a copy on; the copy leaves out an upload
+//      the fake does not have, so the dialog stays, saying so (`role=status`: the done words and the daemon's sentence
+//      naming `/_blob/<id>`), the input off and Open in Make a copy's place, with the keyboard. The list has the copy (a
+//      design, owned by nobody, `copied_from` the page without its fragment), and nothing opens until Enter on Open,
+//      which goes to the copy's `/a/<id>`.
+//  (e) A slide deck on claude.ai: the dialog says only design canvases are copied from there; a canvas its content
+//      origin refuses (403, not shared publicly): the dialog says nothing is shared publicly at the link. Nothing is
+//      written either time.
+//  (f) A claude.ai link pasted on the page opens the dialog with it.
+//
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -20,9 +33,10 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createHarness } from '@openartifactsai/harness-kit';
 import { findChrome, launch } from './lib/browser.mjs';
+import { startFakeClaudeServer } from './lib/fake-claude-server.mjs';
 import { startFakeShareServer } from './lib/fake-share-server.mjs';
 import { until } from './lib/http.mjs';
-import { browserOff, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
+import { browserOff, removeTmp, repoRoot, skipFor, tmpDir } from './lib/target.mjs';
 
 const CLI = path.join(repoRoot, 'packages', 'daemon', 'src', 'bin', 'open-artifacts.ts');
 const T = { timeout: 90000 };
@@ -36,6 +50,43 @@ const INPUT = `${DIALOG} input`;
 const PRIMARY = `${DIALOG} button[type=submit]`;
 const q = selector => `document.querySelector(${JSON.stringify(selector)})`;
 const PAGE_HTML = '<!doctype html><title>Launch notes</title><h1>Launch notes</h1><p>What ships this week.</p>\n';
+/** The claude.ai cases need the built Design type (what a canvas is copied as). */
+const NO_DESIGN = skipFor('design');
+/** What a copy from a link that fails is answered with; the tab reports it as a failed request. */
+const IMPORT_REFUSED = /HTTP 4\d\d: .*\/api\/open-artifacts\.artifacts\.import$/;
+
+/** A design canvas as claude.ai serves its `project/`: one artboard, which names an upload the fake does not have. */
+const CANVAS = {
+  'project/canvas.json': JSON.stringify({
+    v: 3,
+    title: 'Spring Menu Poster',
+    launch: { view: 'canvas' },
+    pages: [],
+    boards: { 'Main.dc.html': { x: 0, y: 0, w: 640, h: 400, title: 'Poster' } },
+    order: ['Main.dc.html'],
+    designSystems: [],
+  }),
+  'project/Main.dc.html': `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spring menu poster</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<div style="width: 640px; height: 400px; box-sizing: border-box; padding: 40px; background: #fbfbf8; font-family: Georgia, serif">
+<h1 id="headline" style="margin: 0; font-size: 44px">Spring menu</h1>
+<img id="gone" src="/_blob/gone_1" alt="Last year's menu" style="width: 48px; height: 48px">
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":640,"height":400}}'>
+class Component extends DCLogic {}
+</script>
+</body>
+</html>
+`,
+};
 
 function skip() {
   if (browserOff || !findChrome()) return 'no browser (E2E_BROWSER=0 or no Chrome)';
@@ -73,14 +124,17 @@ describe('importing a shared artifact from its link on the home page', { skip: s
 
   before(async () => {
     ctx.fake = await startFakeShareServer({ autoApprove: true });
+    ctx.claude = await startFakeClaudeServer();
     const root = tmpDir('library-import-link');
     ctx.root = root;
     ctx.home = path.join(root, 'oa-home');
     ctx.workspace = path.join(root, 'work');
     const userHome = path.join(root, 'user-home');
+    // The person's Open Artifacts folder, where a copy from a link goes.
+    ctx.homeWorkspace = path.join(root, 'home-workspace');
     for (const dir of [ctx.workspace, userHome, ctx.home]) fs.mkdirSync(dir, { recursive: true });
     // The share service is the fake: never the official one.
-    fs.writeFileSync(path.join(ctx.home, 'settings.json'), JSON.stringify({ share: { endpoint: ctx.fake.origin }, homeWorkspace: path.join(root, 'home-workspace') }, null, 2));
+    fs.writeFileSync(path.join(ctx.home, 'settings.json'), JSON.stringify({ share: { endpoint: ctx.fake.origin }, homeWorkspace: ctx.homeWorkspace }, null, 2));
     ctx.env = {
       ...process.env,
       HOME: userHome,
@@ -131,6 +185,7 @@ describe('importing a shared artifact from its link on the home page', { skip: s
     ctx.kill?.();
     if (ctx.kill) process.off('exit', ctx.kill);
     await ctx.fake?.close();
+    await ctx.claude?.close();
     removeTmp(ctx.root);
   });
 
@@ -163,6 +218,18 @@ describe('importing a shared artifact from its link on the home page', { skip: s
     assert.equal(response.status, 200);
     return ((await response.json()).artifacts ?? []).map(a => a.id);
   };
+
+  /** What the person's Open Artifacts folder holds at its top, where a copy's folder goes. */
+  const places = () => JSON.stringify(fs.existsSync(ctx.homeWorkspace) ? fs.readdirSync(ctx.homeWorkspace).sort() : null);
+
+  /** Fires a paste of `text` on the body of `page` (nothing focused), as the keyboard's paste does. */
+  const pasteOn = (page, text) =>
+    page.evaluate(`(() => {
+      document.activeElement?.blur?.();
+      const data = new DataTransfer();
+      data.setData('text/plain', ${JSON.stringify(text)});
+      return document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    })()`);
 
   /** A real click in the middle of the element `selector`. */
   const clickOn = async (page, selector) => {
@@ -206,7 +273,7 @@ describe('importing a shared artifact from its link on the home page', { skip: s
 
       // Text that is not such a link: a hint, and still off.
       await page.type('hello');
-      assert.ok(await page.waitFor(`${q('#oa-import-hint')}?.textContent === 'This is not the link of an artifact shared to the web.'`, 5000), 'the hint shows');
+      assert.ok(await page.waitFor(`${q('#oa-import-hint')}?.textContent === 'This is not the link of an artifact shared to the web, or of a design canvas on claude.ai.'`, 5000), 'the hint shows');
       assert.equal(await page.evaluate(`${q(INPUT)}.getAttribute('aria-invalid')`), 'true');
       assert.equal(await page.evaluate(`${q(PRIMARY)}.disabled`), true);
 
@@ -274,14 +341,7 @@ describe('importing a shared artifact from its link on the home page', { skip: s
     assert.ok(ctx.pageLink, 'the page is shared');
     const page = await ctx.browser.load(`${ctx.state.url}/`, { ready: LIBRARY, ignore: IGNORE });
     try {
-      /** Fires a paste of `text` on the body (nothing focused), as the keyboard's paste does. */
-      const paste = text =>
-        page.evaluate(`(() => {
-          document.activeElement?.blur?.();
-          const data = new DataTransfer();
-          data.setData('text/plain', ${JSON.stringify(text)});
-          return document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-        })()`);
+      const paste = text => pasteOn(page, text);
       assert.equal(await paste('just some words'), true, 'other text is left alone');
       await sleep(300);
       assert.equal(await page.evaluate(`!!${q(DIALOG)}`), false, 'no dialog for other text');
@@ -308,6 +368,133 @@ describe('importing a shared artifact from its link on the home page', { skip: s
       assert.ok(await page.waitFor(`${q(INPUT)}?.value === ${JSON.stringify(ctx.copyLink)}`, 5000), 'the dialog opens with the dropped link');
       await clickOn(page, `${DIALOG} button[type=button]`);
       assert.ok(await page.waitFor(`!${q(DIALOG)}`, 5000), 'Cancel closes the dialog');
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('(d) a claude.ai canvas that leaves an upload out: the dialog says so, and Open opens the copy', { ...T, skip: NO_DESIGN }, async () => {
+    const canvas = await ctx.claude.add({ files: CANVAS });
+    // The missing upload's 404, in the copy's page once it opens, is expected.
+    const page = await ctx.browser.load(`${ctx.state.url}/`, { ready: LIBRARY, ignore: [...IGNORE, /\/_blob\/gone_1/] });
+    try {
+      // The import's answer, as the page gets it: what the copy is of, and its notes.
+      await page.evaluate(`(() => {
+        window.__imports = [];
+        const fetched = window.fetch;
+        window.fetch = async (...args) => {
+          const response = await fetched(...args);
+          if (String(args[0]).includes('artifacts.import')) window.__imports.push(await response.clone().json());
+          return response;
+        };
+      })()`);
+      const before = await listed();
+      await openDialog(page);
+      await page.type(canvas.link);
+      assert.ok(await page.waitFor(`!${q(PRIMARY)}.disabled && !${q('#oa-import-hint')}`, 5000), 'Make a copy is on, no hint');
+      await page.press('Enter');
+
+      const NOTES = `${DIALOG} [role=status][data-kind=notes]`;
+      assert.ok(await page.waitFor(`!!${q(NOTES)}`, 30000), `the dialog says what was left out: ${await page.evaluate(`${q(DIALOG)}?.innerText`)}\n${ctx.daemonOut.slice(-2000)}`);
+      const said = await page.evaluate(`${q(NOTES)}.textContent`);
+      assert.ok(said.startsWith('Made a copy of “Spring Menu Poster”, but not everything came over:'), said);
+      assert.match(said, /no longer on claude\.ai/);
+      assert.match(said, /\/_blob\/gone_1/);
+      assert.equal(await page.evaluate(`${q(PRIMARY)}.textContent`), 'Open');
+      assert.equal(await page.evaluate(`${q(PRIMARY)}.disabled`), false);
+      assert.equal(await page.evaluate(`${q(`${DIALOG} button[type=button]`)}.textContent`), 'Close');
+      assert.ok(await page.waitFor(`document.activeElement === ${q(PRIMARY)}`, 5000), 'Open has the keyboard');
+      assert.equal(await page.evaluate(`${q(INPUT)}.disabled`), true, 'the input is off');
+      assert.equal(await page.evaluate(`${q(INPUT)}.value`), canvas.link, 'with the link in it');
+      assert.equal(await page.evaluate('location.pathname'), '/', 'nothing opened yet');
+
+      // The copy is in the library: a design owned by nobody, a copy of the page without its fragment.
+      const [answer] = await page.evaluate('window.__imports');
+      assert.equal(answer.copied_from, canvas.pageUrl);
+      assert.ok(answer.notes?.some(note => note.includes('/_blob/gone_1')), JSON.stringify(answer.notes));
+      const added = (await listed()).filter(id => !before.includes(id));
+      assert.deepEqual(added, [answer.id], 'one new artifact');
+      const copy = await artifact(answer.id);
+      assert.equal(copy.type, 'design');
+      assert.equal(copy.title, 'Spring Menu Poster');
+      assert.equal(copy.owner ?? null, null, 'owned by nobody');
+      assert.ok(copy.root.startsWith(ctx.homeWorkspace), `${copy.root} is in the person's Open Artifacts folder`);
+      assert.ok(fs.existsSync(path.join(copy.root, 'project', 'canvas.json')), "the canvas's files");
+      assert.ok(
+        await page.waitFor(`[...document.querySelectorAll('.oa-card[data-type=design] .oa-name')].some(e => e.textContent === 'Spring Menu Poster')`, 10000),
+        'the list on the page shows it',
+      );
+      assert.ok(fs.readFileSync(path.join(ctx.home, 'logs', 'daemon.log'), 'utf8').includes(`audit: imported ${canvas.pageUrl} (version ${canvas.version}) as ${answer.id} (design)`), 'the daemon log says what was copied');
+
+      // Enter on Open opens the copy in the page's place.
+      await page.press('Enter');
+      let at = '';
+      const moved = await until(async () => {
+        at = await page.evaluate('location.pathname').catch(() => '');
+        return at.replace(/\/$/, '') === `/a/${answer.id}`;
+      }, 30000);
+      assert.ok(moved, `the copy did not open: at ${at}`);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('(e) a slide deck on claude.ai, and a canvas not shared publicly: the dialog says why, and nothing is written', { ...T, skip: NO_DESIGN }, async () => {
+    const deck = await ctx.claude.add({
+      files: {
+        'project/deck.json': JSON.stringify({ title: 'Quarterly review', order: ['s1'] }),
+        'project/slides/s1.html': '<section class="slide"><h1>Quarter in review</h1></section>\n',
+      },
+    });
+    const hidden = await ctx.claude.add({ files: CANVAS, current: 403 });
+    const page = await ctx.browser.load(`${ctx.state.url}/`, { ready: LIBRARY, ignore: [...IGNORE, IMPORT_REFUSED] });
+    try {
+      const before = await listed();
+      const folders = places();
+      const ALERT = `${DIALOG} [role=alert]`;
+      await openDialog(page);
+      await page.type(deck.link);
+      assert.ok(await page.waitFor(`!${q(PRIMARY)}.disabled`, 5000), 'Make a copy is on');
+      await clickOn(page, PRIMARY);
+      assert.ok(
+        await page.waitFor(`${q(ALERT)}?.textContent === 'Only design canvases can be copied from claude.ai, and this is another kind of artifact.'`, 30000),
+        `the dialog says why: ${await page.evaluate(`${q(DIALOG)}?.innerText`)}`,
+      );
+      assert.ok(await page.waitFor(`!${q(INPUT)}.disabled && document.activeElement === ${q(INPUT)}`, 5000), 'the input has the keyboard again');
+      assert.equal(await page.evaluate(`${q(PRIMARY)}.textContent`), 'Make a copy');
+
+      await clearField(page);
+      await page.type(hidden.link);
+      assert.ok(await page.waitFor(`!${q(ALERT)} && !${q(PRIMARY)}.disabled`, 5000), 'a new link puts the failure away');
+      await clickOn(page, PRIMARY);
+      assert.ok(
+        await page.waitFor(
+          `${q(ALERT)}?.textContent === 'Nothing is shared publicly at this claude.ai link: its owner shares it only with people they chose, it is gone, or the link is wrong.'`,
+          30000,
+        ),
+        `the dialog says why: ${await page.evaluate(`${q(DIALOG)}?.innerText`)}`,
+      );
+      assert.deepEqual((await listed()).sort(), before.sort(), 'nothing was added');
+      assert.equal(places(), folders, 'no folder was written');
+      assert.equal(await page.evaluate('location.pathname'), '/');
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('(f) a claude.ai link pasted on the page opens the dialog with it', { ...T, skip: NO_DESIGN }, async () => {
+    const canvas = await ctx.claude.add({ files: CANVAS });
+    const page = await ctx.browser.load(`${ctx.state.url}/`, { ready: LIBRARY, ignore: IGNORE });
+    try {
+      assert.equal(await pasteOn(page, canvas.link), false, 'the page takes the paste');
+      assert.ok(await page.waitFor(`${q(INPUT)}?.value === ${JSON.stringify(canvas.link)}`, 5000), 'the dialog opens with the link');
+      assert.ok(await page.waitFor(`document.activeElement === ${q(INPUT)} && !${q(PRIMARY)}.disabled`, 5000), 'its input has the keyboard, Make a copy is on');
+      await page.press('Escape');
+      assert.ok(await page.waitFor(`!${q(DIALOG)}`, 5000), 'Escape closes it, nothing copied');
+      assert.deepEqual(ctx.claude.requests.filter(r => r.artifact === canvas.id), [], 'nothing was read from claude.ai');
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();

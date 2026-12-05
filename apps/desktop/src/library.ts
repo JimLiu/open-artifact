@@ -37,7 +37,8 @@ export interface LibraryResponses {
   'artifacts.delete': { deleted?: string; folderKept?: string };
   'artifacts.create': ArtifactView;
   'artifacts.add': ArtifactView;
-  'artifacts.import': ArtifactView;
+  /** With a `url`, `notes` when the copy left something out. */
+  'artifacts.import': ArtifactView & { notes?: string[] };
   'artifacts.relocate': ArtifactView;
   'artifacts.preview': { page_url?: string };
   'artifacts.thumbnail': { thumbnail?: string };
@@ -85,8 +86,8 @@ export type LibraryClient = ReturnType<typeof libraryClient>;
  * the link "Copy link" copies) carries nothing secret and is passed on as it is. The page's settings view reaches the
  * routes of its table (`SETTINGS_ROUTES`) the same way, by name, never `runtime.update`.
  */
-import { artifactList, deleteAnswer, pageView, SETTINGS_ROUTES, settingsRouteOf, type SettingsRoute } from '@openartifactsai/library-page/library';
-import { LIBRARY_ROUTES, builtinStartOf, parseWebShareCopyLink } from '@openartifactsai/protocol';
+import { artifactList, deleteAnswer, importedView, pageView, SETTINGS_ROUTES, settingsRouteOf, type SettingsRoute } from '@openartifactsai/library-page/library';
+import { LIBRARY_ROUTES, builtinStartOf, importLinkKind } from '@openartifactsai/protocol';
 import { artifactIdOf } from './navigation.ts';
 
 /** The harness this app is to the daemon: an artifact a session of it owns would be its own (it attaches none). */
@@ -128,11 +129,15 @@ export function patchArg(value: unknown) {
   return out;
 }
 
-/** A link the page sent to import from: the link of an artifact shared to the web, trimmed, or a throw (`invalid_argument`). */
+/**
+ * A link the page sent to import from, trimmed: the link of an artifact shared to the web, or of an artifact shared on
+ * claude.ai (`importLinkKind`; the daemon copies only a design canvas from there). Anything else is a throw
+ * (`invalid_argument`).
+ */
 export function linkArg(value: unknown) {
   const link = typeof value === 'string' ? value.trim() : '';
-  if (!link || link.length > LINK_MAX || !parseWebShareCopyLink(link)) {
-    throw new LibraryError('This is not the link of an artifact shared to the web.', { code: 'invalid_argument' });
+  if (!link || link.length > LINK_MAX || importLinkKind(link) === null) {
+    throw new LibraryError('This is not the link of an artifact shared to the web, or of a design canvas on claude.ai.', { code: 'invalid_argument' });
   }
   return link;
 }
@@ -273,13 +278,14 @@ export function libraryClient({ state, fetchImpl = fetch }: { state: () => { url
       return made;
     },
     /**
-     * "Import from link": a copy of an artifact shared to the web, from its link (checked by `linkArg` first), made
-     * where the daemon puts new ones (`artifacts.import` with its `url`). A failure carries the daemon's code.
+     * "Import from link": a copy of an artifact shared to the web, or of a design canvas shared on claude.ai, from its
+     * link (checked by `linkArg` first), made where the daemon puts new ones (`artifacts.import` with its `url`); with
+     * the daemon's `notes` when the copy left something out. A failure carries the daemon's code.
      */
     async importLink(url: string) {
       const made = await call(LIBRARY_ROUTES.import, { body: { url } });
       if (typeof made?.id !== 'string' || !made.id) throw new LibraryError('the daemon imported no artifact');
-      return pageView(made, HARNESS);
+      return importedView(made, HARNESS);
     },
     /** The artifact's folder was moved to `folder` (`artifacts.relocate`). */
     async relocate(id: string, folder: string) {

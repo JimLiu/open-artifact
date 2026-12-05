@@ -142,8 +142,9 @@ The window's page (`renderer/`, a React app bundled into `out/renderer/app.js`) 
   (About, Settings… `⌘,`, Services, Hide, Quit); File (New ▸ each type in the new dialog's two groups, New… `⌘N`,
   Open Folder… `⌘O` adds a folder that holds an artifact (`artifacts.add`), Import… `⇧⌘O` a `.zip` of one
   (`artifacts.import`), Import from Link… opens the home tab's dialog for the link of an artifact shared to the web
-  (the library page's Import from link; the page sends `{ url }` to `artifacts.import` over IPC as
-  `library:import-link`, and the copy goes where the daemon puts new ones, as Import…'s does), Show in Finder `⌥⌘R`,
+  or of a design canvas shared on claude.ai (the library page's Import from link; the page sends `{ url }` to
+  `artifacts.import` over IPC as `library:import-link`, the copy goes where the daemon puts new ones, as Import…'s
+  does, and the daemon's `notes` on what a copy left out come back with it, for the dialog to say), Show in Finder `⌥⌘R`,
   Move To…, Close Tab `⌘W`); Edit (the standard items, sent to the tab in
   front, or to the window's page while a dialog is over it); View (Reload Tab `⌘R`, Toggle Sidebar `⌃⌘S`, Actual
   Size, Zoom In and Out, Enter Full Screen `⌃⌘F`); Window (the standard items, Previous and Next Tab `⇧⌘[` `⇧⌘]`);

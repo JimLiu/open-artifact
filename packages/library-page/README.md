@@ -45,7 +45,7 @@ const store = createPageStore({ api, host, t });
 
 | Interface | Where it goes | What it is |
 | --- | --- | --- |
-| `PageApi` | `createPageStore({ api })`, `PageEnv.api` | The host's routes as functions: `list`, `open`, `preview`, `update` (title, pinned), `remove`, `restore`, `saveThumbnail`, `thumbnailUrl`, and `events` (library events; null where there are none), and optionally `importLink(link)` (a copy of an artifact shared to the web, from its link: see below). The answers are the `./library` shapes; a host's server makes them from the daemon's Library API with `artifactList`, `openAnswer`, `deleteAnswer` and `pageView`. |
+| `PageApi` | `createPageStore({ api })`, `PageEnv.api` | The host's routes as functions: `list`, `open`, `preview`, `update` (title, pinned), `remove`, `restore`, `saveThumbnail`, `thumbnailUrl`, and `events` (library events; null where there are none), and optionally `importLink(link)` (a copy of an artifact shared to the web or of a design canvas shared on claude.ai, from its link: see below). The answers are the `./library` shapes; a host's server makes them from the daemon's Library API with `artifactList`, `openAnswer`, `deleteAnswer`, `pageView` and `importedView`. |
 | `PageHost` | `createPageStore({ host })` | The app: `canCreate`, `create(type?)` (start a session, empty or to make one of `type`; the host decides what it says to the agent), `away`, `pendingWindow`, `show(answer, pending)` (show an opened artifact), `copy`, `visible`, and optionally `capture` (take a thumbnail of a page) and `storage` (where the layout choice is kept). |
 | `Translate` | `createPageStore({ t })`, `PageEnv.t` | The page's words. `translator(lookup)` wraps the host's locale lookup and falls back to the page's own words for a key it does not know. |
 | `ExternalStore<SessionsSnapshot>` | `PageEnv.sessions` | The host's conversation list (`ids`, `byId[id].title`), for the session titles a card and the search show. `EMPTY_SESSIONS` is none. |
@@ -75,17 +75,25 @@ call counts up `searchFocus` in `PageState`, so the page focuses it again even w
 ## Importing from a link
 
 With `PageApi.importLink`, the heading's Import from link button opens a dialog for the link of an artifact shared to
-the web: its copy link (`https://<share origin>/a/<id>/copy`) or the share page's own address, as
-`parseWebShareCopyLink` reads them (`sharedLinkIn` here). Make a copy calls `importLink(link)`, which sends `{ url }` to
-the daemon's `artifacts.import` and answers the new artifact as `pageView` makes it; the store then reloads the list,
-opens the copy as a card opens it, and says so in a notice. A link pasted on the page outside any field, or dropped on
-it as `text/uri-list` or `text/plain` (a drag carrying files is left to the host), opens the dialog with the link in
-it, and nothing is copied until the person chooses Make a copy. One copy runs at a time; the dialog may be closed
-meanwhile. A failure says the page's words for the daemon's error code (`importFailure`): the host's `importLink`
-throws a `RouteError` (from `./library`) whose `code` is the daemon's (`not_found`, `removed`, `copy_not_allowed`,
-`checksum_mismatch`, `too_large`, `type_missing`, `invalid_argument`), else its message is shown. In
-`PageActions`, `openImport(link?)`, `setImportLink`, `closeImport` and `importLink` run it; `PageState.importDialog`
-and `importing` are its state.
+the web (its copy link `https://<share origin>/a/<id>/copy`, or the share page's own address), or of a design canvas
+shared on claude.ai (`https://claude.ai/artifact/<id>`, with or without its `#page-…` fragment), as the protocol's
+`importLinkKind` reads them (`sharedLinkIn` here). Make a copy calls `importLink(link)`, which sends `{ url }` to the
+daemon's `artifacts.import` and answers the new artifact as `importedView` makes it (`ImportedArtifact`: `pageView`'s
+shape, with the daemon's `notes` when it sent any); the store then reloads the list, opens the copy as a card opens it,
+and says so in a notice. A copy that left something out (an upload a claude.ai canvas no longer has) has `notes`, the
+daemon's own sentences: the dialog then stays open in a done state (`importDialog.done`: the copy and its notes) that
+says what was left out, its input off, its primary button **Open** (`openImported()`, which opens the copy and closes
+the dialog) beside **Close**. It says so before the copy opens because on the daemon's own page opening leaves the
+page, where a notice would never be seen. When the dialog was closed while copying, the copy opens and the notice
+carries the notes. A link pasted on the page outside any field, or dropped on it as `text/uri-list` or `text/plain` (a
+drag carrying files is left to the host), opens the dialog with the link in it, and nothing is copied until the person
+chooses Make a copy. One copy runs at a time; the dialog may be closed meanwhile; a new link typed, or the dialog
+opened again, starts a new import. A failure says the page's words for the daemon's error code
+(`importFailure(error, t, link)`): the host's `importLink` throws a `RouteError` (from `./library`) whose `code` is the
+daemon's (`not_found`, `removed`, `copy_not_allowed`, `checksum_mismatch`, `too_large`, `type_missing`,
+`invalid_argument`, and for a claude.ai link `not_found` and `unsupported` in words of their own), else its message is
+shown. In `PageActions`, `openImport(link?)`, `setImportLink`, `closeImport`, `importLink` and `openImported` run it;
+`PageState.importDialog` and `importing` are its state.
 
 ## The settings view
 

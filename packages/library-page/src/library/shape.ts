@@ -3,7 +3,7 @@
  */
 import { webShareAccountUrl } from '@openartifactsai/protocol';
 import type { ArtifactView, TypeView } from '@openartifactsai/protocol';
-import type { ArtifactList, DeleteAnswer, OpenAnswer, PageArtifact, TypeTile } from './routes.ts';
+import type { ArtifactList, DeleteAnswer, ImportedArtifact, OpenAnswer, PageArtifact, TypeTile } from './routes.ts';
 
 /**
  * The version a thumbnail was taken at. The daemon names it either by the stamp itself or by a URL carrying it as `v`
@@ -43,6 +43,16 @@ export function pageView(a: Partial<ArtifactView>, harness: string): PageArtifac
     openable: !a.typeMissing,
     viewUrl: a.view_url ?? '',
   };
+}
+
+/**
+ * The import route's answer (`artifacts.import` with a `url`) as the page reads it: the copy ({@link pageView}), with
+ * the daemon's `notes` when it sent any (a list of sentences, only when not empty).
+ */
+export function importedView(a: Partial<ArtifactView> & { notes?: unknown }, harness: string): ImportedArtifact {
+  const view = pageView(a, harness);
+  const notes = Array.isArray(a.notes) ? a.notes.filter((note): note is string => typeof note === 'string' && note !== '') : [];
+  return notes.length ? { ...view, notes } : view;
 }
 
 /** The installed types a new session can make one of, as the page's tiles read them. */

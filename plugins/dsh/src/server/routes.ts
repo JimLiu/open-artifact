@@ -6,7 +6,7 @@
  */
 import { ensureDaemon, type EnsureDaemonOptions } from '@openartifactsai/harness-kit';
 import { LIBRARY_ROUTES, hostToShellOf, type ArtifactView, type DaemonState, type HostToShell, type TypeView } from '@openartifactsai/protocol';
-import { artifactList, deleteAnswer, openAnswer, pageView as shapeView, SETTINGS_ROUTES, settingsRouteOf, thumbnailStamp, type ChangelogAnswer, type PageArtifact } from '@openartifactsai/library-page/library';
+import { artifactList, deleteAnswer, importedView, openAnswer, pageView as shapeView, SETTINGS_ROUTES, settingsRouteOf, thumbnailStamp, type ChangelogAnswer, type PageArtifact } from '@openartifactsai/library-page/library';
 import { PATHS, SHELL_EVENT, type UpdateCheck } from '../shared/routes.ts';
 import type { DshRoute } from './dsh.ts';
 import type { HostOpens } from './host-open.ts';
@@ -203,11 +203,11 @@ export function registerRoutes(routes: RouteRegistry, options: RouteOptions = {}
     return json(pageView(await api<ArtifactView>(LIBRARY_ROUTES.restore, { body: { id: param(request, 'trash') } })));
   });
 
-  // Import from link: the link alone goes on, and the daemon checks it.
+  // Import from link: the link alone goes on, and the daemon checks it. Its `notes` (what the copy left out) come back.
   route(PATHS.importLink, ['POST'], async (request) => {
     const input = (await request.json().catch(() => null)) as { url?: unknown } | null;
     if (typeof input?.url !== 'string' || !input.url) return json({ error: 'A url is needed.', code: 'invalid_argument' }, 400);
-    return json(pageView(await api<ArtifactView>(LIBRARY_ROUTES.import, { body: { url: input.url } })));
+    return json(importedView(await api<ArtifactView & { notes?: unknown }>(LIBRARY_ROUTES.import, { body: { url: input.url } }), HARNESS));
   });
 
   route(PATHS.events, ['GET'], async (request) => {

@@ -101,9 +101,12 @@ copy also offers the files as a `.zip` to download, for someone without Open Art
 Without an agent, make the copy on the home page (`open-artifacts open`, the library page Open Artifacts Desktop shows
 as its home tab too). **Import from link** (the link button at the top of the library; in Desktop also **File > Import
 from Link…**) asks for the link, either the copy link or the share page's own address, and **Make a copy** makes the
-copy in your Open Artifacts folder and opens it. A link pasted on the page outside any field, or dragged onto it, opens
-the same dialog with the link in it; nothing is copied until you choose Make a copy. A copy that cannot be made says
-why in the dialog, or in a notice when the dialog was closed meanwhile.
+copy in your Open Artifacts folder and opens it. It takes the link of a design canvas shared on claude.ai too
+([Bring a design over from claude.ai](types/design.md#bring-a-design-over-from-claudeai)). A link pasted on the page
+outside any field, or dragged onto it, opens the same dialog with the link in it; nothing is copied until you choose
+Make a copy. A copy that cannot be made says why in the dialog, or in a notice when the dialog was closed meanwhile.
+When a copy leaves something out (an upload claude.ai no longer has), the dialog says what before the copy opens, and
+**Open** opens it.
 
 From the command line:
 
@@ -123,8 +126,9 @@ open-artifacts import https://openartifacts.net/a/<id> --folder ./deck    # the 
 - Making a copy needs no account and no sign-in. Only the requests themselves go to the service: no token, no cookie.
   Any `https` share service works; plain `http` only on this computer (`localhost`, `127.0.0.1`).
 
-`open-artifacts import` also takes the link of a design canvas shared on claude.ai, which does not go through a share
-service: see [Bring a design over from claude.ai](types/design.md#bring-a-design-over-from-claudeai).
+`open-artifacts import` and the home page's Import from link also take the link of a design canvas shared on
+claude.ai, which does not go through a share service: see
+[Bring a design over from claude.ai](types/design.md#bring-a-design-over-from-claudeai).
 
 ## Settings
 

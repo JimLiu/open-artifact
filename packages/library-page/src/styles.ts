@@ -177,6 +177,7 @@ export const PAGE_CSS = `
 .oa-import:focus{outline:none}
 .oa-dialog .oa-import-text{margin-bottom:14px}
 .oa-dialog .oa-import-note{margin-top:8px;font-size:13px;line-height:18px}
+.oa-dialog .oa-import-left{display:block;margin-top:4px}
 .oa-dialog input:disabled{color:var(--oa-page-text-tertiary)}
 .oa-btn{height:34px;padding:0 14px;border:0;border-radius:9px;background:var(--oa-page-hover-bg);color:var(--oa-page-text-primary);font:inherit;font-weight:500;cursor:pointer}
 .oa-btn:hover{background:color-mix(in srgb,var(--oa-page-text-primary) 12%,var(--oa-page-bg))}

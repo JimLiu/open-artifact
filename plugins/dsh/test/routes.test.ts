@@ -186,6 +186,24 @@ describe('routes', () => {
     assert.equal(seen[0]!.method, 'POST');
     assert.equal(seen[0]!.auth, `Bearer ${TOKEN}`);
     assert.deepEqual(JSON.parse(seen[0]!.body.toString()), { url: link });
+    assert.equal('notes' in made, false, 'no notes when the daemon sent none');
+  });
+
+  it("imports a claude.ai canvas: the daemon's notes come back beside the copy", async () => {
+    const link = 'https://claude.ai/artifact/Dzm1D2F2hB1Eg4wwGtfua2#page-dcb81aee8d83';
+    const note = 'An upload the canvas names is no longer on claude.ai, so the copy shows it missing: /_blob/gone_1.';
+    answers['/api/open-artifacts.artifacts.import'] = () => ({
+      status: 201,
+      json: { ...artifact('canvas1', { type: 'design' }), files: 4, bytes: 900, copied_from: 'https://claude.ai/artifact/Dzm1D2F2hB1Eg4wwGtfua2', notes: [note] },
+    });
+    const { call } = routesWith(TOKEN);
+    const response = await call(PATHS.importLink, { method: 'POST', body: JSON.stringify({ url: link }) });
+    assert.equal(response.status, 200);
+    const made = (await response.json()) as ReturnType<typeof pageView> & { notes?: string[] };
+    assert.equal(made.id, 'canvas1');
+    assert.equal(made.type, 'design');
+    assert.deepEqual(made.notes, [note]);
+    assert.deepEqual(JSON.parse(seen[0]!.body.toString()), { url: link });
   });
 
   it("answers a failed import with the daemon's code and status, and refuses a call with no url", async () => {

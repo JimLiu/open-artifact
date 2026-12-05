@@ -5,8 +5,8 @@
  * which the caller imports as it imports any archive.
  */
 
-import { OpenArtifactsError, parseWebShareCopyLink } from '@openartifactsai/protocol';
-import { fetchClaudeCopy, parseClaudeArtifactLink } from './claude-artifact.ts';
+import { importLinkKind, OpenArtifactsError } from '@openartifactsai/protocol';
+import { fetchClaudeCopy } from './claude-artifact.ts';
 import { fetchSharedCopy, plain } from './share-copy.ts';
 
 /** What to give instead of a link that is neither. */
@@ -32,10 +32,10 @@ export interface LinkedCopy {
   notes: string[];
 }
 
-/** Which kind of link `source` is, or a refusal (`invalid_argument`). */
+/** Which kind of link `source` is (`importLinkKind`, which the home page reads links with too), or a refusal (`invalid_argument`). */
 export function importLinkOf(source: string): 'share' | 'claude' {
-  if (parseWebShareCopyLink(source)) return 'share';
-  if (parseClaudeArtifactLink(source)) return 'claude';
+  const kind = importLinkKind(source);
+  if (kind) return kind;
   throw new OpenArtifactsError('invalid_argument', `${plain(source) || 'That'} is not a link Open Artifacts can copy an artifact from.`, { fix: IMPORT_LINK_FIX });
 }
 
