@@ -53,6 +53,7 @@ import { gotoCommand, placeOf } from './place.ts';
 import { onSamplePermission } from './sample-permission.ts';
 import { onSampleCall } from './site-sample.ts';
 import { useShell } from './store.ts';
+import { onTranslateStatus, onTranslateText, resetTranslation, startProbing } from './translate.ts';
 import { startViewChannel, viewSend } from './view-channel.ts';
 
 /** The `saved` message the host last got (JSON), so it hears only changes; `null` after a new `host_hello`. */
@@ -81,8 +82,8 @@ let leaving = false;
 /** Export requests waiting for `chrome_exports`, by id. */
 const exportsWaiting = new Map<string, (items: ChromeExportItem[]) => void>();
 let exportSeq = 0;
-/** `export_format` requests in flight, by request id: what the toast names. */
-const formatsWaiting = new Map<string, string>();
+/** `export_format` requests in flight, by request id: what the toast names, and whether it prints. */
+const formatsWaiting = new Map<string, { label: string; prints: boolean }>();
 /** The declared-host list for each `host_hello`, in order (`lib/host-origins.ts`). */
 const helloHosts = hostsForHellos();
 /** The page's last reported place, for a host that says hello later or asks for an unknown one. */
@@ -114,6 +115,7 @@ function clearReadyTimers(): void {
 /** A new document is coming into the frame: forget the old one's report and, unless `cover` is false, cover it. */
 function beginNavigation(cover = true): void {
   clearReadyTimers();
+  resetTranslation();
   hasReport = loaded = shown = leaving = false;
   if (cover) useShell.getState().setFrameLoading();
   else useShell.getState().setReport({});
@@ -140,6 +142,7 @@ export function attachFrame(element: HTMLIFrameElement | null, origin: string): 
   frame = element;
   pageOrigin = origin;
   if (element) beginNavigation();
+  else resetTranslation();
 }
 
 /**
@@ -214,7 +217,7 @@ export function runAction(id: string): void {
 export function exportFormat(entry: ExportEntry): void {
   if (entry.disabled) return;
   const request = exportRequestId();
-  formatsWaiting.set(request, entry.label);
+  formatsWaiting.set(request, { label: entry.label, prints: entry.prints });
   // A page that never answers leaves nothing behind.
   setTimeout(() => formatsWaiting.delete(request), 15 * 60_000);
   command({ cmd: 'export_format', request, format: entry.format, ...(entry.variant ? { variant: entry.variant } : {}) });
@@ -229,14 +232,16 @@ const EXPORT_FAILURE: Partial<Record<ChromeExportState, 'exportBusy' | 'exportUn
 /** `chrome_export`: forgets finished requests and says why one did not run. */
 function exportState(request: unknown, state: unknown, reason: unknown): void {
   if (typeof request !== 'string') return;
-  const label = formatsWaiting.get(request);
-  if (label === undefined) return;
+  const waiting = formatsWaiting.get(request);
+  if (waiting === undefined) return;
   if (state === 'started') return;
   formatsWaiting.delete(request);
-  const key = EXPORT_FAILURE[state as ChromeExportState];
-  if (!key) return; // done; declined is the person's own choice
+  const failed = EXPORT_FAILURE[state as ChromeExportState];
+  if (!failed) return; // done; declined is the person's own choice
+  // Printing has one way to fail that matters to the person: the page was not ready for paper.
+  const key = waiting.prints && failed !== 'exportBusy' ? 'printNotReady' : failed;
   const detail = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 200) : '';
-  toast.add({ title: t(key, { label }), ...(detail ? { description: detail } : {}) });
+  toast.add({ title: t(key, { label: waiting.label }), ...(detail ? { description: detail } : {}) });
 }
 
 /** Reloads the page's frame. */
@@ -432,6 +437,12 @@ function onPageMessage(message: PageToShell, event: MessageEvent): void {
     case 'chrome_export':
       exportState(message.request, message.state, message.reason);
       break;
+    case 'translate_status':
+      if (message.status && typeof message.status === 'object') onTranslateStatus(message.status, message.fresh === true);
+      break;
+    case 'translate_text':
+      onTranslateText(message.id, message.texts);
+      break;
     case 'sample_permission': {
       const id = message.id;
       void onSamplePermission(message.op, id, (state) => toPage({ openArtifacts: 'sample_permission_r', id, state }));
@@ -536,6 +547,8 @@ export function startBridge(): () => void {
   if (embedded && hello && !viaView) window.parent.postMessage(withLegacyEnvelope(hello), '*');
   // Exports the page's server saved: the declared host hears where.
   setSavedFileListener((path) => void toHost({ openArtifacts: 'saved_file', path }));
+  // Asks the page what language it is in, for the bar's Translate.
+  const stopProbing = startProbing(() => loaded && !!frame?.contentWindow);
   // The page's save state: the host hears each change (a page that loads again starts with none).
   lastSaved = null;
   const stopSaved = useShell.subscribe((state, previous) => {
@@ -543,6 +556,7 @@ export function startBridge(): () => void {
   });
   return () => {
     stopSaved();
+    stopProbing();
     stopView?.();
     viaView = false;
     setSavedFileListener(null);

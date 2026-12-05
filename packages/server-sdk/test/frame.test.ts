@@ -345,7 +345,8 @@ describe('frame-host', () => {
     assert.equal(wakes[0].id, ID);
     assert.equal(wakes[0].threads[0].id, threadId);
     assert.equal(wakes[0].threads[0].messages.at(-1).text, 'Also the title');
-    assert.equal(wakes[0].threads[0].pageContext, 'The selected item is the header');
+    // A page that still sends a note: it reaches neither the agent nor the saved thread.
+    assert.ok(!JSON.stringify(wakes[0]).includes('The selected item is the header'));
     assert.ok(!readFileSync(join(root, 'comments.json'), 'utf8').includes('The selected item is the header'));
     assert.equal((await action('open-artifacts.comments.read', {})).threads[0].agent.status, 'delivered');
 

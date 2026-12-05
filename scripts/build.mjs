@@ -154,8 +154,9 @@ async function buildShell() {
 
 /**
  * frame-host: the bin as one Node ESM file, and next to it client/ with the
- * scripts it serves (runtime.js in each page, sample.js loaded by a page's
- * first use("sample"), mcp.js by its first use("mcp"), shell.js in the inner
+ * scripts it serves (runtime.js and page.js in each page, review.js and
+ * translate.js loaded by page.js when the shell first asks for them, sample.js
+ * loaded by a page's first use("sample"), mcp.js by its first use("mcp"), shell.js in the inner
  * shell and mcp-shell.js by the inner shell's first connector call)
  * built from packages/server-sdk/src/frame/client/ as plain classic scripts,
  * and the inner shell's comment views (comments.js, comments.css: Vite).
@@ -178,7 +179,7 @@ async function buildFrame() {
     logLevel: 'warning',
   });
   await chmod(join(out, 'frame-host.mjs'), 0o755);
-  for (const name of ['runtime', 'shell', 'imports', 'sample', 'mcp', 'mcp-shell']) {
+  for (const name of ['runtime', 'page', 'review', 'translate', 'shell', 'imports', 'sample', 'mcp', 'mcp-shell']) {
     await esbuild({
       entryPoints: [join(src, `src/frame/client/${name}.ts`)],
       outfile: join(out, 'client', `${name}.js`),

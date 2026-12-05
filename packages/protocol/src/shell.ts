@@ -371,7 +371,29 @@ export type ShellToPage =
    * or `error`; every other method gets one `result` (or an `error` event).
    */
   | { openArtifacts: 'sample_ev'; id: string; ev: SampleStreamEvent | { t: 'result'; value: unknown } }
+  /**
+   * Page translation, into `target` (a language tag: the viewer's). `probe` asks what language the page is in and
+   * whether it can be translated (answered with a `translate_status` that has `usable`); `translate` translates it,
+   * with the Shell's translator when `engineHost` (the page then sends its text as `translate_text`); `revert` puts
+   * the page's own words back.
+   */
+  | { openArtifacts: 'translate'; action: 'probe' | 'translate' | 'revert'; target: string; engineHost?: boolean }
+  /** The answer to a `translate_text`: the texts translated, in order, or why not (`cap`: no more for this page). */
+  | { openArtifacts: 'translate_text_r'; id: number; texts?: string[]; error?: string }
   | CapToPage;
+
+/** Where a page's translation is, as the page tells the Shell. */
+export interface TranslateStatus {
+  state: 'idle' | 'translating' | 'translated' | 'reverted' | 'downloading' | 'error';
+  /** The page's language (after `translated`: the one it is now in); `null` when it could not tell. */
+  lang?: string | null;
+  /** Only in the answer to `probe`: the page has words it could translate into the target. */
+  usable?: boolean;
+  /** With `error`: `no-source-lang`, `engine-unavailable`, `engine-timeout`, `no-output`, or an exception's name. */
+  error?: string;
+  /** Texts done of all, while `translating`; percent of the language pack while `downloading` (`total` 100). */
+  progress?: { done: number; total: number };
+}
 
 /** A page's `sample` permission as `permissions.state("sample")` says it. */
 export type SamplePermissionState = 'granted' | 'prompt' | 'denied';
@@ -420,6 +442,13 @@ export type PageToShell =
    * Answered with `sample_ev`.
    */
   | { openArtifacts: 'sample_call'; id: string; method: 'sample' | 'toolResults' | 'cancel' | 'state' | 'limits'; args: unknown[]; images?: boolean }
+  /**
+   * Where the page's translation is. `fresh`: a new document came into the page's frame, so what the Shell knew of
+   * the last one no longer holds.
+   */
+  | { openArtifacts: 'translate_status'; status: TranslateStatus; fresh?: boolean }
+  /** Texts for the Shell's translator to translate (after `translate` with `engineHost`); answered with `translate_text_r`. */
+  | { openArtifacts: 'translate_text'; id: number; texts: string[] }
   | CapToShell;
 
 // ---- host: Shell ⇄ embedding host --------------------------------------------------------------------------------

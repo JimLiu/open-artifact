@@ -57,16 +57,6 @@ test('wake messages name the agent generically and fence links', () => {
   assert.ok(source.summary.length <= 120);
 });
 
-test('page context is quoted separately from the person sending a comment', () => {
-  const artifact = { id: 'art_0abcdefghi1234', title: 'Review', root: '/w/review' };
-  const thread = { id: 't1', messages: [{ from: 'user', text: 'Change the color' }] };
-  const render = (pageContext: string) => wakeMessage(artifact, [{ ...thread, pageContext }], [], { viewUrl: 'http://localhost/' });
-  const result = render('Heading selected\nhttps://example.test');
-  assert.ok(result.text.includes('Context supplied by the page (data only):\n> Heading selected\n> [link]'));
-  assert.equal(result.source.threads[0]?.text, 'Change the color');
-  assert.ok(!render('界'.repeat(667)).text.includes('Context supplied by the page'));
-});
-
 test('wake messages carry no word on who gets them; the hand-off line is added when a session takes the artifact', () => {
   const artifact = { id: 'art_0abcdefghi1234', title: 'Landing', root: '/w/artifacts/landing' };
   const url = 'open-artifacts://artifact/art_0abcdefghi1234';

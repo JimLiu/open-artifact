@@ -87,6 +87,11 @@ export interface SnapshotRequest {
    * is not there yet. Waited for like `ready`, and measured again after settling; the whole viewport when it never is.
    */
   area?: string;
+  /**
+   * An expression read once the picture is taken (it may give a promise, waited for up to 10 s): what
+   * {@link snapshotPageAndRead} returns with the PNG.
+   */
+  read?: string;
   /** Give up after this long, ms. Default 45 s. */
   timeoutMs?: number;
   /**
@@ -131,6 +136,11 @@ function areaIn(value: unknown, view: { width: number; height: number }): { x: n
 
 /** Loads `request.url` in a fresh headless Chrome and returns the PNG of the viewport, or of `request.area` in it. */
 export async function snapshotPage(chrome: string, request: SnapshotRequest): Promise<Buffer> {
+  return (await snapshotPageAndRead(chrome, request)).png;
+}
+
+/** {@link snapshotPage}, and the value of `request.read` after the picture (undefined without one, or when it failed). */
+export async function snapshotPageAndRead(chrome: string, request: SnapshotRequest): Promise<{ png: Buffer; read: unknown }> {
   const profile = mkdtempSync(join(tmpdir(), 'open-artifacts-snapshot-'));
   const stderr = join(profile, 'chrome-stderr.log');
   const fd = openSync(stderr, 'a');
@@ -174,7 +184,7 @@ export async function snapshotPage(chrome: string, request: SnapshotRequest): Pr
     await stopChild(child, { graceMs: 0, settleMs: 3000 });
     removeProfile(profile);
   };
-  const work = async (): Promise<Buffer> => {
+  const work = async (): Promise<{ png: Buffer; read: unknown }> => {
     const readStderr = (): string => {
       try {
         return readFileSync(stderr, 'utf8');
@@ -252,7 +262,13 @@ export async function snapshotPage(chrome: string, request: SnapshotRequest): Pr
     const shot = (await send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip: { ...clip, scale: 1 } } : {}) }, sessionId)) as {
       data: string;
     };
-    return Buffer.from(shot.data, 'base64');
+    const png = Buffer.from(shot.data, 'base64');
+    if (!request.read) return { png, read: undefined };
+    const read = (await Promise.race([
+      send('Runtime.evaluate', { expression: request.read, returnByValue: true, awaitPromise: true }, sessionId).catch(() => null),
+      sleep(10_000).then(() => null),
+    ])) as { result?: { value?: unknown } } | null;
+    return { png, read: read?.result?.value };
   };
   try {
     return await Promise.race([

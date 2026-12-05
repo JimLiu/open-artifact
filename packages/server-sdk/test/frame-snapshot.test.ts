@@ -29,6 +29,7 @@ const WRITES = 'art_snapwrite1';
 const RESTRICTED = 'art_snaprestr1';
 const HOLDS = 'art_snapholds1';
 const STUCK = 'art_snapstuck1';
+const CUTS = 'art_snapcuts01';
 const CHROME = findChrome();
 const WITH_CHROME = { skip: CHROME ? false : 'no Chrome, Chromium or Edge on this computer' };
 
@@ -136,6 +137,12 @@ const HOLDING_PAGE =
   '<style>html,body{margin:0;height:100%;background:rgb(10,200,30)}</style></head><body></body></html>';
 // Its load does not come for 25 s (a script that keeps the page busy), so it never says it is ready in time.
 const STUCK_PAGE = '<!doctype html><html><head><title>Stuck</title><script>const t = Date.now(); while (Date.now() - t < 25000) {}</script></head><body>late</body></html>';
+// A paragraph whose box is too short for its words, and a script that throws once the page has drawn.
+const CUTTING_PAGE =
+  '<!doctype html><html><head><meta charset="utf-8"><title>Cuts</title><style>body{margin:0;font:16px/20px sans-serif}' +
+  '.card{width:200px;height:20px;overflow:hidden;margin:20px}</style></head><body><main><h1>Plans</h1>' +
+  '<p class="card">One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen.</p></main>' +
+  '<script>throw new Error("late boom")</script></body></html>';
 const THROWING_PAGE = '<!doctype html><html><head><title>Throws</title><script>throw new Error("boom on load")</script></head><body>never</body></html>';
 // It writes on load, then paints what came back: green when the write was refused, red when it went through.
 const WRITING_PAGE =
@@ -181,6 +188,7 @@ describe('frame-host snapshot', () => {
     make(RESTRICTED, {}, COLOR_PAGE);
     make(HOLDS, {}, HOLDING_PAGE);
     make(STUCK, {}, STUCK_PAGE);
+    make(CUTS, {}, CUTTING_PAGE);
 
     // The daemon records every call: a snapshot makes none that tell anyone (no touch, wake, view or read mark).
     daemon = createServer((req, res) => {
@@ -480,6 +488,21 @@ describe('frame-host snapshot', () => {
     assert.equal(site(COLOR).snapshotVisits, 0, 'the visit ended');
   });
 
+  it('answers with an outline of what the page shows and the problems a person would see', WITH_CHROME, async () => {
+    const r = await action('snapshot', CUTS, { width: 400, height: 300 });
+    assert.equal(r.status, 200, r.text);
+    assert.match(r.json.outline, /^Scrolled to 0 of \d+/);
+    assert.match(r.json.outline, /"Plans"/);
+    const problems: string[] = r.json.problems;
+    assert.ok(problems.some((p) => p.startsWith('script error:') && p.includes('late boom')), problems.join('\n'));
+    assert.ok(problems.some((p) => p.startsWith('text is cut off in ') && p.includes('p')), problems.join('\n'));
+    assert.match(r.json.note, /outline is what the page shows/);
+    const clean = await action('snapshot', COLOR, { width: 400, height: 300 });
+    assert.equal(clean.status, 200, clean.text);
+    assert.equal(typeof clean.json.outline, 'string');
+    assert.deepEqual(clean.json.problems, []);
+  });
+
   it('an artifact with no index.html, a page that throws on load, and a restricted page answer before the snapshot deadline', WITH_CHROME, async () => {
     for (const id of [EMPTY, THROWS, RESTRICTED]) {
       const started = Date.now();
@@ -527,7 +550,7 @@ describe('frame-host snapshot', () => {
   it('afterwards no visit is under way and no snapshot stream is left open (the site is not kept mounted by it)', WITH_CHROME, async () => {
     const entries = (server as unknown as { byId: Map<string, { streams: number }> }).byId;
     const deadline = Date.now() + 5000;
-    const open = (): string[] => [COLOR, EMPTY, THROWS, RESTRICTED, HOLDS, STUCK].filter((id) => entries.get(id)!.streams !== 0 || site(id).snapshotVisits !== 0);
+    const open = (): string[] => [COLOR, EMPTY, THROWS, RESTRICTED, HOLDS, STUCK, CUTS].filter((id) => entries.get(id)!.streams !== 0 || site(id).snapshotVisits !== 0);
     while (open().length && Date.now() < deadline) await sleep(50);
     assert.deepEqual(open(), []);
   });
