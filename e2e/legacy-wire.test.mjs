@@ -256,9 +256,10 @@ describe('names from before the rename still work', () => {
     const summary = JSON.stringify(described);
     assert.match(summary, /"exports":\["md","html"\]/, summary);
     assert.doesNotMatch(summary, /problems/, summary);
-    // Created from by its old address; the answer carries the new one.
+    // Created from by its old address. Over the older subprotocol the answer's links are in the scheme the 0.22 kit
+    // knows as its own (its owns() reads open-artifact://).
     const made = await tool('Artifact', { action: 'publish', type_url: 'open-artifact://type/old-note', title: 'Old note', folder: 'old-note', open: 'never' });
-    assert.match(made.url, /^open-artifacts:\/\/artifact\//);
+    assert.match(made.url, /^open-artifact:\/\/artifact\//, JSON.stringify(made));
     ctx.noteId = String(made.url).split('/').at(-1);
 
     // A request from the artifact's page, at the older Library API path, wakes the adapter's session.
@@ -295,7 +296,10 @@ describe('names from before the rename still work', () => {
 
   it('(d) an old open-artifact://artifact/<id> address is the artifact', T, async () => {
     const note = await tool('Artifact', { action: 'read', url: `open-artifact://artifact/${ctx.noteId}` });
-    assert.equal(note.url, `open-artifacts://artifact/${ctx.noteId}`, JSON.stringify(note).slice(0, 400));
+    assert.equal(note.url, `open-artifact://artifact/${ctx.noteId}`, JSON.stringify(note).slice(0, 400));
+    // The same artifact by its new address, over /mcp (where links keep the new scheme).
+    const current = await mcpTool('Artifact', { action: 'read', url: `open-artifacts://artifact/${ctx.noteId}` });
+    assert.equal(current.url, `open-artifacts://artifact/${ctx.noteId}`, JSON.stringify(current).slice(0, 400));
     // A page that keeps a database, made by the page type's old address.
     const made = await tool('Artifact', { action: 'publish', type_url: 'open-artifact://type/page', title: 'Old data', capabilities: { db: true }, open: 'never' });
     const id = String(made.url).split('/').at(-1);

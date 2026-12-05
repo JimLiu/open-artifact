@@ -244,6 +244,7 @@ The libraries are compiled with `tsc` (`rewriteRelativeImportExtensions`, which 
 Local/first-time helpers:
 - `node scripts/publish-npm.mjs --dry-run` — preview local npm publishing.
 - `node scripts/publish-npm.mjs --claim` — claim a brand-new npm package and register the GitHub Actions workflow as its trusted publisher.
+- A pre-release version (`0.23.0-rc.0`) is published under the `next` dist-tag (npm 11 refuses a pre-release with no tag), so `latest` stays on the last release. The one exception is a package npm doesn't have yet: npm points `latest` at its first version whatever the tag, until a release moves it. Claiming the new names with a pre-release (`--claim` on a pre-release staging) sets their trusted publisher before the release itself.
 - `node scripts/build-npm.mjs --legacy [--out <dir>]` — stage the bridge packages under the old names in `dist/npm-legacy/` (step 7).
 - `node scripts/publish-npm.mjs --legacy [--dry-run]` — publish the staged bridge packages from this computer (step 7; refused on CI).
 - `node scripts/publish-npm.mjs --deprecate-legacy [--dry-run]` — deprecate the old names, each pointing at its new package (step 7; `--dry-run` prints the `npm deprecate` calls).

@@ -8,6 +8,10 @@
  *
  *   node scripts/publish-npm.mjs              publish
  *   node scripts/publish-npm.mjs --dry-run    show what would be published
+ *
+ * A pre-release version (0.23.0-rc.0) goes out under the `next` dist-tag, so `latest` stays on the last release (npm
+ * 11 refuses a pre-release with no tag). A package npm doesn't have yet is the exception: npm points `latest` at its
+ * first version whatever the tag, until a release moves it.
  *   node scripts/publish-npm.mjs --claim [<name>…]
  *                                             make the workflow the trusted publisher of each package npm doesn't have
  *                                             yet, so the workflow can publish its next versions: publishes the staged
@@ -83,6 +87,9 @@ function exists(name) {
   return spawnSync(npm, ['view', name, 'name'], { encoding: 'utf8' }).status === 0;
 }
 
+/** The dist-tag a version goes out under: `next` for a pre-release (0.23.0-rc.0), npm's `latest` otherwise. */
+const tagArgs = (version) => (version.includes('-') ? ['--tag', 'next'] : []);
+
 /** The repository and workflow npm trusts to publish. */
 const TRUSTED = { repo: 'openartifactsai/open-artifacts', file: 'publish-npm.yml' };
 
@@ -100,7 +107,7 @@ function trust(name) {
  */
 function first({ folder, name, version }) {
   console.log(`npm claim: ${name}@${version} (first publish)`);
-  return spawnSync(npm, ['publish', '--auth-type=web'], { cwd: join(OUT, folder), stdio: 'inherit' }).status === 0;
+  return spawnSync(npm, ['publish', ...tagArgs(version), '--auth-type=web'], { cwd: join(OUT, folder), stdio: 'inherit' }).status === 0;
 }
 
 if (process.argv.includes('--claim')) {
@@ -108,7 +115,7 @@ if (process.argv.includes('--claim')) {
   for (const pkg of packages) {
     const { name } = pkg;
     if (exists(name) && !process.argv.slice(process.argv.indexOf('--claim') + 1).includes(name)) continue;
-    if (dryRun) console.log(`npm claim: ${name} (dry run)`);
+    if (dryRun) console.log(`npm claim: ${name}@${pkg.version}${pkg.version.includes('-') ? ' (next)' : ''} (dry run)`);
     else if (!(exists(name) || first(pkg)) || !trust(name)) failed.push(name);
   }
   if (failed.length) {
@@ -159,8 +166,8 @@ for (const { folder, name, version } of packages) {
     console.log(`npm publish: ${name}@${version} is already on npm`);
     continue;
   }
-  console.log(`npm publish: ${name}@${version}${dryRun ? ' (dry run)' : ''}`);
-  const args = ['publish', ...(dryRun ? ['--dry-run'] : []), ...(ci ? [] : ['--auth-type=web'])];
+  console.log(`npm publish: ${name}@${version}${version.includes('-') ? ' (next)' : ''}${dryRun ? ' (dry run)' : ''}`);
+  const args = ['publish', ...tagArgs(version), ...(dryRun ? ['--dry-run'] : []), ...(ci ? [] : ['--auth-type=web'])];
   const run = spawnSync(npm, args, { cwd: join(OUT, folder), stdio: 'inherit' });
   if (run.status !== 0) {
     console.error(`npm publish: ${name}@${version} failed; nothing after it was published`);
