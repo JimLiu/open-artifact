@@ -1,13 +1,29 @@
 /**
- * The library page the daemon serves at `/_open-artifacts/home/library/` (src/home/library/): the shared
+ * The library page the daemon serves at `/` and `/_open-artifacts/home/library/` (src/home/library/): the shared
  * `@openartifactsai/library-page` over the daemon's Library API, the host protocol with the app that frames it, the
- * runtime update panel, and the tokens its CSS reads.
+ * runtime update panel, the settings view in the address, and the tokens its CSS reads.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { PAGE_CSS, UPDATE_CSS } from '@openartifactsai/library-page/styles';
 import type { HomeToHost, RuntimeStatus } from '@openartifactsai/protocol';
-import { appOf, daemonApi, daemonChangelog, libraryHost, runtimeUpdates, updateStateOf, type LibraryHostApp, type LibraryHostEnv, type RuntimeUpdateView } from '../src/home/library/page.ts';
+import {
+  appOf,
+  browserAddress,
+  daemonApi,
+  daemonChangelog,
+  daemonSettings,
+  hashOfSettings,
+  libraryHost,
+  runtimeUpdates,
+  settingsOfHash,
+  syncSettingsHash,
+  updateStateOf,
+  type LibraryHostApp,
+  type LibraryHostEnv,
+  type RuntimeUpdateView,
+  type SettingsStore,
+} from '../src/home/library/page.ts';
 import { PAGE_TOKENS, TOKEN_CSS } from '../src/home/library/tokens.ts';
 
 type Call = { url: string; init?: RequestInit };
@@ -48,7 +64,18 @@ function hostEnv(fetcher: typeof fetch, app: LibraryHostApp | null) {
   return { env, sent, went, failures };
 }
 
-const APP: LibraryHostApp = { origin: 'https://app.example', caps: { artifacts: true }, theme: 'dark' };
+const APP: LibraryHostApp = { origin: 'https://app.example', caps: { artifacts: true }, harness: '', library: null, theme: 'dark' };
+
+/** An artifact of the Library API, owned by a session of `harness` (none: by nobody). */
+const artifact = (id: string, harness?: string, workspace = '/work/a') =>
+  ({
+    id,
+    title: id,
+    type: 'slides',
+    root: `/home/me/Open Artifacts/${id}`,
+    createdAt: '2026-12-01T00:00:00Z',
+    owner: harness ? { harness, session: `${harness}-session`, workspace, live: true } : null,
+  }) as never;
 
 describe('library page: daemon API', () => {
   it('lists artifacts and types from the Library API with no-store GETs', async () => {
@@ -70,6 +97,34 @@ describe('library page: daemon API', () => {
     assert.deepEqual(bodyOf(open), { id: 'art_1', host: false });
   });
 
+  it("lists only what the framing app's hello asks for, and its own sessions' artifacts with their session", async () => {
+    const answers = {
+      artifacts: { artifacts: [artifact('mine', 'dsh'), artifact('theirs', 'claude-code'), artifact('nobody'), artifact('elsewhere', 'dsh', '/work/b')] },
+      types: { types: [] },
+      artifact: artifact('mine', 'dsh'),
+      'artifacts.open': { view_url: 'http://127.0.0.1:4800/a/mine' },
+    };
+    const { fetcher } = fakeFetch(answers);
+    let app: LibraryHostApp | null = null;
+    const api = daemonApi(fetcher, () => app);
+    // No app: the whole library, and no session is the page's to open.
+    const all = await api.list();
+    assert.deepEqual(all.artifacts.map((a) => a.id), ['mine', 'theirs', 'nobody', 'elsewhere']);
+    assert.ok(all.artifacts.every((a) => a.sessionId === ''));
+    // The app's harness only; the filter read at each list, so a hello that lands later counts at the next.
+    app = { ...APP, caps: { sessions: true }, harness: 'dsh', library: { harness: 'dsh' } };
+    const its = await api.list();
+    assert.deepEqual(its.artifacts.map((a) => [a.id, a.sessionId]), [['mine', 'dsh-session'], ['elsewhere', 'dsh-session']]);
+    // And its workspace, with forHost's rules (the owner session works under it).
+    app = { ...app, library: { harness: 'dsh', workspace: '/work/a' } };
+    assert.deepEqual((await api.list()).artifacts.map((a) => a.id), ['mine']);
+    // An artifact read on its own has the app's session too (what open answers with).
+    assert.equal((await api.open('mine')).sessionId, 'dsh-session');
+    // A filter without a harness: every harness's in the workspace, but only the app's own sessions open.
+    app = { ...APP, harness: 'dsh', library: { workspace: '/work/a' } };
+    assert.deepEqual((await api.list()).artifacts.map((a) => [a.id, a.sessionId]), [['mine', 'dsh-session'], ['theirs', '']]);
+  });
+
   it('addresses thumbnails by id and version', () => {
     assert.equal(daemonApi(fakeFetch({}).fetcher).thumbnailUrl('art_1', '7'), '/api/open-artifacts.artifacts.thumbnail?id=art_1&v=7');
   });
@@ -88,6 +143,34 @@ describe('library page: daemon API', () => {
       ['/api/open-artifacts.runtime.changelog', '/api/open-artifacts.runtime.changelog?upcoming=1'],
     );
     assert.equal(await daemonChangelog(fakeFetch({}).fetcher)(false), null);
+  });
+
+  it("calls the settings routes with the table's methods: a read's query in the address, a write's JSON body", async () => {
+    const { fetcher, calls } = fakeFetch({ 'models.catalog': { models: [] }, 'types.enable': { ok: true }, 'runtime.check': { running: '0.23.0' } });
+    const settings = daemonSettings(fetcher);
+    assert.deepEqual(await settings.call('models.catalog', { query: { provider: 'work', refresh: '1' } }), { models: [] });
+    await settings.call('types.enable', { body: { id: 'chart' } });
+    // A write without a body still sends one: the daemon reads JSON from every POST.
+    await settings.call('runtime.check');
+    assert.deepEqual(
+      calls.map((c) => [c.url, c.init?.method ?? 'GET']),
+      [
+        ['/api/open-artifacts.models.catalog?provider=work&refresh=1', 'GET'],
+        ['/api/open-artifacts.types.enable', 'POST'],
+        ['/api/open-artifacts.runtime.check', 'POST'],
+      ],
+    );
+    assert.equal(calls[0]?.init?.cache, 'no-store');
+    assert.deepEqual(bodyOf(calls[1]!), { id: 'chart' });
+    assert.deepEqual(bodyOf(calls[2]!), {});
+  });
+
+  it("throws the daemon's words, and calls no route outside the table", async () => {
+    const { fetcher, calls } = fakeFetch({});
+    const settings = daemonSettings(fetcher);
+    await assert.rejects(settings.call('models.list'), { message: 'no models.list' });
+    await assert.rejects(settings.call('artifacts.delete' as never, { body: { id: 'a' } }), /not a settings route/);
+    assert.deepEqual(calls.map((c) => c.url), ['/api/open-artifacts.models.list']);
   });
 });
 
@@ -133,12 +216,54 @@ describe('library page: host', () => {
     assert.deepEqual(sent[0]!.message, { openArtifacts: 'open_artifact', url: 'open-artifacts://artifact/art_1', id: 'art_1', title: 'Deck', type: 'Slides' });
   });
 
-  it('takes host_hello only, with its caps and theme', () => {
+  it("opens one of the app's own sessions in the app first, then shows the artifact beside it", async () => {
+    const app: LibraryHostApp = { ...APP, caps: { sessions: true, artifacts: true }, harness: 'dsh' };
+    const { env, sent, went } = hostEnv(fakeFetch({}).fetcher, app);
+    const out = await libraryHost(env).show({ url: 'http://127.0.0.1:4800/a/art_1', title: 'Deck', sessionId: 'dsh-session' }, null);
+    assert.deepEqual(out, { sessionGone: false });
+    assert.deepEqual(
+      sent.map((s) => [s.message, s.origin]),
+      [
+        [{ openArtifacts: 'open_session', session: 'dsh-session', harness: 'dsh' }, app.origin],
+        [{ openArtifacts: 'open_artifact', url: 'open-artifacts://artifact/art_1', id: 'art_1', title: 'Deck', type: 'Slides' }, app.origin],
+      ],
+    );
+    assert.deepEqual(went, []);
+  });
+
+  it('opens no session without an app that opens sessions, or for an artifact of no session of its', async () => {
+    const opened = { url: 'http://127.0.0.1:4800/a/art_1', title: 'Deck', sessionId: 'dsh-session' };
+    // The app shows artifacts but does not open sessions: as with no session.
+    const shows = hostEnv(fakeFetch({}).fetcher, { ...APP, harness: 'dsh' });
+    await libraryHost(shows.env).show(opened, null);
+    assert.deepEqual(shows.sent.map((s) => s.message.openArtifacts), ['open_artifact']);
+    // Unframed: the Shell in the page's place.
+    const alone = hostEnv(fakeFetch({}).fetcher, null);
+    await libraryHost(alone.env).show(opened, null);
+    assert.deepEqual(alone.sent, []);
+    assert.deepEqual(alone.went, ['/a/art_1']);
+    // No session of the app's made it.
+    const other = hostEnv(fakeFetch({}).fetcher, { ...APP, caps: { sessions: true }, harness: 'dsh' });
+    await libraryHost(other.env).show({ ...opened, sessionId: '' }, null);
+    assert.deepEqual(other.sent, []);
+    assert.deepEqual(other.went, ['/a/art_1']);
+  });
+
+  it('takes host_hello only, with its caps, harness, library filter and theme', () => {
     assert.deepEqual(appOf({ openArtifacts: 'host_hello', protocol: 1, caps: { artifacts: true }, theme: { scheme: 'dark' } }, 'https://app.example'), {
       origin: 'https://app.example',
       caps: { artifacts: true },
+      harness: '',
+      library: null,
       theme: 'dark',
     });
+    assert.deepEqual(
+      appOf(
+        { openArtifacts: 'host_hello', protocol: 1, caps: { sessions: true }, harness: 'dsh', library: { harness: 'dsh', workspace: '/work/a', other: 1 } },
+        'https://app.example',
+      ),
+      { origin: 'https://app.example', caps: { sessions: true }, harness: 'dsh', library: { harness: 'dsh', workspace: '/work/a' }, theme: null },
+    );
     assert.equal(appOf({ openArtifacts: 'home_ready' }, 'https://app.example'), null);
     // An app on an older harness-kit keys its hello `openArtifact` only.
     assert.deepEqual(appOf({ openArtifact: 'host_hello', protocol: 1, caps: { artifacts: true } }, 'https://app.example')?.caps, { artifacts: true });
@@ -191,6 +316,205 @@ describe('library page: runtime update', () => {
     assert.notEqual(updates.getSnapshot(), first);
     assert.equal(updates.t('later'), 'home:updateLater');
     assert.equal(updates.t('done.restart'), 'home:updateDonePending');
+  });
+});
+
+describe('library page: settings in the address', () => {
+  /** The page's store, as far as the settings go; `normalize` stands for the view naming its first section. */
+  function fakeStore(first = 'models') {
+    let state = { settings: null as string | null };
+    const listeners = new Set<(next: typeof state, previous: typeof state) => void>();
+    const set = (settings: string | null) => {
+      const previous = state;
+      state = { settings };
+      for (const listener of listeners) listener(state, previous);
+    };
+    const store: SettingsStore = {
+      getState: () => ({ settings: state.settings, openSettings: (section?: string) => set(section ?? ''), closeSettings: () => set(null) }),
+      subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+    };
+    return { store, normalize: () => state.settings === '' && set(first), settings: () => state.settings };
+  }
+
+  /** A browser history of one page: entries (hash and mark), Back as an event that comes later, like the browser's. */
+  function fakeHistory(hash = '') {
+    const entries = [{ hash, pushed: false }];
+    let index = 0;
+    let changed: (() => void) | null = null;
+    const log: string[] = [];
+    let pendingBack = false;
+    return {
+      log,
+      entries: () => entries.map((e) => e.hash),
+      at: () => entries[index]!.hash,
+      address: {
+        hash: () => entries[index]!.hash,
+        pushed: () => entries[index]!.pushed,
+        push: (next: string) => {
+          entries.splice(index + 1, entries.length, { hash: next, pushed: true });
+          index += 1;
+          log.push(`push ${next}`);
+        },
+        replace: (next: string) => {
+          entries[index] = { ...entries[index]!, hash: next };
+          log.push(`replace ${next}`);
+        },
+        back: () => {
+          log.push('back');
+          pendingBack = true;
+        },
+        listen: (on: () => void) => ((changed = on), () => (changed = null)),
+      },
+      /** The browser's Back (or the page's, once it lands): popstate and hashchange. */
+      goBack() {
+        pendingBack = false;
+        index -= 1;
+        changed?.();
+        changed?.();
+      },
+      settleBack() {
+        if (pendingBack) this.goBack();
+      },
+      /** A hash typed or linked: a new entry, then the events. */
+      type(next: string) {
+        entries.splice(index + 1, entries.length, { hash: next, pushed: false });
+        index += 1;
+        changed?.();
+        changed?.();
+      },
+    };
+  }
+
+  it('reads #settings/<id>, #settings and the old #models; anything else is the library', () => {
+    assert.equal(settingsOfHash('#settings/types'), 'types');
+    assert.equal(settingsOfHash('#settings/a%20b'), 'a b');
+    assert.equal(settingsOfHash('#settings'), '');
+    assert.equal(settingsOfHash('#settings/'), '');
+    assert.equal(settingsOfHash('#settings/%E0%A4%A'), '');
+    assert.equal(settingsOfHash('#models'), 'models');
+    for (const hash of ['', '#', '#types', '#trash', '#settingsx']) assert.equal(settingsOfHash(hash), null, hash);
+    assert.equal(hashOfSettings(null), '');
+    assert.equal(hashOfSettings(''), '#settings');
+    assert.equal(hashOfSettings('a b'), '#settings/a%20b');
+    for (const id of ['models', 'access', 'a b', 'x/y']) assert.equal(settingsOfHash(hashOfSettings(id)), id);
+  });
+
+  it('opens on the section an address names; #models lands on Models and the address says #settings/models', () => {
+    for (const [hash, section, address] of [
+      ['#settings/types', 'types', '#settings/types'],
+      ['#models', 'models', '#settings/models'],
+      ['', null, ''],
+    ] as const) {
+      const page = fakeStore();
+      const browser = fakeHistory(hash);
+      syncSettingsHash(page.store, browser.address);
+      assert.equal(page.settings(), section, hash);
+      assert.equal(browser.at(), address, hash);
+      assert.deepEqual(browser.entries().length, 1, 'no entry added for an address that opened them');
+    }
+  });
+
+  it('from the library: an entry for the settings, sections in that entry, Back (the page’s) returns to the library', () => {
+    const page = fakeStore();
+    const browser = fakeHistory();
+    syncSettingsHash(page.store, browser.address);
+    page.store.getState().openSettings();
+    page.normalize();
+    assert.deepEqual(browser.entries(), ['', '#settings/models']);
+    page.store.getState().openSettings('access');
+    page.store.getState().openSettings('types');
+    assert.deepEqual(browser.entries(), ['', '#settings/types'], 'switching sections adds no entry');
+    page.store.getState().closeSettings();
+    assert.equal(browser.log.at(-1), 'back');
+    browser.settleBack();
+    assert.equal(browser.at(), '');
+    assert.equal(page.settings(), null);
+  });
+
+  it("the browser's Back and Forward move the settings", () => {
+    const page = fakeStore();
+    const browser = fakeHistory();
+    syncSettingsHash(page.store, browser.address);
+    page.store.getState().openSettings('usage');
+    browser.goBack();
+    assert.equal(page.settings(), null);
+    assert.equal(browser.log.filter((line) => line === 'back').length, 0, 'the page did not go back a second time');
+    browser.type('#settings/access');
+    assert.equal(page.settings(), 'access');
+    browser.type('#models');
+    assert.equal(page.settings(), 'models');
+    assert.equal(browser.at(), '#settings/models');
+  });
+
+  it('closing on an address that opened them drops the hash; an unrelated hash is left alone', () => {
+    const page = fakeStore();
+    const browser = fakeHistory('#models');
+    syncSettingsHash(page.store, browser.address);
+    page.store.getState().closeSettings();
+    assert.equal(browser.at(), '');
+    assert.equal(browser.entries().length, 1);
+
+    const other = fakeStore();
+    const elsewhere = fakeHistory('#top');
+    syncSettingsHash(other.store, elsewhere.address);
+    assert.equal(other.settings(), null);
+    assert.equal(elsewhere.at(), '#top');
+    other.store.getState().openSettings('access');
+    assert.deepEqual(elsewhere.entries(), ['#top', '#settings/access']);
+  });
+
+  it('opened again before the Back lands: the settings stay, in a new entry', () => {
+    const page = fakeStore();
+    const browser = fakeHistory();
+    syncSettingsHash(page.store, browser.address);
+    page.store.getState().openSettings('types');
+    page.store.getState().closeSettings();
+    page.store.getState().openSettings('access');
+    browser.settleBack();
+    assert.equal(page.settings(), 'access');
+    assert.deepEqual(browser.entries(), ['', '#settings/access']);
+  });
+
+  it('stops', () => {
+    const page = fakeStore();
+    const browser = fakeHistory();
+    const stop = syncSettingsHash(page.store, browser.address);
+    stop();
+    page.store.getState().openSettings('types');
+    assert.deepEqual(browser.entries(), ['']);
+  });
+
+  it("the browser's address: the hash at the page's own path, the page's entries marked", () => {
+    const calls: unknown[][] = [];
+    const listeners = new Map<string, unknown>();
+    let state: unknown = { other: 1 };
+    const win = {
+      location: { pathname: '/_open-artifacts/home/library/', search: '?x=1', hash: '#settings/types' },
+      history: {
+        get state() {
+          return state;
+        },
+        pushState: (next: unknown, _: string, url: string) => (calls.push(['push', next, url]), (state = next)),
+        replaceState: (next: unknown, _: string, url: string) => (calls.push(['replace', next, url]), (state = next)),
+        back: () => calls.push(['back']),
+      },
+      addEventListener: (name: string, fn: unknown) => listeners.set(name, fn),
+      removeEventListener: (name: string) => listeners.delete(name),
+    } as unknown as Window;
+    const address = browserAddress(win);
+    assert.equal(address.hash(), '#settings/types');
+    assert.equal(address.pushed(), false);
+    address.push('#settings/models');
+    assert.equal(address.pushed(), true);
+    address.replace('');
+    assert.deepEqual(calls, [
+      ['push', { openArtifactsSettings: true }, '/_open-artifacts/home/library/?x=1#settings/models'],
+      ['replace', { openArtifactsSettings: true }, '/_open-artifacts/home/library/?x=1'],
+    ]);
+    const stop = address.listen(() => {});
+    assert.deepEqual([...listeners.keys()].sort(), ['hashchange', 'popstate']);
+    stop();
+    assert.equal(listeners.size, 0);
   });
 });
 

@@ -3,8 +3,8 @@
 // new` scaffolds a page type that declares one network origin, `types check --for-share` passes and `types pack`
 // writes the package. On B, `types install <file> --yes` installs it (source: installed), an artifact of it opens in
 // the Shell, renders, and saves through the `artifact` capability; its page may reach the declared origin and is
-// stopped (Content-Security-Policy) from reaching another. B's home page installs the same package again from its
-// address, under another id, through the Install dialog that shows the SKILL.md in full. Then B's artifact is zipped
+// stopped (Content-Security-Policy) from reaching another. B's home page (Settings → Types) installs the same package
+// again from its address, under another id, through the Install dialog that shows the SKILL.md in full. Then B's artifact is zipped
 // and `open-artifacts import` brings it into A, where it opens with A's own type of the same uid.
 //
 import assert from 'node:assert/strict';
@@ -234,11 +234,9 @@ describe('a type shared between two computers', { skip: skip() }, () => {
     ctx.packageServer = http.createServer((_req, res) => res.writeHead(200, { 'Content-Type': 'application/zip' }).end(bytes));
     await new Promise(done => ctx.packageServer.listen(0, '127.0.0.1', done));
     const address = `http://127.0.0.1:${ctx.packageServer.address().port}/trip-kit-0.1.0.oatype`;
-    const page = await ctx.browser.load(`${ctx.b.state.url}/`, { ready: "!!document.querySelector('[role=tab]')", ignore: [/favicon\.ico/] });
+    // Settings → Types on B's home page (the library page).
+    const page = await ctx.browser.load(`${ctx.b.state.url}/#settings/types`, { ready: "!!document.querySelector('[data-testid=install-type]')", ignore: [/favicon\.ico/] });
     try {
-      const types = "[...document.querySelectorAll('[role=tab]')].find(t => t.textContent === 'Types')";
-      const box = await page.evaluate(`(() => { const r = ${types}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-      await page.click(box.x, box.y);
       assert.ok(await page.waitFor("!!document.querySelector('[data-type-id=\"trip-kit\"]')", 10000), 'the installed type is listed');
       assert.match(await page.evaluate("document.querySelector('[data-type-id=\"trip-kit\"]').innerText"), /\binstalled\b/i);
       assert.match(await page.evaluate("document.querySelector('[data-type-id=\"trip-kit\"] [data-testid=type-network]').textContent"), /declared\.invalid/);
@@ -268,9 +266,10 @@ describe('a type shared between two computers', { skip: skip() }, () => {
       assert.equal(index.types['trip-kit-web'].source, address);
       assert.equal(index.types['trip-kit-web'].sha256, ctx.sha256);
 
-      // Uninstall from the card: its confirm answered yes (a headless page has no one to click it).
-      await page.evaluate('(window.confirm = () => true, true)');
+      // Uninstall from its row, and yes in the dialog that asks.
       await clickOn(page, '[data-type-id="trip-kit-web"] [data-testid=type-uninstall]');
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=type-uninstall-confirm]')", 5000), 'no confirm dialog');
+      await clickOn(page, '[data-testid=type-uninstall-confirm]');
       assert.ok(await page.waitFor("!document.querySelector('[data-type-id=\"trip-kit-web\"]')", 15000), 'still listed after uninstall');
       assert.equal(fs.existsSync(path.join(ctx.b.installed, 'trip-kit-web')), false, 'its folder is gone');
       assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.b.home, 'types.json'), 'utf8')).types['trip-kit-web'], undefined);

@@ -1,7 +1,7 @@
 /** The three sandboxed preloads expose data-only APIs, shared with their pages and IPC handlers. */
 import type { EmbedSavedState } from '@openartifactsai/harness-kit/embed';
 import type { AppUpdateAction, AppUpdateView } from './app-update.ts';
-import type { ArtifactList, DeleteAnswer, PageArtifact } from '@openartifactsai/library-page';
+import type { ArtifactList, DeleteAnswer, PageArtifact, SettingsCall } from '@openartifactsai/library-page';
 import type { ChangelogAnswer } from '@openartifactsai/library-page/library';
 import type { ArtifactWindowSnapshot } from './artifact-window.ts';
 import type { InstallOutcome, InstalledAppState, RebuildOptions } from './installed-app-types.ts';
@@ -53,7 +53,9 @@ export interface DesktopState extends TabsSnapshot {
   overlay: boolean;
 }
 export type PageCommand =
-  | { name: 'settings' | 'new-dialog' | 'service' | 'servers'; arg?: never }
+  | { name: 'new-dialog' | 'service' | 'servers'; arg?: never }
+  /** The home tab's settings view, at `section` (General when none). */
+  | { name: 'settings'; arg?: { section: string } }
   | { name: 'install-app'; arg: { id: string } }
   | { name: 'toast'; arg: { message: string; kind?: 'info' | 'error' } };
 export type LibraryChange = { type: 'connected' | 'disconnected' | 'types/changed' } | { type: 'artifacts/changed'; id: string; removed: boolean };
@@ -231,6 +233,8 @@ export interface DesktopBridge {
     capture(id: string, type: string): Promise<Reply<Uint8Array<ArrayBuffer>>>;
     saveThumbnail(id: string, version: string, jpeg: Uint8Array<ArrayBuffer>): Promise<Reply<string | null>>;
     copy(text: string): Promise<Reply<boolean>>;
+    /** A route of the settings view's table (`SETTINGS_ROUTES`, less `runtime.update`), answered with its JSON. */
+    settings(route: string, init?: SettingsCall): Promise<Reply<unknown>>;
     onEvent(listener: (event: LibraryChange) => void): Unsubscribe;
   };
 }
@@ -301,6 +305,7 @@ export interface DesktopIpc {
   'library:capture': DesktopBridge['library']['capture'];
   'library:save-thumbnail': DesktopBridge['library']['saveThumbnail'];
   'library:copy': DesktopBridge['library']['copy'];
+  'library:settings': DesktopBridge['library']['settings'];
   'test:command': DesktopBridge['test']['command'];
   'test:saved': DesktopBridge['test']['saved'];
   'test:pick-next': DesktopBridge['test']['pickNext'];

@@ -113,7 +113,7 @@ The window's page (`renderer/`, a React app bundled into `out/renderer/app.js`) 
   and the carried runtime's entry; no `node` needs to be installed.
 - **Runtime updates**: the shared update panel at the top of the library (`PageUpdates`): Update and Later, then
   "It takes effect when the service restarts" with Restart now, which asks in the service panel as its Restart does.
-  The service panel and Settings show the version running, the last check, a newer one and Check (the command line's
+  The service panel and Settings → Service & updates show the version running, the last check, a newer one and Check (the command line's
   `runtime status --json --check`). Nothing is offered or checked when updates are off for the computer or the
   person set `bundled`.
 - **Release notes**: the library shows the version of the runtime that runs beside its title (a dot while a newer one
@@ -122,16 +122,22 @@ The window's page (`renderer/`, a React app bundled into `out/renderer/app.js`) 
   read by `src/changelog.ts` over `desktop.changelog(upcoming)`); a runtime newer than that copy, and an offered one,
   are asked for at the repository's release tag (jsDelivr, then GitHub). `OPEN_ARTIFACTS_RELEASE_NOTES=off` asks the
   web for none, and a URL with `{version}` in it asks there instead.
-- **Settings** (the sidebar's Settings at the bottom): General (the look, at once; the language, with "Reopen" when
-  it changed), Artifacts (the folder new ones go to, chosen with the system's dialog), Service and updates (the
-  service's state and its panel, the runtime and Check, the "check for updates" switch: on is `prompt`, off is
-  `bundled`, written by the person-only `runtime policy`; shown read-only under `auto` or the computer's switch),
-  Advanced (the profile folder with Show in Finder, the versions). Artifacts also has "Open agents' artifacts in this
-  app" (the daemon's `desktop.settings {openInDesktop}`, off by default): when an agent app that shows no pages itself
-  opens an artifact, the page opens in a tab here instead of the browser (the app started with the
-  `open-artifacts://artifact/<id>` link when it is not running; that start has unit tests only, no run on a real
-  machine). Service and updates shows the default server, with the switcher.
-
+- **Settings** (the sidebar's Settings at the bottom, Settings… `⌘,`, and the library's gear): the library page's
+  settings view, in the Library tab in place of the library (the tab comes to the front first). A back arrow and the
+  sidebar's Library row go back to the library; the sections are listed on the left, or as a row of pills when the
+  window is narrow. The app's own sections are drawn with the view's rows and switches; the service panel, the
+  servers switcher and the update window stay dialogs over the view. In order:
+  - **General**: the look, at once; the language, with "Reopen" when it changed.
+  - **Artifacts**: the folder new ones go to (chosen with the system's dialog), the default server with the switcher,
+    and "Open agents' artifacts in this app" (the daemon's `desktop.settings {openInDesktop}`, off by default): when
+    an agent app that shows no pages itself opens an artifact, the page opens in a tab here instead of the browser
+    (the app started with the `open-artifacts://artifact/<id>` link when it is not running; that start has unit tests
+    only, no run on a real machine).
+  - **Models**, **Access & limits**, **Usage**, **Types**: the view's own sections, through `library.settings` (below).
+  - **Service & updates**: the service's state and its panel; the runtime, Check, and the "check for updates"
+    switch (on is `prompt`, off is `bundled`, written by the person-only `runtime policy`; shown read-only under
+    `auto` or the computer's switch); the app's own updates. Check for App Updates opens this section.
+  - **Advanced**: the profile folder with Show in Finder, the versions.
 - **Menu bar** (`src/menu.ts`, built again when the language, the types or the tab in front change): the app menu
   (About, Settings… `⌘,`, Services, Hide, Quit); File (New ▸ each type in the new dialog's two groups, New… `⌘N`,
   Open Folder… `⌘O` adds a folder that holds an artifact (`artifacts.add`), Import… `⇧⌘O` a `.zip` of one
@@ -155,13 +161,16 @@ The window's page (`renderer/`, a React app bundled into `out/renderer/app.js`) 
 The page reaches the main process through a small preload bridge (`window.desktop`); every call checks that it came
 from the window's own page. The Library API calls (list, update title or pinned, delete, restore, create, thumbnails)
 are made by the main process with the daemon's token, which the page never sees; the page gets the library's events
-forwarded.
+forwarded. The settings view's calls go the same way: `library.settings(route, { query?, body? })` takes only a
+route of the view's table (`SETTINGS_ROUTES` of `@openartifactsai/library-page/library`) other than `runtime.update`
+(the app updates the runtime through the service panel), sends it with the table's method (a `GET` with `query` as
+search parameters, a `POST` with `body` as JSON) and answers the daemon's reply or its error message.
 
 ## Look and language
 
 Settings in `<userData>/settings.json`, beside the sidebar's fold state: the look (`theme`: `system`, `light`,
 `dark`), the language (`locale`: `system`, `en`, `zh-CN`) and the folder for new artifacts (`artifactsFolder`: empty
-for the library's default, else an absolute folder). The settings dialog reads and sets them through
+for the library's default, else an absolute folder). Settings' General and Artifacts sections read and set them through
 `window.desktop.settings` (`get()`, `set(name, value)`, both answering the settings, what this run uses and
 `restartNeeded`; `chooseFolder()` shows the system's folder dialog), and every state the page is sent carries them
 (`settings`). A value that is not one of a setting's choices is refused, and one read from the file is the default.
@@ -184,7 +193,7 @@ The Sheets editor's own View menu choice of a look (kept in that page's storage)
 
 Signed macOS Apple Silicon releases check `openartifactsai/open-artifacts` on GitHub 15 seconds after launch and every 6 hours.
 Only newer stable `desktop-v*` releases with a ZIP and `open-artifacts-updates-darwin-arm64.json` qualify; npm's Latest,
-drafts and prereleases are ignored. Settings → Desktop application updates and the app menu offer manual checks,
+drafts and prereleases are ignored. Settings → Service & updates and the app menu offer manual checks,
 release notes, download and Restart and Update. When an update is available, an Update button appears at the bottom
 of the sidebar, to the right of Settings. It is absent when there is no update. Clicking it starts the download and
 opens an update window with real byte progress, percentage, transferred/total MB, release notes and Cancel Download.
@@ -401,7 +410,8 @@ npm test         # builds, then runs test/*.test.ts one file at a time
 ```
 
 - `unit.test.ts`: the profile guards and test-mode flags, the navigation rules, back and forward over tabs, the
-  window's settings file (and the choices of the look and the language), what the page may ask of the Library API,
+  window's settings file (and the choices of the look and the language), what the page may ask of the Library API
+  (the settings view's routes too, each with its method, and the app's words agreeing with the view's),
   the links the app takes (`open-artifacts://artifact/<id>`, and `open-artifact://` of before the rename) and the
   arguments that ask to open, what a package adds to its `Info.plist` (nothing, or the URL type with both schemes with
   `OA_DESKTOP_URL_SCHEME=1`), that no source registers the
@@ -429,9 +439,14 @@ npm test         # builds, then runs test/*.test.ts one file at a time
 - `update.test.ts`: runtime updates against a fake registry on `127.0.0.1` serving a newer runtime that runs:
   Check, the offer, Update and Restart now (asked first; the daemon then runs the newer one), a failed check, the
   "check for updates" switch (`bundled` and back), and updates off for the computer (nothing offered, no buttons).
-- `settings-dialog.test.ts`: the settings dialog: the look at once, a changed language with Reopen (only logged),
-  the folder for new artifacts and the names made in it, Show in Finder (only logged), the service row; the
-  defaults with no switches and no settings file; `--locale` and `--theme` making those controls read-only.
+- `settings-view.test.ts`: the settings view in the Library tab: the sections' order, names and icons, the sidebar's
+  current row, the success and warning colors in both looks, Back, Search, the gear and the Library row; Settings,
+  `⌘,` and Check for App Updates bringing the Library tab forward with an artifact in front; the app's updates and
+  the service line (its panel over the view, the section kept); `library.settings` against the real daemon (the
+  view's routes answer, `runtime.update` and other names refused) and the shared sections drawn; the look at once,
+  a changed language with Reopen (only logged), the folder for new artifacts and the names made in it, Show in Finder
+  (only logged), the versions; the defaults with no switches and no settings file; `--locale` and `--theme` making
+  those controls read-only.
 - `stale-tab.test.ts`: a tab with unsaved work (its folder read-only) is kept as it was across a service restart
   (whose question names it) and shows Reload; Reload asks first: Cancel keeps the tab, Reload lets the work go and
   brings it back.

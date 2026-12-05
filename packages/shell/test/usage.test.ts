@@ -30,7 +30,8 @@ import {
   type UsageRow,
 } from '../src/lib/usage.ts';
 import { alwaysAllowOf, alwaysAllowRequest, alwaysSourceOf, limitsRequestOf, typeAllowancesOf } from '../src/home/settings.ts';
-import { tabOfHash } from '../src/home/store.ts';
+import { settingsOfHash } from '../src/home/library/page.ts';
+import { initialCloudTab } from '../src/home/store.ts';
 import { badgeOf, badgeText, hostTakesUsage, modelNoticeMessage, modelUseMessage, noticeAfter, noticeInPage, noticeOnEvent, type UsageNotice } from '../src/shell/usage.ts';
 import { toHostMessage } from '../src/shell/model.ts';
 import { pageBehindDialog } from '../src/shell/page-inert.ts';
@@ -444,10 +445,10 @@ describe('Settings → Models', () => {
     assert.deepEqual(limitsRequestOf({ perArtifactPerHour: '', maxOutputTokens: '1' }), { problem: 'perArtifactPerHour' });
   });
 
-  it('the AI models panel links to it', () => {
-    assert.equal(tabOfHash('#models'), 'settings');
-    assert.equal(tabOfHash('#settings'), 'settings');
-    assert.equal(tabOfHash('#types'), null);
+  it("the AI models panel's /#models lands on Models: the local library page's settings, a cloud home page's tab", () => {
+    assert.equal(settingsOfHash('#models'), 'models');
+    assert.equal(initialCloudTab('#models'), 'models');
+    assert.equal(settingsOfHash('#types'), null);
   });
 });
 

@@ -40,6 +40,11 @@ export const PATHS = Object.freeze({
   updates: `${ROUTE_BASE}.updates`,
   /** GET `?upcoming=1`: the release notes of the version installed and the ones before it, and with `upcoming` of a newer release offered (`ChangelogAnswer`, `@openartifactsai/library-page/library`). */
   changelog: `${ROUTE_BASE}.changelog`,
+  /**
+   * POST `?route=<name>` with `{ query?, body? }`: one of the settings view's daemon routes (`SETTINGS_ROUTES`,
+   * `@openartifactsai/library-page/library`), forwarded with the method the table gives; the daemon's JSON answer.
+   */
+  settings: `${ROUTE_BASE}.settings`,
 });
 
 /** This plugin's newer release, which the browser half installs over it. */

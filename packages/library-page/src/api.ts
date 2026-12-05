@@ -1,11 +1,12 @@
 /**
  * What a host hands the page: its routes ({@link PageApi}), stores in React's `useSyncExternalStore` shape, a window
- * opened ahead of its address, and, when it has them, an update offer ({@link PageUpdates}) and its release notes
- * ({@link ChangelogReader}). How a session is opened or started and how a thumbnail is taken are the store's
+ * opened ahead of its address, and, when it has them, an update offer ({@link PageUpdates}), its release notes
+ * ({@link ChangelogReader}) and a way to the daemon's settings routes ({@link SettingsApi}). How a session is opened or started and how a thumbnail is taken are the store's
  * `PageHost` (store.ts).
  */
 import type { ChangelogAnswer } from './library/changelog.ts';
 import type { ArtifactList, DeleteAnswer, OpenAnswer, PageArtifact } from './library/routes.ts';
+import type { SettingsRoute } from './library/settings-routes.ts';
 
 /** The routes, as functions. Replaceable in tests. */
 export interface PageApi {
@@ -20,6 +21,20 @@ export interface PageApi {
   thumbnailUrl(id: string, version: string): string;
   /** The library's events; the returned function stops them. Null where the browser has no EventSource. */
   events(onEvent: () => void, onError: () => void): (() => void) | null;
+}
+
+/** One settings call: its query (a GET's search parameters) and its JSON body (a POST's). */
+export interface SettingsCall {
+  query?: Record<string, string>;
+  body?: unknown;
+}
+
+/**
+ * The host's way to the daemon's settings routes: a route of the table (`SETTINGS_ROUTES`, with the method it gives),
+ * answered with its JSON. A failure throws an Error whose message is the daemon's own words.
+ */
+export interface SettingsApi {
+  call<T>(route: SettingsRoute, init?: SettingsCall): Promise<T>;
 }
 
 /** A store the host hands out (`useSyncExternalStore` shape). */

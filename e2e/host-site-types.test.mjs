@@ -5,7 +5,7 @@
 // `open-artifacts-host link-token`, and one connected to nothing. The type is synthetic (e2e/fixtures/site-type/team-poll).
 //
 // - Ada publishes team-poll to the site for everyone there (`types publish --visibility site`).
-// - Ben's home page, Types tab: a section for the site (its name and host) with team-poll, who published it, and a link
+// - Ben's home page, Settings → Types: a section for the site (its name and host) with team-poll, who published it, and a link
 //   to its page on the site; Install opens the Install dialog on its page address (the publisher and the site named,
 //   the SKILL.md in full), nothing is installed before the confirm, then the row says installed and the type is listed
 //   among Ben's own.
@@ -146,13 +146,10 @@ describe('the types on the connected sites, on the local home page in Chrome', {
     return { home, types, installed, state, cli, log: () => log };
   }
 
-  /** The home page of `computer`, on its Types tab. */
+  /** The home page of `computer` (the library page), on Settings → Types. */
   async function typesTab(computer) {
-    const page = await ctx.browser.load(`${computer.state.url}/`, { ready: "!!document.querySelector('[role=tab]')", ignore: IGNORE });
-    const tab = "[...document.querySelectorAll('[role=tab]')].find(t => t.textContent === 'Types')";
-    const box = await page.evaluate(`(() => { const r = ${tab}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-    await page.click(box.x, box.y);
-    assert.ok(await page.waitFor("!!document.querySelector('[data-testid=new-type]')", 10000), 'the Types tab did not open');
+    const page = await ctx.browser.load(`${computer.state.url}/#settings/types`, { ready: "!!document.querySelector('[data-settings-section=types]')", ignore: IGNORE });
+    assert.ok(await page.waitFor("!!document.querySelector('[data-testid=new-type]')", 10000), 'Settings → Types did not open');
     return page;
   }
 
@@ -173,7 +170,7 @@ describe('the types on the connected sites, on the local home page in Chrome', {
       const row = '[data-connected-site=cloud] [data-connected-site-type="team-poll"]';
       assert.ok(await home.waitFor(`!!document.querySelector('${row}')`, 20000), `no row for team-poll: ${await home.evaluate("document.body.innerText.slice(-600)")}`);
       assert.equal(await home.evaluate(`document.querySelector('${row}').dataset.standing`), 'new');
-      assert.match(await home.evaluate("document.querySelector('[data-connected-site=cloud] h2').textContent"), new RegExp(`cloud.*localhost:${ctx.port}`));
+      assert.match(await home.evaluate("document.querySelector('[data-connected-site=cloud] h3').textContent"), new RegExp(`cloud.*localhost:${ctx.port}`));
       assert.match(await home.evaluate(`document.querySelector('${row} [data-testid=site-type-publisher]').textContent`), /ada@example\.com/);
       assert.equal(await home.evaluate(`document.querySelector('${row} [data-testid=site-type-page]').getAttribute('href')`), pageUrl);
       assert.equal(await home.evaluate(`document.querySelector('${row} [data-testid=site-type-page]').getAttribute('rel')`), 'noopener noreferrer');

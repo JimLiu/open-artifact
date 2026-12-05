@@ -1,5 +1,5 @@
 /**
- * Settings → Models on the home page: the model sources (add, edit, test, remove, the default), the limits, "Always allow"
+ * A cloud host's Models tab (a site whose pages ask models; the local daemon's settings are the library page's): the model sources (add, edit, test, remove, the default), the limits, "Always allow"
  * and the per-type allowances, and every artifact's usage (sortable, exportable as JSON or CSV, built here from the
  * usage summary). A source's key is never shown: its last four characters at most.
  */
@@ -27,7 +27,6 @@ import {
   usageFileName,
   usageJson,
   usageRows,
-  typeNameOf,
   type UsageRow,
   type UsageSort,
 } from '../../lib/usage.ts';
@@ -361,14 +360,15 @@ function Limits({ models, reload }: { models: ModelsListResponse; reload(): void
   );
 }
 
+const NO_TITLES: ReadonlyMap<string, string> = new Map();
+
 /** "Always allow" and the types allowed as a whole. */
 function Permissions({ models, grants, reload }: { models: ModelsListResponse; grants: GrantsListResponse; reload(): void }) {
-  const types = useHome((state) => state.types);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const titles = useMemo(() => new Map((types?.types ?? []).map((type) => [type.id, typeNameOf(type.title, type.id)])), [types]);
   const always = alwaysAllowOf(grants.grants);
-  const allowances = typeAllowancesOf(grants.grants, titles);
+  // A site lists no types here: an allowance is named by its type's id.
+  const allowances = typeAllowancesOf(grants.grants, NO_TITLES);
   const fallback = alwaysSourceOf(models);
   const options = sourceOptions(models, t, { broad: true });
   const run = async (request: Parameters<typeof modelRoutes.grantsRevoke>[0] | null): Promise<void> => {

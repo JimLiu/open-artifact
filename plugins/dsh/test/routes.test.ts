@@ -235,3 +235,69 @@ describe('routes', () => {
     assert.equal(await response.text(), event);
   });
 });
+
+describe('settings route', () => {
+  const ask = (call: ReturnType<typeof routesWith>['call'], route: string, input?: unknown, method = 'POST') =>
+    call(PATHS.settings, {
+      method,
+      query: { route },
+      headers: { 'content-type': 'application/json' },
+      ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+    });
+
+  it('forwards a GET route with its query and the token', async () => {
+    answers['/api/open-artifacts.grants.list'] = () => ({ json: { grants: [] } });
+    const { call } = routesWith(TOKEN);
+    const response = await ask(call, 'grants.list', { query: { scope: 'all', n: 3 }, body: { ignored: true } });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { grants: [] });
+    assert.equal(seen[0]!.method, 'GET');
+    assert.deepEqual(seen[0]!.query, { scope: 'all' });
+    assert.equal(seen[0]!.body.length, 0);
+  });
+
+  it('forwards a POST route with its JSON body, an empty one when none is given', async () => {
+    answers['/api/open-artifacts.models.set'] = (s) => ({ json: { ok: true, got: JSON.parse(s.body.toString()) } });
+    const { call } = routesWith(TOKEN);
+    const response = await ask(call, 'models.set', { body: { id: 'm1' } });
+    assert.deepEqual(await response.json(), { ok: true, got: { id: 'm1' } });
+    assert.equal(seen[0]!.method, 'POST');
+    assert.equal(seen[0]!.type, 'application/json');
+    await ask(call, 'models.set');
+    assert.equal(seen[1]!.body.toString(), '{}');
+  });
+
+  it('refuses a name outside the table without calling the daemon', async () => {
+    const { call } = routesWith(TOKEN);
+    for (const name of ['artifacts.delete', 'models.list/../x', '__proto__', 'toString', '']) {
+      const response = await ask(call, name, {});
+      assert.equal(response.status, 400, name);
+    }
+    assert.equal(seen.length, 0);
+  });
+
+  it("keeps the daemon's status and words on a failure", async () => {
+    answers['/api/open-artifacts.models.test'] = () => ({ status: 400, json: { code: 'invalid_argument', message: 'No such model.' } });
+    answers['/api/open-artifacts.usage.summary'] = () => ({ status: 503, json: { message: 'Busy.' } });
+    const { call } = routesWith(TOKEN);
+    const bad = await ask(call, 'models.test', { body: {} });
+    assert.equal(bad.status, 400);
+    assert.deepEqual(await bad.json(), { error: 'No such model.' });
+    const busy = await ask(call, 'usage.summary', {});
+    assert.equal(busy.status, 503);
+    assert.deepEqual(await busy.json(), { error: 'Busy.' });
+  });
+
+  it('does not update the runtime: it comes with the plugin', async () => {
+    const { call } = routesWith(TOKEN);
+    const response = await ask(call, 'runtime.update', { body: {} });
+    assert.equal(response.status, 403);
+    assert.match(((await response.json()) as { error: string }).error, /plugin/);
+    assert.equal(seen.length, 0);
+  });
+
+  it('answers POST only', () => {
+    const { routes } = routesWith(TOKEN);
+    assert.deepEqual(routes.get(PATHS.settings)!.methods, ['POST']);
+  });
+});

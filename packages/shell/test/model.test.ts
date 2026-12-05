@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BUILTIN_START, NO_PROJECT, TAKE_OVER_OTHER_HOME, projectChoices, projectName, type AdapterInfo, type ArtifactView, type ShareView, type TypeView } from '@openartifactsai/protocol';
+import { BUILTIN_START, builtinStartOf, NO_PROJECT, TAKE_OVER_OTHER_HOME, projectChoices, projectName, type AdapterInfo, type ArtifactView, type ShareView } from '@openartifactsai/protocol';
 import {
   addressWithout,
   addressWithoutThread,
@@ -37,18 +37,12 @@ import {
   type Owner,
 } from '../src/shell/model.ts';
 import {
-  createGroupOf,
-  createGroups,
-  defaultCreatable,
   filterCount,
-  inProject,
-  isCreatable,
   isNarrowed,
   latestLoads,
   matchArtifacts,
   NO_LIST_FILTERS,
   ownerBadge,
-  shownProject,
   sortArtifacts,
   thumbnailSrc,
   typeChoices,
@@ -331,62 +325,12 @@ describe('home model', () => {
     );
   });
 
-  it('creates usable design and page built-ins and custom types, not the other built-ins', () => {
-    const type = (patch: Partial<TypeView>): TypeView => ({
-      id: 'design',
-      title: 'Design',
-      description: '',
-      scope: 'builtin',
-      root: '/types',
-      runtime: 'server',
-      entry: null,
-      server: null,
-      runnable: true,
-      enabled: true,
-      shadowedBy: null,
-      version: null,
-      problems: [],
-      icon: false,
-      ...patch,
-    } as TypeView);
-    assert.equal(isCreatable(type({})), true);
-    assert.equal(isCreatable(type({ id: 'slides' })), true, 'every built-in can be made');
-    assert.equal(isCreatable(type({ enabled: false })), false);
-    assert.equal(isCreatable(type({ shadowedBy: 'project' })), false);
-    assert.equal(defaultCreatable([type({ id: 'slides' }), type({})])?.id, 'design');
-    assert.equal(defaultCreatable([]), null);
-    assert.equal(isCreatable(type({ id: 'page' })), true);
-    assert.equal(isCreatable(type({ id: 'notes', scope: 'user', runtime: 'frame' })), true);
-    assert.equal(isCreatable(type({ id: 'slides', scope: 'extra', runtime: 'server' })), false, 'a server type outside the built-ins is not offered');
-    assert.equal(isCreatable(type({ id: 'notes', scope: 'extra', runtime: 'frame' })), true);
-    assert.equal(isCreatable(type({ id: 'notes', scope: 'user', runtime: 'frame', runnable: false })), false);
-    assert.equal(isCreatable(type({ id: 'notes', scope: 'user', runtime: 'frame', enabled: false })), false);
-    // A project's type is made from a session in that project, and only once the project is trusted.
-    assert.equal(isCreatable(type({ id: 'notes', scope: 'project', runtime: 'frame' })), false);
-    assert.equal(isCreatable(type({ id: 'page', scope: 'project', trusted: false })), false);
-    // "New artifact" is Design while there is one, else the first that can be made.
-    assert.equal(defaultCreatable([type({ id: 'page' }), type({})])?.id, 'design');
-    assert.equal(defaultCreatable([type({ id: 'slides' }), type({ id: 'notes', scope: 'user', runtime: 'frame' })])?.id, 'slides');
-    assert.equal(defaultCreatable([type({ id: 'slides', enabled: false }), type({ id: 'notes', scope: 'user', runtime: 'frame' })])?.id, 'notes');
-  });
-
-  it('groups the types "New" offers: start blank, make with an agent, and the types people made', () => {
-    const type = (patch: Partial<TypeView>): TypeView => ({
-      id: 'design', title: 'Design', description: '', scope: 'builtin', root: '/types', runtime: 'server', entry: null, server: null,
-      runnable: true, enabled: true, shadowedBy: null, version: null, problems: [], icon: false, ...patch,
-    } as TypeView);
-    for (const id of BUILTIN_START.blank) assert.equal(createGroupOf(type({ id })), 'blank', id);
-    for (const id of BUILTIN_START.agent) assert.equal(createGroupOf(type({ id })), 'agent', id);
+  it('starts the built-ins whose editors open blank blank, and makes the others empty for an agent', () => {
     assert.deepEqual([...BUILTIN_START.blank], ['docs', 'sheets', 'whiteboard', 'slides', 'design-system']);
     assert.deepEqual([...BUILTIN_START.agent], ['design', 'data', 'motion', 'page']);
-    assert.equal(createGroupOf(type({ id: 'notes', scope: 'user', runtime: 'frame' })), 'custom');
-    assert.equal(createGroupOf(type({ id: 'docs', scope: 'extra', runtime: 'server' })), null, 'a server copy of a built-in elsewhere is not offered');
-    assert.equal(createGroupOf(type({ id: 'docs', enabled: false })), null);
-    assert.equal(createGroupOf(type({ id: 'unknown-builtin' })), null);
-    const groups = createGroups([type({ id: 'design' }), type({ id: 'docs' }), type({ id: 'notes', scope: 'user', runtime: 'frame' }), type({ id: 'sheets' }), type({ id: 'motion', runnable: false })]);
-    assert.deepEqual(groups.blank.map((t) => t.id), ['docs', 'sheets']);
-    assert.deepEqual(groups.agent.map((t) => t.id), ['design']);
-    assert.deepEqual(groups.custom.map((t) => t.id), ['notes']);
+    for (const id of BUILTIN_START.blank) assert.equal(builtinStartOf(id), 'blank', id);
+    for (const id of BUILTIN_START.agent) assert.equal(builtinStartOf(id), 'agent', id);
+    assert.equal(builtinStartOf('notes'), null);
   });
 
   it('draws owner badges', () => {
@@ -812,7 +756,7 @@ describe('the Ask pane for an artifact no session owns', () => {
   });
 });
 
-describe('home page projects', () => {
+describe("the library's projects", () => {
   const list = [
     artifact('plan', { project: '/code/shop', root: '/home/me/OpenArtifacts/shop/plan' }),
     artifact('board', { project: '/code/shop', root: '/code/shop/artifacts/board' }),
@@ -831,23 +775,6 @@ describe('home page projects', () => {
       { project: NO_PROJECT, label: '', count: 2 },
     ]);
     assert.deepEqual(projectChoices([artifact('a'), artifact('b', { project: null })], 'en'), [], 'no projects: nothing to choose between');
-  });
-
-  it('narrows the list to a project, wherever the folders are', () => {
-    const ids = (project: string | null): string[] => inProject(list, project).map((a) => a.id);
-    assert.deepEqual(ids(null), ['plan', 'board', 'deck', 'page', 'note', 'old']);
-    assert.deepEqual(ids('/code/shop'), ['plan', 'board']);
-    assert.deepEqual(ids(NO_PROJECT), ['note', 'old']);
-    assert.deepEqual(ids('/gone'), []);
-  });
-
-  it('goes back to all when the picked project has no artifacts left', () => {
-    const choices = projectChoices(list, 'en');
-    assert.equal(shownProject(choices, '/code/shop'), '/code/shop');
-    assert.equal(shownProject(choices, NO_PROJECT), NO_PROJECT);
-    assert.equal(shownProject(choices, null), null);
-    assert.equal(shownProject(choices, '/gone'), null);
-    assert.equal(shownProject(projectChoices([list[0]!], 'en'), NO_PROJECT), null);
   });
 });
 

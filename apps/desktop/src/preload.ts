@@ -86,8 +86,8 @@ const desktop: DesktopBridge = {
     onChange: listen<import('./servers.ts').ServersView>('desktop:servers'),
   },
   /**
-   * What the menu bar asks of this page (`{ name, arg }`): `settings`, `new-dialog`, `service` (the service panel) or
-   * `toast` (`{ message, kind }`).
+   * What the menu bar asks of this page (`{ name, arg }`): `settings` (`{ section }`: the home tab's settings view),
+   * `new-dialog`, `service` (the service panel), `servers`, `install-app` (`{ id }`) or `toast` (`{ message, kind }`).
    */
   onCommand: listen<import('./contracts.ts').PageCommand>('desktop:command'),
   /**
@@ -163,6 +163,9 @@ const desktop: DesktopBridge = {
     capture: (id, type) => invoke('library:capture')(String(id), String(type)),
     saveThumbnail: (id, version, jpeg) => invoke('library:save-thumbnail')(String(id), String(version), jpeg),
     copy: (text) => invoke('library:copy')(String(text)),
+    /** A settings view's call by route name; the main process checks the name and the call, and adds the token. */
+    settings: (route, init) =>
+      invoke('library:settings')(String(route), init && typeof init === 'object' ? { query: init.query, body: init.body } : undefined),
     /** The library changed (or the connection went or came back). */
     onEvent: listen<import('./contracts.ts').LibraryChange>('desktop:library'),
   },

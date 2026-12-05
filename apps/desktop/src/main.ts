@@ -56,7 +56,7 @@ import { TabHistory } from './history.ts';
 import { macosOps } from './installed-apps-macos.ts';
 import { installDirOf, InstalledApps } from './installed-apps.ts';
 import { adoptLegacyPartitions, adoptLegacyUserData, legacyInstallDirOf, useSafeStorageName } from './legacy.ts';
-import { createArg, idArg, libraryClient, patchArg } from './library.ts';
+import { createArg, idArg, libraryClient, patchArg, settingsCallArg, settingsRouteArg } from './library.ts';
 import { linkedArtifact, opensOf } from './links.ts';
 import { blockedWhileOverlay, describeMenu, menuTemplate, templateCommands } from './menu.ts';
 import { moveArtifact } from './move.ts';
@@ -1003,6 +1003,8 @@ async function start() {
     clipboard.writeText(text);
     return true;
   });
+  // The home page's settings view: only its table's routes, never the runtime's update (this app's own to run).
+  answer('library:settings', (route, init) => library.settings(settingsRouteArg(route), settingsCallArg(init)));
 
   // ---- the commands: what the menu bar, the cards' and the sidebar's menus run, each by name ----
 
@@ -1187,7 +1189,7 @@ async function start() {
     'next-tab': () => travel(tabs.neighbour(1)),
     logs: () => service.openLogs(),
     'check-updates': () => {
-      toPage('settings');
+      toPage('settings', { section: 'service' });
       if (!appUpdates.view().unavailable) void appUpdates.check();
       return true;
     },

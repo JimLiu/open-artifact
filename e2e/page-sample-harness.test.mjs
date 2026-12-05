@@ -388,9 +388,10 @@ describe('a page asks an agent app for a model (sample via the app)', { skip: sk
     assert.ok(await home.waitFor("document.querySelector('[data-model-picker-list] [role=option]')?.textContent.includes('Use “fake-next”')", 5000), 'a name nothing matches can be used as typed');
     await home.press('Enter');
     assert.ok(await home.waitFor(`${form}.querySelector('[data-model-picker="quick"]').dataset.value === 'fake-next'`, 5000));
-    // The effort.
-    await clickOn(home, `${form}.querySelector('[data-harness-effort] [role=combobox]')`, 'the effort');
-    await clickOn(home, `[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'Extra high')`, 'Extra high');
+    // The effort: a native select (its own list is the system's, out of the page's reach), picked as a choice there is.
+    const effort = `${form}.querySelector('[data-harness-effort] select')`;
+    assert.equal(await home.evaluate(`[...${effort}.options].find(o => o.value === 'xhigh')?.textContent`), 'Extra high');
+    await home.evaluate(`(() => { const s = ${effort}; s.focus(); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'xhigh'); s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     assert.ok(await home.waitFor(`${form}.querySelector('[data-harness-effort]').dataset.harnessEffort === 'xhigh'`, 5000));
     await shots(home, 'choice-2-form.png');
     await clickOn(home, `${form}.querySelector('[data-harness-save]')`, 'Save');

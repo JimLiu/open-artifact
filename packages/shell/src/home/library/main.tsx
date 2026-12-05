@@ -1,7 +1,8 @@
 /**
  * Mounts the library page (page.ts says what it is): the shared `ArtifactsPage` on the daemon's Library API, its look
- * (light or dark, from the app that frames it or the system), its words (Chinese or English, from the browser), and
- * the runtime's update offer (the home page's, RuntimeUpdate.tsx).
+ * (light or dark, from the app that frames it or the system), its words (Chinese or English, from the browser), the
+ * runtime's update offer (the home page's, RuntimeUpdate.tsx), and the settings view on the daemon's settings routes,
+ * kept in step with the address.
  */
 import '../../lib/legacy-storage.ts';
 import {
@@ -31,7 +32,7 @@ import {
   startRuntimeUpdate,
   useRuntimeUpdate,
 } from '../components/RuntimeUpdate.tsx';
-import { appOf, daemonApi, daemonChangelog, libraryHost, runtimeUpdates, type LibraryHostApp } from './page.ts';
+import { appOf, browserAddress, daemonApi, daemonChangelog, daemonSettings, libraryHost, runtimeUpdates, syncSettingsHash, type LibraryHostApp } from './page.ts';
 import { TOKEN_CSS } from './tokens.ts';
 
 const chinese = locale === 'zh-CN';
@@ -45,9 +46,13 @@ document.documentElement.lang = chinese ? 'zh-CN' : 'en';
 /** The app that frames the page, and the listeners of its changes (the theme it says). */
 let app: LibraryHostApp | null = null;
 const appListeners = new Set<() => void>();
+/** What the list depends on of the app: which artifacts it asked for, and whose sessions are its. */
+const listingOf = (of: LibraryHostApp | null) => JSON.stringify([of?.harness ?? '', of?.library ?? null]);
 const setApp = (next: LibraryHostApp | null) => {
+  const before = listingOf(app);
   app = next;
   for (const listener of appListeners) listener();
+  if (listingOf(next) !== before) void store.getState().reload();
 };
 
 let storage: Storage | null = null;
@@ -72,7 +77,8 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
-const api = daemonApi();
+const api = daemonApi(undefined, () => app);
+const settings = daemonSettings();
 const store = createPageStore({
   api,
   t,
@@ -103,8 +109,8 @@ const updates = runtimeUpdates({
   words: (key, params) => homeWords(key as MessageKey, params),
 });
 
-// The host protocol: hello to whoever frames the page; the answer counts from an origin a connected adapter declared,
-// or from any while none declared one (as the home page takes it).
+// The host protocol (harness-kit's `embedLibrary`): hello to whoever frames the page; the answer counts from an origin
+// a connected adapter declared, or from any while none declared one.
 const framed = window.parent !== window;
 const helloHosts = hostsForHellos();
 window.addEventListener('message', (event) => {
@@ -112,7 +118,12 @@ window.addEventListener('message', (event) => {
   const next = appOf(event.data, event.origin);
   if (!next) return;
   void helloHosts().then(({ hosts, latest }) => {
-    if (!latest || (hosts?.length && !hosts.includes(event.origin))) return;
+    if (!latest) return;
+    if (hosts?.length && !hosts.includes(event.origin)) {
+      // Taken earlier while no list could be read: it goes, and its library filter with it.
+      if (app?.origin === event.origin) setApp(null);
+      return;
+    }
     setApp(next);
     window.parent.postMessage(withLegacyEnvelope({ openArtifacts: 'home_ready' } satisfies HomeToHost), event.origin);
   });
@@ -139,7 +150,7 @@ function Page() {
     if (lastRunning.current !== null) generation.current += 1;
     lastRunning.current = running;
   }
-  const env = useMemo<PageEnv>(() => ({ t, api, sessions: EMPTY_SESSIONS, updates, changelog: daemonChangelog() }), [generation.current]);
+  const env = useMemo<PageEnv>(() => ({ t, api, sessions: EMPTY_SESSIONS, updates, changelog: daemonChangelog(), settings }), [generation.current]);
   document.documentElement.dataset.theme = theme;
   return (
     <EnvProvider env={env}>
@@ -149,6 +160,9 @@ function Page() {
     </EnvProvider>
   );
 }
+
+// Before the first render: an address that names a section (`#settings/types`, `#models`) opens on it.
+syncSettingsHash(store, browserAddress(window));
 
 injectStyles('open-artifacts-library/page.css', TOKEN_CSS + PAGE_CSS + UPDATE_CSS);
 void loadRuntimeStatus();

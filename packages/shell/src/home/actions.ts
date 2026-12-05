@@ -1,12 +1,11 @@
 /** What the home page's controls do: Library API calls, with results in the store and failures as toasts. */
 
-import { ARCHIVE_CONTENT_TYPE, type ArtifactView, type TypePackagePreview, type TypesNewRequest, type TypesNewResponse, type TypeView } from '@openartifactsai/protocol';
+import { ARCHIVE_CONTENT_TYPE, type ArtifactView } from '@openartifactsai/protocol';
 import { toast } from '@openartifactsai/ui';
 import { api, ApiError, errorText, subscribeLibraryEvents } from '../lib/api.ts';
 import { copyText } from '../lib/format.ts';
 import { t } from '../lib/i18n.ts';
 import { homeBoot, toHost } from './host.ts';
-import { typesSitesOf, type TypesSite } from '../lib/connected-site-types.ts';
 import { latestLoads, replaceArtifact, withoutArtifact } from './model.ts';
 import { useHome } from './store.ts';
 import { purgeOutcome } from './trash.ts';
@@ -50,126 +49,6 @@ export function openOnWeb(url: string): void {
 export async function copyWebLink(url: string): Promise<void> {
   await copyText(url);
   notify(t('webLinkCopied'));
-}
-
-/** Loads the types. */
-export async function loadTypes(): Promise<void> {
-  try {
-    useHome.getState().setTypes(await api.types());
-  } catch (error) {
-    useHome.getState().setError(t('couldNotLoad', { error: errorText(error) }));
-  }
-}
-
-let sitesAsked = 0;
-
-/**
- * Reads the types on the connected sites (`types.sites`), or one site's again (its Retry). The answer of an older
- * read that comes after a newer one is dropped. A failure of the whole read (the daemon's) is shown on each site, or
- * on its own line when none is listed yet.
- */
-export async function loadSites(remote?: string): Promise<void> {
-  const asked = ++sitesAsked;
-  useHome.getState().setSitesLoading(remote ?? '*');
-  try {
-    const answer = typesSitesOf(await api.typesSites(remote));
-    if (asked !== sitesAsked) return;
-    const before = useHome.getState().sites;
-    if (remote && before) {
-      const fresh = answer.sites.find((s) => s.remote === remote);
-      useHome.getState().setSites({ ...before, sites: before.sites.map((s) => (s.remote === remote && fresh ? fresh : s)) });
-    } else useHome.getState().setSites(answer);
-  } catch (error) {
-    if (asked !== sitesAsked) return;
-    const before = useHome.getState().sites;
-    const failed = (s: TypesSite): TypesSite => (!remote || s.remote === remote ? { ...s, types: [], error: errorText(error), code: 'error' } : s);
-    if (before && before.sites.length) useHome.getState().setSites({ ...before, sites: before.sites.map(failed) });
-    else useHome.getState().setSites({ sites: [], notice: '' }, null, errorText(error));
-  }
-}
-
-/** Makes a type (`types.new`): the answer, or the failure to show in the dialog. */
-export async function makeType(request: TypesNewRequest): Promise<{ made: TypesNewResponse } | { error: string }> {
-  if (!request.id.trim()) return { error: t('needTypeId') };
-  try {
-    const made = await api.typesNew({ ...request, id: request.id.trim() });
-    await loadTypes();
-    return { made };
-  } catch (error) {
-    return { error: t('couldNotMakeType', { error: errorText(error) }) };
-  }
-}
-
-/** Turns a type on or off (`types.enable` / `types.disable`), for every root it is in. */
-export async function setTypeEnabled(type: TypeView, enabled: boolean): Promise<void> {
-  try {
-    await api.typesEnable(type.id, enabled);
-    await loadTypes();
-  } catch (error) {
-    notify(t('couldNotToggleType', { error: errorText(error) }));
-  }
-}
-
-/** A file's bytes in base64, as `types.preview` takes them from a page. */
-async function base64Of(file: Blob): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let text = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(text);
-}
-
-/**
- * Reads a type package (`types.preview`): a file the person chose, or an https address the daemon fetches once. The
- * preview, or the failure to show in the dialog. `update`: the installed type's recorded source, read again.
- */
-export async function previewPackage(from: { file: File } | { url: string } | { update: string }, as?: string): Promise<{ preview: TypePackagePreview } | { error: string }> {
-  try {
-    const extra = as?.trim() ? { as: as.trim() } : {};
-    if ('update' in from) return { preview: await api.typesUpdate(from.update) };
-    if ('url' in from) {
-      if (!from.url.trim()) return { error: t('needPackage') };
-      return { preview: await api.typesPreview({ url: from.url.trim(), ...extra }) };
-    }
-    return { preview: await api.typesPreview({ name: from.file.name, data: await base64Of(from.file), ...extra }) };
-  } catch (error) {
-    return { error: t('couldNotReadPackage', { error: errorText(error) }) };
-  }
-}
-
-/** Installs (or updates) the package a preview read, then lists the types again. */
-export async function installPackage(preview: TypePackagePreview, o: { as?: string; update?: string } = {}): Promise<{ ok: true } | { error: string }> {
-  try {
-    if (o.update) await api.typesUpdate(o.update, preview.sha256);
-    else await api.typesInstall(preview.sha256, o.as?.trim() || undefined);
-    await loadTypes();
-    // The sites' types say how each stands here: read them again when they are shown.
-    if (useHome.getState().sites) void loadSites();
-    notify(t(o.update ? 'typeUpdated' : 'typeInstalled', { type: preview.name, version: preview.version }));
-    return { ok: true };
-  } catch (error) {
-    return { error: t('couldNotInstall', { error: errorText(error) }) };
-  }
-}
-
-/** Uninstalls an installed type (`types.uninstall`); its artifacts stay in their folders. */
-export async function uninstallType(type: TypeView): Promise<void> {
-  try {
-    await api.typesUninstall(type.id);
-    await loadTypes();
-    notify(t('typeUninstalled', { type: type.title }));
-  } catch (error) {
-    notify(t('couldNotUninstall', { error: errorText(error) }));
-  }
-}
-
-/** Trusts a project's types, or stops trusting them (`types.trust`). */
-export async function setProjectTrusted(dir: string, trusted: boolean): Promise<void> {
-  try {
-    await api.typesTrust(dir, trusted);
-    await loadTypes();
-  } catch (error) {
-    notify(t('couldNotTrust', { error: errorText(error) }));
-  }
 }
 
 const applyView = (next: ArtifactView): void => {
@@ -340,21 +219,6 @@ export function uploadFiles(files: readonly File[]): void {
   xhr.send(file);
 }
 
-/**
- * Creates an artifact of a type and opens it in the Shell: blank (`blank`, its editor opens) or empty (the Shell hands
- * it to an agent). Resolves with an error message, or `null`.
- */
-export async function createArtifact(type: TypeView, title: string, folder: string, blank = false): Promise<string | null> {
-  if (!title.trim()) return t('needTitle');
-  try {
-    const made = await api.create({ type: type.id, title: title.trim(), ...(folder.trim() ? { folder: folder.trim() } : {}), ...(blank ? { blank: true } : {}) });
-    location.href = shellHref(made.id);
-    return null;
-  } catch (error) {
-    return t('couldNotCreate', { error: errorText(error) });
-  }
-}
-
 /** Asks the host to show an artifact's owner session. */
 export function backToSession(artifact: ArtifactView): void {
   if (!artifact.owner) return;
@@ -364,19 +228,11 @@ export function backToSession(artifact: ArtifactView): void {
 /** Reloads on library events (debounced). Returns a function that stops. */
 export function startEvents(): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let types = false;
-  const stop = subscribeLibraryEvents((event) => {
-    if (event.type === 'types/changed') types = true;
+  const stop = subscribeLibraryEvents(() => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       void loadArtifacts();
-      if (types && !homeBoot.cloud) {
-        void loadTypes();
-        // How the sites' types stand here may have changed: read them again, only while the Types tab shows them.
-        if (useHome.getState().tab === 'types' && useHome.getState().sites) void loadSites();
-      }
       if (homeBoot.cloud && useHome.getState().cloudTab === 'trash') void loadTrash();
-      types = false;
     }, 200);
   });
   return () => {

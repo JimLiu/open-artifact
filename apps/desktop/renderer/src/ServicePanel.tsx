@@ -39,7 +39,7 @@ export function ServiceStatus({ t, service, onOpen }: WordsProps & { service: Se
 const othersOf = (service: ServiceView | null) => (service?.apps ?? []).filter((a) => !a.self).map((a) => a.title || a.harness);
 
 /** The runtime's row: its version, where its updates stand, and Check. */
-export function RuntimeRow({ t, runtime, compact }: WordsProps & { runtime: RuntimeView | null; compact?: boolean }) {
+export function RuntimeRow({ t, runtime }: WordsProps & { runtime: RuntimeView | null }) {
   const [error, setError] = useState('');
   const check = async () => {
     setError('');
@@ -51,7 +51,7 @@ export function RuntimeRow({ t, runtime, compact }: WordsProps & { runtime: Runt
   };
   const allowed = runtime?.policy && !runtime.unreadable && runtime.policy.update !== 'off' && runtime.policy.update !== 'bundled';
   return (
-    <div className={compact ? 'settings-row' : 'service-runtime'} data-testid="runtime-row">
+    <div className="service-runtime" data-testid="runtime-row">
       <span className="row-text">
         <span>{runtimeVersion(t, runtime)}</span>
         <span className="row-hint" data-testid="runtime-line">

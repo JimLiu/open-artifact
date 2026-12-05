@@ -167,22 +167,22 @@ describe('the servers switcher, with two sites on this computer', () => {
     assert.deepEqual([present(cli1.cloud).default, present(cli1.cloud).publish], ['alpha', 'manual'], 'the default is alpha, automatic publishing as it was');
   });
 
-  it('Settings, Service and updates: the default server is named, and its button opens the switcher', T, async () => {
+  it('Settings, Artifacts: the default server is named, and its button opens the switcher over the settings view', T, async () => {
     await app.chrome.evaluate<boolean>("desktop.select('home')");
     await closePanel();
     await click('nav-settings');
-    assert.ok(await app.chrome.waitFor(`!!${by('server-line')}`, 10_000), 'no default server row in Settings');
+    assert.ok(await app.chrome.waitFor(`${by('settings-view')}?.dataset.section === 'general'`, 10_000), 'Settings did not open at General');
+    await app.chrome.clickOn(`document.querySelector('.oa-set-nav-item[data-section=artifacts]')`);
+    assert.ok(await app.chrome.waitFor(`!!${by('server-line')}`, 10_000), 'no default server row in Settings → Artifacts');
     const line = await app.chrome.evaluate<string>(`${by('server-line')}.textContent`);
     assert.ok(line.includes('alpha') && line.includes(alpha.origin), line);
     await click('settings-servers');
-    assert.ok(await app.chrome.waitFor(`!!${by('server-panel')} && !${by('settings-dialog')}`, 5000), 'the switcher did not open from Settings');
+    assert.ok(await app.chrome.waitFor(`!!${by('server-panel')}`, 5000), 'the switcher did not open from Settings');
     await closePanel();
-    // Settings comes back once the switcher closes; closed here.
-    assert.ok(await app.chrome.waitFor(`!!${by('settings-dialog')}`, 5000), 'Settings did not come back');
-    await app.chrome.evaluate<boolean>(
-      `${by('settings-dialog')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })), true`,
-    );
-    assert.ok(await app.chrome.waitFor(`!${by('settings-dialog')}`, 5000));
+    // The settings view stays under the switcher, at its section; Back leaves it for the library.
+    assert.equal(await app.chrome.evaluate<string | undefined>(`${by('settings-view')}?.dataset.section`), 'artifacts');
+    await click('settings-back');
+    assert.ok(await app.chrome.waitFor(`!${by('settings-view')}`, 5000), 'Settings did not close');
   });
 
   it('choosing a server sets only the default; automatic publishing stays off and new artifacts stay here', T, async () => {

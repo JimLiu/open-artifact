@@ -19,6 +19,9 @@
  * A card opens the artifact's page (the Shell: comments, share, export) where the host shows it (`PageHost.show`). Its
  * thumbnail is a picture of its editor, taken by the host (`PageHost.capture`) again when its files changed. Its menu
  * pins, renames, copies the link, opens the share panel and deletes.
+ *
+ * With the host's settings routes (`PageEnv.settings`) the heading ends with a gear that swaps the library for the
+ * settings view (SettingsView.tsx) in the same page; the store's `settings` says which section is on screen.
  */
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PageArtifact, TypeTile } from '../library/routes.ts';
@@ -29,6 +32,8 @@ import { ArtifactsIcon, BETA, Doodle, Drawn, Icon, ICON, inTypeOrder, svg, TypeI
 import { usePage } from '../store.ts';
 import { ChangelogFooter, ChangelogView, closeChangelog, useChangelog, VersionBadge, WhatsNewPanel } from '../changelog.tsx';
 import { UpdatePanel } from '../updates.tsx';
+import { SettingsView, type SettingsSectionEntry } from '../settings/SettingsView.tsx';
+import { Dialog } from './Dialog.tsx';
 import { ago, useNow } from '../time.ts';
 
 /** A type's name: the page's word for it, else the daemon's title. */
@@ -398,27 +403,6 @@ function CreateMenu({ anchor, tiles, canCreate, t, onClose, create }: { anchor: 
   );
 }
 
-function Dialog({ label, onClose, children, wide = false }: { label: string; onClose(): void; children: ReactNode; wide?: boolean }) {
-  return (
-    <div
-      className="oa-scrim"
-      onPointerDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.stopPropagation();
-          onClose();
-        }
-      }}
-    >
-      <div className="oa-dialog" role="dialog" aria-modal="true" aria-label={label} {...(wide ? { 'data-wide': 'true' } : {})}>
-        {children}
-      </div>
-    </div>
-  );
-}
-
 function RenameDialog({ artifact, t, onClose, onSave }: { artifact: PageArtifact; t: Translate; onClose(): void; onSave(title: string): void }) {
   const [title, setTitle] = useState(artifact.title);
   const input = useRef<HTMLInputElement>(null);
@@ -719,11 +703,16 @@ export interface ArtifactsPageProps {
   headingTools?: ReactNode;
   /** The host's own items in each card's "More" menu, after Share (e.g. a desktop app's Show in Finder); none by default. */
   cardActions?: readonly CardAction[];
+  /**
+   * The settings view's sections, in order: the shared ones by id and the host's own (default
+   * `['models', 'access', 'usage', 'types', 'about']`). The view is there only with `PageEnv.settings`.
+   */
+  settingsSections?: readonly SettingsSectionEntry[];
 }
 
 /** The page. */
-export function ArtifactsPage({ canCreate, theme, platform, searchButton = true, createButton = true, tileGroups, headingTools, cardActions }: ArtifactsPageProps) {
-  const { t } = usePageEnv();
+export function ArtifactsPage({ canCreate, theme, platform, searchButton = true, createButton = true, tileGroups, headingTools, cardActions, settingsSections }: ArtifactsPageProps) {
+  const { t, settings: settingsRoutes } = usePageEnv();
   const sessionTitle = useSessionTitle();
   const status = usePage((s) => s.status);
   const artifacts = usePage((s) => s.artifacts);
@@ -735,6 +724,9 @@ export function ArtifactsPage({ canCreate, theme, platform, searchButton = true,
   const layout = usePage((s) => s.layout);
   const dialog = usePage((s) => s.dialog);
   const searchFocus = usePage((s) => s.searchFocus);
+  const settingsAt = usePage((s) => s.settings);
+  const openSettings = usePage((s) => s.openSettings);
+  const inSettings = settingsAt !== null && settingsRoutes !== undefined;
   const { reload, watchEvents, watchThumbnails, setFilters, setQuery, setLayout, openDialog, closeDialog, open, create, pin, rename, copyLink, share, remove } = usePage((s) => s);
   // The card of the tile the pointer rests on, and the timer that shows or hides it.
   const [peek, setPeek] = useState<{ id: string; anchor: HTMLElement } | null>(null);
@@ -792,6 +784,12 @@ export function ArtifactsPage({ canCreate, theme, platform, searchButton = true,
     [],
   );
   useEffect(() => () => clearTimeout(peekTimer.current), []);
+  // The library's popups belong to it: the settings view starts without them.
+  useEffect(() => {
+    if (!inSettings) return;
+    setPopup(null);
+    closePeek();
+  }, [inSettings, closePeek]);
   /** Show a tile's card: after a rest, or at once when a card is up already (moving along the row) or for the keyboard. */
   const showPeek = (id: string, anchor: HTMLElement, at_once = false) => {
     clearTimeout(peekTimer.current);
@@ -866,159 +864,171 @@ export function ArtifactsPage({ canCreate, theme, platform, searchButton = true,
 
   return (
     <section className="oa-page" aria-label={t('title')} data-testid="open-artifacts-page" data-theme={theme} data-platform={platform}>
-      <div className="oa-scroll">
+      {/* Keyed by the view, so each starts at its top. */}
+      <div className="oa-scroll" key={inSettings ? 'settings' : 'library'}>
         <div className="oa-content">
-          <div className="oa-heading">
-            <div className="oa-title">
-              <h1>{t('title')}</h1>
-              <VersionBadge />
-            </div>
-            <div className="oa-tools">
-              {headingTools}
-              {searching || query ? (
-                <label className="oa-search">
-                  <Icon d={ICON.search} size={14} />
-                  <input
-                    ref={searchBox}
-                    type="search"
-                    value={query}
-                    placeholder={t('search')}
-                    aria-label={t('search')}
-                    onChange={(e) => setQuery(e.target.value)}
-                    onBlur={() => {
-                      if (!query) setSearching(false);
-                    }}
-                    onKeyDown={(e) => {
-                      // An input method's Escape drops its candidate, not the search.
-                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                      if (e.key === 'Escape') {
-                        setQuery('');
-                        setSearching(false);
-                      }
-                    }}
-                  />
-                  {query && (
-                    <button
-                      type="button"
-                      aria-label={t('search.clear')}
-                      onClick={() => {
-                        setQuery('');
-                        searchBox.current?.focus();
-                      }}
-                    >
-                      <Icon d={ICON.clear} size={12} />
+          {inSettings ? (
+            <SettingsView sections={settingsSections} canCreate={canCreate} />
+          ) : (
+            <>
+              <div className="oa-heading">
+                <div className="oa-title">
+                  <h1>{t('title')}</h1>
+                  <VersionBadge />
+                </div>
+                <div className="oa-tools">
+                  {headingTools}
+                  {searching || query ? (
+                    <label className="oa-search">
+                      <Icon d={ICON.search} size={14} />
+                      <input
+                        ref={searchBox}
+                        type="search"
+                        value={query}
+                        placeholder={t('search')}
+                        aria-label={t('search')}
+                        onChange={(e) => setQuery(e.target.value)}
+                        onBlur={() => {
+                          if (!query) setSearching(false);
+                        }}
+                        onKeyDown={(e) => {
+                          // An input method's Escape drops its candidate, not the search.
+                          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                          if (e.key === 'Escape') {
+                            setQuery('');
+                            setSearching(false);
+                          }
+                        }}
+                      />
+                      {query && (
+                        <button
+                          type="button"
+                          aria-label={t('search.clear')}
+                          onClick={() => {
+                            setQuery('');
+                            searchBox.current?.focus();
+                          }}
+                        >
+                          <Icon d={ICON.clear} size={12} />
+                        </button>
+                      )}
+                    </label>
+                  ) : searchButton ? (
+                    <button type="button" className="oa-tool" aria-label={t('search')} title={t('search')} onClick={() => setSearching(true)}>
+                      <Icon d={ICON.search} size={18} />
+                    </button>
+                  ) : null}
+                  <button type="button" className="oa-tool" aria-label={t('filter.button')} title={t('filter.button')} aria-haspopup="menu" aria-expanded={popup?.kind === 'filter'} data-active={isFiltered(filters)} onClick={(e) => toggle('filter', e.currentTarget)}>
+                    <Icon d={ICON.filter} size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    className="oa-tool"
+                    aria-label={t(layout === 'grid' ? 'view.list' : 'view.grid')}
+                    title={t(layout === 'grid' ? 'view.list' : 'view.grid')}
+                    onClick={() => setLayout(layout === 'grid' ? 'list' : 'grid')}
+                  >
+                    <Icon d={layout === 'grid' ? ICON.list : ICON.grid} size={18} />
+                  </button>
+                  {canCreate && createButton && (
+                    <button type="button" className="oa-tool" aria-label={t('create.new')} title={t('create.new')} aria-haspopup="menu" aria-expanded={popup?.kind === 'create'} onClick={(e) => toggle('create', e.currentTarget)}>
+                      <Icon d={ICON.plus} size={18} />
                     </button>
                   )}
-                </label>
-              ) : searchButton ? (
-                <button type="button" className="oa-tool" aria-label={t('search')} title={t('search')} onClick={() => setSearching(true)}>
-                  <Icon d={ICON.search} size={18} />
-                </button>
-              ) : null}
-              <button type="button" className="oa-tool" aria-label={t('filter.button')} title={t('filter.button')} aria-haspopup="menu" aria-expanded={popup?.kind === 'filter'} data-active={isFiltered(filters)} onClick={(e) => toggle('filter', e.currentTarget)}>
-                <Icon d={ICON.filter} size={18} />
-              </button>
-              <button
-                type="button"
-                className="oa-tool"
-                aria-label={t(layout === 'grid' ? 'view.list' : 'view.grid')}
-                title={t(layout === 'grid' ? 'view.list' : 'view.grid')}
-                onClick={() => setLayout(layout === 'grid' ? 'list' : 'grid')}
-              >
-                <Icon d={layout === 'grid' ? ICON.list : ICON.grid} size={18} />
-              </button>
-              {canCreate && createButton && (
-                <button type="button" className="oa-tool" aria-label={t('create.new')} title={t('create.new')} aria-haspopup="menu" aria-expanded={popup?.kind === 'create'} onClick={(e) => toggle('create', e.currentTarget)}>
-                  <Icon d={ICON.plus} size={18} />
-                </button>
-              )}
-            </div>
-          </div>
-          <UpdatePanel />
-          <WhatsNewPanel />
-          {canCreate && tiles.length > 0 && (
-            <>
-              {tileGroups === undefined ? (
-                <>
-                  <h2 className="oa-section-title">{t('create.heading')}</h2>
-                  <ul className="oa-tiles">{tiles.map(tileItem)}</ul>
-                </>
-              ) : (
-                <div className="oa-tile-groups">
-                  {groupTiles(tiles, tileGroups).map(({ group, tiles: grouped }) => (
-                    <section key={group.id} className="oa-tile-group" data-group={group.id} aria-label={group.title}>
-                      <h2 className="oa-section-title">{group.title}</h2>
-                      <ul className="oa-tiles">{grouped.map(tileItem)}</ul>
-                    </section>
-                  ))}
+                  {settingsRoutes && (
+                    <button type="button" className="oa-tool" aria-label={t('settings')} title={t('settings')} data-testid="open-settings" onClick={() => openSettings()}>
+                      <Icon d={ICON.gear} size={18} />
+                    </button>
+                  )}
                 </div>
+              </div>
+              <UpdatePanel />
+              <WhatsNewPanel />
+              {canCreate && tiles.length > 0 && (
+                <>
+                  {tileGroups === undefined ? (
+                    <>
+                      <h2 className="oa-section-title">{t('create.heading')}</h2>
+                      <ul className="oa-tiles">{tiles.map(tileItem)}</ul>
+                    </>
+                  ) : (
+                    <div className="oa-tile-groups">
+                      {groupTiles(tiles, tileGroups).map(({ group, tiles: grouped }) => (
+                        <section key={group.id} className="oa-tile-group" data-group={group.id} aria-label={group.title}>
+                          <h2 className="oa-section-title">{group.title}</h2>
+                          <ul className="oa-tiles">{grouped.map(tileItem)}</ul>
+                        </section>
+                      ))}
+                    </div>
+                  )}
+                  {peek !== null && peekTile !== undefined && popup === null && (
+                    <TilePeek
+                      tile={peekTile}
+                      anchor={peek.anchor}
+                      t={t}
+                      onAct={() => tileAct(peekTile.id)}
+                      onEnter={() => {
+                        overPeek.current = true;
+                        clearTimeout(peekTimer.current);
+                      }}
+                      onLeave={() => {
+                        overPeek.current = false;
+                        hidePeek();
+                      }}
+                      onClose={closePeek}
+                    />
+                  )}
+                </>
               )}
-              {peek !== null && peekTile !== undefined && popup === null && (
-                <TilePeek
-                  tile={peekTile}
-                  anchor={peek.anchor}
-                  t={t}
-                  onAct={() => tileAct(peekTile.id)}
-                  onEnter={() => {
-                    overPeek.current = true;
-                    clearTimeout(peekTimer.current);
-                  }}
-                  onLeave={() => {
-                    overPeek.current = false;
-                    hidePeek();
-                  }}
-                  onClose={closePeek}
-                />
+              {status === 'loading' && artifacts.length === 0 ? (
+                <ul className="oa-grid oa-skeleton" aria-hidden="true">
+                  {[0, 1, 2].map((i) => (
+                    <li key={i} className="oa-item">
+                      <div className="oa-card">
+                        <div className="oa-preview" />
+                        <div className="oa-line" />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : status === 'error' && artifacts.length === 0 ? (
+                <div className="oa-empty" role="alert">
+                  <p>{t('load.error', { message: error })}</p>
+                  <button type="button" className="oa-retry" onClick={() => void reload()}>
+                    {t('load.retry')}
+                  </button>
+                </div>
+              ) : artifacts.length === 0 ? (
+                <div className="oa-empty">
+                  <ArtifactsIcon size={28} />
+                  <h2>{t('empty.title')}</h2>
+                  <p>{t('empty.body')}</p>
+                </div>
+              ) : shown.length === 0 ? (
+                <div className="oa-empty">
+                  <p>{t('empty.noMatches')}</p>
+                  {isFiltered(filters) && (
+                    <button type="button" className="oa-retry" onClick={() => setFilters({ ...NO_FILTERS, sort: filters.sort })}>
+                      {t('filter.clear')}
+                    </button>
+                  )}
+                </div>
+              ) : layout === 'grid' ? (
+                <ul className="oa-grid">
+                  {shown.map((artifact) => (
+                    <Card key={artifact.id} {...itemProps(artifact)} />
+                  ))}
+                </ul>
+              ) : (
+                <ul className="oa-list">
+                  {shown.map((artifact) => (
+                    <Row key={artifact.id} {...itemProps(artifact)} />
+                  ))}
+                </ul>
               )}
+              <ChangelogFooter />
             </>
           )}
-          {status === 'loading' && artifacts.length === 0 ? (
-            <ul className="oa-grid oa-skeleton" aria-hidden="true">
-              {[0, 1, 2].map((i) => (
-                <li key={i} className="oa-item">
-                  <div className="oa-card">
-                    <div className="oa-preview" />
-                    <div className="oa-line" />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : status === 'error' && artifacts.length === 0 ? (
-            <div className="oa-empty" role="alert">
-              <p>{t('load.error', { message: error })}</p>
-              <button type="button" className="oa-retry" onClick={() => void reload()}>
-                {t('load.retry')}
-              </button>
-            </div>
-          ) : artifacts.length === 0 ? (
-            <div className="oa-empty">
-              <ArtifactsIcon size={28} />
-              <h2>{t('empty.title')}</h2>
-              <p>{t('empty.body')}</p>
-            </div>
-          ) : shown.length === 0 ? (
-            <div className="oa-empty">
-              <p>{t('empty.noMatches')}</p>
-              {isFiltered(filters) && (
-                <button type="button" className="oa-retry" onClick={() => setFilters({ ...NO_FILTERS, sort: filters.sort })}>
-                  {t('filter.clear')}
-                </button>
-              )}
-            </div>
-          ) : layout === 'grid' ? (
-            <ul className="oa-grid">
-              {shown.map((artifact) => (
-                <Card key={artifact.id} {...itemProps(artifact)} />
-              ))}
-            </ul>
-          ) : (
-            <ul className="oa-list">
-              {shown.map((artifact) => (
-                <Row key={artifact.id} {...itemProps(artifact)} />
-              ))}
-            </ul>
-          )}
-          <ChangelogFooter />
         </div>
       </div>
       {popup?.kind === 'filter' && <FilterMenu anchor={popup.anchor} filters={filters} setFilters={(next) => setFilters(next)} types={filterTypes} counts={counts} projects={projects} t={t} onClose={closePopup} />}

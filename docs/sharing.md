@@ -26,8 +26,8 @@ The panel's **Anyone with the link** section, on your own computer's daemon:
    names who is signed in, with Sign out and **Manage all shares** (the service's page for them, `<endpoint>/account`).
 
 A failure is said in words, with what to do (sign in again, try again in a few minutes, remove big files). A share the
-service took down, or that you stopped from another computer, says so in the panel. The Share button, the home page
-and the library page mark an artifact that is shared to the web.
+service took down, or that you stopped from another computer, says so in the panel. The Share button and the home
+page (the library page) mark an artifact that is shared to the web.
 
 ## Before the first share: sign in
 

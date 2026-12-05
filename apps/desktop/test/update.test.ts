@@ -37,6 +37,13 @@ function on(app: DesktopTestApp) {
       run<boolean>(`(() => { const b = document.querySelector('[data-testid=${testid}]'); if (!b || b.disabled) return false; b.click(); return true; })()`),
     text: async (testid: string) => present(await run<string | null>(`document.querySelector('[data-testid=${testid}]')?.textContent ?? null`)),
     exists: (testid: string) => run<boolean>(`!!document.querySelector('[data-testid=${testid}]')`),
+    /** Settings → a section, from the sidebar (the home tab's settings view, at General, then the section's item). */
+    settingsAt: async (section: string) => {
+      if (!(await run<boolean>(`(() => { const b = document.querySelector('[data-testid=nav-settings]'); if (!b) return false; b.click(); return true; })()`))) return false;
+      if (!(await page.waitFor(`document.querySelector('[data-testid=settings-view]')?.dataset.section === 'general'`, 20_000))) return false;
+      await run<boolean>(`document.querySelector('.oa-set-nav-item[data-section=${section}]').click(), true`);
+      return page.waitFor(`document.querySelector('[data-testid=settings-view]')?.dataset.section === ${js(section)}`, 20_000);
+    },
     /** Clicks a button of the update panel at the top of the library by its words. */
     updateButton: (words: string[]) =>
       run<boolean>(
@@ -172,28 +179,28 @@ describe('runtime updates offered, downloaded and finished with a restart', () =
   });
 
   it('the "check for updates" switch writes the person\'s setting: off is bundled (no Check), on is prompt', T, async () => {
-    assert.equal(await ui.click('nav-settings'), true);
-    assert.ok(await ui.waitFor(`!!document.querySelector('[data-testid=settings-dialog]')`));
+    assert.ok(await ui.settingsAt('service'), 'Settings → Service & updates did not open');
     assert.ok(await ui.waitFor(`document.querySelector('[data-testid=auto-check-switch]')?.getAttribute('aria-checked') === 'true'`));
-    assert.ok(await ui.exists('runtime-check'));
+    assert.ok(await ui.exists('settings-runtime-check'));
     assert.equal(await ui.click('auto-check-switch'), true);
     assert.ok(
       await ui.waitFor(`document.querySelector('[data-testid=auto-check-switch]')?.getAttribute('aria-checked') === 'false'`, 60_000),
-      await ui.text('settings-shared'),
+      await ui.text('settings-service'),
     );
     const settings = (): { runtime?: { update?: 'auto' | 'prompt' | 'bundled' } } => JSON.parse(readFileSync(join(profile.oaHome, 'settings.json'), 'utf8'));
     assert.equal(settings().runtime?.update, 'bundled');
     assert.deepEqual((await ui.runtime()).policy, { update: 'bundled', source: 'settings' });
-    assert.equal(await ui.exists('runtime-check'), false);
-    assert.match(await ui.text('runtime-line'), /off|关/i);
+    assert.equal(await ui.exists('settings-runtime-check'), false);
+    assert.match(await ui.text('settings-runtime-line'), /off|关/i);
     const refused = await ui.run<import('../src/types.ts').Reply<unknown>>(`desktop.runtime.do('check')`);
     assert.ok(!refused.ok);
 
     assert.equal(await ui.click('auto-check-switch'), true);
     assert.ok(await ui.waitFor(`document.querySelector('[data-testid=auto-check-switch]')?.getAttribute('aria-checked') === 'true'`, 60_000));
     assert.equal(settings().runtime?.update, 'prompt');
-    assert.ok(await ui.waitFor(`!!document.querySelector('[data-testid=runtime-check]')`));
-    await ui.click('settings-done');
+    assert.ok(await ui.waitFor(`!!document.querySelector('[data-testid=settings-runtime-check]')`));
+    await ui.click('settings-back');
+    assert.ok(await ui.waitFor(`!document.querySelector('[data-testid=settings-view]')`));
   });
 });
 
@@ -233,12 +240,13 @@ describe('runtime updates off for the computer', () => {
     assert.equal(await ui.exists('runtime-check'), false);
     await ui.run<boolean>(`document.querySelector('[data-testid=service-panel] .icon-button').click(), true`);
     assert.equal(await ui.exists('open-artifacts-update'), false);
-    assert.equal(await ui.click('nav-settings'), true);
+    assert.ok(await ui.settingsAt('service'), 'Settings → Service & updates did not open');
     assert.ok(await ui.waitFor(`document.querySelector('[data-testid=auto-check]')?.dataset.fixed === 'true'`));
     assert.equal(await ui.exists('auto-check-switch'), false);
-    assert.equal(await ui.exists('runtime-check'), false);
+    assert.equal(await ui.exists('settings-runtime-check'), false);
+    assert.match(await ui.text('settings-runtime-line'), /computer|这台电脑/);
     const refused = await ui.run<import('../src/types.ts').Reply<unknown>>(`desktop.runtime.do('check')`);
     assert.ok(!refused.ok);
-    await ui.click('settings-done');
+    await ui.click('settings-back');
   });
 });

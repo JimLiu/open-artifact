@@ -54,6 +54,13 @@ export interface PageState {
   live: boolean;
   /** Counts the host's asks to put the keyboard in the search box ({@link PageActions.focusSearch}); 0 before any. */
   searchFocus: number;
+  /**
+   * The settings section on screen, by id; null: the library. `''` until the page names the first section (an
+   * {@link PageActions.openSettings} without one).
+   */
+  settings: string | null;
+  /** Counts the library's events, 0 before any: the settings sections read their routes again when it moves. */
+  changes: number;
 }
 
 /** What the store does. */
@@ -85,6 +92,10 @@ export interface PageActions {
   watchEvents(): () => void;
   /** Take the thumbnails the list lacks while the page is on screen; the returned function stops. */
   watchThumbnails(): () => void;
+  /** Shows the settings view at a section (by id); without one, at the first. */
+  openSettings(section?: string): void;
+  /** Back to the library. */
+  closeSettings(): void;
 }
 
 /** The store's whole shape. */
@@ -203,6 +214,8 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
       dialog: null,
       live: false,
       searchFocus: 0,
+      settings: null,
+      changes: 0,
 
       reload() {
         if (loading) return loading;
@@ -330,7 +343,7 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
         let timer: ReturnType<typeof setTimeout> | undefined;
         const stop = api.events(
           () => {
-            if (!get().live) set({ live: true });
+            set({ changes: get().changes + 1, ...(get().live ? {} : { live: true }) });
             clearTimeout(timer);
             timer = setTimeout(() => void get().reload(), eventDelayMs);
           },
@@ -342,6 +355,9 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
           set({ live: false });
         };
       },
+
+      openSettings: (section) => set({ settings: section ?? '', menuFor: null, dialog: null }),
+      closeSettings: () => set({ settings: null }),
 
       watchThumbnails() {
         const controller = new AbortController();

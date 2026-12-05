@@ -1,4 +1,4 @@
-import type { PageApi, PageHost } from '@openartifactsai/library-page';
+import type { PageApi, PageHost, SettingsApi, SettingsCall } from '@openartifactsai/library-page';
 import { errorInfo } from '../../src/errors.ts';
 import type { Reply } from '../../src/types.ts';
 import type { Translate } from './words.ts';
@@ -46,6 +46,17 @@ export const pageApi: PageApi = {
   thumbnailUrl: (id, version) => `oa-thumbnail://artifact/${encodeURIComponent(id)}?v=${encodeURIComponent(version ?? '')}`,
   events(onEvent, onError) {
     return bridge().library.onEvent((event) => (event?.type === 'disconnected' ? onError() : onEvent()));
+  },
+};
+
+/**
+ * The settings view's way to the daemon's settings routes: through the main process too, which takes only the
+ * view's own routes (not the runtime's update, which this app runs itself) and calls them with the daemon's token. A
+ * refusal or a failure is thrown with the daemon's words.
+ */
+export const settingsApi: SettingsApi = {
+  call<T>(route: string, init?: SettingsCall) {
+    return unwrap(bridge().library.settings(route, init)) as Promise<T>;
   },
 };
 

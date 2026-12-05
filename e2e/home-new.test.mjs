@@ -1,8 +1,8 @@
 // End-to-end test of making an artifact without an agent, in Chrome: a real daemon (in this process, from source, in a
-// temporary home) and no agent session at all. The home page's "New" makes a blank doc, which opens in its editor
-// rather than the empty state with the hand-over prompt; an empty whiteboard made earlier opens on the empty state,
-// and its "Start blank" opens the editor. An empty design's hand-over prompt carries what the person types it should be. A blank Design System's "Start by hand" goes to its Colors section. Design stays
-// in the "make with an agent" group. What is sent from a blank doc no session owns waits, and a session that adopts it
+// temporary home) and no agent session at all. The home page's (the library page's) Docs tile makes a blank doc, which
+// opens in its editor rather than the empty state with the hand-over prompt; an empty whiteboard made earlier opens on
+// the empty state, and its "Start blank" opens the editor. An empty design's hand-over prompt carries what the person types it should be. A blank Design System's "Start by hand" goes to its Colors section. The Design
+// tile makes an empty design, for an agent. What is sent from a blank doc no session owns waits, and a session that adopts it
 // later gets it; with a session online, the Ask pane hands the artifact to it and it gets the message at once. An empty
 // artifact is handed over on its own page, to a session online or to a connected app that starts a new one, with what
 // the person said it should be; the page shows once it is written, and the Ask pane opens by itself beside it. A message
@@ -46,7 +46,7 @@ function readTree(dir) {
 
 function skip() {
   if (browserOff || !findChrome()) return 'no browser (E2E_BROWSER=0 or no Chrome)';
-  for (const ui of ['shell', 'home']) {
+  for (const ui of ['shell', 'home', 'home/library']) {
     if (!fs.existsSync(path.join(repoRoot, 'dist', 'daemon', ui, 'index.html'))) return `the ${ui} page is not built (npm run build)`;
   }
   return false;
@@ -101,25 +101,21 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
   /** Waits for the Shell to say everything is saved. */
   const saved = async page => assert.ok(await page.waitFor(`${SAVE_STATE} === ''`, 15000), `still saving: ${await page.evaluate(SAVE_STATE)}`);
 
+  /** The home page (the library page) once its type tiles are drawn. */
+  const loadHome = () => ctx.browser.load(`${ctx.daemon.origin}/`, { ready: "!!document.querySelector('.oa-tile[data-type]')", ignore: [/favicon\.ico/] });
   /**
-   * The home page's New: picks `typeId` in the "start by hand" group, names it `title` and makes it. Resolves the page
-   * (in the editor, still open) and the new artifact's id, once it is checked as owned by nobody.
+   * The home page's tile for `typeId` (one its editor starts blank): makes an untitled one. Resolves the page (in the
+   * editor, still open) and the new artifact's id, once it is checked as owned by nobody.
    */
-  const newFromHome = async (typeId, title) => {
-    const page = await ctx.browser.load(`${ctx.daemon.origin}/`, { ready: "!!document.querySelector('[data-testid=new-artifact]:not([disabled])')", ignore: [/favicon\.ico/] });
+  const newFromHome = async (typeId) => {
+    const page = await loadHome();
     assert.deepEqual(page.problems, []);
-    await clickOn(page, '[data-testid=new-artifact]');
-    assert.ok(await page.waitFor("!!document.querySelector('[data-testid=create-form]')", 10000), 'the dialog opened');
-    assert.equal(await page.evaluate(`!!document.querySelector('[data-testid=create-group-blank] [data-type-id=${typeId}]')`), true, `${typeId} is in the "start by hand" group`);
-    await clickOn(page, `[data-testid=create-type][data-type-id=${typeId}]`);
-    assert.ok(await page.waitFor(`document.querySelector('[data-testid=create-type][data-type-id=${typeId}]')?.getAttribute('aria-checked') === 'true'`, 5000), `${typeId} is chosen`);
-    await clickOn(page, '[data-testid=create-form] input[name=title]');
-    await page.type(title);
-    await clickOn(page, '[data-testid=create-form] button[type=submit]');
+    await clickOn(page, `.oa-tile[data-type=${typeId}]`);
     assert.ok(await page.waitFor(IN_EDITOR, 30000), `not in the editor: ${await page.evaluate("location.href + ' ' + (document.querySelector('[role=alert]')?.textContent ?? '') + (document.querySelector('[data-testid=empty-artifact]') ? ' (empty state)' : '')")}`);
     const id = await page.evaluate("location.pathname.split('/')[2]");
     const record = ctx.daemon.store.require(id);
     assert.equal(record.type, typeId);
+    assert.match(record.title, /^Untitled /);
     assert.equal(record.owner, null);
     assert.equal(record.createdBy, null);
     assert.ok(record.root.startsWith(ctx.workspace), record.root);
@@ -163,19 +159,22 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
     removeTmp();
   });
 
-  it('New → Docs makes a blank doc and opens its editor, owned by nobody', T, async () => {
-    const { page, root } = await newFromHome('docs', 'Meeting notes');
+  it('the Docs tile makes a blank doc and opens its editor, owned by nobody; the Design tile makes an empty design', T, async () => {
+    const { page, root } = await newFromHome('docs');
     try {
       assert.ok(fs.existsSync(path.join(root, 'doc', 'doc.json')), 'the doc has its starting files');
     } finally {
       await page.close();
     }
-    // Design is offered too, in the "make with an agent" group.
-    const home = await ctx.browser.load(`${ctx.daemon.origin}/`, { ready: "!!document.querySelector('[data-testid=new-artifact]:not([disabled])')", ignore: [/favicon\.ico/] });
+    // Design is made for an agent: empty, on the page that hands it over.
+    const home = await loadHome();
     try {
-      await clickOn(home, '[data-testid=new-artifact]');
-      assert.ok(await home.waitFor("!!document.querySelector('[data-testid=create-form]')", 10000));
-      assert.equal(await home.evaluate("!!document.querySelector('[data-testid=create-group-agent] [data-type-id=design]')"), true);
+      await clickOn(home, '.oa-tile[data-type=design]');
+      assert.ok(await home.waitFor("location.pathname.startsWith('/a/') && !!document.querySelector('[data-testid=empty-artifact]')", 30000), `not the empty state: ${await home.evaluate('location.href')}`);
+      const design = ctx.daemon.store.require(await home.evaluate("location.pathname.split('/')[2]"));
+      assert.equal(design.type, 'design');
+      assert.equal(design.owner, null);
+      assert.deepEqual(home.problems, []);
     } finally {
       await home.close();
     }
@@ -183,10 +182,10 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
 
   // The way out of this stage, in a browser with no agent at all: make a doc, write in it, comment and send that to the
   // agent; it is all still there after a reload; a session that takes the doc later gets the comment, once.
-  it('no agent: New → Docs, write, comment and Send to agent; a reload keeps both; a session that adopts it gets the comment once', T, async () => {
+  it('no agent: the Docs tile, write, comment and Send to agent; a reload keeps both; a session that adopts it gets the comment once', T, async () => {
     const words = 'The ferry leaves at nine.';
     const comment = 'Say when the last one leaves';
-    const { page, id, root } = await newFromHome('docs', 'Ferry notes');
+    const { page, id, root } = await newFromHome('docs');
     try {
       // Write a line in the blank doc.
       await clickInFrame(page, "document.querySelector('.doc-text p')");
@@ -240,8 +239,8 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
     assert.ok(JSON.stringify(threads).includes(comment), JSON.stringify(threads).slice(0, 400));
   });
 
-  it('New → Sheets: a cell typed in the blank sheet is still there after a reload', T, async () => {
-    const { page, id, root } = await newFromHome('sheets', 'Exit budget');
+  it('the Sheets tile: a cell typed in the blank sheet is still there after a reload', T, async () => {
+    const { page, id, root } = await newFromHome('sheets');
     const text = 'Ferry fares';
     const cell = "document.querySelector('[role=gridcell]')";
     try {
@@ -266,8 +265,8 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
     assert.equal(ctx.daemon.store.require(id).owner, null, 'editing by hand made nobody its owner');
   });
 
-  it('New → Slides: a slide added to the blank deck is still there after a reload', T, async () => {
-    const { page, id, root } = await newFromHome('slides', 'Exit deck');
+  it('the Slides tile: a slide added to the blank deck is still there after a reload', T, async () => {
+    const { page, id, root } = await newFromHome('slides');
     const deckFile = path.join(root, 'project', 'deck.json');
     const order = () => JSON.parse(fs.readFileSync(deckFile, 'utf8')).order ?? [];
     try {

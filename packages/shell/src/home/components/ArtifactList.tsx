@@ -1,6 +1,6 @@
 /** The artifact library: a card per artifact, opening its Shell. */
 
-import { DATE_RANGES, NO_PROJECT, projectChoices, projectName, SHARINGS, type ArtifactView, type DateRange, type ProjectChoice, type Sharing } from '@openartifactsai/protocol';
+import { DATE_RANGES, projectName, SHARINGS, type ArtifactView, type DateRange, type Sharing } from '@openartifactsai/protocol';
 import { Cloud, Copy, Ellipsis, ExternalLink, Folder, Globe, Link, ListFilter, MessageSquare, Pencil, Pin, PinOff, Search, Trash2, TriangleAlert, X } from 'lucide-react';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { Button, EmptyState, IconButton, Menu, MenuCheckboxItem, MenuItem, MenuSeparator, MenuSubmenu, TextInput } from '@openartifactsai/ui';
@@ -12,12 +12,10 @@ import { homeBoot } from '../host.ts';
 import {
   filterCount,
   forHost,
-  inProject,
   isNarrowed,
   matchArtifacts,
   NO_LIST_FILTERS,
   ownerBadge,
-  shownProject,
   sortArtifacts,
   thumbnailSrc,
   typeChoices,
@@ -172,36 +170,6 @@ function ArtifactCard({ artifact }: { artifact: ArtifactView }) {
   );
 }
 
-/** The projects to narrow the list to: "All", one per project, then the artifacts of none. */
-function ProjectFilter({ choices, shown, total }: { choices: readonly ProjectChoice[]; shown: string | null; total: number }) {
-  const pick = (project: string | null, label: string, count: number, title?: string) => {
-    const on = shown === project;
-    return (
-      <button
-        key={project ?? '*'}
-        type="button"
-        role="radio"
-        aria-checked={on}
-        title={title}
-        data-home-project-filter={project ?? '*'}
-        onClick={() => useHome.getState().setProject(project)}
-        className={`inline-flex max-w-[220px] cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
-          on ? 'border-transparent bg-hover font-medium text-fg' : 'border-line bg-transparent text-fg-muted hover:border-line-strong hover:text-fg'
-        }`}
-      >
-        <span className="truncate">{label}</span>
-        <span className="tabular-nums opacity-70">{count}</span>
-      </button>
-    );
-  };
-  return (
-    <div role="radiogroup" aria-label={t('projectFilter')} data-testid="project-filter" className="mb-3 flex flex-wrap items-center gap-1.5">
-      {pick(null, t('projectAll'), total)}
-      {choices.map((choice) => pick(choice.project, choice.project === NO_PROJECT ? t('projectNone') : choice.label, choice.count, choice.project || undefined))}
-    </div>
-  );
-}
-
 const DATE_WORDS: Record<DateRange, MessageKey> = {
   any: 'dateAny',
   today: 'dateToday',
@@ -317,43 +285,30 @@ function LibraryTools({ artifacts, filters, shown }: { artifacts: readonly Artif
   );
 }
 
-/** The artifact grid, pinned first; above it, the projects to narrow it to when its artifacts are of more than one. */
+/** A site's library: searched and filtered (a site keeps no projects), pinned first. */
 export function ArtifactList() {
   const all = useHome((state) => state.artifacts);
   const library = useHome((state) => state.host?.library ?? null);
-  const picked = useHome((state) => state.project);
   const filters = useHome((state) => state.listFilters);
   const artifacts = all && library ? forHost(all, library) : all;
   if (artifacts === null) return <p className="py-8 text-fg-muted">{t('loading')}</p>;
-  if (!artifacts.length) return <EmptyState title={t('artifacts')}>{t(homeBoot.cloud ? 'noArtifactsCloud' : 'noArtifacts')}</EmptyState>;
-  if (homeBoot.cloud) {
-    // A site's library: searched and filtered (a site keeps no projects).
-    const kept = matchArtifacts(artifacts, filters, Date.now());
-    return (
-      <>
-        <LibraryTools artifacts={artifacts} filters={filters} shown={kept.length} />
-        {kept.length ? (
-          <ArtifactGrid artifacts={kept} />
-        ) : (
-          <div data-home-no-matches="">
-            <EmptyState title={t('noMatches')}>
-              {t('noMatchesHint')}
-              <Button className="mx-auto mt-3 flex" onClick={() => useHome.getState().setListFilters(NO_LIST_FILTERS)}>
-                {t('clearSearchAndFilters')}
-              </Button>
-            </EmptyState>
-          </div>
-        )}
-      </>
-    );
-  }
-  // One group is nothing to choose between.
-  const choices = projectChoices(artifacts, locale);
-  const shown = shownProject(choices, picked);
+  if (!artifacts.length) return <EmptyState title={t('artifacts')}>{t('noArtifactsCloud')}</EmptyState>;
+  const kept = matchArtifacts(artifacts, filters, Date.now());
   return (
     <>
-      {choices.length > 1 ? <ProjectFilter choices={choices} shown={shown} total={artifacts.length} /> : null}
-      <ArtifactGrid artifacts={inProject(artifacts, shown)} />
+      <LibraryTools artifacts={artifacts} filters={filters} shown={kept.length} />
+      {kept.length ? (
+        <ArtifactGrid artifacts={kept} />
+      ) : (
+        <div data-home-no-matches="">
+          <EmptyState title={t('noMatches')}>
+            {t('noMatchesHint')}
+            <Button className="mx-auto mt-3 flex" onClick={() => useHome.getState().setListFilters(NO_LIST_FILTERS)}>
+              {t('clearSearchAndFilters')}
+            </Button>
+          </EmptyState>
+        </div>
+      )}
     </>
   );
 }

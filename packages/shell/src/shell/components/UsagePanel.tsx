@@ -148,6 +148,7 @@ export function UsagePanel() {
       description={t('aiModelsSub')}
       footer={
         <>
+          {/* Settings → Models on a local daemon's home page (the library page), the Models tab on a cloud host's. */}
           <Button size="lg" onClick={() => (location.href = '/#models')}>
             {t('usageModelSettings')}
           </Button>

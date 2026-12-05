@@ -27,7 +27,7 @@ import {
   type Translate,
 } from '@openartifactsai/library-page';
 import { useSyncExternalStore, type ComponentType } from 'react';
-import { httpApi, readChangelog } from './api.ts';
+import { httpApi, httpSettings, readChangelog } from './api.ts';
 import { cardDefinition, threadUrl, type CardData } from './cards.ts';
 import { EventCards, type EventCardsProps } from './components/EventCards.tsx';
 import { followHostOpens } from './host-open.ts';
@@ -126,7 +126,7 @@ function joinPage(ctx: ClientContext, t: Translate, words: DshTranslate): void {
   };
 
   const Page = (props: { t?: HostTranslate }) => {
-    const env: PageEnv = { t: props.t ? translator(props.t) : t, api: httpApi, sessions: sessions(), updates: pageUpdates, changelog: readChangelog };
+    const env: PageEnv = { t: props.t ? translator(props.t) : t, api: httpApi, sessions: sessions(), updates: pageUpdates, changelog: readChangelog, settings: httpSettings };
     const { theme, platform } = useSyncExternalStore(watchLook, readLook, readLook);
     return (
       <EnvProvider env={env}>

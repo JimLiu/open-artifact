@@ -1,17 +1,30 @@
 /**
- * The library page the daemon serves at `/_open-artifacts/home/library/`: `@openartifactsai/library-page` (the page the
- * DSH plugin and Open Artifacts Desktop show) over the daemon's own Library API. An agent app that shows MCP Apps
- * (Antigravity's sidebar and side pane) frames it in the `ShowArtifact` view.
+ * The library page the daemon serves as its home page, at `/` and at `/_open-artifacts/home/library/`:
+ * `@openartifactsai/library-page` (the page the DSH plugin and Open Artifacts Desktop show) over the daemon's own Library
+ * API, with its settings view on the daemon's settings routes and in the address (`#settings/<section>`). An agent app
+ * that shows MCP Apps (Antigravity's sidebar and side pane) frames it in the `ShowArtifact` view.
  *
- * The page speaks the home page's host protocol with the app that frames it (`HomeToHost`): it says `home_hello`, takes
- * `host_hello` from an origin a connected adapter declared (any while none declared one, as the home page does), and
- * then sends `open_artifact` for the artifact a card opens. Unframed, or without a host that shows artifacts, it opens
- * the artifact's Shell in its own place.
+ * The page speaks the home page's host protocol with the app that frames it (`HomeToHost`, harness-kit's
+ * `embedLibrary`): it says `home_hello`, takes `host_hello` from an origin a connected adapter declared (any while none
+ * declared one), answers `home_ready`, lists only what the hello's `library` asks for, and then sends `open_artifact`
+ * for the artifact a card opens, after `open_session` when one of the app's own sessions made it and the app opens
+ * sessions. Unframed, or without a host that shows artifacts, it opens the artifact's Shell in its own place.
  *
  * Nothing here touches the DOM when imported, so the tests run it in Node.
  */
-import type { ChangelogReader, PageApi, PageHost, PageUpdates, UpdateState, UpdateWord } from '@openartifactsai/library-page';
-import { artifactList, deleteAnswer, isNewer, openAnswer, pageView, thumbnailStamp, type ChangelogAnswer } from '@openartifactsai/library-page/library';
+import type { ChangelogReader, PageApi, PageHost, PageUpdates, SettingsApi, SettingsCall, UpdateState, UpdateWord } from '@openartifactsai/library-page';
+import {
+  artifactList,
+  deleteAnswer,
+  isNewer,
+  openAnswer,
+  pageView,
+  SETTINGS_ROUTES,
+  settingsRouteOf,
+  thumbnailStamp,
+  type ChangelogAnswer,
+  type SettingsRoute,
+} from '@openartifactsai/library-page/library';
 import {
   builtinStartOf,
   LIBRARY_ROUTES,
@@ -22,12 +35,11 @@ import {
   type ArtifactView,
   type HomeToHost,
   type HostCaps,
+  type HostLibraryFilter,
   type RuntimeStatus,
   type TypeView,
 } from '@openartifactsai/protocol';
-
-/** The harness whose sessions this page can open: none (the page shows artifacts, it does not open sessions). */
-const NO_HARNESS = '';
+import { forHost } from '../model.ts';
 
 /** A Library API route's address on the daemon's own origin. */
 export const routeUrl = (name: string, query?: Record<string, string>): string =>
@@ -46,18 +58,27 @@ async function call<T>(fetcher: typeof fetch, name: string, init?: { query?: Rec
   return out;
 }
 
-/** The page's routes, over the daemon's Library API (same-origin writes need no token). */
-export function daemonApi(fetcher: typeof fetch = (...args) => fetch(...args)): PageApi {
+/**
+ * The page's routes, over the daemon's Library API (same-origin writes need no token). `app`: the app that frames the
+ * page now; the list is the artifacts its hello asks for, and its harness's sessions are the ones the page can open.
+ */
+export function daemonApi(
+  fetcher: typeof fetch = (...args) => fetch(...args),
+  app: () => Pick<LibraryHostApp, 'harness' | 'library'> | null = () => null,
+): PageApi {
   const get = <T>(name: string, query?: Record<string, string>) => call<T>(fetcher, name, query ? { query } : undefined);
   const post = <T>(name: string, body: unknown) => call<T>(fetcher, name, { body });
-  const view = async (id: string) => pageView(await get<ArtifactView>(LIBRARY_ROUTES.artifact, { id }), NO_HARNESS);
+  // No app, or one of no harness: no session is the page's to open.
+  const harness = () => app()?.harness ?? '';
+  const shape = (a: ArtifactView) => pageView(a, harness());
+  const view = async (id: string) => shape(await get<ArtifactView>(LIBRARY_ROUTES.artifact, { id }));
   return {
     async list() {
       const [list, types] = await Promise.all([
         get<{ artifacts?: ArtifactView[] }>(LIBRARY_ROUTES.artifacts),
         get<{ types?: TypeView[] }>(LIBRARY_ROUTES.types),
       ]);
-      return artifactList(list, types, NO_HARNESS);
+      return artifactList({ artifacts: forHost(list.artifacts ?? [], app()?.library) }, types, harness());
     },
     async open(id) {
       // The page shows it itself (its host, or its own place): the daemon's host.open would open it a second time.
@@ -65,9 +86,9 @@ export function daemonApi(fetcher: typeof fetch = (...args) => fetch(...args)): 
       return openAnswer(opened, await view(id));
     },
     preview: async (id) => (await post<{ page_url?: string }>(LIBRARY_ROUTES.preview, { id })).page_url ?? null,
-    update: async (id, patch) => pageView(await post<ArtifactView>(LIBRARY_ROUTES.update, { id, ...patch }), NO_HARNESS),
+    update: async (id, patch) => shape(await post<ArtifactView>(LIBRARY_ROUTES.update, { id, ...patch })),
     remove: async (id) => deleteAnswer(await post<{ deleted?: string; folderKept?: string }>(LIBRARY_ROUTES.delete, { id }), id),
-    restore: async (trash) => pageView(await post<ArtifactView>(LIBRARY_ROUTES.restore, { id: trash }), NO_HARNESS),
+    restore: async (trash) => shape(await post<ArtifactView>(LIBRARY_ROUTES.restore, { id: trash })),
     async saveThumbnail(id, version, jpeg) {
       const response = await fetcher(routeUrl(LIBRARY_ROUTES.thumbnail, { id, v: version }), {
         method: 'POST',
@@ -84,6 +105,23 @@ export function daemonApi(fetcher: typeof fetch = (...args) => fetch(...args)): 
       source.onmessage = () => onEvent();
       source.onerror = () => onError();
       return () => source.close();
+    },
+  };
+}
+
+/**
+ * The settings view's routes, over the daemon's Library API on the page's own origin: each with the method the table
+ * gives it (a POST always sends a JSON body), and nothing outside the table.
+ */
+export function daemonSettings(fetcher: typeof fetch = (...args) => fetch(...args)): SettingsApi {
+  return {
+    call<T>(route: SettingsRoute, init?: SettingsCall): Promise<T> {
+      // The type keeps the view to the table; this keeps a caller that got around it there too.
+      if (!settingsRouteOf(route)) return Promise.reject(new Error(`not a settings route: ${String(route)}`));
+      return call<T>(fetcher, route, {
+        ...(init?.query ? { query: init.query } : {}),
+        ...(SETTINGS_ROUTES[route] === 'POST' ? { body: init?.body ?? {} } : {}),
+      });
     },
   };
 }
@@ -108,6 +146,10 @@ export function daemonChangelog(fetcher: typeof fetch = (...args) => fetch(...ar
 export interface LibraryHostApp {
   origin: string;
   caps: HostCaps;
+  /** The harness the app belongs to ('' when it named none): its sessions are the ones the page opens. */
+  harness: string;
+  /** Only these artifacts (null: all of them). */
+  library: HostLibraryFilter | null;
   theme: 'light' | 'dark' | null;
 }
 
@@ -165,6 +207,9 @@ export function libraryHost(env: LibraryHostEnv): PageHost {
     away: () => false,
     pendingWindow: () => null,
     async show(answer) {
+      const app = env.app();
+      // One of the app's own sessions made it: the app shows that session first (the artifact then opens beside it).
+      if (answer.sessionId && app?.caps.sessions) env.toApp({ openArtifacts: 'open_session', session: answer.sessionId, harness: app.harness }, app.origin);
       const id = /\/a\/([^/?#]+)/.exec(answer.url)?.[1];
       if (id) {
         const artifact = decodeURIComponent(id);
@@ -185,7 +230,7 @@ export function appOf(received: unknown, origin: string): LibraryHostApp | null 
   if (!isShellMessage(message) || message.openArtifacts !== 'host_hello') return null;
   const hello = hostToShellOf(message);
   if (!hello || hello.openArtifacts !== 'host_hello') return null;
-  return { origin, caps: hello.caps, theme: hello.theme?.scheme ?? null };
+  return { origin, caps: hello.caps, harness: hello.harness ?? '', library: hello.library ?? null, theme: hello.theme?.scheme ?? null };
 }
 
 /** The daemon's runtime update, as the shared page's update panel draws it. */
@@ -265,5 +310,122 @@ export function runtimeUpdates(options: {
     close: options.close,
     reopen: options.reopen,
     t: (key, params) => options.words(UPDATE_KEYS[key], params),
+  };
+}
+
+/**
+ * The settings section an address's hash names: `#settings/<id>` that section, `#settings` the first one (`''`), and
+ * `#models` (where the Shell's AI models panel links, on a cloud host the home page's Models tab) Settings → Models;
+ * null for any other hash: the library.
+ */
+export function settingsOfHash(hash: string): string | null {
+  const name = hash.replace(/^#/, '');
+  if (name === 'models') return 'models';
+  if (name === 'settings' || name === 'settings/') return '';
+  if (!name.startsWith('settings/')) return null;
+  try {
+    return decodeURIComponent(name.slice('settings/'.length));
+  } catch {
+    return '';
+  }
+}
+
+/** The hash for a settings section (`''`: the first one); none for the library. */
+export const hashOfSettings = (section: string | null): string =>
+  section === null ? '' : section ? `#settings/${encodeURIComponent(section)}` : '#settings';
+
+/** The page's address as {@link syncSettingsHash} reads and writes it (the browser's: {@link browserAddress}). */
+export interface SettingsAddress {
+  /** The hash now, `#…` or `''`. */
+  hash(): string;
+  /** Whether this history entry is one the page added to show the settings (Back returns to the library). */
+  pushed(): boolean;
+  /** Adds a history entry at `hash`, marked as the page's own. */
+  push(hash: string): void;
+  /** Changes this entry's hash (`''`: none), keeping its mark. */
+  replace(hash: string): void;
+  back(): void;
+  /** Calls `changed` when the address moves without the page (Back, Forward, a typed or linked hash); returns a stop. */
+  listen(changed: () => void): () => void;
+}
+
+/** The part of the page's store {@link syncSettingsHash} keeps in step (`@openartifactsai/library-page`'s). */
+export interface SettingsStore {
+  getState(): { settings: string | null; openSettings(section?: string): void; closeSettings(): void };
+  subscribe(listener: (state: { settings: string | null }, previous: { settings: string | null }) => void): () => void;
+}
+
+/**
+ * Keeps the settings view and the address in step, both ways: `#settings/<id>` (and `#models`) opens that section, the
+ * view's section shows in the hash, and opening the settings from the library adds a history entry, so the browser's
+ * Back returns to the library. Closing them goes back over that entry (or, on an address that opened them, drops the
+ * hash). Works at any path: only the hash changes. Returns a stop.
+ */
+export function syncSettingsHash(store: SettingsStore, address: SettingsAddress): () => void {
+  // Gone back over the settings' entry: the address is the browser's to change until it says so.
+  let goingBack = false;
+  const toAddress = () => {
+    if (goingBack) return;
+    const want = store.getState().settings;
+    const hash = address.hash() === '#' ? '' : address.hash();
+    const shown = settingsOfHash(hash);
+    if (want === null) {
+      if (shown === null) return;
+      if (address.pushed()) {
+        goingBack = true;
+        address.back();
+      } else address.replace('');
+      return;
+    }
+    const next = hashOfSettings(want);
+    if (next === hash) return;
+    if (shown === null) address.push(next);
+    else address.replace(next);
+  };
+  const fromAddress = () => {
+    const asked = settingsOfHash(address.hash());
+    const { settings, openSettings, closeSettings } = store.getState();
+    if (asked === null) {
+      if (settings !== null) closeSettings();
+    } else if (asked !== settings) openSettings(asked || undefined);
+  };
+  const unsubscribe = store.subscribe((state, previous) => {
+    if (state.settings !== previous.settings) toAddress();
+  });
+  const unlisten = address.listen(() => {
+    if (goingBack) {
+      // Back where the settings were opened: the store says what is on screen now (the person may have opened them again).
+      goingBack = false;
+      toAddress();
+    } else fromAddress();
+  });
+  fromAddress();
+  return () => {
+    unsubscribe();
+    unlisten();
+  };
+}
+
+/** The history state that marks an entry the page added for the settings. */
+const PUSHED = 'openArtifactsSettings';
+
+/** The browser's address as {@link SettingsAddress}: the hash of `location`, entries in `history`. */
+export function browserAddress(win: Pick<Window, 'location' | 'history' | 'addEventListener' | 'removeEventListener'>): SettingsAddress {
+  const at = (hash: string) => `${win.location.pathname}${win.location.search}${hash}`;
+  return {
+    hash: () => win.location.hash,
+    pushed: () => (win.history.state as Record<string, unknown> | null)?.[PUSHED] === true,
+    push: (hash) => win.history.pushState({ [PUSHED]: true }, '', at(hash)),
+    replace: (hash) => win.history.replaceState(win.history.state, '', at(hash)),
+    back: () => win.history.back(),
+    listen: (changed) => {
+      // A hash change by a link or a typed address fires both; a second call finds nothing to do.
+      win.addEventListener('popstate', changed);
+      win.addEventListener('hashchange', changed);
+      return () => {
+        win.removeEventListener('popstate', changed);
+        win.removeEventListener('hashchange', changed);
+      };
+    },
   };
 }

@@ -93,15 +93,15 @@ describe("agents' artifacts open in this app (the setting)", () => {
 
   it('on (the switch in Settings), the app connected: the artifact opens in a tab here and the browser is not used', T, async () => {
     await app.chrome.clickOn(by('nav-settings'));
-    assert.ok(await app.chrome.waitFor(`!!${by('open-in-desktop')}`, 10_000), 'no switch in Settings');
+    assert.ok(await app.chrome.waitFor(`${by('settings-view')}?.dataset.section === 'general'`, 10_000), 'Settings did not open at General');
+    await app.chrome.clickOn(`document.querySelector('.oa-set-nav-item[data-section=artifacts]')`);
+    assert.ok(await app.chrome.waitFor(`!!${by('open-in-desktop')}`, 10_000), 'no switch in Settings → Artifacts');
     assert.equal(await app.chrome.evaluate<string | null>(`${by('open-in-desktop')}.getAttribute('aria-checked')`), 'false');
     await app.chrome.clickOn(by('open-in-desktop'));
     assert.ok(await app.chrome.waitFor(`${by('open-in-desktop')}.getAttribute('aria-checked') === 'true'`, 10_000), 'the switch did not turn on');
     assert.ok(await until(() => setting() === true, 10_000), "not saved in the daemon's settings.json");
-    await app.chrome.evaluate<boolean>(
-      `${by('settings-dialog')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })), true`,
-    );
-    assert.ok(await app.chrome.waitFor(`!${by('settings-dialog')}`, 5000), 'Settings did not close');
+    await app.chrome.clickOn(by('settings-back'));
+    assert.ok(await app.chrome.waitFor(`!${by('settings-view')}`, 5000), 'Settings did not close');
 
     const id = await make('On note');
     const result = await open(id);

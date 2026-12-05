@@ -82,9 +82,10 @@ export type LibraryClient = ReturnType<typeof libraryClient>;
  * plugin's routes use). What would let the window's page reach the daemon by itself is kept here: the token, the
  * thumbnail's daemon address (the page gets an `oa-thumbnail:` address this process answers, `thumbnails.ts`), and a
  * type's preview page (the page gets an opaque name; the picture is taken here). The Shell's own address (`viewUrl`,
- * the link "Copy link" copies) carries nothing secret and is passed on as it is.
+ * the link "Copy link" copies) carries nothing secret and is passed on as it is. The page's settings view reaches the
+ * routes of its table (`SETTINGS_ROUTES`) the same way, by name, never `runtime.update`.
  */
-import { artifactList, deleteAnswer, pageView } from '@openartifactsai/library-page/library';
+import { artifactList, deleteAnswer, pageView, SETTINGS_ROUTES, settingsRouteOf, type SettingsRoute } from '@openartifactsai/library-page/library';
 import { LIBRARY_ROUTES, builtinStartOf } from '@openartifactsai/protocol';
 import { artifactIdOf } from './navigation.ts';
 
@@ -135,6 +136,38 @@ export function createArg(value: unknown) {
   return { type, title };
 }
 
+/**
+ * The settings view's routes this app's page may not call: the runtime this app carries is updated by the app (the
+ * library's offer and the service panel), never by the daemon on a page's word.
+ */
+const NOT_FROM_PAGE: ReadonlySet<SettingsRoute> = new Set(['runtime.update']);
+
+/** A settings route the page asked for: a name of the settings view's table (less {@link NOT_FROM_PAGE}), or a throw. */
+export function settingsRouteArg(value: unknown): SettingsRoute {
+  const route = settingsRouteOf(value);
+  if (!route || NOT_FROM_PAGE.has(route)) throw new LibraryError(`not a settings route: ${typeof value === 'string' ? value.slice(0, 80) : typeof value}`);
+  return route;
+}
+
+/** What a settings call carries: its query (string values) and its JSON body, as the page sent them; a throw for anything else. */
+export function settingsCallArg(value: unknown): { query?: Record<string, string>; body?: unknown } {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== 'object' || Array.isArray(value)) throw new LibraryError('not a settings call');
+  const raw = objectOf(value);
+  const out: { query?: Record<string, string>; body?: unknown } = {};
+  if (raw.query !== undefined) {
+    if (!raw.query || typeof raw.query !== 'object' || Array.isArray(raw.query)) throw new LibraryError('not a query');
+    const query: Record<string, string> = {};
+    for (const [key, field] of Object.entries(objectOf(raw.query))) {
+      if (typeof field !== 'string') throw new LibraryError(`not a query value: ${key}`);
+      query[key] = field;
+    }
+    out.query = query;
+  }
+  if (raw.body !== undefined) out.body = raw.body;
+  return out;
+}
+
 /** How a type starts from the app: blank (its editor's starting files, then the editor) or empty (for an agent). */
 export const startsBlank = (type: string) => builtinStartOf(type) === 'blank';
 
@@ -157,7 +190,8 @@ export function libraryClient({ state, fetchImpl = fetch }: { state: () => { url
       ...(signal ? { signal } : {}),
     });
   };
-  const call = async <K extends keyof LibraryResponses>(name: K, options?: SendOptions): Promise<LibraryResponses[K]> => {
+  /** A route's JSON answer, or a throw with the daemon's words. */
+  const answer = async (name: string, options?: SendOptions): Promise<unknown> => {
     const response = await send(name, options);
     const raw: unknown = await response.json().catch(() => ({}));
     const out = objectOf(raw);
@@ -166,12 +200,23 @@ export function libraryClient({ state, fetchImpl = fetch }: { state: () => { url
         status: response.status,
         code: typeof out.code === 'string' ? out.code : '',
       });
-    return raw as LibraryResponses[K];
+    return raw;
   };
+  const call = async <K extends keyof LibraryResponses>(name: K, options?: SendOptions): Promise<LibraryResponses[K]> =>
+    (await answer(name, options)) as LibraryResponses[K];
 
   return {
     send,
     call,
+    /**
+     * A call of the library page's settings view (checked by `settingsRouteArg` and `settingsCallArg` first), with the
+     * method its table gives: a `GET` with the query as search parameters, a `POST` with the body as JSON (`{}` when
+     * there is none). The answer is the daemon's JSON, passed on as it is.
+     */
+    async settings(route: SettingsRoute, { query, body }: { query?: Record<string, string>; body?: unknown } = {}) {
+      const method = SETTINGS_ROUTES[route];
+      return answer(route, { method, ...(query ? { query } : {}), ...(method === 'POST' ? { body: body ?? {} } : {}) });
+    },
     async list() {
       const [list, types] = await Promise.all([call(LIBRARY_ROUTES.artifacts), call(LIBRARY_ROUTES.types)]);
       return artifactList(list, types, HARNESS);

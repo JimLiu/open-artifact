@@ -15,7 +15,8 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { desktopChangelog, releaseNotesSources } from '../src/changelog.ts';
 import { TabHistory } from '../src/history.ts';
-import { LibraryError, createArg, idArg, libraryClient, patchArg, startsBlank } from '../src/library.ts';
+import { LibraryError, createArg, idArg, libraryClient, patchArg, settingsCallArg, settingsRouteArg, startsBlank } from '../src/library.ts';
+import { SETTINGS_ROUTES, type SettingsRoute } from '@openartifactsai/library-page/library';
 import { OriginAllowlist, decide, decideServer, externalTarget, serverSubframeAllowed, shellArtifactId, subframeAllowed } from '../src/navigation.ts';
 import { daemonEnv, daemonOnDefaultPort, resolveProfile } from '../src/profile.ts';
 import { Servers, serverAddress, suggestName } from '../src/servers.ts';
@@ -632,6 +633,72 @@ describe('what the home page may ask', () => {
     await assert.rejects(offline.list(), /not connected/);
     assert.equal(sent.length, 1);
   });
+
+  it("the settings view's routes are its table's, by name; never the runtime's update, which this app runs itself", () => {
+    const names = Object.keys(SETTINGS_ROUTES) as SettingsRoute[];
+    assert.ok(names.includes('runtime.update'), 'the table no longer has runtime.update: this test asks the wrong thing');
+    for (const name of names) {
+      if (name === 'runtime.update') assert.throws(() => settingsRouteArg(name), LibraryError);
+      else assert.equal(settingsRouteArg(name), name);
+    }
+    const others = ['artifacts.list', 'artifacts.delete', 'types.nope', 'models', '../daemon.json', 'models.list ', 'MODELS.LIST', 'constructor', '__proto__', 'toString', '', 7, null, undefined, {}, ['models.list']];
+    for (const bad of others) assert.throws(() => settingsRouteArg(bad), LibraryError, String(bad));
+  });
+
+  it('a settings call carries string query values and a JSON body, nothing else', () => {
+    assert.deepEqual(settingsCallArg(undefined), {});
+    assert.deepEqual(settingsCallArg(null), {});
+    assert.deepEqual(settingsCallArg({ query: { provider: 'claude-code', refresh: '1' } }), { query: { provider: 'claude-code', refresh: '1' } });
+    assert.deepEqual(settingsCallArg({ body: { id: 'x', limit: 3 } }), { body: { id: 'x', limit: 3 } });
+    assert.deepEqual(settingsCallArg({ query: {}, body: null }), { query: {}, body: null });
+    for (const bad of ['models.list', 3, [], { query: 'a=1' }, { query: ['a'] }, { query: { refresh: 1 } }, { query: { a: null } }, { query: null }]) {
+      assert.throws(() => settingsCallArg(bad), LibraryError, JSON.stringify(bad));
+    }
+  });
+
+  it("a settings call goes with its table's method and the token: a GET with its query, a POST with its body ({} by default)", async () => {
+    const sent: { url: URL; auth: string | null; method?: string; type: string | null; body?: BodyInit | null }[] = [];
+    let answer: { status: number; json: unknown } = { status: 200, json: { ok: true } };
+    const fetchImpl: typeof fetch = async (url, init) => {
+      const headers = new Headers(init?.headers);
+      sent.push({ url: new URL(String(url)), auth: headers.get('Authorization'), method: init?.method, type: headers.get('Content-Type'), body: init?.body });
+      return new Response(JSON.stringify(answer.json), { status: answer.status, headers: { 'content-type': 'application/json' } });
+    };
+    const client = libraryClient({ state: () => ({ url: 'http://127.0.0.1:4891', token: 'secret' }), fetchImpl });
+    const gets = (Object.keys(SETTINGS_ROUTES) as SettingsRoute[]).filter((name) => SETTINGS_ROUTES[name] === 'GET');
+    const posts = (Object.keys(SETTINGS_ROUTES) as SettingsRoute[]).filter((name) => SETTINGS_ROUTES[name] === 'POST');
+    assert.ok(gets.length && posts.length);
+    for (const name of [...gets, ...posts]) {
+      sent.length = 0;
+      assert.deepEqual(await client.settings(name), { ok: true });
+      assert.equal(sent.length, 1, name);
+      assert.equal(sent[0].method, SETTINGS_ROUTES[name], name);
+      assert.equal(sent[0].auth, 'Bearer secret', name);
+      assert.equal(sent[0].url.pathname, `/api/open-artifacts.${name}`, name);
+      if (SETTINGS_ROUTES[name] === 'GET') assert.equal(sent[0].body, undefined, name);
+      else assert.equal(sent[0].body, '{}', name);
+    }
+
+    sent.length = 0;
+    await client.settings(gets[0], { query: { provider: 'codex', refresh: '1' }, body: { ignored: true } });
+    assert.equal(sent[0].method, 'GET');
+    assert.equal(sent[0].url.searchParams.get('provider'), 'codex');
+    assert.equal(sent[0].url.searchParams.get('refresh'), '1');
+    assert.equal(sent[0].body, undefined, 'a GET carries no body');
+
+    sent.length = 0;
+    await client.settings(posts[0], { body: { id: 'src_1', on: false } });
+    assert.equal(sent[0].method, 'POST');
+    assert.equal(sent[0].type, 'application/json');
+    assert.deepEqual(JSON.parse(String(sent[0].body)), { id: 'src_1', on: false });
+
+    answer = { status: 403, json: { code: 'not_granted', message: 'Testing a model source is for the person to decide' } };
+    await assert.rejects(client.settings(posts[0], { body: {} }), (error: unknown) => {
+      assert.ok(error instanceof LibraryError);
+      assert.equal(error.message, 'Testing a model source is for the person to decide');
+      return true;
+    });
+  });
 });
 
 describe('the service panel and the runtime, as the page is sent them', async () => {
@@ -775,6 +842,30 @@ const { onThisComputer } = await import('../src/offline.ts');
 const { menuTemplate, newGroups, templateCommands } = await import('../src/menu.ts');
 const { moveArtifact, moveTarget } = await import('../src/move.ts');
 const { wordsFor } = await import('../renderer/src/words.ts');
+
+describe("the app's words beside the page's", async () => {
+  const { APP_WORDS } = await import('../renderer/src/words.ts');
+  const page = await import('@openartifactsai/library-page/words');
+
+  it("none of the app's keys is one of the page's (the settings view's too): the page's words stay its own", () => {
+    for (const [lang, app, own] of [
+      ['zh', APP_WORDS.zh, page.zh],
+      ['en', APP_WORDS.en, page.en],
+    ] as const) {
+      const shadowed = Object.keys(app).filter((key) => Object.hasOwn(own, key));
+      assert.deepEqual(shadowed, [], `${lang}: ${shadowed.join(', ')}`);
+      for (const key of [...Object.keys(page.SETTINGS_ZH), 'settings', 'settingsBack']) assert.equal(wordsFor(lang)(key), (own as Record<string, string>)[key], key);
+    }
+  });
+
+  it("the settings view's own sections have their names and lines in both languages", () => {
+    for (const key of ['settings.general', 'settings.artifacts', 'settings.serviceUpdates', 'settings.advanced', 'settings.generalSub', 'settings.artifactsSub', 'settings.serviceSub', 'settings.advancedSub']) {
+      assert.ok(Object.hasOwn(APP_WORDS.zh, key) && Object.hasOwn(APP_WORDS.en, key), key);
+    }
+    assert.equal(wordsFor('zh')('settings.serviceUpdates'), '服务与更新');
+    assert.equal(wordsFor('en')('settings.serviceUpdates'), 'Service & updates');
+  });
+});
 
 describe('release notes for the library page', () => {
   const note = (version: string) => `## [${version}] - 2026-12-01\n\nRelease ${version}.\n\n### Fixed\n\n- ${version}\n\n`;

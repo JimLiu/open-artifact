@@ -2,7 +2,8 @@
 
 The Open Artifacts library page as a React component: the list of artifacts (grid or list, search, filters by type,
 project and date), new artifacts from the type tiles, rename, pin, copy link, delete with undo, thumbnails, an update panel,
-"What's new" and the changelog. Three hosts mount it: the DSH plugin (`plugins/dsh`) in DSH's sidebar, bundled into
+"What's new", the changelog, and the settings view (model sources, access and limits, usage, types, the version and its
+updates). Three hosts mount it: the DSH plugin (`plugins/dsh`) in DSH's sidebar, bundled into
 its `lib/client.js`; Open Artifacts Desktop (`apps/desktop`) as its home tab, bundled into the window's page; and the
 daemon's library page (`packages/shell/src/home/library/`, built into `dist/daemon/home/library/` and served at
 `/_open-artifacts/home/library/`), which an agent app's MCP Apps view (Antigravity's sidebar) frames. The
@@ -15,10 +16,11 @@ below, maps the page's `--oa-page-*` tokens onto its own design tokens, and sets
 
 | Import | What it has | DOM / React |
 | --- | --- | --- |
-| `@openartifactsai/library-page` | `ArtifactsPage` (and its `TileGroup`), `TypeIcon`, `EnvProvider`, `StoreProvider`, `createPageStore`, the update panel, the changelog views, the words, the CSS, and everything below | React (a peer dependency, `>=19`) |
-| `@openartifactsai/library-page/library` | What a host's server needs too: the route answers' shapes (`PageArtifact`, `ArtifactList`, `OpenAnswer`, `DeleteAnswer`, `TypeTile`), the Library API answers in those shapes (`pageView`, `artifactList`, `openAnswer`, `deleteAnswer`, `typeTiles`, `thumbnailStamp`), `isNewer`, `latestOf`, the changelog parser (`parseChangelog`, `releasesBetween`, …), `fetchReleaseNotes` and `repositoryChangelogSources` (a release's CHANGELOG.md from the web) and `captureRecipe` | neither |
+| `@openartifactsai/library-page` | `ArtifactsPage` (and its `TileGroup`), `TypeIcon`, `EnvProvider`, `StoreProvider`, `createPageStore`, the update panel, the changelog views, `Dialog`, the settings view (`SettingsView`, `DEFAULT_SETTINGS_SECTIONS`, and the blocks a host's own section is drawn with: `SettingsGroup`, `SettingsRow`, `SettingsSwitch`, `SettingsSegmented`, `SettingsSelect`, `SettingsButton`, `SettingsNote`), the words, the CSS, and everything below | React (a peer dependency, `>=19`) |
+| `@openartifactsai/library-page/library` | What a host's server needs too: the route answers' shapes (`PageArtifact`, `ArtifactList`, `OpenAnswer`, `DeleteAnswer`, `TypeTile`), the Library API answers in those shapes (`pageView`, `artifactList`, `openAnswer`, `deleteAnswer`, `typeTiles`, `thumbnailStamp`), `isNewer`, `latestOf`, the changelog parser (`parseChangelog`, `releasesBetween`, …), `fetchReleaseNotes` and `repositoryChangelogSources` (a release's CHANGELOG.md from the web), `captureRecipe`, and the settings view's routes (`SETTINGS_ROUTES`, `settingsRouteOf`, `SettingsRoute`) | neither |
+| `@openartifactsai/library-page/settings` | The settings view's logic: how model use is said (`usageRows`, `usageCsv`, `harnessDetailOf`, …), the model source form (`emptyDraft`, `draftProblem`, `saveRequestOf`, …), the model picker, "Always allow" and the limits (`alwaysAllowOf`, `limitsRequestOf`, …), and the types of connected sites (`typesSitesOf`, `siteTypeOffer`) | neither |
 | `@openartifactsai/library-page/styles` | `PAGE_CSS`, `UPDATE_CSS`, `injectStyles` | DOM only |
-| `@openartifactsai/library-page/words` | The page's words in Chinese and English (`zh`, `en`), `translator`, `fill`, `isKey` | neither |
+| `@openartifactsai/library-page/words` | The page's words in Chinese and English (`zh`, `en`), `translator`, `fill`, `isKey`; the settings view's own (`SETTINGS_ZH`, `SETTINGS_EN`, `SettingsKey`), which `zh` and `en` include and a host's own words may spread too | neither |
 
 The package ships TypeScript source (`src/`); a host bundles it. React and `react/jsx-runtime` are imported, not
 bundled in: the host's bundler decides where they come from.
@@ -32,7 +34,7 @@ injectStyles('my-app/page.css', MY_TOKEN_CSS + PAGE_CSS + UPDATE_CSS);
 const t = translator(myLocaleLookup); // undefined: the page's own Chinese/English words
 const store = createPageStore({ api, host, t });
 
-<EnvProvider env={{ t, api, sessions, updates, changelog }}>
+<EnvProvider env={{ t, api, sessions, updates, changelog, settings }}>
   <StoreProvider store={store}>
     <ArtifactsPage canCreate={host.canCreate()} theme="dark" platform="darwin" />
   </StoreProvider>
@@ -48,6 +50,7 @@ const store = createPageStore({ api, host, t });
 | `Translate` | `createPageStore({ t })`, `PageEnv.t` | The page's words. `translator(lookup)` wraps the host's locale lookup and falls back to the page's own words for a key it does not know. |
 | `ExternalStore<SessionsSnapshot>` | `PageEnv.sessions` | The host's conversation list (`ids`, `byId[id].title`), for the session titles a card and the search show. `EMPTY_SESSIONS` is none. |
 | `PageUpdates` | `PageEnv.updates`, optional | An update offer and its run: an `ExternalStore<UpdateState>` plus `start`, `later`, `close`, `reopen` and the panel's words `t`, and optionally `restart()`: a host that can finish an update itself (a runtime that takes effect when a service restarts) gives it, and the finished panel of a `restart: true` state then has a primary button with the word `restart` beside Close. Without `restart` the panel only says what to do (`done.restart`), as before. Without `updates` the page draws no update panel. |
+| `SettingsApi` | `PageEnv.settings`, optional | `call(route, { query?, body? })`: one of the daemon's Library API routes in `SETTINGS_ROUTES`, sent with the method the table gives it (a `GET` with `query` as search parameters, a `POST` with `body` as JSON, `{}` when there is none), answered with its JSON. A failure throws an `Error` whose message is the daemon's own words. A host that forwards calls from somewhere else checks the name with `settingsRouteOf` first. Without `settings` the page draws no settings button and no settings view. |
 | `ChangelogReader` | `PageEnv.changelog`, optional | `(upcoming) => Promise<ChangelogAnswer \| null>`: the version installed and the release notes, for the version beside the title, "What's new", the offer's notes and the changelog. Without it the page shows none of them. A new reader is read again (a host that runs another version gives one). |
 
 `ArtifactsPage` takes these props:
@@ -62,9 +65,24 @@ const store = createPageStore({ api, host, t });
 | `tileGroups` | one row | `TileGroup[]` (`{ id, title, types }`): the type tiles in groups, each under its own heading, in the order `types` lists; a group's element carries `data-group="<id>"`. A type no group names goes at the end of the last group; a group with no installed type is left out. |
 | `headingTools` | none | A node the host puts first among the heading's tools (before filter and layout), such as a status button of its own. |
 | `cardActions` | none | The host's own items in each card's More menu, after Share: `{ id, label, icon?, run(artifact) }` (a desktop app's Show in Finder and Move To…). |
+| `settingsSections` | `DEFAULT_SETTINGS_SECTIONS` | The settings view's sections, in order: a shared one by id (`models`, `access`, `usage`, `types`, `about`), or a host's own, `{ id, label, icon?, description?, render() }`, drawn with the `Settings*` blocks. |
 
 The store's `focusSearch()` (in `PageActions`) asks the page to show its search box and put the keyboard in it; each
 call counts up `searchFocus` in `PageState`, so the page focuses it again even when the box is already showing.
+
+## The settings view
+
+With `PageEnv.settings`, a gear after the heading's New button opens the settings view in the page's place: a back
+arrow and "Settings" where the title was, the sections on the left (a row of pills when the page is narrower than
+720px), and the section on screen on the right. `PageState.settings` names that section (`null`: the library; `''`:
+the first one, until the view names it); `openSettings(section?)` and `closeSettings()` in `PageActions` move it, so a
+host can keep its address in step with it. `PageState.changes` counts the library's events: the sections read their
+routes again when it moves. Installing, uninstalling and the like ask in the page's own dialogs, and every result is a
+line in the section, never a toast.
+
+The view calls no route outside `SETTINGS_ROUTES`: `models.*`, `grants.*`, `usage.summary`, `runtime.status`,
+`runtime.check`, `types` and `types.*`, plus `runtime.update` for a host whose update offer runs through it. The host's
+update offer (`PageEnv.updates`) and its release notes (`PageEnv.changelog`) show in About as well.
 `TypeIcon` is the type glyph the page draws on cards and menus, for a host that lists artifacts around the page.
 
 ## Tokens
@@ -83,6 +101,8 @@ page: a `var()` in a custom property is read where the property is declared.
 | `--oa-page-hover-bg` | Hover, quiet buttons | `--dsw-alias-interactive-bg-hover` |
 | `--oa-page-accent` | Primary buttons, focus, selection | `--dsw-alias-state-business-primary` |
 | `--oa-page-danger` | Errors, delete | `--dsw-alias-state-error-primary` |
+| `--oa-page-success` | What worked, in the settings view (falls back to `#1f8a4c`, `#4cc38a` dark) | `--dsw-alias-state-success-primary` |
+| `--oa-page-warning` | Warnings, in the settings view (falls back to `#b26b00`, `#e0a43c` dark) | `--dsw-alias-state-warn-label` |
 | `--oa-page-border-strong` | Checkboxes, strong lines | `--dsw-alias-border-l1` |
 | `--oa-page-border` | Cards, fields | `--dsw-alias-border-l2` |
 | `--oa-page-border-floating` | Menus, dialogs, badges (falls back to `rgba(0,0,0,.16)`) | `--dsw-alias-border-l4` |
@@ -103,7 +123,8 @@ page reads.
 | `data-theme="dark"` | `theme` | The dark look of the type tiles and the type glyphs (cards and menus). Anything else is the light one. |
 | `data-platform="darwin"` | `platform` | Adds `--oa-page-top-clearance` above the heading, for a macOS window's title bar. |
 
-Every class starts with `oa-` (the page) or `oau-` (the update panel), so the CSS reaches nothing around the page.
+Every class starts with `oa-` (the page; `oa-set-` in the settings view) or `oau-` (the update panel), so the CSS
+reaches nothing around the page.
 The layout choice is kept under the `open-artifacts.view` key of `PageHost.storage`.
 
 ## Test

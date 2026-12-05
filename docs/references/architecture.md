@@ -25,13 +25,13 @@ packages/daemon (local open-artifacts daemon, one per machine)
 | --- | --- |
 | `packages/protocol` | Shared TypeScript types, tool schemas (`Artifact`, `ArtifactData`, `ArtifactComments`), error codes, and Shell/page/daemon contracts. |
 | `packages/daemon` | Local daemon: type registry, artifact library, tool handlers (`src/tools.ts`), MCP server (`src/mcp.ts`), MCP Apps (`src/mcp-app.ts`), Harness API, wake/nudge routing, remote link client. |
-| `packages/shell` | Global frame around every artifact (title bar, Share/Export panels, comments/history triggers, "Send to agent") and the local home library page. |
+| `packages/shell` | Global frame around every artifact (title bar, Share/Export panels, comments/history triggers, "Send to agent"), the library page the daemon serves at `/` (`src/home/library/`), and the older home bundle (`src/home/`), which only sites serve now. |
 | `packages/runtime` | `window.openartifacts` capability API exposed to editor pages (files, uploads, user session, agent channel, presence, downloads, history). |
 | `packages/type-server` | Local per-type HTTP/WebSocket server and `cli.mjs` entrypoint copied into `artifact-types/<type>/scripts/`. |
 | `packages/server-sdk` | Shared server primitives and frame-host support used by `type-server` and hosts; `./zip` (`src/zip.ts`) is the one zip reader and writer (archives, type packages, imports: `checkZip`, `unpackZip`, `zipBytes`, `archiveEntries`), which the daemon uses too; `./chrome` (`src/chrome.ts`) reaches and ends a headless Chrome (the snapshot camera, doc PDFs, Motion stills). |
 | `packages/live-store` | Real-time JSON document sync store shared by `whiteboard`, `data`, and `motion`. |
 | `packages/harness-kit` | The SDK an agent app builds its adapter on: `createHarness` (connect, start the newest compatible runtime, reconnect, sessions, tools, wakes, pages, `runtime.status()`/`runtime.update()`), `./embed` (Shell embedding in a renderer, no Node), `./testing` (a fake daemon that lists the real daemon's features). See `packages/harness-kit/README.md`. |
-| `packages/library-page` | The Open Artifacts library page (list, filters, new, rename/pin/delete, update panel, release notes) as a React component a host mounts. Hosts give it their routes and app through interfaces (`PageApi`, `PageHost`, `PageEnv`), map its `--oa-page-*` tokens, and set `theme`/`platform` on its root. `./library` is the DOM-free half (route shapes, changelog parsing). Private, bundled into the DSH plugin's `lib/client.js`, into Open Artifacts Desktop's window page (its home tab, with `searchButton`/`createButton` off and `tileGroups` for the blank and agent groups), and into the daemon's library page (`packages/shell/src/home/library/`, served at `/_open-artifacts/home/library/`, which MCP Apps views such as Antigravity's sidebar frame). See `packages/library-page/README.md`. |
+| `packages/library-page` | The Open Artifacts library page (list, filters, new, rename/pin/delete, update panel, release notes, and the settings view: Models, Access & limits, Usage, Types, About) as a React component a host mounts. Hosts give it their routes and app through interfaces (`PageApi`, `PageHost`, `PageEnv`; `PageEnv.settings`, a `SettingsApi`, carries the settings view's calls), map its `--oa-page-*` tokens, and set `theme`/`platform` on its root. `./library` is the DOM-free half (route shapes, changelog parsing, the settings view's route table `SETTINGS_ROUTES` and `settingsRouteOf`); `./settings` is the settings view's DOM-free logic. Private, bundled into the DSH plugin's `lib/client.js`, into Open Artifacts Desktop's window page (its home tab, with `searchButton`/`createButton` off, `tileGroups` for the blank and agent groups, and `settingsSections` adding its own sections), and into the daemon's library page (`packages/shell/src/home/library/`, served at `/` and at `/_open-artifacts/home/library/`, which MCP Apps views such as Antigravity's sidebar frame). See `packages/library-page/README.md`. |
 | `packages/model-gateway` | The model gateway behind the page capability `sample` and the editor runtime's `sample`: the key-source providers (`models.json`), the command-line sources (`cliSources()`, a profile's `generate`), the round loop with page tools (sent as tools, or described in text), the framing around the page's prompt, the limits and the answer cache. The daemon runs it; on a site the Shell runs its browser-safe pieces with the viewer's key. Private; `./testing` holds fake providers. |
 
 ### Artifact type packages
@@ -75,7 +75,7 @@ packages/daemon (local open-artifacts daemon, one per machine)
 ### Desktop app
 
 `apps/desktop/` is Open Artifacts Desktop, an Electron app with no agent: a sidebar, a tab bar, the library page as
-its home tab, one view per artifact tab, a service panel, runtime updates, a settings dialog and a servers switcher.
+its home tab (its settings view too), one view per artifact tab, a service panel, runtime updates and a servers switcher.
 It is a Harness API host like the examples, built on `@openartifactsai/harness-kit`:
 
 - **Source development**: root `npm run desktop` (`scripts/dev-desktop.mjs`) builds the local runtime/skill and app
@@ -142,8 +142,10 @@ It is a Harness API host like the examples, built on `@openartifactsai/harness-k
   `out/renderer/`, with `PAGE_CSS` and `UPDATE_CSS` written to `page.css`, and the Tailwind utilities of the
   `packages/ui` components it uses, the tab bar's `TabStrip` and its menus, compiled with no reset from
   `renderer/src/ui.css` into `ui.css`) that draws the sidebar, the tab bar, the
-  new dialog, the service panel, the settings dialog and the
-  shared `ArtifactsPage` of `packages/library-page`. It talks to the main process only through the preload bridge
+  new dialog, the service panel and the
+  shared `ArtifactsPage` of `packages/library-page`, whose settings view is Desktop's Settings (the sidebar's Settings
+  opens it in the home tab; the app's own sections, General, Artifacts, Service & updates and Advanced, go around the
+  shared ones through `settingsSections`, and its `PageEnv.settings` calls go over IPC as `library:settings`). It talks to the main process only through the preload bridge
   (`window.desktop`); every `ipcMain` handler checks the sender is the window's own page. The page's `PageApi` calls
   go to the main process, which calls the Library API with the daemon's token (`apps/desktop/src/library.ts`, which
   checks ids, the fields of an update, and type ids) and forwards the kit's library events. A new artifact of a
@@ -271,7 +273,7 @@ at a file that exists in this repository.
   - `Artifact`: `quickstart`, `list`, `publish`, `read`, `open`, `call`, `adopt`, `delete`, `share`.
   - `ArtifactData`: `get`, `list`, `query`, `set`, `update`, `delete`, `str_replace`, `batch`.
   - `ArtifactComments`: `read`, `reply`, `resolve`, `reopen`, `wait`. The daemon and remote MCP resolve a thread ID against the full list before checking its delivery state or previous reply. Writes use the resulting full ID.
-  - `ShowArtifact` (`packages/daemon/src/mcp-app.ts`): exposed only to MCP clients declaring the `io.modelcontextprotocol/ui` extension. Its `_meta["com.google.antigravity/ui"].entrypoints` registers `aux_pane` and `global` (left sidebar) entrypoints titled **Open Artifacts**; calling `ShowArtifact` with `{}` (no `url`) returns the daemon's library page (`http://127.0.0.1:<port>/_open-artifacts/home/library/`, `LIBRARY_PATH`; the home page `/` when a build has none), which the view frames full-bleed. That page (`packages/shell/src/home/library/`) is `@openartifactsai/library-page` over the daemon's same-origin Library API (including `runtime.changelog`, backed by `packages/daemon/src/changelog.ts` and `vendor/CHANGELOG.md`, for the version badge beside the title, "What's new" and the changelog), speaking the home page's host protocol: it says `home_hello`, the view answers `host_hello` (`caps.artifacts`, its theme) to the frame's origin, and a card or a type tile (which makes an untitled artifact through `artifacts.create`, blank when the type's editor starts blank) sends `open_artifact`; the view takes it only from the library's origin and a valid id, frames that artifact's Shell, and shows a **Library** button back. The page can also go elsewhere by itself (the Shell's Switch artifact, All artifacts or close button set `location.href`), so the view follows what its frame says without loading it again: a `shell_hello` from the daemon's origin for another artifact (`art_…` id) puts that artifact in the bar, Open in browser and Send comments, and a `home_hello` while an artifact shows takes the view back to its library (for a card in the conversation, which had none, the home page it reached becomes its library). The view keeps the address its frame is at, not the iframe's `src`, so reopening an artifact after such a move loads it. Its view frames the Shell or library page from the daemon's loopback origin (`_meta.ui.csp.frameDomains`) and declares `_meta["openai/ui"].permissions.loopbackNetwork` (`localNetwork` for a private-network origin), so a host that keeps apps on a public origin may let the frame past Chromium's Local Network Access. Codex keeps only https frame domains in a card's CSP, so it refuses the page; the view hears the refusal (`securitypolicyviolation`) and shows a notice with Open in browser and the address to copy at once. It takes the Shell's `shell_hello` (or the library's `home_hello`) as the sign the page showed; when none comes in time, the notice adds Retry. When `ui/open-link` fails or gets no answer, the notice points to the address.
+  - `ShowArtifact` (`packages/daemon/src/mcp-app.ts`): exposed only to MCP clients declaring the `io.modelcontextprotocol/ui` extension. Its `_meta["com.google.antigravity/ui"].entrypoints` registers `aux_pane` and `global` (left sidebar) entrypoints titled **Open Artifacts**; calling `ShowArtifact` with `{}` (no `url`) returns the daemon's library page (`http://127.0.0.1:<port>/_open-artifacts/home/library/`, `LIBRARY_PATH`, the same page `/` serves), which the view frames full-bleed. That page (`packages/shell/src/home/library/`) is `@openartifactsai/library-page` over the daemon's same-origin Library API (including `runtime.changelog`, backed by `packages/daemon/src/changelog.ts` and `vendor/CHANGELOG.md`, for the version badge beside the title, "What's new" and the changelog), speaking the home page's host protocol: it says `home_hello`, the view answers `host_hello` (`caps.artifacts`, its theme) to the frame's origin, and a card or a type tile (which makes an untitled artifact through `artifacts.create`, blank when the type's editor starts blank) sends `open_artifact`; the view takes it only from the library's origin and a valid id, frames that artifact's Shell, and shows a **Library** button back. The page can also go elsewhere by itself (the Shell's Switch artifact, All artifacts or close button set `location.href`), so the view follows what its frame says without loading it again: a `shell_hello` from the daemon's origin for another artifact (`art_…` id) puts that artifact in the bar, Open in browser and Send comments, and a `home_hello` while an artifact shows takes the view back to its library (for a card in the conversation, which had none, the home page it reached becomes its library). The view keeps the address its frame is at, not the iframe's `src`, so reopening an artifact after such a move loads it. Its view frames the Shell or library page from the daemon's loopback origin (`_meta.ui.csp.frameDomains`) and declares `_meta["openai/ui"].permissions.loopbackNetwork` (`localNetwork` for a private-network origin), so a host that keeps apps on a public origin may let the frame past Chromium's Local Network Access. Codex keeps only https frame domains in a card's CSP, so it refuses the page; the view hears the refusal (`securitypolicyviolation`) and shows a notice with Open in browser and the address to copy at once. It takes the Shell's `shell_hello` (or the library's `home_hello`) as the sign the page showed; when none comes in time, the notice adds Retry. When `ui/open-link` fails or gets no answer, the notice points to the address.
 - **CLI parity**: `skills/open-artifacts/scripts/open-artifacts.mjs` invokes the exact same daemon tool handlers over local HTTP (`artifact`, `data`, `comments`, `open`, `wait`, `mcp`, `hook`). `open-artifacts --version` / `-v` prints the runtime's version.
 - **Wake routing**: When a user clicks **Send to agent** in the Shell, comments go to the session that owns the artifact: live to a connected Harness API adapter of its harness (`wake.deliver`), else into the daemon inbox (an adapter's `held` answer also lands there, without the profile's nudge: the app starts the turn itself), delivered via app-specific hooks (`packages/daemon/harnesses/<name>.json`), background monitors/extensions (`open-artifacts watch`, which exits once its parent, or past any shells the first ancestor that is not one, is gone: `lifeline.ts`), the `messages` array in tool responses, or `ArtifactComments {action: "wait"}`. `session.attach` takes the inbox; what an adapter took on a re-attach and could not hand on comes back with `inbox.return` (`Inbox.giveBack`: an open wait takes it, else it waits again ahead of newer messages). Taking an inbox (`Inbox.take`, or an open wait taking a message as it comes) and putting messages back report it through `Inbox`'s `taken`/`returned` options, and `WakeRouter.deliverWaiting` sends `taken` itself once what waited went live (an `artifacts.assign`); the daemon then broadcasts `wake/state` with `via: "taken"` (or `"inbox"`) per artifact that key owns, and the Shell's Ask pane marks what it sent delivered (`takenSent`).
 - **Request ledger** (`packages/daemon/src/requests.ts`): where each request and comment thread a page sent stands, by its id (`waiting`, `taken`, `drafted`, `done`, `stopped`, `failed`), a file per artifact under `requests/`. It is the one place that state is kept: `Inbox`'s `queued`/`taken`/`returned` options, the router's live delivery and the hub's `turnEnded`/`pollTook` tell it, and nothing else works the state out. Pages read it by id (`TypeApiPresence.requests` → `AgentStatus.requests`; `request/state` on the event stream and `ArtifactView.requests` for the Shell). What waits for an artifact follows its owner (`WakeRouter.follow`: a message that comes to wait in an inbox whose session no longer owns the artifact moves on). `packages/daemon/test/request-ledger.model.test.ts` plays seeded random sequences of sends, attaches, polls, hooks, give-backs and owner changes against a real daemon and checks after every step that each request is in exactly one place and that the ledger agrees with the inboxes. On a site the catalog's `request_states` table is the same record (`Catalog.requestsOf`), written with the outbox row; the owner's daemon reports changes over `link.requests` (`LinkHub.requestState`), and both hosts give it in `typeApi.presence`. See [wake.md](../integrating/wake.md#where-each-request-stands).
@@ -377,6 +379,20 @@ at a file that exists in this repository.
   (`sampleConnectSrc`); a page host's CSP is unchanged. Sign-out (`signOut` in `components/Account.tsx`) removes the
   account's keys. `OA_SAMPLE=off`: no `cloud.sample`, and a page's `sample` is stubbed `tools_unavailable`. A type's
   server-side `sample` stays refused on a host.
+- **The home page and its settings** (`homePage` and `UI_PATHS` in `packages/daemon/src/daemon.ts`,
+  `packages/shell/src/home/library/`): the daemon's `/` (and `/index.html`) serves the library page, the same build as
+  `/_open-artifacts/home/library/` (`LIBRARY_PATH`), and `/_open-artifacts/home/` redirects to `/`; the older home
+  bundle (`dist/daemon/home/index.html`, `packages/shell/src/home/`) is now only a site's home page. The
+  page's settings view (`packages/library-page/src/settings/`) calls only the Library API routes in `SETTINGS_ROUTES`
+  (`packages/library-page/src/library/settings-routes.ts`: `models.*`, `grants.*`, `usage.summary`, `runtime.status`,
+  `runtime.check`, `runtime.update`, `types` and `types.*`, each with its method), through the host's
+  `PageEnv.settings` (`SettingsApi.call(route, { query?, body? })`): the daemon's page fetches them same-origin
+  (`daemonSettings` in `packages/shell/src/home/library/page.ts`); the DSH plugin through its
+  `/api/open-artifacts.artifacts.settings` proxy (`plugins/dsh/src/server/routes.ts`, which refuses `runtime.update`:
+  the runtime is updated with the plugin); Desktop over IPC (`library:settings`, `apps/desktop/src/library.ts`, which
+  refuses `runtime.update` from the page too: the app updates the runtime it carries). A host forwards a name only
+  when `settingsRouteOf` knows it, with the table's method. On the daemon's page the address follows the view
+  (`#settings/<section>`; `#models` opens Models), so the browser's Back button returns to the library.
 - **Starting without an agent** (`libraryCall` in `packages/daemon/src/daemon.ts`): `artifacts.create` makes an
   artifact as `open-artifacts-home`, then clears `owner` and `createdBy`; it writes only `.artifact.json`, so `bootOf`
   says `empty` (no `detect` file) and `shellBoot` returns before opening the page, and the Shell shows `EmptyArtifact`
@@ -391,10 +407,12 @@ at a file that exists in this repository.
   (a refused one leaves no record, and no folder that holds only its marker), and so does `artifacts.blank { id }`, the
   Shell's **Start blank** on an empty artifact (its owner stays as it was). `artifacts.open`, `artifacts.preview` and
   `Artifact open` open the page without looking at `empty`, so they write the starting files too. `BUILTIN_START`
-  (`packages/protocol/src/library.ts`) is the one list of which built-ins the home page's **New** starts blank
+  (`packages/protocol/src/library.ts`) is the one list of which built-ins a home page's New starts blank
   (`docs`, `sheets`, `whiteboard`, `slides`, `design-system`) and which it makes as before for an agent (`design`, `data`,
-  `motion`, `page`; a Page is never empty); the home page (`createGroupOf` in `packages/shell/src/home/model.ts`) and the Shell's
-  `EmptyArtifact` read it, and types people make keep their own group. `artifacts.add { folder }` adds an artifact
+  `motion`, `page`; a Page is never empty); the library page's type tiles (`libraryHost` in
+  `packages/shell/src/home/library/page.ts`, Desktop's `tileGroups`), a site's home page (`createGroupOf` in
+  `packages/shell/src/home/model.ts`) and the Shell's `EmptyArtifact` read it, and types people make are made empty,
+  for an agent. `artifacts.add { folder }` adds an artifact
   folder on this computer through `adoptFolder` (its `.artifact.json`, else a type's marker files; owned by nobody),
   answers a folder the library has already as it is (its owner kept), and refuses with `conflict` a moved folder whose
   `.artifact.json` id is a record whose folder is gone (that one is relocated instead); it does not go through
@@ -557,10 +575,10 @@ at a file that exists in this repository.
   record keeps `project` (`ArtifactRecord.project`, never in `.artifact.json`), and "this project's artifacts" in
   `list`, `quickstart`'s `existing` and `related` are the records of the caller's project or under its workspace.
   The Library API hands the project on as `ArtifactView.project`. Both lists show and filter by it with the protocol's
-  `projectChoices` and `projectName`: the daemon's home page (`packages/shell/src/home`: a chip on each card, a row of
-  projects above the grid, and `forHost` counting an artifact made for the host workspace's project as the workspace's)
-  and the library page (`packages/library-page`: `PageArtifact.project`, `Filters.projects`, the filter menu's Project
-  submenu, the search), which Desktop and the DSH plugin mount.
+  `projectChoices` and `projectName`: the library page (`packages/library-page`: `PageArtifact.project`,
+  `Filters.projects`, the filter menu's Project submenu, the search), which the daemon serves at `/` and Desktop and
+  the DSH plugin mount, and the older home bundle (`packages/shell/src/home`: a chip on each card, a row of projects
+  above the grid, and `forHost` counting an artifact made for the host workspace's project as the workspace's).
   When the location came from the harness default and the daemon makes `<workspace>/<artifactsDir>/` in a Git checkout,
   it writes a `.gitignore` (`*`) there. A `root` outside the caller's workspace adds a note to the create result (the
   agent may send files with `publish`'s `files`). `open-artifacts config [list] | get | set | unset [--project | --local]`
@@ -624,7 +642,7 @@ at a file that exists in this repository.
   there (`personOnly`, `type-enable`/`type-disable`/`type-trust`/`type-untrust`). Each change is logged as an
   `audit:` line, reloads the settings and broadcasts `types/changed`. The `types` route's `projects` lists the types of
   known project folders (session workspaces, trusted projects, the home workspace, projects a type was made in) for
-  the home page's Types tab. `type.icon` is a Library read: `api()` sends every other `type.*` name to the Type API.
+  the library page's Settings → Types (`packages/library-page/src/settings/TypesSection.tsx`). `type.icon` is a Library read: `api()` sends every other `type.*` name to the Type API.
   `types.from` takes `{artifact}` (a page artifact) or, with the token only, `{path}` (an absolute path to a page saved
   from claude.ai, `typeFromSaved`: `stripFrameRuntime`, `withInferredCapabilities` from `capabilitiesUsed`,
   `metadata.json` read as untrusted one-line text, `SKILL.md` from the `notes-for-claude` block via `pageNotes`).
@@ -737,9 +755,9 @@ at a file that exists in this repository.
   `published-here` (a non-installed local with that uid), `installed` (an install with that uid and the listed
   sha256), `update` (an install with that uid, other bytes), `clash` (a different uid holds the id), else `new`. Agents
   may read it as they may `types.preview` (`typesRefusal`: origin and cross-site checks); the answer always carries
-  `THIRD_PARTY_NOTICE`. The Shell home (`lib/connected-site-types.ts`, `home/components/ConnectedSiteTypes.tsx`)
-  reads it when the Types tab mounts and installs through `InstallTypeDialog` (`types.preview {url}`, then
-  `types.install`).
+  `THIRD_PARTY_NOTICE`. The library page's Settings → Types (`packages/library-page/src/settings/SiteTypes.tsx`, its
+  logic in `settings/logic/connected-site-types.ts`) reads it when the section mounts and installs through its install
+  dialog (`settings/TypeDialogs.tsx`: `types.preview {url}`, then `types.install`).
   The Cloudflare host keeps the catalog too (`packages/host-cloudflare/src/site-types.ts`): `SiteTypeServices` over D1
   (`type_packages`, `type_package_chunks`: 768 KiB chunks, 16 MiB a package, a version served only once `complete`),
   made on first use; an artifact's object copies its type's served files into its own SQLite (`catalogFrameTypes`,
@@ -875,8 +893,8 @@ them, and a request with `X-Open-Artifacts-Agent` or from another origin is refu
 | `web-share.ts` | `WebShareHub`: tokens (`share-accounts.json`, 0600, forgotten on a 401), sign-in polling, first share, update (only what changed is uploaded; restarted once if the folder changes meanwhile), stop, settings, refresh, list; `share-pending.json` (uncommitted first shares, deleted at start); `share-ended.json` (how a share ended without this computer stopping it, kept across restarts; a removed share the service restored gets the next share's revision, so its link stays); auto-update (`fs.watch`, 30 s quiet, at most one start a minute per artifact, one at a time, backoff to 30 min, `rate_limited` waits for `retry-after` and shows only after three in a row, stops on failures waiting cannot fix). Events `webshare/progress` and `webshare/account` go to the Shell and the home page only. |
 
 The record keeps `share` (`ArtifactWebShare`, with the listing digest of the last revision sent, so a restart tells
-what changed while the daemon was off); `ArtifactView.webShare` shows it (the Share button, the home page and the
-library page mark it). `ShellBoot.webShare` says the daemon offers sharing. With `share.enabled` false, stop, refresh,
+what changed while the daemon was off); `ArtifactView.webShare` shows it (the Share button and the library page mark
+it). `ShellBoot.webShare` says the daemon offers sharing. With `share.enabled` false, stop, refresh,
 list, status and the account still answer; share, update, facts, sign-in and settings are refused. Deleting a shared
 artifact keeps its share (the record goes to the trash and can come back): the delete answer carries
 `webShare {url, manage}` (the agent's, `web_share`). Tests use the fake service in `e2e/lib/fake-share-server.mjs` on

@@ -1,4 +1,4 @@
-/** Entry point of the daemon's home page (`/`). */
+/** Entry point of a cloud host's home page (the local daemon's is the library page, `library/main.tsx`). */
 
 import '../lib/legacy-storage.ts';
 import { StrictMode } from 'react';

@@ -196,7 +196,7 @@ export const UI_PATHS = { shell: '/_open-artifacts/shell/', home: '/_open-artifa
 
 /**
  * The library page (the shared `@openartifactsai/library-page`, built with the home page into its `library/` folder):
- * what `ShowArtifact` with no `url` shows, in an agent app's sidebar or side pane.
+ * the home page at `/` too, and what `ShowArtifact` with no `url` shows, in an agent app's sidebar or side pane.
  */
 export const LIBRARY_PATH = `${UI_PATHS.home}library/`;
 
@@ -1497,6 +1497,12 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       return;
     }
     if (p === '/' || p === '/index.html') return this.homePage(req, res);
+    // The old home page's address (a bookmark, a link from before): the library at `/` now.
+    if (p === UI_PATHS.home || p === `${UI_PATHS.home}index.html`) {
+      req.resume();
+      res.writeHead(302, { Location: `/${url.search}`, 'Cache-Control': 'no-store' }).end();
+      return;
+    }
     if (p.startsWith(UI_PATHS.shell)) return this.staticUnder(req, res, this.shellDir, p.slice(UI_PATHS.shell.length));
     if (p.startsWith(UI_PATHS.home)) return this.staticUnder(req, res, this.homeDir, p.slice(UI_PATHS.home.length));
     const shell = /^\/a\/(art_[0-9a-z]+)\/?$/.exec(p);
@@ -1563,11 +1569,11 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       .pipe(res);
   }
 
-  /** `GET /`: the built home page, or a plain list when it is missing. */
+  /** `GET /`: the library page (the same as at `LIBRARY_PATH`), or a plain list when it is not built. */
   private homePage(req: IncomingMessage, res: ServerResponse): void {
     req.resume();
     try {
-      sendHtml(res, readFileSync(join(this.homeDir, 'index.html'), 'utf8'));
+      sendHtml(res, readFileSync(join(this.homeDir, 'library', 'index.html'), 'utf8'));
       return;
     } catch {
       /* not built: the plain list */

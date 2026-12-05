@@ -1,8 +1,9 @@
 // End-to-end test of the types people make, in Chrome: a real daemon (in this process, from source, in a temporary
 // home and user types folder). `open-artifacts types new` (the command line, from source) scaffolds a `page` and a
 // `data` type; an artifact of each opens in the Shell, renders, and uses the capability it declares (the page
-// template saves content.json through `artifact`, the data template adds a record through `db`). Then the home page's
-// Types tab makes a type from its "New type" dialog and turns a type off and on with its switch.
+// template saves content.json through `artifact`, the data template adds a record through `db`). Then Settings → Types
+// on the home page (the library page) makes a type from its "New type" dialog and turns a type off and on with its
+// switch.
 //
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -196,14 +197,11 @@ describe('types people make', { skip: skip() }, () => {
     }
   });
 
-  it('the home page\'s Types tab makes a type from its dialog, and turns a type off and on', T, async () => {
-    const page = await ctx.browser.load(`${ctx.daemon.origin}/`, { ready: "!!document.querySelector('[role=tab]')", ignore: [/favicon\.ico/] });
+  it("the home page's Settings → Types makes a type from its dialog, and turns a type off and on", T, async () => {
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/#settings/types`, { ready: "!!document.querySelector('[data-testid=new-type]')", ignore: [/favicon\.ico/] });
     try {
       assert.deepEqual(page.problems, []);
-      const types = "[...document.querySelectorAll('[role=tab]')].find(t => t.textContent === 'Types')";
-      const box = await page.evaluate(`(() => { const r = ${types}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-      await page.click(box.x, box.y);
-      assert.ok(await page.waitFor("!!document.querySelector('[data-type-id=\"trip-notes\"]')", 10000), 'the Types tab lists the user types');
+      assert.ok(await page.waitFor("!!document.querySelector('[data-type-id=\"trip-notes\"]')", 10000), 'Settings → Types lists the user types');
       // A user type that runs gets "New …"; the explanation names the user folder.
       assert.equal(await page.evaluate("[...document.querySelectorAll('[data-type-id=\"trip-notes\"] button')].some(b => b.textContent === 'New Trip notes')"), true);
       assert.equal(await page.evaluate(`document.body.innerText.includes(${JSON.stringify(ctx.types)})`), true);
@@ -217,8 +215,8 @@ describe('types people make', { skip: skip() }, () => {
       await clickOn(page, '[data-testid=new-type-form] button[type=submit]');
       assert.ok(await page.waitFor("!!document.querySelector('[data-testid=type-made-dir]')", 15000), `not made: ${await page.evaluate("document.querySelector('[role=alert]')?.textContent ?? ''")}`);
       const dir = path.join(ctx.types, 'reading-log');
-      assert.equal(await page.evaluate("document.querySelector('[data-testid=type-made-dir]').textContent"), dir);
-      assert.match(await page.evaluate("document.querySelector('[data-testid=type-made-prompt]').textContent"), /types check reading-log/);
+      assert.equal(await page.evaluate("document.querySelector('[data-testid=type-made-dir] code').textContent"), dir);
+      assert.match(await page.evaluate("document.querySelector('[data-testid=type-made-prompt] code').textContent"), /types check reading-log/);
       assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'artifact-type.json'), 'utf8')).openArtifacts.store, 'db', 'the Data template');
       await clickOn(page, '[data-testid=type-made-done]');
       assert.ok(await page.waitFor("!document.querySelector('[data-testid=type-made]') && !!document.querySelector('[data-type-id=\"reading-log\"]')", 10000), 'the new type is listed');

@@ -11,12 +11,12 @@ import { InstallAppDialog } from './InstallAppDialog.tsx';
 import { NewDialog } from './NewDialog.tsx';
 import { ServerButton, ServerPanel, useServers } from './ServerSwitcher.tsx';
 import { ServicePanel, ServiceStatus } from './ServicePanel.tsx';
-import { SettingsDialog } from './SettingsDialog.tsx';
+import { settingsSections } from './SettingsSections.tsx';
 import { AppUpdateDialog, useAppUpdates } from './AppUpdate.tsx';
 import { Sidebar } from './Sidebar.tsx';
 import { TabBar } from './TabBar.tsx';
 import { MissingFolder, UnsavedDialog } from './Unsaved.tsx';
-import { createArtifact, pageApi, pageHost, setTypeWords, tileGroups } from './host.ts';
+import { createArtifact, pageApi, pageHost, setTypeWords, settingsApi, tileGroups } from './host.ts';
 import { runtimeUpdates, useRuntime, useService } from './service.ts';
 import { typeName, wordsFor } from './words.ts';
 
@@ -30,9 +30,8 @@ export function App({ initial }: { initial: DesktopState }) {
   const [state, setState] = useState(initial);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [searchWanted, setSearchWanted] = useState(0);
-  // The service panel (`{ ask }`: opened with a question asked) and the settings dialog.
+  // The service panel (`{ ask }`: opened with a question asked).
   const [servicePanel, setServicePanel] = useState<{ ask: 'restart' | 'stop' | null } | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   // The servers switcher (the sites this computer is connected to).
   const [serversOpen, setServersOpen] = useState(false);
@@ -91,25 +90,35 @@ export function App({ initial }: { initial: DesktopState }) {
   const running = runtime?.running ?? null;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const changelog = useMemo(() => (upcoming: boolean) => window.desktop.changelog(upcoming), [running]);
-  const env = useMemo(() => ({ t, api: pageApi, sessions: EMPTY_SESSIONS, updates, changelog }), [t, updates, changelog]);
+  const env = useMemo(() => ({ t, api: pageApi, sessions: EMPTY_SESSIONS, updates, changelog, settings: settingsApi }), [t, updates, changelog]);
 
   useEffect(() => window.desktop.onState(setState), []);
   /** An artifact's title, from the page's store (the newest), else its tab's. */
   const titleOfId = (id: string) =>
     store.getState().artifacts.find((a) => a.id === id)?.title || stateRef.current.tabs.find((tab) => tab.id === id)?.title || id;
 
+  // Settings: the home page's settings view, at `section`, with the home tab brought to the front and the keyboard
+  // back on this page (an artifact's view may have had it).
+  const openSettings = useCallback(
+    (section = 'general') => {
+      store.getState().openSettings(section);
+      void window.desktop.select('home').then(() => window.desktop.focus());
+    },
+    [store],
+  );
+
   // What the menu bar asks of this page.
   useEffect(
     () =>
       window.desktop.onCommand(({ name, arg }) => {
-        if (name === 'settings') setSettingsOpen(true);
+        if (name === 'settings') openSettings(typeof arg?.section === 'string' && arg.section ? arg.section : 'general');
         else if (name === 'new-dialog') setDialogOpen(true);
         else if (name === 'service') setServicePanel({ ask: null });
         else if (name === 'servers') setServersOpen(true);
         else if (name === 'install-app' && typeof arg?.id === 'string') setInstallFor({ id: arg.id, title: titleOfId(arg.id) });
         else if (name === 'toast' && typeof arg?.message === 'string') store.getState().showToast(arg.message, arg.kind === 'error' ? 'error' : 'info');
       }),
-    [store],
+    [store, openSettings],
   );
 
   // Show in Finder and Move To… in each card's More menu (and the sidebar's right-click menu): the main process's.
@@ -158,16 +167,19 @@ export function App({ initial }: { initial: DesktopState }) {
   // A dialog is drawn over the artifact's view: the view is hidden while one is open (the main process's question
   // about unsaved work too).
   // A tab's menu and the list of tabs that do not fit too: they drop below the tab bar, where the view is.
-  const overlay = dialogOpen || !!servicePanel || settingsOpen || updatesOpen || serversOpen || !!state.ask || !!installFor || tabPopup;
+  // The settings view is the home tab's page, not a dialog: it needs no overlay.
+  const overlay = dialogOpen || !!servicePanel || updatesOpen || serversOpen || !!state.ask || !!installFor || tabPopup;
   useEffect(() => {
     void window.desktop.setOverlay(overlay);
   }, [overlay]);
 
-  // Search: the library comes to the front, the keyboard comes back to this page, then the search field takes it.
+  // Search: the library comes to the front (out of the settings view too), the keyboard comes back to this page, then
+  // the search field takes it.
   const onSearch = useCallback(() => {
+    store.getState().closeSettings();
     void window.desktop.select('home');
     setSearchWanted((n) => n + 1);
-  }, []);
+  }, [store]);
   useEffect(() => {
     if (!searchWanted || state.current !== 'home') return;
     void window.desktop.focus().then(() => store.getState().focusSearch());
@@ -188,6 +200,12 @@ export function App({ initial }: { initial: DesktopState }) {
   const front = state.tabs.find((tab) => tab.id === state.current);
   const frontArtifact = front ? store.getState().artifacts.find((a) => a.id === front.id) : null;
   const groups = useMemo(() => tileGroups(t), [t]);
+  const onService = useCallback(() => setServicePanel({ ask: null }), []);
+  const onServers = useCallback(() => setServersOpen(true), []);
+  const sections = useMemo(
+    () => settingsSections({ t, settings: state.settings, service, runtime, appUpdates, servers, onService, onServers }),
+    [t, state.settings, service, runtime, appUpdates, servers, onService, onServers],
+  );
   const collapsed = !!state.sidebarCollapsed;
 
   return (
@@ -201,7 +219,7 @@ export function App({ initial }: { initial: DesktopState }) {
               platform={platform}
               onNew={openDialog}
               onSearch={onSearch}
-              onSettings={() => setSettingsOpen(true)}
+              onSettings={() => openSettings('general')}
               appUpdates={appUpdates}
               onUpdate={() => {
                 setUpdatesOpen(true);
@@ -224,11 +242,12 @@ export function App({ initial }: { initial: DesktopState }) {
                 tileGroups={groups}
                 headingTools={
                   <>
-                    <ServerButton t={t} view={servers} onOpen={() => setServersOpen(true)} />
-                    <ServiceStatus t={t} service={service} onOpen={() => setServicePanel({ ask: null })} />
+                    <ServerButton t={t} view={servers} onOpen={onServers} />
+                    <ServiceStatus t={t} service={service} onOpen={onService} />
                   </>
                 }
                 cardActions={cardActions}
+                settingsSections={sections}
               />
             </main>
             {front?.status === 'missing' && (
@@ -241,19 +260,6 @@ export function App({ initial }: { initial: DesktopState }) {
         {dialogOpen && <NewDialog t={t} onClose={() => setDialogOpen(false)} />}
         {installFor && <InstallAppDialog key={installFor.id} t={t} artifact={installFor} onClose={() => setInstallFor(null)} />}
         {updatesOpen && <AppUpdateDialog t={t} view={appUpdates} onClose={() => setUpdatesOpen(false)} />}
-        {settingsOpen && !servicePanel && !serversOpen && !updatesOpen && (
-          <SettingsDialog
-            t={t}
-            settings={state.settings}
-            service={service}
-            runtime={runtime}
-            appUpdates={appUpdates}
-            servers={servers}
-            onService={() => setServicePanel({ ask: null })}
-            onServers={() => setServersOpen(true)}
-            onClose={() => setSettingsOpen(false)}
-          />
-        )}
         {serversOpen && !servicePanel && <ServerPanel t={t} view={servers} onClose={() => setServersOpen(false)} />}
         {servicePanel && (
           <ServicePanel t={t} service={service} runtime={runtime} ask={servicePanel.ask} unsaved={unsavedNames} onClose={() => setServicePanel(null)} />

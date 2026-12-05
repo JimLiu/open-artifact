@@ -8,7 +8,8 @@ import type { TestProfile } from './lib/env.ts';
  * type, Open Folder… (the folder joins the library owned by nobody), Import… (a zip), Show in Finder, Move To… (the
  * folder really moves, the artifact still opens, the old folder is not made again), Close Tab, Reload, the sidebar,
  * zoom, previous and next tab, the Edit items on the editor in front (a contenteditable one and a text field), logs,
- * doctor, Settings and the new-artifact dialog. Test mode shows no dialog: the folder or file is the test's.
+ * doctor, Settings (the home tab's settings view) and the new-artifact dialog. Test mode shows no dialog: the folder or
+ * file is the test's.
  */
 import { BUILTIN_START } from '@openartifactsai/protocol';
 import assert from 'node:assert/strict';
@@ -279,11 +280,19 @@ describe('the menu bar', () => {
     assert.ok(app.lines.some((line) => line.includes('about (test mode: not shown)')));
   });
 
-  it("Settings… and New Artifact… open the window's own dialogs, over the artifact in front", T, async () => {
+  it("Settings… brings the home tab's settings view to the front (General); New Artifact… opens the window's dialog", T, async () => {
+    await app.chrome.evaluate(`desktop.select(${JSON.stringify(doc)})`);
+    assert.equal((await app.state()).current, doc);
     await run('settings');
-    assert.ok(await app.chrome.waitFor("!!document.querySelector('[data-testid=settings-dialog]')", 5000), 'Settings did not open');
-    await app.chrome.evaluate<boolean>("document.querySelector('[data-testid=settings-done]').click(), true");
-    assert.ok(await until(async () => !(await app.chrome.evaluate<boolean>("!!document.querySelector('[data-testid=settings-dialog]')")), 5000));
+    assert.ok(
+      await app.chrome.waitFor("document.querySelector('[data-testid=settings-view]')?.dataset.section === 'general'", 5000),
+      'Settings did not open at General',
+    );
+    assert.ok(await until(async () => (await app.state()).current === 'home', 5000), 'the home tab did not come to the front');
+    // The settings view is the home tab's page, not a dialog over the artifact.
+    assert.equal((await app.state()).overlay, false);
+    await app.chrome.evaluate<boolean>("document.querySelector('[data-testid=settings-back]').click(), true");
+    assert.ok(await until(async () => !(await app.chrome.evaluate<boolean>("!!document.querySelector('[data-testid=settings-view]')")), 5000));
     await run('new-dialog');
     assert.ok(await app.chrome.waitFor("!!document.querySelector('.new-type[data-type=docs]')", 5000), 'the new-artifact dialog did not open');
   });
@@ -340,8 +349,8 @@ describe('the menu bar', () => {
     await ready(doc);
     const reloads = () => app.lines.filter((line) => line.includes('loaded again')).length;
     const before = reloads();
-    await run('settings');
-    assert.ok(await app.chrome.waitFor("!!document.querySelector('[data-testid=settings-dialog]')", 5000), 'Settings did not open');
+    await run('new-dialog');
+    assert.ok(await app.chrome.waitFor("!!document.querySelector('[data-testid=new-dialog]')", 5000), 'the new-artifact dialog did not open');
     assert.ok(await until(async () => (await app.state()).overlay === true, 5000), 'the view was not covered');
     assert.ok(
       await until(() => app.lines.some((line) => line.includes('overlay: focus window')), 5000),
@@ -362,7 +371,7 @@ describe('the menu bar', () => {
       true,
     );
     assert.equal(reloads(), before, 'Reload ran on the tab under the dialog');
-    await app.chrome.evaluate<boolean>("document.querySelector('[data-testid=settings-done]').click(), true");
+    await app.chrome.evaluate<boolean>("document.querySelector('[data-testid=new-dialog] .button-quiet').click(), true");
     assert.ok(await until(async () => (await app.state()).overlay === false, 5000), 'the dialog stayed up');
     assert.ok(
       app.lines.some((line) => line.includes(`overlay: focus tab ${doc}`)),

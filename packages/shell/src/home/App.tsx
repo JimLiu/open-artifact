@@ -1,48 +1,25 @@
-/** The daemon's home page: the artifact library and the installed types. */
+/**
+ * A cloud host's home page: the person's artifacts (with the trash, their uploads, the site's types and, on a site
+ * whose pages ask models, Models), or a site type's page. The local daemon's home page is the library page
+ * (`library/`).
+ */
 
-import { Plus, TriangleAlert } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import { useEffect } from 'react';
-import { Button, Tabs, Tooltip } from '@openartifactsai/ui';
 import { t } from '../lib/i18n.ts';
-import { loadArtifacts, loadTypes, startEvents } from './actions.ts';
+import { loadArtifacts, startEvents } from './actions.ts';
 import { ArtifactList } from './components/ArtifactList.tsx';
 import { CloudLibrary, PurgeDialog, UploadButton } from './components/CloudHome.tsx';
-import { CreateDialog, RenameDialog, UndoBar } from './components/Dialogs.tsx';
-import { InstallTypeDialog } from './components/InstallTypeDialog.tsx';
-import { NewTypeDialog } from './components/NewTypeDialog.tsx';
-import { TypeList } from './components/TypeList.tsx';
-import { ModelSettings } from './components/ModelSettings.tsx';
-import { loadRuntimeStatus, RuntimeUpdatePanel, RuntimeVersionSection } from './components/RuntimeUpdate.tsx';
+import { RenameDialog, UndoBar } from './components/Dialogs.tsx';
 import { TypePage } from './components/SiteTypes.tsx';
 import { Account } from '../components/Account.tsx';
 import { SiteBrand, SiteHomeLinks } from '../components/SiteBrand.tsx';
 import { homeBoot, startHost } from './host.ts';
-import { defaultCreatable } from './model.ts';
-import { useHome, type HomeTab } from './store.ts';
-
-/** "New artifact": the create dialog for the type the home page can make. */
-function NewButton() {
-  const types = useHome((state) => state.types);
-  const type = types ? defaultCreatable(types.types) : null;
-  const button = (
-    <Button size="lg" variant="primary" data-testid="new-artifact" icon={<Plus className="size-3.5" />} disabled={!type} onClick={() => type && useHome.getState().setCreating(type)}>
-      {t('newArtifact')}
-    </Button>
-  );
-  if (type || !types) return button;
-  // A disabled button gets no pointer events: the tooltip goes on a wrapper.
-  return (
-    <Tooltip label={t('cannotCreateYet')}>
-      <span tabIndex={0}>{button}</span>
-    </Tooltip>
-  );
-}
+import { useHome } from './store.ts';
 
 /** The home page. */
 export function App() {
-  const tab = useHome((state) => state.tab);
   const error = useHome((state) => state.error);
-  // A cloud host lists the person's artifacts and nothing a local daemon does (types, creating one).
   const cloud = homeBoot.cloud;
   const brandName = cloud?.site?.brand?.name;
   useEffect(() => {
@@ -51,10 +28,6 @@ export function App() {
   }, [brandName]);
   useEffect(() => {
     void loadArtifacts();
-    if (!cloud) {
-      void loadTypes();
-      void loadRuntimeStatus();
-    }
     const stopHost = startHost();
     const stopEvents = startEvents();
     return () => {
@@ -68,7 +41,7 @@ export function App() {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="mb-1 mt-0 text-xl font-semibold">{cloud?.site?.brand ? <SiteBrand site={cloud.site} /> : t('homeTitle')}</h1>
-            <p className="mb-5 mt-0 text-fg-muted">{t(cloud ? 'homeSubCloud' : 'homeSub')}</p>
+            <p className="mb-5 mt-0 text-fg-muted">{t('homeSubCloud')}</p>
             {cloud ? <SiteHomeLinks site={cloud.site} /> : null}
           </div>
           {cloud ? (
@@ -76,47 +49,16 @@ export function App() {
               {cloud.user ? <UploadButton /> : null}
               <Account cloud={cloud} />
             </div>
-          ) : (
-            <NewButton />
-          )}
+          ) : null}
         </div>
-        {cloud ? null : <RuntimeUpdatePanel />}
         {error ? (
           <p role="alert" className="mb-3 flex items-center gap-1.5 text-xs text-danger">
             <TriangleAlert className="size-3.5" />
             {error}
           </p>
         ) : null}
-        {cloud && homeBoot.typePage ? (
-          <TypePage detail={homeBoot.typePage} />
-        ) : cloud ? (
-          cloud.user ? <CloudLibrary /> : <ArtifactList />
-        ) : (
-          <Tabs<HomeTab>
-            value={tab}
-            onChange={(next) => useHome.getState().setTab(next)}
-            // The kit's tabs style `data-[selected]`, which Base UI does not set: mark the active tab by aria here.
-            className="[&>[role=tabpanel]]:overflow-visible [&>[role=tabpanel]]:pt-4 [&_[role=tab][aria-selected=true]]:bg-hover [&_[role=tab][aria-selected=true]]:text-fg"
-            items={[
-              { value: 'artifacts', label: t('artifacts'), content: <ArtifactList /> },
-              { value: 'types', label: t('types'), content: <TypeList /> },
-              {
-                value: 'settings',
-                label: t('settings'),
-                content: (
-                  <>
-                    <ModelSettings />
-                    <RuntimeVersionSection />
-                  </>
-                ),
-              },
-            ]}
-          />
-        )}
+        {cloud && homeBoot.typePage ? <TypePage detail={homeBoot.typePage} /> : cloud?.user ? <CloudLibrary /> : <ArtifactList />}
       </div>
-      <CreateDialog />
-      {cloud ? null : <NewTypeDialog />}
-      {cloud ? null : <InstallTypeDialog />}
       <RenameDialog />
       <UndoBar />
       {cloud ? <PurgeDialog /> : null}

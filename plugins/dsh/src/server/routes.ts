@@ -6,7 +6,7 @@
  */
 import { ensureDaemon, type EnsureDaemonOptions } from '@openartifactsai/harness-kit';
 import { LIBRARY_ROUTES, hostToShellOf, type ArtifactView, type DaemonState, type HostToShell, type TypeView } from '@openartifactsai/protocol';
-import { artifactList, deleteAnswer, openAnswer, pageView as shapeView, thumbnailStamp, type ChangelogAnswer, type PageArtifact } from '@openartifactsai/library-page/library';
+import { artifactList, deleteAnswer, openAnswer, pageView as shapeView, SETTINGS_ROUTES, settingsRouteOf, thumbnailStamp, type ChangelogAnswer, type PageArtifact } from '@openartifactsai/library-page/library';
 import { PATHS, SHELL_EVENT, type UpdateCheck } from '../shared/routes.ts';
 import type { DshRoute } from './dsh.ts';
 import type { HostOpens } from './host-open.ts';
@@ -203,6 +203,21 @@ export function registerRoutes(routes: RouteRegistry, options: RouteOptions = {}
     const response = await send(LIBRARY_ROUTES.events, { signal: request.signal });
     if (!response.ok || response.body === null) return json({ error: `HTTP ${response.status}` }, 502);
     return new Response(response.body, { headers: { 'content-type': 'text/event-stream', ...NO_STORE } });
+  });
+
+  // The settings view's daemon routes: only the table's names, with the table's method.
+  route(PATHS.settings, ['POST'], async (request) => {
+    const name = settingsRouteOf(param(request, 'route'));
+    if (name === null) return json({ error: `Not a settings route: ${param(request, 'route') || '(none)'}.` }, 400);
+    // The runtime comes with this plugin (`update: "bundled"`), so DSH's plugin manager updates it, not the daemon.
+    if (name === 'runtime.update') return json({ error: 'The Open Artifacts runtime comes with this plugin: update the plugin in Plugins.' }, 403);
+    const input = (await request.json().catch(() => null)) as { query?: unknown; body?: unknown } | null;
+    const query: Record<string, string> = {};
+    if (input?.query && typeof input.query === 'object') {
+      for (const [key, value] of Object.entries(input.query)) if (typeof value === 'string') query[key] = value;
+    }
+    const post = SETTINGS_ROUTES[name] === 'POST';
+    return json(await api<unknown>(name, post ? { method: 'POST', query, body: input?.body ?? {} } : { method: 'GET', query }));
   });
 
   const updates = options.updates;

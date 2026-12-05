@@ -2,7 +2,7 @@
 // source, in a temporary home), the fake model server, and page artifacts made the way an agent makes one (Artifact
 // publish declaring `sample`, then e2e/fixtures/page-sample-usage/).
 //
-// What the person does here: turns "Always allow" on and off in Settings → Models, sees the notice and the AI mark of
+// What the person does here: turns "Always allow" on and off in Settings → Access, sees the notice and the AI mark of
 // a page that started unasked and refuses it there ("Not this page"), reads the AI models panel's numbers and changes
 // the source there, edits a saved source, opens "More ways to allow" with one click. What the page does: asks
 // `permissions.state/request/manage("sample")`, and sends a picture large enough that the page side of sample must
@@ -32,7 +32,10 @@ const shots = screenshots();
 
 function skip() {
   if (browserOff || !findChrome()) return 'no browser (E2E_BROWSER=0 or no Chrome)';
-  return fs.existsSync(path.join(repoRoot, 'dist', 'daemon', 'shell', 'index.html')) ? false : 'the Shell is not built (npm run build)';
+  for (const ui of ['shell', 'home/library']) {
+    if (!fs.existsSync(path.join(repoRoot, 'dist', 'daemon', ui, 'index.html'))) return `the ${ui} page is not built (npm run build)`;
+  }
+  return false;
 }
 
 function freePort() {
@@ -100,10 +103,21 @@ describe('a person sees and steers a page’s model use', { skip: skip() }, () =
     await viewport(page, scheme);
     return page;
   }
+  /** The home page (the library page) on Settings → Models, as the AI models panel's link opens it. */
   async function openSettings(browser = ctx.browser, scheme = 'light') {
-    const page = await browser.load(`${ctx.daemon.origin}/#models`, { ready: "!!document.querySelector('[data-testid=model-settings] [data-always-allow]')", ignore: [/favicon\.ico/] });
+    const page = await browser.load(`${ctx.daemon.origin}/#models`, { ready: "!!document.querySelector('[data-testid=model-settings]')", ignore: [/favicon\.ico/] });
+    // `#models` is Settings → Models, said the settings view's way.
+    assert.equal(await page.evaluate('location.hash'), '#settings/models');
     await viewport(page, scheme);
     return page;
+  }
+  /** Settings → `section` ('models', 'access'), from the list of sections, unless it is on screen. */
+  async function showSection(page, section) {
+    assert.ok(await page.waitFor("!!document.querySelector('.oa-set-nav-item')", 10000), 'the settings view is drawn');
+    if (await page.evaluate(`!!document.querySelector('[data-settings-section=${section}]')`)) return;
+    await tap(page, q(`.oa-set-nav-item[data-section=${section}]`), `Settings → ${section}`);
+    assert.ok(await page.waitFor(`!!document.querySelector('[data-settings-section=${section}]')`, 5000), `Settings → ${section} is on screen`);
+    assert.equal(await page.evaluate('location.hash'), `#settings/${section}`);
   }
   async function pointOf(page, selector) {
     const rects = await page.evaluateAll(`(() => {
@@ -139,7 +153,10 @@ describe('a person sees and steers a page’s model use', { skip: skip() }, () =
   const shellApi = (page, name, body) =>
     page.evaluate(`fetch('/api/open-artifacts.${name}', ${body === undefined ? '{}' : `{ method: 'POST', headers: { 'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }`}).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))`);
   const alwaysOn = page => page.evaluate(`${q('[data-always-allow]')}?.dataset.alwaysAllow`);
+  /** "Always allow", in Settings → Access. */
   async function setAlways(page, on) {
+    await showSection(page, 'access');
+    assert.ok(await page.waitFor(q('[data-always-allow]'), 10000), 'Settings → Access shows Always allow');
     if ((await alwaysOn(page)) === (on ? 'on' : 'off')) return;
     await tap(page, `${q('[data-always-allow]')}.querySelector('[role=switch]')`, 'Always allow');
     assert.ok(await page.waitFor(`${q('[data-always-allow]')}?.dataset.alwaysAllow === ${JSON.stringify(on ? 'on' : 'off')}`, 8000), `Always allow is ${on ? 'on' : 'off'}`);
@@ -433,6 +450,7 @@ describe('a person sees and steers a page’s model use', { skip: skip() }, () =
     const page = ctx.settings;
     await page.cdp('Page.bringToFront', {});
     await page.cdp('Page.reload', {});
+    await showSection(page, 'models');
     assert.ok(await page.waitFor("!!document.querySelector('[data-model-source=fake-openai] [data-model-source-edit]')", 10000), 'the source has Edit');
     await tap(page, q('[data-model-source=fake-openai] [data-model-source-edit]'), 'Edit');
     assert.ok(await page.waitFor("document.querySelector('[data-model-source-form][data-editing]')", 5000), 'the form opens in place');
@@ -505,6 +523,7 @@ describe('a person sees and steers a page’s model use', { skip: skip() }, () =
 
     await settings.cdp('Page.bringToFront', {});
     await setAlways(settings, false);
+    await showSection(settings, 'models');
     await tap(settings, q('[data-model-source=fake-openai] [data-model-source-edit]'), '编辑');
     assert.ok(await settings.waitFor("document.querySelector('[data-model-source-form][data-editing]')", 5000), 'the form opens');
     assert.match(await settings.evaluate("document.querySelector('[data-model-source-form]').textContent"), /修改 Harbour OpenAI/);

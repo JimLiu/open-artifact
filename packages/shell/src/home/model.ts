@@ -1,30 +1,8 @@
-/** The home page's pure logic: ordering, what can be created, owner badges. No DOM. */
+/** The home page's pure logic: ordering, a site library's search and filters, owner badges. No DOM. */
 
-import {
-  builtinStartOf,
-  hostToShellOf,
-  inDateRange,
-  LIBRARY_ROUTES,
-  NO_PROJECT,
-  type ArtifactView,
-  type DateRange,
-  type HostLibraryFilter,
-  type ProjectChoice,
-  type Sharing,
-  type TypeView,
-} from '@openartifactsai/protocol';
+import { hostToShellOf, inDateRange, LIBRARY_ROUTES, type ArtifactView, type DateRange, type HostLibraryFilter, type Sharing } from '@openartifactsai/protocol';
 import type { HomeHost } from './host.ts';
 import type { BadgeState } from '../components/OwnerBadge.tsx';
-
-/**
- * Roots whose frame types (the types people make) the home page offers "New" for. A project's types are made from a
- * session in that project: the home page creates in its own workspace. A server type in these roots (a copy of a
- * built-in, say) is not offered.
- */
-const CREATABLE_SCOPES: readonly string[] = ['user', 'extra'];
-
-/** The ids "New" offered in any root before the built-ins were grouped (it began with Design, then Page). */
-const LEGACY_CREATABLE: readonly string[] = ['design', 'page'];
 
 /** When an artifact's content last changed, for ordering. */
 export function contentTime(a: Pick<ArtifactView, 'contentAt' | 'updatedAt' | 'createdAt'>): number {
@@ -47,19 +25,6 @@ export function forHost(list: readonly ArtifactView[], filter: HostLibraryFilter
   return list.filter(
     (a) => (!filter.harness || a.owner?.harness === filter.harness) && (!workspace || under(a.owner?.workspace) || under(a.root) || ofProject(a.project)),
   );
-}
-
-/**
- * The project the list shows: the one picked, while the list still has artifacts of it; otherwise all (`null`).
- * `choices` are {@link projectChoices}'s.
- */
-export function shownProject(choices: readonly ProjectChoice[], picked: string | null): string | null {
-  return picked !== null && choices.some((choice) => choice.project === picked) ? picked : null;
-}
-
-/** The artifacts of one project ({@link NO_PROJECT}: those of none); all of them for `null`. */
-export function inProject(list: readonly ArtifactView[], project: string | null): ArtifactView[] {
-  return project === null ? [...list] : list.filter((a) => (a.project || NO_PROJECT) === project);
 }
 
 /** What a site's library is narrowed to: the search box's text and the filter menu's picks. */
@@ -122,47 +87,6 @@ export function typeChoices(list: readonly ArtifactView[], locale: string): Type
 /** Pinned first, then the most recently changed. */
 export function sortArtifacts(list: readonly ArtifactView[]): ArtifactView[] {
   return [...list].sort((a, b) => Number(b.pinned) - Number(a.pinned) || contentTime(b) - contentTime(a));
-}
-
-/** A type runs here and is not overridden by another of the same id. */
-export function isUsable(type: TypeView): boolean {
-  return type.enabled && type.runnable && !type.shadowedBy;
-}
-
-/**
- * How "New" makes an artifact of a type: `blank` opens it in its editor at once (`artifacts.create` with `blank: true`),
- * `agent` makes it as before for an agent to build (empty with the hand-over prompt, or a Page's page), `custom` (a type people made) as it always did.
- * The built-ins' groups are {@link BUILTIN_START}'s (protocol), which the Shell reads too.
- */
-export type CreateGroup = 'blank' | 'agent' | 'custom';
-
-/** The group "New" puts a type in, or `null` when the home page does not offer it. */
-export function createGroupOf(type: TypeView): CreateGroup | null {
-  if (!isUsable(type) || type.trusted === false) return null;
-  if (type.scope === 'builtin') return builtinStartOf(type.id);
-  // Offered before the groups, in any root: a Design or Page of that id stays as it was.
-  if (LEGACY_CREATABLE.includes(type.id)) return 'agent';
-  return CREATABLE_SCOPES.includes(type.scope) && type.runtime === 'frame' ? 'custom' : null;
-}
-
-/** The home page offers "New" for this type. */
-export function isCreatable(type: TypeView): boolean {
-  return createGroupOf(type) !== null;
-}
-
-/** The types "New" offers, by group, each in the order given. */
-export function createGroups(types: readonly TypeView[]): Record<CreateGroup, TypeView[]> {
-  const out: Record<CreateGroup, TypeView[]> = { blank: [], agent: [], custom: [] };
-  for (const type of types) {
-    const group = createGroupOf(type);
-    if (group) out[group].push(type);
-  }
-  return out;
-}
-
-/** The type "New artifact" creates (Design first), or `null` when none is installed and usable. */
-export function defaultCreatable(types: readonly TypeView[]): TypeView | null {
-  return types.find((type) => type.id === 'design' && isCreatable(type)) ?? types.find(isCreatable) ?? null;
 }
 
 /** The badge state of an artifact's owner session: working while its turn works on this artifact. */

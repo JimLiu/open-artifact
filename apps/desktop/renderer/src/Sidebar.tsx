@@ -174,6 +174,9 @@ export function Sidebar({
         .slice(0, RECENT_MAX),
     [artifacts],
   );
+  // The home tab shows the library or the settings view: one of the two rows is the page in front.
+  const inSettings = usePage((s) => s.settings !== null);
+  const closeSettings = usePage((s) => s.closeSettings);
   const onHome = state.current === 'home';
   return (
     <nav className="sidebar" aria-label={t('sidebar.label')} data-testid="sidebar">
@@ -192,8 +195,11 @@ export function Sidebar({
         type="button"
         className="nav-row"
         data-testid="nav-library"
-        aria-current={onHome ? 'page' : undefined}
-        onClick={() => void window.desktop.select('home')}
+        aria-current={onHome && !inSettings ? 'page' : undefined}
+        onClick={() => {
+          closeSettings();
+          void window.desktop.select('home');
+        }}
       >
         <ArtifactsIcon size={16} />
         {t('nav.library')}
@@ -226,7 +232,7 @@ export function Sidebar({
         )}
       </div>
       <div className="sidebar-bottom">
-        <button type="button" className="nav-row" data-testid="nav-settings" onClick={onSettings}>
+        <button type="button" className="nav-row" data-testid="nav-settings" aria-current={onHome && inSettings ? 'page' : undefined} onClick={onSettings}>
           <SettingsIcon />
           {t('nav.settings')}
         </button>

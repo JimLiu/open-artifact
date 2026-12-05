@@ -2,7 +2,7 @@
  * The page's calls to its Host routes (src/server/routes.ts). Paths are fetched relative to the document, as the app's
  * own pages call their routes, so the page works under whatever prefix the app is served at.
  */
-import type { ChangelogReader, PageApi } from '@openartifactsai/library-page';
+import type { ChangelogReader, PageApi, SettingsApi } from '@openartifactsai/library-page';
 import type { ChangelogAnswer } from '@openartifactsai/library-page/library';
 import { PATHS, type ArtifactList, type DeleteAnswer, type OpenAnswer, type PageArtifact } from '../shared/routes.ts';
 
@@ -64,4 +64,14 @@ export const readChangelog: ChangelogReader = async (upcoming) => {
   } catch {
     return null;
   }
+};
+
+/** The settings view's daemon routes, through the settings route (src/server/routes.ts): the daemon's JSON, or a throw with its words. */
+export const httpSettings: SettingsApi = {
+  call: <T,>(route: string, init?: { query?: Record<string, string>; body?: unknown }) =>
+    call<T>(PATHS.settings, { route }, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...(init?.query ? { query: init.query } : {}), ...(init?.body !== undefined ? { body: init.body } : {}) }),
+    }),
 };

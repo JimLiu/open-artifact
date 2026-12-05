@@ -407,7 +407,7 @@ service.
 **Making an artifact without an agent** (`home-new.test.mjs`, Chrome only)
 
 - A real daemon, started in the test's own process from source in a temporary home, and no agent session.
-- The home page's **New** lists Docs under "Start right away" and Design under "Make with an agent"; choosing Docs, a title and Create opens the Shell on the doc's editor, not the empty state, and the doc has `doc/doc.json` and no owner.
+- The home page (the library page, at `/`): its **Docs** tile makes an untitled doc and opens the Shell on the doc's editor, not the empty state, and the doc has `doc/doc.json` and no owner; its **Design** tile makes an untitled design, owned by nobody, that opens on the empty state.
 - An empty whiteboard opens on the empty state with its hand-over prompt; **Start blank** opens its editor. An empty design shows no **Start blank**; its hand-over prompt tells the agent to ask the person what it should be when nothing says, and what the person types in **What should it be?** goes before that prompt. The prompt ends telling an agent on another home not to adopt the folder; the command line on a home of its own (its own daemon) adopting the url the prompt names is told the artifact is another home's (`not_found`, "Do not adopt the artifact's folder"), makes nothing there, and leaves the folder's `.artifact.json` and the artifact's owner as they were.
 - A Design System made blank opens on its welcome page; **Start by hand** brings its Colors section into view.
 - A blank doc no session owns: with no session online, its Ask pane offers the take-over prompt; a message sent from it waits in the unowned inbox, and a session that adopts the doc later gets it in that call's result, once.
@@ -423,6 +423,17 @@ service.
 - Once a session owns the artifact, the pane's picker sits beside **Send** and starts on its current session: Send goes to that session; another session online picked, **Hand over** moves the artifact and what is in the box goes to that one only; a new session picked with nothing written starts on a written artifact's take-over prompt and owns it. After each the picker is back on the owner.
 - The Ask pane opens by itself beside an empty design no session owns, without taking the focus; closed by the person (**Hide**) it stays closed after a reload; opened again from the bar it takes the focus and opens by itself again after a reload; `?ask=0` keeps it closed. Beside a written doc (its editor) it does not open by itself.
 - A blank dashboard no session owns opens on its format cards: a real click on Scrollyteller picks it; a CSV picked with **Import a file** is listed under its name, then as stored (CSV). A real click on **Build** sends one request, which waits in the unowned inbox (the format and the file's `/_blob/` url), and the page says **Waiting for an agent** with the format and the file's name and points to **Ask Agent**, where a toast used to say "Request prepared" and go. A session that adopts the dashboard gets the request in that call's result.
+
+**The daemon's home page and its settings** (`home-settings.test.mjs`, Chrome only)
+
+- A real daemon, started in the test's own process from source in a temporary home, with two artifacts made as two apps' agents make them (two harnesses).
+- `/` (and `/index.html`) is the library page, listing both. Its gear opens Settings on the first section (Models) and the address becomes `/#settings/models` in a new history entry; another section takes that entry's place (`#settings/types`).
+- `/#models` opens on Settings → Models, the address then `/#settings/models`; `/#settings/types` opens on Types. Opened that way, the view's back arrow shows the library in the same entry (the address `/`, the history no longer).
+- From the library: the back arrow returns there and drops the hash; the browser's Back (the tab's history, from another section) returns there too, and Forward opens the section again.
+- Settings → Access: new limits and **Save limits** write `limits` into `models.json` (`perArtifactPerHour`, `maxOutputTokens`), and a reload shows them.
+- Settings → Types: a built-in type's switch turns it off (`settings.json`'s `disabledTypes`) and on again.
+- The old home page's address: `/_open-artifacts/home/?from=bookmark#settings/types` lands on `/?from=bookmark#settings/types` (the daemon's redirect keeps the query, the browser the fragment) and shows Types; `/_open-artifacts/home/index.html` lands on `/`.
+- An app that frames `/` with harness-kit's `embedLibrary` (bundled from source with esbuild, in a page on another origin; `harness`, `onOpenSession`, `onOpenArtifact`, `onReady`): `onReady` runs once (`home_ready`), the page lists only the artifact of the app's harness (its hello's `library`), and a click on that card calls `onOpenSession` with the owner session and the harness, then `onOpenArtifact` with the artifact.
 
 **The MCP App view in a host on a public address** (`mcp-app.test.mjs`, Chrome only)
 
@@ -511,7 +522,7 @@ service.
 - (f) A linked worktree is the same project: both make their artifacts in the same folder under the Open Artifacts folder, a new session in the worktree lists both, and a session in another checkout lists none.
 - (g) Two checkouts with the same folder name get two folders (`app`, `app-<4 hex digits>`), each stable for its project, and neither session lists the other's artifacts.
 - (h) `open-artifacts doctor --json --harness claude-code` in a checkout: `artifacts-location` says the workspace and that it is the app's default; after `config set artifactsLocation home --local` it is a warning that names `claude --add-dir <the Open Artifacts folder>`, which goes away once `~/.claude/settings.json` lists the folder under `permissions.additionalDirectories`; `--harness pi` needs nothing. A project file with `trustedProjects` makes `project-settings` a warning naming the key, and nothing fails.
-- (i) In Chrome (skipped without it or without the built home page), the daemon's home page: every card of a session's artifact names its project by the folder's name; the row of projects above the list tells two projects of one name apart by the folder each is in and says how many artifacts each has; picking one shows that project's artifacts only (kept in the Open Artifacts folder, outside the checkout), and **All** brings the rest back.
+- (i) In Chrome (skipped without it or without the built home page), the daemon's home page (the library page): every card of a session's artifact names its project by the folder's name; **Sort and filter** → **Project** tells two projects of one name apart by the folder each is in and says how many artifacts each has, none picked; picking one shows that project's artifacts only (kept in the Open Artifacts folder, outside the checkout), and picking it again brings the rest back.
 
 **Names from before 0.23** (`legacy-home.test.mjs`, no browser)
 
@@ -669,7 +680,9 @@ suite becomes a source and the first dialog has none.
   page artifacts made the way an agent makes one from `fixtures/page-sample-usage/index.html` (Caption, Caption a
   picture, Permission state, Ask permission, Manage; each call recorded in `window.runs`, each permissions answer in
   `window.perms`). One OpenAI-compatible source is saved with `models.set` from the home page before the cases run.
-- "Always allow" switched on in Settings → Models: a new artifact's first call opens no dialog, and the notice under
+- The home page at `/#models` (where the AI models panel's link goes) opens on Settings → Models, the address then
+  `#settings/models`; "Always allow" is in Settings → Access, reached from the list of sections (`#settings/access`).
+- "Always allow" switched on in Settings → Access: a new artifact's first call opens no dialog, and the notice under
   the bar ("This page started using an AI model…") and the AI mark, naming the source, show; the notice takes no focus.
   "Not this page" on the notice confirms in place, the next call is `not_granted` without a question, `grants.list`
   says `denied`, and the AI models panel says not allowed and offers to ask again. Two refused calls in one minute are
@@ -719,7 +732,7 @@ suite becomes a source and the first dialog has none.
 - Choosing its model and effort: on the home page's Settings → Models, the person presses Change on "Fake Safe CLI",
   opens the default model's picker (the count says its 3 models), types "large think" and presses Enter (the closest
   match, `fake-large-thinking`, not the words typed), types `fake-next` for the quick model (no match: "Use
-  “fake-next”"), picks Extra high, and saves. The row says `Model fake-large-thinking · Effort Extra high`,
+  “fake-next”"), picks Extra high in the effort list (a native select), and saves. The row says `Model fake-large-thinking · Effort Extra high`,
   `models.json` has the `harness` choice, and a new Page artifact's call runs the command line with `--model
   fake-large-thinking --effort xhigh`; its helper ends with it again.
 - Choosing them in the consent dialog: the Page tier is taken back and a new Page artifact asks. Under the sources, the
@@ -822,5 +835,5 @@ suite becomes a source and the first dialog has none.
 **A connected site's types on the local home page** (`host-site-types.test.mjs`, Chrome only)
 
 - Three daemons on a Node host that holds the synthetic `team-poll`: its publisher's, a member's, and a third whose own type has the same id.
-- The member's Types tab shows the site's section with the type, its publisher and a link to its page; Install opens the consent dialog on the page's address, nothing is installed before the confirm, and the row then says installed.
+- The member's Settings → Types (the home page at `/#settings/types`) shows the site's section with the type, its publisher and a link to its page; Install opens the consent dialog on the page's address, nothing is installed before the confirm, and the row then says installed.
 - After the publisher publishes 1.1.0 the member's row offers the update; the third home's row is a clash and installs under another id; the publisher's own home shows the type as published from this computer.

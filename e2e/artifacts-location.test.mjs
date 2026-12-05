@@ -319,7 +319,7 @@ describe('where new artifacts go: the Open Artifacts folder, the workspace, and 
 
   const noHomePage = () => {
     if (browserOff || !findChrome()) return 'no browser (E2E_BROWSER=0 or no Chrome)';
-    return fs.existsSync(path.join(repoRoot, 'dist', 'daemon', 'home', 'index.html')) ? false : 'the home page is not built (npm run build)';
+    return fs.existsSync(path.join(repoRoot, 'dist', 'daemon', 'home', 'library', 'index.html')) ? false : 'the home page is not built (npm run build)';
   };
 
   it("(i) the home page names each artifact's project and narrows the list to one", { ...T, skip: noHomePage() }, async () => {
@@ -331,42 +331,58 @@ describe('where new artifacts go: the Open Artifacts folder, the workspace, and 
     make(second, 'Review', { session: 'gallery-2' });
     const browser = await launch({ width: 1200, height: 900 });
     try {
-      const page = await browser.load(`http://127.0.0.1:${ctx.port}/`, { ready: "!!document.querySelector('[data-testid=project-filter]')", ignore: [/favicon\.ico/] });
+      // The home page is the library page: each card names its project; the filter menu narrows to some.
+      const page = await browser.load(`http://127.0.0.1:${ctx.port}/`, { ready: "document.querySelectorAll('.oa-item .oa-project[data-project]').length >= 3", ignore: [/favicon\.ico/] });
       assert.deepEqual(page.problems, []);
-      /** The filter's choices: [project folder or '*', its text, whether it is the one picked]. */
-      const choices = () =>
-        page.evaluate("[...document.querySelectorAll('[data-home-project-filter]')].map(b => [b.dataset.homeProjectFilter, b.textContent, b.getAttribute('aria-checked') === 'true'])");
+      /** The middle of the element `selector` matches (the one whose text has `text`, when given). */
+      const pointAt = async (selector, text) => {
+        const at = await page.evaluate(
+          `(() => { const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find(e => ${JSON.stringify(text ?? null)} === null || e.textContent.includes(${JSON.stringify(text ?? '')})); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`,
+        );
+        assert.ok(at, `nothing matches ${selector} ${text ?? ''}`);
+        return at;
+      };
+      const clickOn = async (selector, text) => page.click(...(await pointAt(selector, text)));
       /** The cards shown: [title, the project its chip names (its folder), the chip's text]. */
       const cards = () =>
         page.evaluate(
-          "[...document.querySelectorAll('[data-home-project]')].map(chip => [chip.closest('.group').querySelector('a').textContent, chip.dataset.homeProject, chip.textContent])",
+          "[...document.querySelectorAll('.oa-item')].map(item => { const chip = item.querySelector('.oa-project'); return [item.querySelector('.oa-name').textContent, chip?.dataset.project ?? '', (chip?.textContent ?? '').replace(/ · $/, '')]; })",
+        );
+      /** The Project submenu's choices: [project folder, its text, its count, whether it is picked]. */
+      const choices = () =>
+        page.evaluate(
+          "[...document.querySelectorAll('.oa-submenu [role=menuitemcheckbox][data-project]')].map(b => [b.dataset.project, b.querySelector('.oa-menu-label').textContent, b.querySelector('.oa-menu-count').textContent, b.getAttribute('aria-checked') === 'true'])",
         );
       const all = await cards();
-      const sites = (await choices()).filter(([folder]) => path.basename(folder) === 'gallery');
-      assert.equal(sites.length, 2, JSON.stringify(await choices()));
-      // Two projects of one name are told apart by the folder each is in; each says how many artifacts it has.
-      const labels = sites.map(([, text]) => text).sort();
-      assert.deepEqual(labels, [`gallery (${path.basename(path.dirname(first))})1`, `gallery (${path.basename(path.dirname(second))})2`].sort());
-      assert.deepEqual((await choices())[0].slice(1), [`All${all.length}`, true]);
       // Every card of a session's artifact names its project by the folder's name.
-      const mine = all.filter(([, folder]) => sites.some(([site]) => site === folder));
+      const mine = all.filter(([, folder]) => path.basename(folder) === 'gallery');
       assert.deepEqual(mine.map(([title, , chip]) => [title, chip]).sort(), [['Launch', 'gallery'], ['Plan', 'gallery'], ['Review', 'gallery']]);
 
+      // Sort and filter → Project: two projects of one name are told apart by the folder each is in, each with how
+      // many artifacts it has; none picked (all of them shown).
+      await clickOn('.oa-tool[aria-label="Sort and filter"]');
+      assert.ok(await page.waitFor("!!document.querySelector('[role=menu]')", 5000), 'the filter menu did not open');
+      // A row's choices open beside it while the mouse is over it.
+      await page.hover(...(await pointAt('[role=menu] [role=menuitem][aria-haspopup=menu]', 'Project')));
+      assert.ok(await page.waitFor("document.querySelectorAll('.oa-submenu [role=menuitemcheckbox][data-project]').length > 0", 5000), 'no Project choices');
+      const sites = (await choices()).filter(([folder]) => path.basename(folder) === 'gallery');
+      assert.equal(sites.length, 2, JSON.stringify(await choices()));
+      assert.deepEqual(
+        sites.map(([, text, count]) => `${text} ${count}`).sort(),
+        [`gallery (${path.basename(path.dirname(first))}) 1`, `gallery (${path.basename(path.dirname(second))}) 2`].sort(),
+      );
+      assert.ok((await choices()).every(([, , , on]) => !on), 'a project is picked before any click');
+
       // One project: its artifacts only, wherever their folders are.
-      const two = sites.find(([, text]) => text.endsWith('2'))[0];
-      const click = async folder => {
-        const at = await page.evaluate(
-          `(() => { const b = [...document.querySelectorAll('[data-home-project-filter]')].find(e => e.dataset.homeProjectFilter === ${JSON.stringify(folder)}); b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`,
-        );
-        await page.click(...at);
-      };
-      await click(two);
-      assert.ok(await page.waitFor(`document.querySelectorAll('[data-home-project]').length === 2`, 10000), JSON.stringify(await cards()));
+      const two = sites.find(([, , count]) => count === '2')[0];
+      const pick = folder => clickOn(`.oa-submenu [role=menuitemcheckbox][data-project="${folder.replace(/["\\]/g, '\\$&')}"]`);
+      await pick(two);
+      assert.ok(await page.waitFor("document.querySelectorAll('.oa-item').length === 2", 10000), JSON.stringify(await cards()));
       assert.deepEqual((await cards()).map(([title, folder]) => [title, folder]).sort(), [['Launch', two], ['Review', two]]);
-      assert.deepEqual((await choices()).filter(([, , on]) => on).map(([folder]) => folder), [two]);
+      assert.deepEqual((await choices()).filter(([, , , on]) => on).map(([folder]) => folder), [two]);
       // And back to all of them.
-      await click('*');
-      assert.ok(await page.waitFor(`document.querySelectorAll('[data-home-project]').length === ${all.length}`, 10000), JSON.stringify(await cards()));
+      await pick(two);
+      assert.ok(await page.waitFor(`document.querySelectorAll('.oa-item').length === ${all.length}`, 10000), JSON.stringify(await cards()));
       assert.deepEqual(page.problems, []);
     } finally {
       await browser.close();
