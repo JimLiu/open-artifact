@@ -56,7 +56,7 @@ export const CLAUDE_DOCS_SKILL = 'pages';
 
 /** How to bring a Claude doc over instead: export its tabs on claude.ai, import the files into a doc here. */
 export const CLAUDE_DOC_FIX =
-  'On claude.ai, open the doc and export each tab you want from its Export menu as Word (.docx) or Markdown (.md); then import each file into a doc here (the docs type\'s import: Artifact {action: "call", url, name: "import", args: {file}}, or Import file… on the doc\'s page). Each file becomes a tab of the doc.';
+  'On claude.ai, open the doc and export each tab you want from its Export menu as Word (.docx) or Markdown (.md), then import each file into a doc here (Import file… in the doc\'s tabs menu, or the docs type\'s import action): each file becomes a tab.';
 
 /** A Claude design canvas downloaded and checked, ready to be imported. */
 export interface ClaudeCopy {

@@ -340,7 +340,7 @@ describe('a copy of a Claude design canvas', () => {
     });
     const doc = viewer('---\r\nname: "pages"\r\ndescription: "The shared Claude Docs viewer"\r\n---\r\n# Docs\n');
     await assert.rejects(fetchClaudeCopy(await serve(doc)), (error: any) =>
-      error.code === 'unsupported' && /is a Claude doc/.test(error.message) && /Export menu/.test(error.fix) && /\.docx/.test(error.fix) && /name: "import"/.test(error.fix),
+      error.code === 'unsupported' && /is a Claude doc/.test(error.message) && /Export menu/.test(error.fix) && /\.docx/.test(error.fix) && /Import file…/.test(error.fix),
     );
     // Another type's viewer, or a SKILL.md that cannot be read: refused all the same, saying less.
     const other = viewer('---\nname: kanban\n---\n');
