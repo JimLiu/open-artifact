@@ -68,6 +68,14 @@ and `e2e/share-copy.test.mjs` (a copy made from a copy link, by `open-artifacts 
 `packages/daemon/test/share-copy.test.ts` serves copy links from a small service of its own, for the refusals and
 broken answers the fake does not make. No test calls the real service.
 
+A copy of a design canvas shared on claude.ai (`open-artifacts import <link>`, `claude-artifact.ts`) is tested against
+a fake claude.ai, `e2e/lib/fake-claude-server.mjs` (types in `fake-claude-server.d.mts`): on `127.0.0.1`, an artifact
+page per artifact naming a content origin of its own, which serves `/_f/current/` (a redirect, or 403 for one not shared
+publicly), `/_f/<ver>/_files.json`, the version's files and its uploads (`/_blob/<id>`), and lists every request. The
+suite `e2e/claude-import.test.mjs` (the command line, `Artifact import` over `/mcp`, the copy in the Shell in Chrome)
+uses it; `packages/daemon/test/claude-artifact.test.ts` has a fake of its own for the refusals and broken answers. No
+test calls claude.ai.
+
 `npm test` preloads `scripts/test-env.mjs` (`node --import`), which points `OPEN_ARTIFACTS_HOME_WORKSPACE` at a temporary
 folder, and `e2e/run.mjs` does the same for the suites: a test that makes an artifact without naming a folder never
 writes into the real `~/OpenArtifacts`. Running one test file by hand, pass the same flag

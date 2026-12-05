@@ -26,7 +26,7 @@ Check available types silently with `Artifact {action: "list", scope: "types"}` 
 
 | Tool | Actions | Purpose |
 | --- | --- | --- |
-| `Artifact` | `quickstart`, `list`, `publish`, `read`, `open`, `call`, `adopt`, `import`, `delete`, `share` | Discover types/artifacts, create/update project files, invoke type actions (`check`, `upload`, `context`, `snapshot`, `read`, `update`, `export`, `import`, `asking`, …), open pages/panels, make a local copy of an artifact shared to the web from its copy link (`import`). |
+| `Artifact` | `quickstart`, `list`, `publish`, `read`, `open`, `call`, `adopt`, `import`, `delete`, `share` | Discover types/artifacts, create/update project files, invoke type actions (`check`, `upload`, `context`, `snapshot`, `read`, `update`, `export`, `import`, `asking`, …), open pages/panels, make a local copy of an artifact shared to the web from its copy link, or of a design canvas shared on claude.ai from its link (`import`). |
 | `ArtifactData` | `get`, `list`, `query`, `set`, `update`, `delete`, `str_replace`, `batch` | Read and atomically write JSON documents for `db`-backed types (`whiteboard`, `data`, `motion`). |
 | `ArtifactComments` | `read`, `reply`, `resolve`, `reopen`, `wait` | Read comment threads, reply as the agent, resolve/reopen threads, or block waiting for user comments. |
 | `ShowArtifact` | `{url?}` | *Shown only in apps supporting MCP Apps (`io.modelcontextprotocol/ui`).* Embeds the live artifact page (or the Open Artifacts library when `url` is omitted, such as when opened from Antigravity's left sidebar or side-pane `+` menu: the library page DSH and Desktop show, whose cards open an artifact in the same view with a **Library** button back, and whose type tiles make a new one). When the app keeps the page out of the card (Codex shows only https pages in its cards, so it refuses the local page), the card says so at once and offers Open in browser and the page's address to copy. |
@@ -177,6 +177,14 @@ page) and `files`; say in one line what you copied and include its `view_url`. T
 `copy_not_allowed` (the owner turned copies off), `not_found` (sharing stopped, or the link is wrong), `removed` (the
 share service took it down) or `type_missing`; nothing is written then. `open-artifacts import <copy link>` does the
 same from a terminal. Making a copy shares nothing ([Sharing an artifact to the web](sharing.md#making-a-copy-of-a-shared-artifact)).
+
+The link of a design canvas shared on claude.ai (`https://claude.ai/artifact/<id>`, as its Share menu copies it; a
+fragment such as `#page-…` is ignored) is copied the same way, as a `design` artifact: `Artifact {action: "import",
+source: "<the link>"}`, or `open-artifacts import <the link>`. `copied_from` is the claude.ai page, and `notes` name any
+upload claude.ai no longer has (left out of the copy). Only Claude's design canvases copy: another kind of claude.ai
+artifact (a slide deck, a design system, a plain page) is refused with `unsupported`; one not shared with anyone who
+has the link is refused with `not_found` (tell the person to ask its owner to share it that way). Comments and the
+artifact's stored data do not come along ([Design](types/design.md#bring-a-design-over-from-claudeai)).
 
 ## 6. Safety & ownership boundaries
 

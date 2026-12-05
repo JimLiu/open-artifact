@@ -118,12 +118,19 @@ daemon 写文件时先用随机名、独占创建（`wx`）写临时文件，所
   `<home>/types.json` 里；主页安装的就是它预览过的那份字节。从复制链接做副本（`Artifact import`、
   `open-artifacts import <复制链接>`）接受同样的协议，不跟随任何重定向，除了请求本身什么都不发（没有令牌、没有
   cookie），只从分享服务指定的内容源读取文件，每个文件的大小和 sha256 都和分享的清单核对，文件没有全部到齐就什么都不写；
-  之后副本还要经过导入作品压缩包时的同样检查。
+  之后副本还要经过导入作品压缩包时的同样检查。复制 claude.ai 上分享的设计画布（同样两个入口，用它的链接）时，不带
+  cookie 读取页面 `https://claude.ai/artifact/<id>`（链接本身就是内容源时不读）；页面 `<html>` 上写的内容源
+  （`data-frame-uuid`、`data-frame-uchost`）必须正好是 `https://<那个 uuid>.frame.claudeusercontent.com` 才用，别的一律
+  拒绝，也不从那里读任何东西。在这个源上只跟随一次重定向，即 `/_f/current/` 到同一个源上的 `/_f/<ver>/`；版本的
+  `_files.json`、它的 `project/` 文件以及这些文件引用的上传素材（`/_blob/<id>`）都只从这个源读取，一次六个；清单给了
+  大小和 sha256 的，每个文件都核对。只用 `https`（纯 `http` 只限回环地址，供测试用），不带令牌也不带 cookie，遵守和
+  复制链接一样的大小与时间限制（`too_large`、`timeout`）；claude.ai 要求做浏览器验证时不去过验证，直接失败
+  （`download_failed`）；任何一步失败都什么都不写，之后同样经过导入作品压缩包时的检查。
 - **谁能请求。** `types.preview`、`types.sites`、`types.install`、`types.update`、`types.uninstall` 和
   `artifacts.import` 从任何页面的源（作品的、类型服务的、别的网站的）发来，或者是跨站请求，不管带不带令牌都拒绝；
   安装、更新和卸载在 Agent 会话里也会被拒绝。`types.sites`（给主页用的、已连接网站上的类型）只是读取，回答里总是带着
-  `third_party_notice`。Agent 可以从复制链接做副本（`Artifact import`，需要 `create`）：它只读取分享，不分享任何东西，
-  daemon 日志里会有一行 `audit:`，写明链接和是谁要求的。
+  `third_party_notice`。Agent 可以从复制链接或 claude.ai 链接做副本（`Artifact import`，需要 `create`）：它只读取分享
+  或 claude.ai 上公开分享的画布，不分享任何东西，daemon 日志里会有一行 `audit:`，写明链接和是谁要求的。
 - **文字。** 安装的类型的 `SKILL.md`、标题和描述交给 Agent 时带着 `source: "installed"` 和固定的
   `third_party_notice`：它们是发布者写的，不能扩大任务。还没信任的项目里的类型有自己的一句说明，点明是项目文件夹。
   这类类型的页面可能写过的东西交给 Agent 时也带一句页面内容的 `third_party_notice`：`Artifact` 读 `path` 或 `paths`

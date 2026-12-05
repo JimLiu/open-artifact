@@ -123,6 +123,9 @@ open-artifacts import https://openartifacts.net/a/<id> --folder ./deck    # the 
 - Making a copy needs no account and no sign-in. Only the requests themselves go to the service: no token, no cookie.
   Any `https` share service works; plain `http` only on this computer (`localhost`, `127.0.0.1`).
 
+`open-artifacts import` also takes the link of a design canvas shared on claude.ai, which does not go through a share
+service: see [Bring a design over from claude.ai](types/design.md#bring-a-design-over-from-claudeai).
+
 ## Settings
 
 | Key | Default | Means |
