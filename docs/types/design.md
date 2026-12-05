@@ -66,6 +66,7 @@ open-artifacts import https://claude.ai/artifact/<id> --folder ./landing   # int
 - What comes over: every file of the canvas's project (its artboards, `canvas.json`, installed design systems under `project/ds/`) and the uploads those files use (images, fonts, video), which become the copy's own uploads. An upload claude.ai no longer has is left out, and the answer names it.
 - What does not: comments, the artifact's stored data (claude.ai shows that only to people who are signed in), and claude.ai's own editor files.
 - Only design canvases copy this way: a slide deck, a design system or another kind of claude.ai artifact is refused (`unsupported`), and the answer says what it is.
+- A Claude doc cannot be copied from its link either: its text stays in Claude Docs, and its link shares only the viewer. The answer says so and how to bring it over instead: on claude.ai, export each tab from the doc's Export menu as Word (.docx) or Markdown (.md), then import the files into a doc here ([Docs](docs.md)); each file becomes a tab.
 - `https://claude.ai/code/artifact/<id>` and the canvas's content address (`https://<uuid>.frame.claudeusercontent.com/…`) work too; anything after `#` (such as `#page-…`) or `?` is ignored.
 - Nothing of yours is sent: no sign-in, no cookie. Any failure writes nothing. When claude.ai asks for a check that only a browser passes, the copy cannot be made just then (`download_failed`): try again later.
 

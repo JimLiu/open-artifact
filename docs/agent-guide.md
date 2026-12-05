@@ -183,7 +183,10 @@ fragment such as `#page-…` is ignored) is copied the same way, as a `design` a
 source: "<the link>"}`, or `open-artifacts import <the link>`. `copied_from` is the claude.ai page, and `notes` name any
 upload claude.ai no longer has (left out of the copy). Only Claude's design canvases copy: another kind of claude.ai
 artifact (a slide deck, a design system, a plain page) is refused with `unsupported`; one not shared with anyone who
-has the link is refused with `not_found` (tell the person to ask its owner to share it that way). Comments and the
+has the link is refused with `not_found` (tell the person to ask its owner to share it that way). A Claude doc is
+refused with `unsupported` too, its text staying in Claude Docs: its `fix` says to export each tab on claude.ai (the
+doc's Export menu, Word or Markdown) and import the files into a `docs` artifact (`import`, one tab each); ask the
+person for the files. Comments and the
 artifact's stored data do not come along ([Design](types/design.md#bring-a-design-over-from-claudeai)).
 
 ## 6. Safety & ownership boundaries

@@ -18,6 +18,9 @@
 //      `canvas.json`, and the uploads load in them (skipped without a browser).
 //  (d) A slide deck on claude.ai (`project/deck.json`, no `canvas.json`): `unsupported`, from the tool and the command
 //      line; none of its files is read and nothing is written.
+//  (e) A Claude doc (its share holds only the Claude Docs viewer, whose `SKILL.md` is named `pages`): `unsupported`,
+//      saying its text stays in Claude Docs, with a fix to export its tabs as Word or Markdown and import the files
+//      into a doc; of its files only `SKILL.md` is read, and nothing is written.
 //
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -383,6 +386,36 @@ describe('making a local copy of a design canvas shared on claude.ai', { skip: s
     const run = await cli(['import', deck.link]);
     assert.equal(run.code, 1);
     assert.match(run.stderr, /a slide deck on claude\.ai, not a design canvas/);
+    assert.equal(places(), before, 'nothing was written');
+  });
+
+  it('(e) a Claude doc is unsupported, saying to export its tabs and import the files into a doc; only its SKILL.md is read', T, async () => {
+    const doc = await ctx.claude.add({
+      editor: false,
+      files: {
+        'SKILL.md': '---\nname: pages\ndescription: "The shared Claude Docs viewer"\n---\n\n# Claude Docs\n',
+        'index.html': '<!doctype html><html lang="en"><head><title>Claude Docs</title></head><body></body></html>\n',
+        'artifact-type/app.js': 'document.body.textContent = "viewer";\n',
+      },
+    });
+    const before = places();
+    const from = ctx.claude.requests.length;
+    const { isError, result } = await mcp({ action: 'import', source: doc.link });
+    assert.equal(isError, true);
+    const error = result.error ?? result;
+    assert.equal(error.code, 'unsupported', JSON.stringify(result));
+    assert.match(error.message, /is a Claude doc: its text stays in Claude Docs/);
+    assert.match(error.fix ?? '', /Export menu as Word \(\.docx\) or Markdown \(\.md\).*import each file into a doc here/s);
+    assert.deepEqual(
+      asked(doc, from).map(r => `${r.at} ${r.path}`),
+      [`page /artifact/${doc.id}`, 'content /_f/current/', `content /_f/${doc.version}/_files.json`, `content /_f/${doc.version}/SKILL.md`],
+      'only the listing and the viewer\'s SKILL.md are read',
+    );
+
+    const run = await cli(['import', doc.link]);
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /is a Claude doc/);
+    assert.match(run.stderr, /Export menu/);
     assert.equal(places(), before, 'nothing was written');
   });
 });

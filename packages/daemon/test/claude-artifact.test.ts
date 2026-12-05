@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { LIBRARY_ROUTES, type DaemonState, type ToolCallResult } from '@openartifactsai/protocol';
 import { readZip } from '@openartifactsai/server-sdk/zip';
-import { fetchClaudeCopy, parseClaudeArtifactLink } from '../src/claude-artifact.ts';
+import { fetchClaudeCopy, parseClaudeArtifactLink, skillNameOf } from '../src/claude-artifact.ts';
 import { readDaemon } from '../src/client.ts';
 import { startDaemon, type Daemon } from '../src/daemon.ts';
 import { importLinkOf } from '../src/import-link.ts';
@@ -326,6 +326,34 @@ describe('a copy of a Claude design canvas', () => {
     await assert.rejects(fetchClaudeCopy(await serve(deck)), (error: any) => error.code === 'unsupported' && /a slide deck/.test(error.message));
     const page = { id: 'plainPage001', version: '1-1', files: { 'index.html': Buffer.from('<!doctype html><p>hi</p>') } };
     await assert.rejects(fetchClaudeCopy(await serve(page)), (error: any) => error.code === 'unsupported' && /a page/.test(error.message));
+  });
+
+  test('a Claude doc is unsupported, and its fix says to export its tabs on claude.ai and import the files into a doc', async () => {
+    const viewer = (skill: string): FakeArtifact => ({
+      id: `claudeDoc${String(counter++).padStart(5, '0')}`,
+      version: '1796457316-6376',
+      files: {
+        'SKILL.md': Buffer.from(skill),
+        'index.html': Buffer.from('<!doctype html><title>Claude Docs</title>\n'),
+        'artifact-type/app.js': Buffer.from('console.log("viewer");\n'),
+      },
+    });
+    const doc = viewer('---\r\nname: "pages"\r\ndescription: "The shared Claude Docs viewer"\r\n---\r\n# Docs\n');
+    await assert.rejects(fetchClaudeCopy(await serve(doc)), (error: any) =>
+      error.code === 'unsupported' && /is a Claude doc/.test(error.message) && /Export menu/.test(error.fix) && /\.docx/.test(error.fix) && /name: "import"/.test(error.fix),
+    );
+    // Another type's viewer, or a SKILL.md that cannot be read: refused all the same, saying less.
+    const other = viewer('---\nname: kanban\n---\n');
+    await assert.rejects(fetchClaudeCopy(await serve(other)), (error: any) => error.code === 'unsupported' && /a type Open Artifacts does not copy/.test(error.message) && !/Claude doc/.test(error.message));
+    const unread = { ...viewer('---\nname: pages\n---\n'), redirectFile: 'SKILL.md' };
+    await assert.rejects(fetchClaudeCopy(await serve(unread)), (error: any) => error.code === 'unsupported' && /a type Open Artifacts does not copy/.test(error.message));
+  });
+
+  test('the name a type gives itself is read from its SKILL.md front matter only', () => {
+    assert.equal(skillNameOf('---\nname: pages\ndescription: x\n---\n# Pages'), 'pages');
+    assert.equal(skillNameOf('﻿---\r\nname: \'pages\'\r\n---'), 'pages');
+    assert.equal(skillNameOf('---\ndescription: x\n---\nname: pages\n'), '');
+    assert.equal(skillNameOf('# Pages\nname: pages\n'), '');
   });
 
   test('an artifact not shared publicly is not_found, with a fix', async () => {

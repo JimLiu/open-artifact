@@ -66,6 +66,7 @@ open-artifacts import https://claude.ai/artifact/<id> --folder ./landing   # 放
 - 搬过来的：画布项目里的全部文件（画板、`canvas.json`、装在 `project/ds/` 下的设计系统），以及这些文件用到的上传素材（图片、字体、视频），它们会变成副本自己的上传。claude.ai 上已经没有的素材会被略过，答复里会写明是哪个。
 - 不搬的：评论、作品存的数据（claude.ai 只给登录的人看）、claude.ai 编辑器自己的文件。
 - 只有设计画布能这样复制：幻灯片、设计系统或别的 claude.ai 作品会被拒绝（`unsupported`），答复会说明它是什么。
+- Claude 文档也不能从链接复制：它的正文留在 Claude Docs 里，链接分享出来的只是查看器。答复会说明这一点，并告诉你改用什么办法：在 claude.ai 上从文档的 Export 菜单把每个 tab 导出成 Word（.docx）或 Markdown（.md），再把这些文件导入这里的一个文档（[Docs](docs.zh-CN.md)），每个文件成为一个 tab。
 - `https://claude.ai/code/artifact/<id>` 和画布的内容地址（`https://<uuid>.frame.claudeusercontent.com/…`）也可以；`#` 后面（比如 `#page-…`）和 `?` 后面的部分会被忽略。
 - 不会发出你的任何东西：不用登录，不带 cookie。任何一步失败都不会写下任何东西。claude.ai 要求做只有浏览器才能通过的验证时，这次就复制不了（`download_failed`），过一会儿再试。
 

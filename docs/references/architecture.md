@@ -932,7 +932,10 @@ page mean the artifact is not shared publicly (`not_found`, with a fix: ask the 
 the link), and a Cloudflare challenge (`cf-mitigated: challenge`) is `download_failed`. `/_f/<ver>/_files.json` lists
 the version's files, as a list of paths or an object of `{size, sha256}` per path (then checked,
 `checksum_mismatch`). Without `project/canvas.json` the artifact is refused with `unsupported`, saying what its files
-make it (a slide deck, a design system, an artifact of another type, or a page). Only `project/` files
+make it (a slide deck, a design system, an artifact of another type, or a page). For an artifact of another type, its
+`SKILL.md` (at most 256 KiB) is read: named `pages`, it is the Claude Docs viewer, and the refusal says the artifact
+is a Claude doc whose text stays in Claude Docs, its fix to export each tab as Word or Markdown and import the files
+into a doc (a `SKILL.md` that cannot be read leaves the plainer refusal). Only `project/` files
 are read (`/_f/<ver>/<path>`, each path checked by `webSharePathProblem`), not Claude's editor (`artifact-type/`,
 `SKILL.md`, the top `index.html`); then every upload their text names as `/_blob/<id>`, from the origin's
 `/_blob/<id>`, six at a time, stored as `_blobs/<id>.<ext>` (the extension from its media type). An id that is not 32
